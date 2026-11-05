@@ -31,5 +31,14 @@
             <category android:name="android.intent.category.DEFAULT" />
         </intent-filter>
       </activity>
+      <!-- Full-screen web apps, for example Groceries. Not exported: only Quiet Launcher opens it.
+           One task per web app (document mode), keyed by the intent data quietlauncher-webapp://<id>. -->
+      <activity
+        android:name=".WebAppActivity"
+        android:exported="false"
+        android:documentLaunchMode="intoExisting"
+        android:autoRemoveFromRecents="true"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode|density"
+        android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

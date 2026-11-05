@@ -148,15 +148,17 @@ function HomeScreen() {
     );
   }, [favorites]);
 
-  const onToggleFavorite = useCallback((packageName: string) => {
+  const onToggleFavorite = useCallback((key: string) => {
     setFavorites(current =>
-      current === null ? current : toggleFavorite(current, packageName),
+      current === null ? current : toggleFavorite(current, key),
     );
   }, []);
 
-  const onLaunch = useCallback((packageName: string) => {
+  const onLaunch = useCallback((app: LauncherApp) => {
     setQuery('');
-    launchApp(packageName);
+    launchApp(app).catch(error =>
+      setNotice(`Could not open ${app.label}: ${errorMessage(error)}`),
+    );
   }, []);
 
   const apps = useMemo(
@@ -236,12 +238,12 @@ function HomeScreen() {
         <View style={styles.favorites}>
           {favoriteList.map(app => (
             <Pressable
-              key={app.packageName}
+              key={app.key}
               accessibilityRole="button"
               accessibilityLabel={`Open ${app.label}`}
               style={styles.favorite}
-              onPress={() => onLaunch(app.packageName)}
-              onLongPress={() => onToggleFavorite(app.packageName)}
+              onPress={() => onLaunch(app)}
+              onLongPress={() => onToggleFavorite(app.key)}
             >
               <AppIcon uri={app.icon} size={48} palette={palette} />
               <Text style={styles.favoriteLabel} numberOfLines={1}>
@@ -264,7 +266,7 @@ function HomeScreen() {
         onSubmitEditing={() => {
           const first = visibleApps[0];
           if (first) {
-            onLaunch(first.packageName);
+            onLaunch(first);
           }
         }}
       />
@@ -281,7 +283,7 @@ function HomeScreen() {
       ) : (
         <FlatList
           data={visibleApps}
-          keyExtractor={app => app.packageName}
+          keyExtractor={app => app.key}
           keyboardShouldPersistTaps="handled"
           initialNumToRender={20}
           ListEmptyComponent={
@@ -290,19 +292,20 @@ function HomeScreen() {
             </Text>
           }
           renderItem={({ item }) => {
-            const isFavorite = favoriteSet.has(item.packageName);
+            const isFavorite = favoriteSet.has(item.key);
             return (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${item.label}`}
                 style={styles.row}
-                onPress={() => onLaunch(item.packageName)}
-                onLongPress={() => onToggleFavorite(item.packageName)}
+                onPress={() => onLaunch(item)}
+                onLongPress={() => onToggleFavorite(item.key)}
               >
                 <AppIcon uri={item.icon} size={40} palette={palette} />
                 <Text style={styles.rowLabel} numberOfLines={1}>
                   {item.label}
                 </Text>
+                {item.kind === 'web' && <Text style={styles.badge}>web</Text>}
                 <Pressable
                   hitSlop={12}
                   accessibilityRole="button"
@@ -311,7 +314,7 @@ function HomeScreen() {
                       ? `Remove ${item.label} from favorites`
                       : `Add ${item.label} to favorites`
                   }
-                  onPress={() => onToggleFavorite(item.packageName)}
+                  onPress={() => onToggleFavorite(item.key)}
                 >
                   <Text style={[styles.star, isFavorite && styles.starOn]}>
                     {isFavorite ? '★' : '☆'}
@@ -395,6 +398,15 @@ function makeStyles(p: Palette) {
       gap: 14,
     },
     rowLabel: { flex: 1, color: p.text, fontSize: 17 },
+    badge: {
+      color: p.muted,
+      fontSize: 12,
+      borderColor: p.muted,
+      borderWidth: StyleSheet.hairlineWidth,
+      borderRadius: 6,
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+    },
     star: { color: p.muted, fontSize: 22 },
     starOn: { color: p.accent },
     empty: { alignItems: 'flex-start', gap: 12, paddingVertical: 24 },

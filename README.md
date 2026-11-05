@@ -16,6 +16,7 @@ It is a normal home app. It has no kiosk mode, no lock task and no device admin.
 | R6. Launch on tap | `launchApp` in `src/launcher.ts` |
 | R7. Become the default home app | "Make Quiet Launcher my Home" button |
 | R8. Return to the original launcher | "Switch back to original launcher" button |
+| R9. Full web apps inside the launcher (Groceries) | `src/webApps.ts`, `WebAppActivity.kt` |
 
 ## Use
 
@@ -23,13 +24,25 @@ It is a normal home app. It has no kiosk mode, no lock task and no device admin.
 - Tap the star, or long-press an app, to add or remove a favorite. Favorites show above the search box.
 - Type in the search box. Press Enter to open the first match. Back clears the search.
 
+## Web apps
+
+Web apps show in the app list with a "web" badge. They open full screen in their own task, so they show in Recents under their own name.
+
+- Groceries opens https://grocries.yarden-zamir.com. Add more apps in `WEB_APPS` in `src/webApps.ts`.
+- Cookies and site storage stay on the phone. A sign-in stays after you close the app or restart the phone.
+- Back goes to the previous page or closes the open dialog. On the first page, Back closes the web app.
+- Sign-in pages (`signInHosts`, for Groceries `github.com`) open inside the app with a dark address bar on top. Check the address before you type a password. Tap the bar to cancel the sign-in.
+- All other addresses, for example Shufersal product pages and the checkout, open in the browser or in the matching app.
+- The page cannot call the launcher: there is no JavaScript bridge. The web view does not open local files.
+
 ## Install and test
 
 1. Copy `QuietLauncher-release-arm64.apk` to the phone.
 2. Open the file and allow installs from that app if Android asks.
 3. Open Quiet Launcher. Check the app list, search, favorites and app launch.
-4. Close and reopen it. The favorites stay.
-5. Tap "Make Quiet Launcher my Home" and confirm. Press the Home button. Quiet Launcher shows.
+4. Open Groceries. Sign in with GitHub, change an item, close Groceries and open it again. You stay signed in and the change stays.
+5. Close and reopen Quiet Launcher. The favorites stay.
+6. Tap "Make Quiet Launcher my Home" and confirm. Press the Home button. Quiet Launcher shows.
 
 ## Return to your original launcher
 
@@ -56,3 +69,5 @@ Output: `android/app/build/outputs/apk/release/app-release.apk`.
 - The release APK is signed with the React Native debug keystore. This is good for side-loading tests. A Play Store release needs a private release key.
 - The APK contains arm64-v8a only. Remove `-PreactNativeArchitectures` to build all ABIs for older 32-bit phones.
 - `QUERY_ALL_PACKAGES` is required to list apps. Google Play asks for a justification for this permission.
+- Passkey sign-in does not work inside the web view. On the GitHub page, use the password and two-factor code, or GitHub Mobile.
+- The web view and Chrome do not share cookies. You sign in to Groceries once inside Quiet Launcher, even when Chrome is signed in.

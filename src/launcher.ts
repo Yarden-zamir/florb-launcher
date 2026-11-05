@@ -1,5 +1,12 @@
 import { InstalledApps, RNLauncherKitHelper } from 'react-native-launcher-kit';
-import { toLauncherApps, type LauncherApp } from './apps';
+import NativeWebApps from '../specs/NativeWebApps';
+import {
+  byLabel,
+  toLauncherApps,
+  toWebLauncherApp,
+  type LauncherApp,
+} from './apps';
+import { WEB_APPS } from './webApps';
 
 /** Must match `applicationId` in android/app/build.gradle. */
 export const OWN_PACKAGE = 'com.yardenzamir.quietlauncher';
@@ -9,11 +16,21 @@ export async function loadApps(): Promise<LauncherApp[]> {
     includeVersion: false,
     includeAccentColor: false,
   });
-  return toLauncherApps(raw).filter(app => app.packageName !== OWN_PACKAGE);
+  const installed = toLauncherApps(raw).filter(
+    app => app.packageName !== OWN_PACKAGE,
+  );
+  return [...installed, ...WEB_APPS.map(toWebLauncherApp)].sort(byLabel);
 }
 
-export function launchApp(packageName: string): void {
-  RNLauncherKitHelper.launchApplication(packageName);
+export async function launchApp(app: LauncherApp): Promise<void> {
+  switch (app.kind) {
+    case 'android':
+      RNLauncherKitHelper.launchApplication(app.packageName);
+      return;
+    case 'web':
+      await NativeWebApps.open(app.webApp);
+      return;
+  }
 }
 
 export async function isDefaultHome(): Promise<boolean> {

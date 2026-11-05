@@ -1,14 +1,43 @@
-export type LauncherApp = {
+import type { WebApp } from './webApps';
+
+type AppEntry = {
+  /** Unique in the list. Also the favorites key: the package name, or `web:<id>` for a web app. */
+  readonly key: string;
   readonly label: string;
-  readonly packageName: string;
-  /** `file://` URI to a cached PNG, written by react-native-launcher-kit. */
+  /** `file://` URI to a cached PNG (written by react-native-launcher-kit), an https URL, or `''`. */
   readonly icon: string;
 };
 
-/** Keeps only entries with the fields the UI needs. Drops duplicates by package name. */
-export function toLauncherApps(raw: ReadonlyArray<unknown>): LauncherApp[] {
+export type AndroidApp = AppEntry & {
+  readonly kind: 'android';
+  readonly packageName: string;
+};
+
+export type WebLauncherApp = AppEntry & {
+  readonly kind: 'web';
+  readonly webApp: WebApp;
+};
+
+export type LauncherApp = AndroidApp | WebLauncherApp;
+
+export function byLabel(a: LauncherApp, b: LauncherApp): number {
+  return a.label.localeCompare(b.label, undefined, { sensitivity: 'base' });
+}
+
+export function toWebLauncherApp(webApp: WebApp): WebLauncherApp {
+  return {
+    kind: 'web',
+    key: `web:${webApp.id}`,
+    label: webApp.label,
+    icon: webApp.icon,
+    webApp,
+  };
+}
+
+/** Keeps only installed-app entries with the fields the UI needs. Drops duplicates by package name. */
+export function toLauncherApps(raw: ReadonlyArray<unknown>): AndroidApp[] {
   const seen = new Set<string>();
-  const apps: LauncherApp[] = [];
+  const apps: AndroidApp[] = [];
   for (const entry of raw) {
     if (typeof entry !== 'object' || entry === null) {
       continue;
@@ -23,14 +52,14 @@ export function toLauncherApps(raw: ReadonlyArray<unknown>): LauncherApp[] {
     }
     seen.add(packageName);
     apps.push({
+      kind: 'android',
+      key: packageName,
       label: typeof label === 'string' && label !== '' ? label : packageName,
       packageName,
       icon: typeof icon === 'string' ? icon : '',
     });
   }
-  return apps.sort((a, b) =>
-    a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }),
-  );
+  return apps.sort(byLabel);
 }
 
 export function filterApps(
@@ -44,17 +73,17 @@ export function filterApps(
   return apps.filter(
     app =>
       app.label.toLocaleLowerCase().includes(needle) ||
-      app.packageName.toLocaleLowerCase().includes(needle),
+      app.key.toLocaleLowerCase().includes(needle),
   );
 }
 
 export function toggleFavorite(
   favorites: ReadonlyArray<string>,
-  packageName: string,
+  key: string,
 ): string[] {
-  return favorites.includes(packageName)
-    ? favorites.filter(name => name !== packageName)
-    : [...favorites, packageName];
+  return favorites.includes(key)
+    ? favorites.filter(name => name !== key)
+    : [...favorites, key];
 }
 
 /**
@@ -65,9 +94,9 @@ export function favoriteApps(
   apps: ReadonlyArray<LauncherApp>,
   favorites: ReadonlyArray<string>,
 ): LauncherApp[] {
-  const byPackage = new Map(apps.map(app => [app.packageName, app]));
+  const byKey = new Map(apps.map(app => [app.key, app]));
   return favorites.flatMap(name => {
-    const app = byPackage.get(name);
+    const app = byKey.get(name);
     return app ? [app] : [];
   });
 }
@@ -87,7 +116,7 @@ export function parseFavorites(raw: string | null): string[] {
   }
   if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) {
     throw new CorruptFavoritesError(
-      'Favorites are not a list of package names',
+      'Favorites are not a list of app keys',
     );
   }
   return [...new Set(value)];
