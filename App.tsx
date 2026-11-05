@@ -2,7 +2,6 @@ import React, {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from 'react';
 import {
@@ -12,15 +11,11 @@ import {
   FlatList,
   Image,
   Pressable,
-  ScrollView,
-  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   View,
   useColorScheme,
-  useWindowDimensions,
-  type ScrollViewInstance,
 } from 'react-native';
 import {
   SafeAreaProvider,
@@ -42,10 +37,10 @@ import {
   requestDefaultHome,
   watchAppChanges,
 } from './src/launcher';
-import { SITE_PAGES } from './src/sitePages';
-import { SitePageView, type SitePageHandle } from './src/SitePageView';
-
-/** Sent by MainActivity when the Home button opens the launcher. */
+/**
+ * Sent by MainActivity when the Home button opens the launcher. The site pages to the left of Home are native
+ * (MainActivity.kt, LauncherPager.kt, SitePageView.kt); this screen is the Home page.
+ */
 const HOME_PRESSED = 'quietLauncherHomePressed';
 
 type Palette = {
@@ -420,103 +415,10 @@ function makeStyles(p: Palette) {
   });
 }
 
-/**
- * Site pages sit to the left of Home, like a feed page: swipe right on Home to open them.
- * Home and Back always lead back to Home.
- */
-function Launcher() {
-  const dark = useColorScheme() === 'dark';
-  const { width } = useWindowDimensions();
-  const pager = useRef<ScrollViewInstance>(null);
-  const sitePages = useRef(new Map<string, SitePageHandle>());
-  const homeIndex = SITE_PAGES.length;
-  const [pageIndex, setPageIndex] = useState(homeIndex);
-
-  const showPage = useCallback(
-    (index: number, animated = true) => {
-      pager.current?.scrollTo({ x: index * width, y: 0, animated });
-      setPageIndex(index);
-    },
-    [width],
-  );
-
-  // Keep the current page in view when the width changes, for example on rotation.
-  useEffect(() => {
-    pager.current?.scrollTo({ x: pageIndex * width, y: 0, animated: false });
-    // Only a new width moves the pager here; page changes scroll by themselves.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [width]);
-
-  useEffect(() => {
-    const sub = DeviceEventEmitter.addListener(HOME_PRESSED, () =>
-      showPage(homeIndex),
-    );
-    return () => sub.remove();
-  }, [showPage, homeIndex]);
-
-  // On a site page, Back goes back in the page, then to Home. On Home, HomeScreen handles Back.
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      const page = SITE_PAGES[pageIndex];
-      if (page === undefined) {
-        return false;
-      }
-      if (!sitePages.current.get(page.id)?.goBack()) {
-        showPage(homeIndex);
-      }
-      return true;
-    });
-    return () => sub.remove();
-  }, [pageIndex, showPage, homeIndex]);
-
-  const onSitePage = pageIndex < homeIndex;
-
-  return (
-    <>
-      <StatusBar
-        barStyle={onSitePage || dark ? 'light-content' : 'dark-content'}
-      />
-      <ScrollView
-        ref={pager}
-        horizontal
-        pagingEnabled
-        // On a site page the page gets every touch; it reports a swipe left itself (SitePageView).
-        scrollEnabled={pageIndex === homeIndex}
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentOffset={{ x: homeIndex * width, y: 0 }}
-        onLayout={() => showPage(pageIndex, false)}
-        onMomentumScrollEnd={event =>
-          setPageIndex(Math.round(event.nativeEvent.contentOffset.x / width))
-        }
-      >
-        {SITE_PAGES.map((page, index) => (
-          <View key={page.id} style={{ width }}>
-            <SitePageView
-              page={page}
-              onSwipeLeft={() => showPage(index + 1)}
-              ref={handle => {
-                if (handle) {
-                  sitePages.current.set(page.id, handle);
-                } else {
-                  sitePages.current.delete(page.id);
-                }
-              }}
-            />
-          </View>
-        ))}
-        <View style={{ width }}>
-          <HomeScreen />
-        </View>
-      </ScrollView>
-    </>
-  );
-}
-
 export default function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <Launcher />
+      <HomeScreen />
     </SafeAreaProvider>
   );
 }

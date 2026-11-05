@@ -20,9 +20,6 @@ jest.mock('../src/launcher', () => ({
   watchAppChanges: jest.fn(() => () => {}),
 }));
 
-jest.mock('../src/SitePageView', () => ({
-  SitePageView: () => null,
-}));
 
 jest.mock('../src/favoritesStore', () => ({
   loadFavorites: jest.fn(async () => ['com.example.maps']),

@@ -1,3 +1,7 @@
 <resources>
     <string name="app_name">Quiet Launcher</string>
+    <string name="site_page_sign_in_bar">🔒 %1$s · sign-in for %2$s. Tap to cancel.</string>
+    <string name="site_page_sign_in_bar_hint">Sign-in page address. Tap to cancel the sign-in and go back to %1$s.</string>
+    <string name="site_page_load_error">Could not open %1$s: %2$s\n\nTap to try again.</string>
+    <string name="site_page_no_handler">No app can open %1$s</string>
 </resources>
