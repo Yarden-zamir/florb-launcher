@@ -28,6 +28,11 @@ export async function launchApp(app: LauncherApp): Promise<void> {
       RNLauncherKitHelper.launchApplication(app.packageName);
       return;
     case 'web':
+      if (!NativeWebApps) {
+        throw new Error(
+          'This build has no WebApps native module. Rebuild with a clean native cache.',
+        );
+      }
       await NativeWebApps.open(app.webApp);
       return;
   }

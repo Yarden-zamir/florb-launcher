@@ -15,4 +15,6 @@ export interface Spec extends TurboModule {
   open(app: NativeWebApp): Promise<void>;
 }
 
-export default TurboModuleRegistry.getEnforcing<Spec>('WebApps');
+// `get`, not `getEnforcing`: this file loads with the home screen. A build without the native module must not
+// crash the Home app; `launchApp` in src/launcher.ts reports the missing module when a web app opens.
+export default TurboModuleRegistry.get<Spec>('WebApps');

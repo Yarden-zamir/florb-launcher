@@ -64,6 +64,14 @@ cd android && ANDROID_HOME=~/Library/Android/sdk ./gradlew assembleRelease -Prea
 
 Output: `android/app/build/outputs/apk/release/app-release.apk`.
 
+Check the APK before you share it:
+
+```sh
+scripts/check-apk.sh
+```
+
+The script fails when `libappmodules.so` misses the native side of the app's own TurboModules. If it fails, delete `android/app/.cxx` and build again. A stale `.cxx` cache from before `codegenConfig` caused the startup crash of 1.1.
+
 ## Known limits
 
 - The release APK is signed with the React Native debug keystore. This is good for side-loading tests. A Play Store release needs a private release key.
