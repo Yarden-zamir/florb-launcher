@@ -16,7 +16,7 @@ It is a normal home app. It has no kiosk mode, no lock task and no device admin.
 | R6. Launch on tap | `launchApp` in `src/launcher.ts` |
 | R7. Become the default home app | "Make Quiet Launcher my Home" button |
 | R8. Return to the original launcher | "Switch back to original launcher" button |
-| R9. Full web apps inside the launcher (Groceries) | `src/webApps.ts`, `WebAppActivity.kt` |
+| R9. Websites as launcher pages left of Home (Groceries) | `src/sitePages.ts`, `src/SitePageView.tsx`, `Launcher` in `App.tsx` |
 
 ## Use
 
@@ -24,23 +24,24 @@ It is a normal home app. It has no kiosk mode, no lock task and no device admin.
 - Tap the star, or long-press an app, to add or remove a favorite. Favorites show above the search box.
 - Type in the search box. Press Enter to open the first match. Back clears the search.
 
-## Web apps
+## Site pages
 
-Web apps show in the app list with a "web" badge. They open full screen in their own task, so they show in Recents under their own name.
+Websites show as launcher pages to the left of Home, like a feed page. Groceries (https://grocries.yarden-zamir.com) is the first one. Add more in `SITE_PAGES` in `src/sitePages.ts`.
 
-- Groceries opens https://grocries.yarden-zamir.com. Add more apps in `WEB_APPS` in `src/webApps.ts`.
-- Cookies and site storage stay on the phone. A sign-in stays after you close the app or restart the phone.
-- Back goes to the previous page or closes the open dialog. On the first page, Back closes the web app.
-- Sign-in pages (`signInHosts`, for Groceries `github.com`) open inside the app with a dark address bar on top. Check the address before you type a password. Tap the bar to cancel the sign-in.
+- On Home, swipe right to open the site page. On the site page, swipe left to go back to Home.
+- On the site page, sideways swipes on content that scrolls sideways (for example the sales strip) scroll that content. The page turns after a left swipe elsewhere, when the finger lifts.
+- Back goes back inside the site (closes a dialog, returns to the last tab). At the start of the site, Back goes to Home. The Home button always goes to Home.
+- Cookies and site storage stay on the phone. A sign-in stays after you close the launcher or restart the phone.
+- Sign-in pages (`signInHosts`, for Groceries `github.com`) open in the site page with a dark address bar on top. Check the address before you type a password. Tap the bar to cancel the sign-in.
 - All other addresses, for example Shufersal product pages and the checkout, open in the browser or in the matching app.
-- The page cannot call the launcher: there is no JavaScript bridge. The web view does not open local files.
+- The site page can send the launcher one message only: "swipe left". It cannot open apps or read launcher data, and the web view does not open local files.
 
 ## Install and test
 
 1. Copy `QuietLauncher-release-arm64.apk` to the phone.
 2. Open the file and allow installs from that app if Android asks.
 3. Open Quiet Launcher. Check the app list, search, favorites and app launch.
-4. Open Groceries. Sign in with GitHub, change an item, close Groceries and open it again. You stay signed in and the change stays.
+4. Swipe right on Home to open Groceries. Sign in with GitHub, change an item, press Home, and swipe right again. You stay signed in and the change stays.
 5. Close and reopen Quiet Launcher. The favorites stay.
 6. Tap "Make Quiet Launcher my Home" and confirm. Press the Home button. Quiet Launcher shows.
 
@@ -79,3 +80,4 @@ The script fails when `libappmodules.so` misses the native side of the app's own
 - `QUERY_ALL_PACKAGES` is required to list apps. Google Play asks for a justification for this permission.
 - Passkey sign-in does not work inside the web view. On the GitHub page, use the password and two-factor code, or GitHub Mobile.
 - The web view and Chrome do not share cookies. You sign in to Groceries once inside Quiet Launcher, even when Chrome is signed in.
+- On Android, react-native-webview reports every navigation as a top-level one. A link inside an embedded frame of another site opens outside the launcher.

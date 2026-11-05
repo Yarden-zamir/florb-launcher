@@ -4,10 +4,8 @@ import {
   filterApps,
   parseFavorites,
   toLauncherApps,
-  toWebLauncherApp,
   toggleFavorite,
 } from '../src/apps';
-import { WEB_APPS } from '../src/webApps';
 
 const apps = toLauncherApps([
   {
@@ -38,14 +36,12 @@ describe('toLauncherApps', () => {
       'junk',
       { packageName: 'no.label' },
     ]);
-    expect(result.map(app => app.key)).toEqual([
+    expect(result.map(app => app.packageName)).toEqual([
       'a.app',
       'no.label',
       'z.app',
     ]);
     expect(result[1]).toEqual({
-      kind: 'android',
-      key: 'no.label',
       label: 'no.label',
       packageName: 'no.label',
       icon: '',
@@ -89,31 +85,5 @@ describe('favorites', () => {
     expect(() => parseFavorites('{')).toThrow(CorruptFavoritesError);
     expect(() => parseFavorites('[1]')).toThrow(CorruptFavoritesError);
     expect(() => parseFavorites('{"a":1}')).toThrow(CorruptFavoritesError);
-  });
-});
-
-describe('web apps', () => {
-  it('start on an https page of their own app hosts', () => {
-    for (const webApp of WEB_APPS) {
-      const start = new URL(webApp.url);
-      expect(start.protocol).toBe('https:');
-      expect(webApp.appHosts).toContain(start.hostname);
-    }
-  });
-
-  it('are searchable and can be favorites next to installed apps', () => {
-    const groceries = WEB_APPS.find(app => app.id === 'groceries');
-    if (!groceries) {
-      throw new Error('Groceries is missing from WEB_APPS');
-    }
-    const all = [...apps, toWebLauncherApp(groceries)];
-    expect(filterApps(all, 'groc').map(app => app.key)).toEqual([
-      'web:groceries',
-    ]);
-    expect(
-      favoriteApps(all, ['web:groceries', 'com.example.camera']).map(
-        app => app.label,
-      ),
-    ).toEqual(['Groceries', 'Camera']);
   });
 });

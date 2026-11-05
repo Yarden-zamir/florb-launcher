@@ -1,16 +1,26 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   AppState,
   BackHandler,
+  DeviceEventEmitter,
   FlatList,
   Image,
   Pressable,
+  ScrollView,
   StatusBar,
   StyleSheet,
   Text,
   TextInput,
   View,
   useColorScheme,
+  useWindowDimensions,
+  type ScrollViewInstance,
 } from 'react-native';
 import {
   SafeAreaProvider,
@@ -32,6 +42,11 @@ import {
   requestDefaultHome,
   watchAppChanges,
 } from './src/launcher';
+import { SITE_PAGES } from './src/sitePages';
+import { SitePageView, type SitePageHandle } from './src/SitePageView';
+
+/** Sent by MainActivity when the Home button opens the launcher. */
+const HOME_PRESSED = 'quietLauncherHomePressed';
 
 type Palette = {
   background: string;
@@ -127,6 +142,13 @@ function HomeScreen() {
     };
   }, [refreshApps, refreshHomeStatus]);
 
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(HOME_PRESSED, () =>
+      setQuery(''),
+    );
+    return () => sub.remove();
+  }, []);
+
   // On the home screen, Back clears the search instead of leaving.
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -148,17 +170,15 @@ function HomeScreen() {
     );
   }, [favorites]);
 
-  const onToggleFavorite = useCallback((key: string) => {
+  const onToggleFavorite = useCallback((packageName: string) => {
     setFavorites(current =>
-      current === null ? current : toggleFavorite(current, key),
+      current === null ? current : toggleFavorite(current, packageName),
     );
   }, []);
 
-  const onLaunch = useCallback((app: LauncherApp) => {
+  const onLaunch = useCallback((packageName: string) => {
     setQuery('');
-    launchApp(app).catch(error =>
-      setNotice(`Could not open ${app.label}: ${errorMessage(error)}`),
-    );
+    launchApp(packageName);
   }, []);
 
   const apps = useMemo(
@@ -181,10 +201,6 @@ function HomeScreen() {
         { paddingTop: insets.top, paddingBottom: insets.bottom },
       ]}
     >
-      <StatusBar
-        barStyle={palette === DARK ? 'light-content' : 'dark-content'}
-      />
-
       <View style={styles.header}>
         <Text style={styles.clock}>
           {now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -238,12 +254,12 @@ function HomeScreen() {
         <View style={styles.favorites}>
           {favoriteList.map(app => (
             <Pressable
-              key={app.key}
+              key={app.packageName}
               accessibilityRole="button"
               accessibilityLabel={`Open ${app.label}`}
               style={styles.favorite}
-              onPress={() => onLaunch(app)}
-              onLongPress={() => onToggleFavorite(app.key)}
+              onPress={() => onLaunch(app.packageName)}
+              onLongPress={() => onToggleFavorite(app.packageName)}
             >
               <AppIcon uri={app.icon} size={48} palette={palette} />
               <Text style={styles.favoriteLabel} numberOfLines={1}>
@@ -266,7 +282,7 @@ function HomeScreen() {
         onSubmitEditing={() => {
           const first = visibleApps[0];
           if (first) {
-            onLaunch(first);
+            onLaunch(first.packageName);
           }
         }}
       />
@@ -283,7 +299,7 @@ function HomeScreen() {
       ) : (
         <FlatList
           data={visibleApps}
-          keyExtractor={app => app.key}
+          keyExtractor={app => app.packageName}
           keyboardShouldPersistTaps="handled"
           initialNumToRender={20}
           ListEmptyComponent={
@@ -292,20 +308,19 @@ function HomeScreen() {
             </Text>
           }
           renderItem={({ item }) => {
-            const isFavorite = favoriteSet.has(item.key);
+            const isFavorite = favoriteSet.has(item.packageName);
             return (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${item.label}`}
                 style={styles.row}
-                onPress={() => onLaunch(item)}
-                onLongPress={() => onToggleFavorite(item.key)}
+                onPress={() => onLaunch(item.packageName)}
+                onLongPress={() => onToggleFavorite(item.packageName)}
               >
                 <AppIcon uri={item.icon} size={40} palette={palette} />
                 <Text style={styles.rowLabel} numberOfLines={1}>
                   {item.label}
                 </Text>
-                {item.kind === 'web' && <Text style={styles.badge}>web</Text>}
                 <Pressable
                   hitSlop={12}
                   accessibilityRole="button"
@@ -314,7 +329,7 @@ function HomeScreen() {
                       ? `Remove ${item.label} from favorites`
                       : `Add ${item.label} to favorites`
                   }
-                  onPress={() => onToggleFavorite(item.key)}
+                  onPress={() => onToggleFavorite(item.packageName)}
                 >
                   <Text style={[styles.star, isFavorite && styles.starOn]}>
                     {isFavorite ? '★' : '☆'}
@@ -398,15 +413,6 @@ function makeStyles(p: Palette) {
       gap: 14,
     },
     rowLabel: { flex: 1, color: p.text, fontSize: 17 },
-    badge: {
-      color: p.muted,
-      fontSize: 12,
-      borderColor: p.muted,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderRadius: 6,
-      paddingHorizontal: 6,
-      paddingVertical: 1,
-    },
     star: { color: p.muted, fontSize: 22 },
     starOn: { color: p.accent },
     empty: { alignItems: 'flex-start', gap: 12, paddingVertical: 24 },
@@ -414,10 +420,103 @@ function makeStyles(p: Palette) {
   });
 }
 
+/**
+ * Site pages sit to the left of Home, like a feed page: swipe right on Home to open them.
+ * Home and Back always lead back to Home.
+ */
+function Launcher() {
+  const dark = useColorScheme() === 'dark';
+  const { width } = useWindowDimensions();
+  const pager = useRef<ScrollViewInstance>(null);
+  const sitePages = useRef(new Map<string, SitePageHandle>());
+  const homeIndex = SITE_PAGES.length;
+  const [pageIndex, setPageIndex] = useState(homeIndex);
+
+  const showPage = useCallback(
+    (index: number, animated = true) => {
+      pager.current?.scrollTo({ x: index * width, y: 0, animated });
+      setPageIndex(index);
+    },
+    [width],
+  );
+
+  // Keep the current page in view when the width changes, for example on rotation.
+  useEffect(() => {
+    pager.current?.scrollTo({ x: pageIndex * width, y: 0, animated: false });
+    // Only a new width moves the pager here; page changes scroll by themselves.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [width]);
+
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener(HOME_PRESSED, () =>
+      showPage(homeIndex),
+    );
+    return () => sub.remove();
+  }, [showPage, homeIndex]);
+
+  // On a site page, Back goes back in the page, then to Home. On Home, HomeScreen handles Back.
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      const page = SITE_PAGES[pageIndex];
+      if (page === undefined) {
+        return false;
+      }
+      if (!sitePages.current.get(page.id)?.goBack()) {
+        showPage(homeIndex);
+      }
+      return true;
+    });
+    return () => sub.remove();
+  }, [pageIndex, showPage, homeIndex]);
+
+  const onSitePage = pageIndex < homeIndex;
+
+  return (
+    <>
+      <StatusBar
+        barStyle={onSitePage || dark ? 'light-content' : 'dark-content'}
+      />
+      <ScrollView
+        ref={pager}
+        horizontal
+        pagingEnabled
+        // On a site page the page gets every touch; it reports a swipe left itself (SitePageView).
+        scrollEnabled={pageIndex === homeIndex}
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        contentOffset={{ x: homeIndex * width, y: 0 }}
+        onLayout={() => showPage(pageIndex, false)}
+        onMomentumScrollEnd={event =>
+          setPageIndex(Math.round(event.nativeEvent.contentOffset.x / width))
+        }
+      >
+        {SITE_PAGES.map((page, index) => (
+          <View key={page.id} style={{ width }}>
+            <SitePageView
+              page={page}
+              onSwipeLeft={() => showPage(index + 1)}
+              ref={handle => {
+                if (handle) {
+                  sitePages.current.set(page.id, handle);
+                } else {
+                  sitePages.current.delete(page.id);
+                }
+              }}
+            />
+          </View>
+        ))}
+        <View style={{ width }}>
+          <HomeScreen />
+        </View>
+      </ScrollView>
+    </>
+  );
+}
+
 export default function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-      <HomeScreen />
+      <Launcher />
     </SafeAreaProvider>
   );
 }

@@ -10,26 +10,18 @@ jest.mock(
 
 jest.mock('../src/launcher', () => ({
   loadApps: jest.fn(async () => [
-    {
-      kind: 'android',
-      key: 'com.example.camera',
-      label: 'Camera',
-      packageName: 'com.example.camera',
-      icon: '',
-    },
-    {
-      kind: 'android',
-      key: 'com.example.maps',
-      label: 'Maps',
-      packageName: 'com.example.maps',
-      icon: '',
-    },
+    { label: 'Camera', packageName: 'com.example.camera', icon: '' },
+    { label: 'Maps', packageName: 'com.example.maps', icon: '' },
   ]),
   isDefaultHome: jest.fn(async () => false),
   launchApp: jest.fn(),
   openHomeSettings: jest.fn(async () => true),
   requestDefaultHome: jest.fn(async () => true),
   watchAppChanges: jest.fn(() => () => {}),
+}));
+
+jest.mock('../src/SitePageView', () => ({
+  SitePageView: () => null,
 }));
 
 jest.mock('../src/favoritesStore', () => ({

@@ -1,6 +1,8 @@
 package com.yardenzamir.quietlauncher
 
+import android.content.Intent
 import com.facebook.react.ReactActivity
+import com.facebook.react.ReactApplication
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
@@ -19,4 +21,15 @@ class MainActivity : ReactActivity() {
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
+
+  /** The Home button opens the launcher again: tell JavaScript, so it shows the Home page (App.tsx). */
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+      (application as ReactApplication)
+          .reactHost
+          ?.currentReactContext
+          ?.emitDeviceEvent("quietLauncherHomePressed", null)
+    }
+  }
 }
