@@ -12,7 +12,7 @@ type Point = { readonly x: number; readonly y: number };
  * its Remove area.
  *
  * - The dock takes an app from 4 pixels above its top.
- * - An app on the centre of an app (45 % of the icon size), or anywhere on a folder, merges.
+ * - An app on the centre of an app (45 % of the icon size), or anywhere on a folder, merges. The recent apps take no app.
  * - A folder lands by its top-left corner, where the ghost shows it: `offset` is where the finger holds the tile.
  */
 export function gridTarget(m: Metrics, layout: Layout, grid: GridSettings, source: DragSource, offset: Point, at: Point): DropTarget | null {
@@ -29,7 +29,7 @@ export function gridTarget(m: Metrics, layout: Layout, grid: GridSettings, sourc
       return null;
     }
     const occupant = itemAt(layout.items, col, row, source.from === 'grid' ? source.item.id : undefined);
-    if (occupant !== undefined) {
+    if (occupant !== undefined && occupant.tile.kind !== 'recents') {
       if (occupant.tile.kind === 'folder') {
         return { kind: 'merge', itemId: occupant.id };
       }

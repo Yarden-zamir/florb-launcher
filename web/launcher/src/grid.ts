@@ -1,5 +1,5 @@
 import { KEYS, newId, toJson, type FolderTile, type GridItem, type GridSettings, type LauncherData, type Tile } from './model';
-import type { Json } from './protocol';
+import type { AppEntry, Json, Recents } from './protocol';
 
 /** Pure rules of an app grid: where tiles fit, moving, folders, resizing and making room. No DOM here, so tests cover it. */
 
@@ -66,7 +66,7 @@ export function moveItem(
   return items.map(candidate => (candidate.id === id ? { ...candidate, col, row } : candidate));
 }
 
-/** Resizes a folder from its top-left cell. Returns null when the size does not fit or the item is an app. */
+/** Resizes a folder or the recent apps from the top-left cell. Returns null when the size does not fit or the item is an app. */
 export function resizeItem(
   items: ReadonlyArray<GridItem>,
   id: string,
@@ -75,7 +75,7 @@ export function resizeItem(
   size: GridSize,
 ): GridItem[] | null {
   const item = items.find(candidate => candidate.id === id);
-  if (item === undefined || item.tile.kind !== 'folder' || w < 1 || h < 1) {
+  if (item === undefined || item.tile.kind === 'app' || w < 1 || h < 1) {
     return null;
   }
   if (!fits(items, { col: item.col, row: item.row, w, h }, size, id)) {
@@ -128,6 +128,9 @@ export function dropAppOnItem(
         tile: { kind: 'folder', name: 'Folder', apps: [item.tile.packageName, packageName], overflow: 'preview' },
       };
     }
+    if (item.tile.kind === 'recents') {
+      throw new TypeError('An app cannot drop on the recent apps (applyDrop refuses it)');
+    }
     return item.tile.apps.includes(packageName)
       ? item
       : { ...item, tile: { ...item.tile, apps: [...item.tile.apps, packageName] } };
@@ -169,9 +172,32 @@ export function updateFolder(
   );
 }
 
+/** The apps that a tile places on the grid. The recent apps place none: they only show apps. */
+export function tileApps(tile: Tile): ReadonlyArray<string> {
+  switch (tile.kind) {
+    case 'app':
+      return [tile.packageName];
+    case 'folder':
+      return tile.apps;
+    case 'recents':
+      return [];
+  }
+}
+
+/** A full-width row of recent apps at the first free row, or null when no row is free. */
+export function addRecents(items: ReadonlyArray<GridItem>, size: GridSize): GridItem[] | null {
+  for (let w = size.columns; w >= 1; w--) {
+    const cell = firstFree(items, w, 1, size);
+    if (cell !== null) {
+      return [...items, { id: newId('recents'), ...cell, w, h: 1, tile: { kind: 'recents' } }];
+    }
+  }
+  return null;
+}
+
 /** Every package name on a grid, in folders too. */
 export function packagesOn(items: ReadonlyArray<GridItem>): Set<string> {
-  return new Set(items.flatMap(item => (item.tile.kind === 'app' ? [item.tile.packageName] : item.tile.apps)));
+  return new Set(items.flatMap(item => tileApps(item.tile)));
 }
 
 /** Keeps the items that fit a smaller grid. Items that no longer fit move to free cells, or go away when none is left. */
@@ -305,4 +331,12 @@ export function folderLayout(
     return { columns, rows, slotW, slotH, icon, shown: appCount, preview: false };
   }
   return { columns, rows, slotW, slotH, icon, shown: capacity - 1, preview: true };
+}
+
+/** The recent apps that a tile shows: installed, not hidden, newest first, at most `count`. */
+export function recentApps(recents: Recents, apps: ReadonlyMap<string, AppEntry>, count: number): AppEntry[] {
+  return recents.apps.flatMap(packageName => {
+    const app = apps.get(packageName);
+    return app === undefined || app.hidden ? [] : [app];
+  }).slice(0, count);
 }

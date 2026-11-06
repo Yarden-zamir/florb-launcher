@@ -32,6 +32,7 @@ import com.facebook.react.defaults.DefaultReactActivityDelegate
 import com.yardenzamir.florb.BridgeMessages.Refused
 import com.yardenzamir.florb.BridgeMessages.Request
 import java.lang.ref.WeakReference
+import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -52,6 +53,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   private val layers = mutableSetOf<String>()
   private var picking = false
   private var lightWallpaper = false
+  /** `Recents` of protocol.ts: the last [RecentApps.read], for launcher panes only. */
+  private var recents: JSONObject = RecentApps.NO_ACCESS
+  /** Reads the recent apps off the UI thread, one read at a time. */
+  private val background = Executors.newSingleThreadExecutor()
 
   /** Back closes a layer of a launcher pane, goes back in a website, else goes to Home. On Home it does nothing. */
   private val back =
@@ -233,12 +238,30 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       .put("insets", views[pane.id]?.insets ?: JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0))
       .put("visible", currentPane()?.id == pane.id)
       .put("theme", JSONObject().put("lightWallpaper", lightWallpaper))
+      .put("recents", recents)
 
   /** JavaScript sent a new app list ([LauncherAppList]). */
   fun appsChanged() {
     for (view in launcherViews()) {
       view.bridge?.send(BridgeMessages.event("apps").put("apps", LauncherAppList.apps))
       view.bridge?.stateChanged()
+    }
+    refreshRecents()
+  }
+
+  /** Reads the recent apps again (on resume: the person may have used an app or allowed usage access). */
+  private fun refreshRecents() {
+    val installed = LauncherAppList.packages
+    background.execute {
+      val next = RecentApps.read(applicationContext, installed)
+      runOnUiThread {
+        if (isDestroyed || next.toString() == recents.toString()) return@runOnUiThread
+        recents = next
+        for (view in launcherViews()) {
+          view.bridge?.send(BridgeMessages.event("recents").put("recents", next))
+          view.bridge?.stateChanged()
+        }
+      }
     }
   }
 
@@ -283,6 +306,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       is Request.OpenSettings -> start(Intent(this, SettingsActivity::class.java))
       is Request.PickWallpaper -> start(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
       is Request.OpenAccessibilitySettings -> start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+      is Request.OpenUsageAccess -> openUsageAccess()
       is Request.HoldPager -> {
         if (request.hold) holds.add(pane.id) else holds.remove(pane.id)
         applyHold()
@@ -305,6 +329,15 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       is Request.SetData -> writeData(pane, request)
     }
     return JSONObject.NULL
+  }
+
+  /** Florb's own switch in Usage access where Android offers it (Android 10 and later), else the list of apps. */
+  private fun openUsageAccess() {
+    try {
+      startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: ActivityNotFoundException) {
+      start(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+    }
   }
 
   private fun launcherApps() = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
@@ -512,6 +545,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     }
     applyHold()
     updateBars()
+    refreshRecents()
   }
 
   override fun onPause() {
@@ -525,6 +559,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   override fun onDestroy() {
     views.values.forEach { it.destroy() }
     views.clear()
+    background.shutdownNow()
     pager = null
     if (instance?.get() === this) instance = null
     super.onDestroy()

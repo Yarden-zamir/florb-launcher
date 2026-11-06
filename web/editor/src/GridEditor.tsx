@@ -11,6 +11,7 @@ import { coverApp } from '../../launcher/src/actions';
 import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
 import { packagesOn, resizeItem } from '../../launcher/src/grid';
 import { FolderTile } from '../../launcher/src/grid/FolderTile';
+import { RecentsTile } from '../../launcher/src/grid/RecentsTile';
 import { cellBox, dockSlotX, metrics, type Metrics } from '../../launcher/src/grid/metrics';
 import { gridTarget } from '../../launcher/src/grid/target';
 import type { GridItem, LauncherData } from '../../launcher/src/model';
@@ -272,6 +273,19 @@ export function GridEditor({
                       <Icon app={apps.get(tile.packageName)} size={m.iconSize} shape={grid.iconShape} />
                       {grid.showLabels && <div class="label">{labelOf(tile.packageName)}</div>}
                     </div>
+                  ) : tile.kind === 'recents' ? (
+                    <RecentsTile
+                      w={item.w}
+                      h={item.h}
+                      entries={[]}
+                      access
+                      grid={grid}
+                      iconSize={m.iconSize}
+                      swipes=""
+                      pressTile={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
+                      pressApp={() => press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
+                      pressAllow={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
+                    />
                   ) : (
                     <FolderTile
                       tile={tile}
@@ -300,7 +314,7 @@ export function GridEditor({
                 return onto === undefined ? null : slot(cellBox(m, onto), 'drop-slot merge');
               })()}
 
-            {selectedItem !== undefined && selectedItem.tile.kind === 'folder' && drag === null && (
+            {selectedItem !== undefined && selectedItem.tile.kind !== 'app' && drag === null && (
               (() => {
                 const box = cellBox(m, resize?.id === selectedItem.id ? { ...selectedItem, w: resize.w, h: resize.h } : selectedItem);
                 return (

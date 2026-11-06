@@ -13,8 +13,8 @@ import {
 } from '../actions';
 import { appEntries, launch, savePane, useApps, useData } from '../data';
 import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
-import { removeFromFolder, removeItem, resizeItem, updateFolder } from '../grid';
-import { FOLDER_OVERFLOWS, KEYS, toJson, type FolderOverflow, type GridItem, type LauncherData } from '../model';
+import { addRecents, recentApps, removeFromFolder, removeItem, resizeItem, updateFolder } from '../grid';
+import { FOLDER_OVERFLOWS, KEYS, toJson, type FolderOverflow, type GridItem, type LauncherData, type Tile, type TileKind } from '../model';
 import { press, type Point } from '../press';
 import type { LauncherState } from '../protocol';
 import { runAction } from '../runner';
@@ -27,6 +27,8 @@ import { FolderOverlay } from './FolderOverlay';
 import { insideOverlay, overlayGeometry, overlayIndex, overlayRows } from './overlayGeometry';
 import { FolderTile } from './FolderTile';
 import { GridSettingsSheet } from './GridSettingsSheet';
+import { RecentsSheet } from './RecentsSheet';
+import { RecentsTile } from './RecentsTile';
 import { cellBox, dockSlotX, metrics, translate, type Box } from './metrics';
 import { gridTarget } from './target';
 
@@ -53,10 +55,16 @@ const EMPTY: ReadonlyArray<GridItem> = [];
 const DWELL_MS = 220;
 const DOUBLE_TAP_MS = 320;
 /** What an item does on a trigger without a gesture. */
-const OWN_BEHAVIOUR: Record<'app' | 'folder', Record<ItemTrigger, string>> = {
+const OWN_BEHAVIOUR: Record<TileKind, Record<ItemTrigger, string>> = {
   app: { tap: 'Open the app', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   folder: { tap: 'Open the folder', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
+  recents: { tap: 'Open the app under the finger', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
 };
+
+const RECENTS_NAME = 'Recent apps';
+
+/** Opens Android's usage access settings for the recent apps. */
+const allowUsageAccess = () => call({ type: 'openUsageAccess' });
 
 /** Whose gestures the gestures sheet shows. */
 type GestureTarget = { readonly kind: 'item'; readonly itemId: string } | { readonly kind: 'dock'; readonly packageName: string } | { readonly kind: 'global' };
@@ -124,6 +132,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const [resizing, setResizing] = useState<{ id: string; w: number; h: number } | null>(null);
   const [sheet, setSheet] = useState(false);
   const [gesturesFor, setGesturesFor] = useState<GestureTarget | null>(null);
+  const [recentsOpen, setRecentsOpen] = useState(false);
   const [held, setHeld] = useState(false);
   const [drag, setDragState] = useState<Drag | null>(null);
   /** The tile that just landed: it shows at its new place at once, without sliding there. */
@@ -145,8 +154,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const live = useRef({ m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId });
   live.current = { m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId };
 
-  const layer = menu !== null || openFolder !== null || resizing !== null || sheet || gesturesFor !== null;
-  const hold = openFolder !== null || resizing !== null || sheet || gesturesFor !== null || held || drag !== null;
+  const layer = menu !== null || openFolder !== null || resizing !== null || sheet || gesturesFor !== null || recentsOpen;
+  const hold = openFolder !== null || resizing !== null || sheet || gesturesFor !== null || recentsOpen || held || drag !== null;
   useEffect(() => {
     call({ type: 'holdPager', hold });
   }, [hold]);
@@ -160,6 +169,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     setResizing(null);
     setSheet(false);
     setGesturesFor(null);
+    setRecentsOpen(false);
   };
 
   // --- Actions (actions.ts) -----------------------------------------------------------------------------------
@@ -169,6 +179,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     entries: [
       { label: 'Grid settings', run: () => setSheet(true) },
       { label: 'Gestures…', run: () => setGesturesFor({ kind: 'global' }) },
+      ...(locked ? [] : [{ label: 'Add recent apps', run: addRecentsRow }]),
       { label: 'Launcher settings', run: () => call({ type: 'openSettings' }) },
       { label: 'Wallpaper', run: () => call({ type: 'pickWallpaper' }) },
     ],
@@ -185,7 +196,21 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       setOpenFolder(itemId);
     },
     openGridMenu: () => setMenu(gridMenu({ x: innerWidth / 2, y: innerHeight / 2 })),
+    openRecents: () => {
+      setMenu(null);
+      setRecentsOpen(true);
+    },
   };
+
+  function addRecentsRow() {
+    const current = live.current;
+    const next = addRecents(current.layout.items, current.gridSize);
+    if (next === null) {
+      notify('The grid has no free row. Make room first.');
+      return;
+    }
+    save({ ...current.layout, items: next });
+  }
 
   const run = (action: Action, from: Element | null = null) => runAction(action, live.current.data, pageActions, from);
   // Launcher events arrive outside of rendering: they run the newest `run`.
@@ -230,6 +255,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         // Back closes the top layer only.
         if (menu !== null) {
           setMenu(null);
+        } else if (recentsOpen) {
+          setRecentsOpen(false);
         } else if (gesturesFor !== null) {
           setGesturesFor(null);
         } else if (sheet) {
@@ -240,7 +267,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           setOpenFolder(null);
         }
       }),
-    [menu, sheet, resizing, gesturesFor, state.panes, state.paneId],
+    [menu, sheet, resizing, gesturesFor, recentsOpen, state.panes, state.paneId],
   );
 
   const dragging = drag !== null;
@@ -271,6 +298,16 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   };
 
   const labelOf = (packageName: string) => live.current.apps.get(packageName)?.label ?? packageName;
+  const tileName = (tile: Tile): string => {
+    switch (tile.kind) {
+      case 'app':
+        return labelOf(tile.packageName);
+      case 'folder':
+        return `Folder ${tile.name}`;
+      case 'recents':
+        return RECENTS_NAME;
+    }
+  };
 
   // --- Drag and drop ------------------------------------------------------------------------------------------
 
@@ -465,56 +502,109 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
 
   const gesturesEntry = (target: Exclude<GestureTarget, { kind: 'global' }>) => ({ label: 'Gestures…', run: () => setGesturesFor(target) });
 
+  const removeEntry = (item: GridItem, what: string) => ({
+    label: item.tile.kind === 'app' ? 'Remove' : `Remove ${item.tile.kind === 'folder' ? 'folder' : 'recent apps'}`,
+    danger: item.tile.kind !== 'app',
+    run: () => saveWithUndo({ ...live.current.layout, items: removeItem(live.current.layout.items, item.id) }, what),
+  });
+
+  /** The menu of a long press on a grid item. */
+  const itemMenu = (item: GridItem, element: HTMLElement): MenuRequest => {
+    const tile = item.tile;
+    const gestures = gesturesEntry({ kind: 'item', itemId: item.id });
+    const resize = { label: 'Resize', run: () => setResizing({ id: item.id, w: item.w, h: item.h }) };
+    switch (tile.kind) {
+      case 'app':
+        return {
+          anchor: rectOf(element),
+          shortcutsOf: tile.packageName,
+          entries: [...(locked ? [] : [removeEntry(item, labelOf(tile.packageName))]), gestures, ...appEntries(tile.packageName)],
+        };
+      case 'folder': {
+        const cover = coverApp(item.gestures);
+        return {
+          anchor: rectOf(element),
+          title: tile.name,
+          entries: [
+            { label: 'Open', run: () => setOpenFolder(item.id) },
+            gestures,
+            cover === null
+              ? { label: 'Show as its first app', run: () => saveItemGestures({ kind: 'item', itemId: item.id }, coverGestures(item.id, tile.apps[0], item.gestures)) }
+              : { label: 'Show as a folder', run: () => saveItemGestures({ kind: 'item', itemId: item.id }, withGesture(withGesture(item.gestures, 'tap', null), 'swipeUp', null)) },
+            ...(locked
+              ? []
+              : [
+                  resize,
+                  ...(item.w * item.h > 1
+                    ? FOLDER_OVERFLOWS.map(overflow => ({
+                        label: `${tile.overflow === overflow ? '✓ ' : ''}${OVERFLOW_LABELS[overflow]}`,
+                        run: () => save({ ...live.current.layout, items: updateFolder(live.current.layout.items, item.id, folder => ({ ...folder, overflow })) }),
+                      }))
+                    : []),
+                  removeEntry(item, `folder ${tile.name}`),
+                ]),
+          ],
+        };
+      }
+      case 'recents':
+        return {
+          anchor: rectOf(element),
+          title: RECENTS_NAME,
+          entries: [gestures, { label: 'Usage access…', run: allowUsageAccess }, ...(locked ? [] : [resize, removeEntry(item, RECENTS_NAME)])],
+        };
+    }
+  };
+
+  /** A tap on a grid item without a tap gesture. A tap on a recent app goes to that app (pressRecentApp). */
+  const itemTap = (item: GridItem, element: HTMLElement) => {
+    const tile = item.tile;
+    switch (tile.kind) {
+      case 'app':
+        launch(live.current.data, tile.packageName, element.querySelector('.icon, .icon-letter'));
+        return;
+      case 'folder':
+        setOpenFolder(item.id);
+        return;
+      case 'recents':
+        return;
+    }
+  };
+
   const pressItem = (item: GridItem) => (event: PointerEvent) => {
     const element = event.currentTarget as HTMLElement;
-    const tile = item.tile;
-    const cover = coverApp(item.gestures);
     press(event, {
       ...withGestures(item.gestures, element, {
-      onTap: () => (tile.kind === 'app' ? launch(live.current.data, tile.packageName, element.querySelector('.icon, .icon-letter')) : setOpenFolder(item.id)),
-      onLongPress: () =>
-        longPress(
-          tile.kind === 'app'
-            ? {
-                anchor: rectOf(element),
-                shortcutsOf: tile.packageName,
-                entries: [
-                  ...(locked ? [] : [{ label: 'Remove', run: () => saveWithUndo({ ...live.current.layout, items: removeItem(live.current.layout.items, item.id) }, labelOf(tile.packageName)) }]),
-                  gesturesEntry({ kind: 'item', itemId: item.id }),
-                  ...appEntries(tile.packageName),
-                ],
-              }
-            : {
-                anchor: rectOf(element),
-                title: tile.name,
-                entries: [
-                  { label: 'Open', run: () => setOpenFolder(item.id) },
-                  gesturesEntry({ kind: 'item', itemId: item.id }),
-                  cover === null
-                    ? { label: 'Show as its first app', run: () => saveItemGestures({ kind: 'item', itemId: item.id }, coverGestures(item.id, tile.apps[0], item.gestures)) }
-                    : { label: 'Show as a folder', run: () => saveItemGestures({ kind: 'item', itemId: item.id }, withGesture(withGesture(item.gestures, 'tap', null), 'swipeUp', null)) },
-                  ...(locked
-                    ? []
-                    : [
-                        { label: 'Resize', run: () => setResizing({ id: item.id, w: item.w, h: item.h }) },
-                        ...(item.w * item.h > 1
-                          ? FOLDER_OVERFLOWS.map(overflow => ({
-                              label: `${tile.overflow === overflow ? '✓ ' : ''}${OVERFLOW_LABELS[overflow]}`,
-                              run: () => save({ ...live.current.layout, items: updateFolder(live.current.layout.items, item.id, folder => ({ ...folder, overflow })) }),
-                            }))
-                          : []),
-                        {
-                          label: 'Remove folder',
-                          danger: true,
-                          run: () => saveWithUndo({ ...live.current.layout, items: removeItem(live.current.layout.items, item.id) }, `folder ${tile.name}`),
-                        },
-                      ]),
-                ],
-              },
-        ),
+        onTap: () => itemTap(item, element),
+        onLongPress: () => longPress(itemMenu(item, element)),
       }),
       ...dragHandlers({ from: 'grid', item }, element),
     });
+  };
+
+  /**
+   * An app of the recent apps. On the grid (`item`), a long press shows the app's menu and the tile's menu, and a drag
+   * moves the whole tile. In the sheet, a drag carries a copy of the app to the grid or the dock, like an app from the
+   * app list.
+   */
+  const pressRecentApp = (packageName: string, item?: GridItem) => (event: PointerEvent) => {
+    const element = event.currentTarget as HTMLElement;
+    const tileElement = element.closest('.recents');
+    const own = {
+      onTap: () => {
+        setRecentsOpen(false);
+        launch(live.current.data, packageName, element.querySelector('.icon, .icon-letter'));
+      },
+      onLongPress: () => {
+        setRecentsOpen(false);
+        const tileEntries = item === undefined || !(tileElement instanceof HTMLElement) ? [] : itemMenu(item, tileElement).entries;
+        return longPress({ anchor: rectOf(element), title: labelOf(packageName), shortcutsOf: packageName, entries: [...appEntries(packageName), ...tileEntries] });
+      },
+    };
+    if (item === undefined || !(tileElement instanceof HTMLElement)) {
+      press(event, { ...own, ...dragHandlers({ from: 'list', packageName }, element) });
+      return;
+    }
+    press(event, { ...withGestures(item.gestures, tileElement, own), ...dragHandlers({ from: 'grid', item }, tileElement) });
   };
 
   const pressFolderApp = (folderId: string, packageName: string) => (event: PointerEvent) => {
@@ -656,7 +746,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   /** Items of this grid and the dock with gestures of their own, to find and reset them (a long press can hide the menu). */
   const customised = [
     ...items.flatMap(item =>
-      item.gestures === undefined ? [] : [{ key: item.id, name: item.tile.kind === 'app' ? labelOf(item.tile.packageName) : `Folder ${item.tile.name}`, target: { kind: 'item', itemId: item.id } as const }],
+      item.gestures === undefined ? [] : [{ key: item.id, name: tileName(item.tile), target: { kind: 'item', itemId: item.id } as const }],
     ),
     ...Object.keys(data.dockGestures).map(packageName => ({ key: `dock:${packageName}`, name: `${labelOf(packageName)} (dock)`, target: { kind: 'dock', packageName } as const })),
   ];
@@ -697,7 +787,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     if (target.kind === 'item' && item === undefined) {
       return null;
     }
-    const name = item === undefined ? labelOf(target.kind === 'dock' ? target.packageName : '') : item.tile.kind === 'app' ? labelOf(item.tile.packageName) : item.tile.name;
+    const name = item === undefined ? labelOf(target.kind === 'dock' ? target.packageName : '') : item.tile.kind === 'folder' ? item.tile.name : tileName(item.tile);
     return (
       <GesturesSheet
         title={`Gestures of ${name}`}
@@ -749,6 +839,19 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 <Icon app={apps.get(tile.packageName)} size={m.iconSize} shape={data.grid.iconShape} />
                 {data.grid.showLabels && <div class="label">{labelOf(tile.packageName)}</div>}
               </div>
+            ) : tile.kind === 'recents' ? (
+              <RecentsTile
+                w={w}
+                h={h}
+                entries={recentApps(state.recents, apps, w * h)}
+                access={state.recents.access}
+                grid={data.grid}
+                iconSize={m.iconSize}
+                swipes={boundSwipes(item.gestures)}
+                pressTile={pressItem(item)}
+                pressApp={packageName => pressRecentApp(packageName, item)}
+                pressAllow={event => press(event, { onTap: allowUsageAccess, onLongPress: () => longPress(itemMenu(item, event.currentTarget as HTMLElement)), ...dragHandlers({ from: 'grid', item }, event.currentTarget as HTMLElement) })}
+              />
             ) : (
               <FolderTile
                 tile={tile}
@@ -889,6 +992,18 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         />
       )}
       {gesturesFor !== null && renderGestures(gesturesFor)}
+      {recentsOpen && (
+        <RecentsSheet
+          entries={recentApps(state.recents, apps, data.grid.columns * 2)}
+          access={state.recents.access}
+          grid={data.grid}
+          columns={data.grid.columns}
+          bottom={state.insets.bottom}
+          pressApp={packageName => pressRecentApp(packageName)}
+          onAllow={allowUsageAccess}
+          onClose={() => setRecentsOpen(false)}
+        />
+      )}
       <Notices above={m.dockH} />
     </div>
   );

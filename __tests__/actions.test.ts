@@ -25,6 +25,7 @@ describe('actions', () => {
       { kind: 'lock' },
       { kind: 'settings' },
       { kind: 'gridMenu' },
+      { kind: 'recents' },
       { kind: 'app', packageName: 'com.android.chrome' },
       { kind: 'shortcut', packageName: 'com.whatsapp', shortcutId: 'chat-1', label: 'Mom' },
       { kind: 'folder', itemId: 'folder-1' },

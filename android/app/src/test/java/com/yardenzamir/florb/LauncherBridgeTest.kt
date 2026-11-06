@@ -27,6 +27,7 @@ class LauncherBridgeTest {
     assertTrue(write.value is JSONObject)
     assertNull((BridgeMessages.parse("""{"id":6,"type":"setData","key":"dock","value":null}""") as Request.SetData).value)
     assertEquals(Request.ShowPane(7, -1, 2), BridgeMessages.parse("""{"id":7,"type":"showPane","x":-1,"y":2}"""))
+    assertEquals(Request.OpenUsageAccess(8), BridgeMessages.parse("""{"id":8,"type":"openUsageAccess"}"""))
   }
 
   @Test

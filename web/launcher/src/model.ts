@@ -25,7 +25,10 @@ export type FolderTile = {
   /** What a folder larger than 1 × 1 does with apps that do not fit. */
   readonly overflow: FolderOverflow;
 };
-export type Tile = { readonly kind: 'app'; readonly packageName: string } | FolderTile;
+/** The apps that the person used last, newest first (`LauncherState.recents`), one app per cell. */
+export type RecentsTile = { readonly kind: 'recents' };
+export type Tile = { readonly kind: 'app'; readonly packageName: string } | FolderTile | RecentsTile;
+export type TileKind = Tile['kind'];
 
 export const FOLDER_OVERFLOWS = ['preview', 'horizontal', 'vertical'] as const;
 /**
@@ -34,7 +37,7 @@ export const FOLDER_OVERFLOWS = ['preview', 'horizontal', 'vertical'] as const;
  */
 export type FolderOverflow = (typeof FOLDER_OVERFLOWS)[number];
 
-/** A tile on an app grid. A folder can span several cells; an app always spans one. */
+/** A tile on an app grid. A folder and the recent apps can span several cells; an app always spans one. */
 export type GridItem = {
   readonly id: string;
   readonly col: number;
@@ -166,6 +169,9 @@ function parseTile(value: unknown, what: string): Tile {
       apps: strings(value.apps, `${what}.apps`),
       overflow: oneOf(value.overflow, FOLDER_OVERFLOWS, `${what}.overflow`),
     };
+  }
+  if (value.kind === 'recents') {
+    return { kind: 'recents' };
   }
   fail(`${what}.kind is unknown`);
 }

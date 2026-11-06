@@ -97,7 +97,7 @@ export function applyDrop(layout: Layout, source: DragSource, target: DropTarget
         // Back into the folder that it came from: the app stays where it was.
         return layout;
       }
-      if (packageName === null || onto === undefined || (source.from === 'grid' && source.item.id === target.itemId)) {
+      if (packageName === null || onto === undefined || onto.tile.kind === 'recents' || (source.from === 'grid' && source.item.id === target.itemId)) {
         return null;
       }
       const lifted = lift(layout, source);

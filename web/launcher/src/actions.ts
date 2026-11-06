@@ -22,6 +22,7 @@ export const SIMPLE_ACTIONS = {
   lock: 'Lock the screen',
   settings: 'Launcher settings',
   gridMenu: 'Grid menu',
+  recents: 'Show recent apps',
 } as const;
 export type SimpleActionKind = keyof typeof SIMPLE_ACTIONS;
 
