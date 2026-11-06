@@ -433,6 +433,26 @@ class PaneView(
     webView.post { WindowCompat.getInsetsController((context as Activity).window, webView).show(WindowInsetsCompat.Type.ime()) }
   }
 
+  private var onScreen = true
+
+  /**
+   * A website pane that has no pixel on screen pauses (README R37): `onPause` stops its animations and media, and an
+   * invisible WebView makes the page hidden for Chromium, which then draws nothing and slows its timers. It runs again
+   * when the first pixel comes on screen, at the start of a drag. Launcher panes stay live: they are local, quiet and
+   * can answer search. Revisit if a launcher website keeps the phone busy.
+   */
+  fun setOnScreen(visible: Boolean) {
+    if (pane.launcher || visible == onScreen) return
+    onScreen = visible
+    if (visible) {
+      webView.visibility = VISIBLE
+      webView.onResume()
+    } else {
+      webView.onPause()
+      webView.visibility = INVISIBLE
+    }
+  }
+
   fun destroy() {
     popups.forEach { it.destroy() }
     popups.clear()

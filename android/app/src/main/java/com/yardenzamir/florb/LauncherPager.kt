@@ -32,6 +32,9 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
 
     /** The finger moved in [direction] on the page at [x], [y], and the map has no page on that side. */
     fun onSwipeWithoutPage(x: Int, y: Int, direction: Direction)
+
+    /** The map cells with at least one pixel on screen changed, for example when a drag starts or a slide ends. */
+    fun onPagesOnScreen(cells: Set<Pair<Int, Int>>)
   }
 
   /** A page that knows where its content scrolls, for example a web page. */
@@ -107,6 +110,23 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
 
   private fun scrollXOf(x: Int) = (x - minX) * width
 
+  private var onScreen: Set<Pair<Int, Int>> = emptySet()
+
+  override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+    super.onScrollChanged(l, t, oldl, oldt)
+    reportOnScreen()
+  }
+
+  /** Tells the listener when the cells on screen change: at most once per scroll step, and only on a change. */
+  private fun reportOnScreen() {
+    if (width == 0 || height == 0) return
+    val next = PagerGestures.onScreen(cells.values.map { it.x to it.y }, scrollX, scrollY, width, height, minX, maxY)
+    if (next != onScreen) {
+      onScreen = next
+      listener.onPagesOnScreen(next)
+    }
+  }
+
   private fun scrollYOf(y: Int) = (maxY - y) * height
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -132,6 +152,8 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
       // A new size or new pages: keep the current page in view.
       scrollTo(scrollXOf(currentX), scrollYOf(currentY))
     }
+    // New pages at the same scroll position: no scroll change reports them.
+    reportOnScreen()
   }
 
   /** Shows the page at [x], [y], with a short slide when [animate] is true. */
