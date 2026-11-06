@@ -29,6 +29,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.core.view.WindowInsetsCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONArray
@@ -72,6 +75,8 @@ class PaneView(
   private val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
   private val refresh = SwipeRefreshLayout(context)
   private val webView = WebView(context)
+  /** The document-start scripts of the pane's own CSS and script ([applyCode]). Declared before `init`, which uses it. */
+  private val codeHandlers = mutableListOf<ScriptHandler>()
   private val errorView = TextView(context)
   private val blockedView = LinearLayout(context)
   private val blockedText = TextView(context)
@@ -283,6 +288,8 @@ class PaneView(
     webView.setDownloadListener { url, _, _, _, _ -> openOutside(Uri.parse(url)) }
     applyPageSettings()
     bridge = if (pane.launcher) LauncherBridge(webView, pane, launcherHost).also { it.attach() } else null
+    // After the bridge: a launcher pane's own script finds `window.florb` and `__florbInit`.
+    applyCode()
     if (!waitingForInsets) webView.loadUrl(pane.url)
   }
 
@@ -315,9 +322,28 @@ class PaneView(
     require(newPane.launcher == pane.launcher && newPane.origin == pane.origin) { "Pane '${pane.id}' changed its origin or launcher flag: make a new view" }
     val reload = newPane.url != pane.url || newPane.desktopMode != pane.desktopMode
     val rehide = newPane.hiddenElements != pane.hiddenElements
+    val recode = newPane.css != pane.css || newPane.script != pane.script
     pane = newPane
     applyPageSettings()
-    if (reload) loadStart() else if (rehide) applyHiding()
+    if (recode) applyCode()
+    if (reload || recode) loadStart() else if (rehide) applyHiding()
+  }
+
+  /**
+   * The pane's own CSS and script (README R35), at document start, only for the start page's origin. They take effect
+   * with the next load. A WebView without document-start scripts shows a message instead of running them late.
+   */
+  @SuppressLint("RequiresFeature")
+  private fun applyCode() {
+    codeHandlers.forEach { it.remove() }
+    codeHandlers.clear()
+    val scripts = pane.codeScripts()
+    if (scripts.isEmpty()) return
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+      Toast.makeText(context, "Update Android System WebView to use the CSS and script of ${pane.label}", Toast.LENGTH_LONG).show()
+      return
+    }
+    scripts.forEach { codeHandlers += WebViewCompat.addDocumentStartJavaScript(webView, it, setOf(pane.origin)) }
   }
 
   /** Hides the picked parts of the page with a style sheet. An invalid selector skips only its own rule. */

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { defaultAppHosts, httpsHost, hostMatches, type PaneSpec } from '../config';
+import { PANE_CODE_LIMIT, defaultAppHosts, httpsHost, hostMatches, launcherPaneKind, withCode, type PaneSpec } from '../config';
 import Florb from '../../specs/NativeFlorb';
 import { Button, palette } from './controls';
 
@@ -11,7 +11,10 @@ function hostsFromText(value: string): string[] {
     .filter(host => host !== '');
 }
 
-/** Edits one website pane. Saving checks that the start address is https and on one of the app hosts. */
+/**
+ * Edits one pane. A website: all fields; saving checks that the start address is https and on one of the app hosts. A
+ * bundled launcher pane: its name, CSS and script only.
+ */
 export function PaneEditor({
   pane,
   onSave,
@@ -31,9 +34,24 @@ export function PaneEditor({
   const [desktopMode, setDesktopMode] = useState(pane.desktopMode);
   const [launcher, setLauncher] = useState(pane.launcher);
   const [hiddenElements, setHiddenElements] = useState(pane.hiddenElements);
+  const [css, setCss] = useState(pane.css ?? '');
+  const [script, setScript] = useState(pane.script ?? '');
   const [error, setError] = useState<string | null>(null);
+  const bundled = launcherPaneKind(pane) !== null;
 
   const save = () => {
+    if (css.length > PANE_CODE_LIMIT || script.length > PANE_CODE_LIMIT) {
+      setError(`The CSS and the script can each have at most ${PANE_CODE_LIMIT} characters.`);
+      return;
+    }
+    if (bundled) {
+      if (label.trim() === '') {
+        setError('Give the pane a name.');
+        return;
+      }
+      onSave(withCode({ ...pane, label: label.trim() }, css, script));
+      return;
+    }
     const host = httpsHost(url);
     const hosts = hostsFromText(appHosts);
     if (label.trim() === '') {
@@ -48,17 +66,53 @@ export function PaneEditor({
     const allHosts = hosts.some(pattern => hostMatches(host, pattern))
       ? hosts
       : [...new Set([...defaultAppHosts(host), ...hosts])];
-    onSave({
-      ...pane,
-      label: label.trim(),
-      url: url.trim(),
-      appHosts: allHosts,
-      signInHosts: hostsFromText(signInHosts),
-      desktopMode,
-      hiddenElements,
-      launcher,
-    });
+    onSave(
+      withCode(
+        {
+          ...pane,
+          label: label.trim(),
+          url: url.trim(),
+          appHosts: allHosts,
+          signInHosts: hostsFromText(signInHosts),
+          desktopMode,
+          hiddenElements,
+          launcher,
+        },
+        css,
+        script,
+      ),
+    );
   };
+
+  const code = (
+    <View style={styles.field}>
+      <Text style={styles.label}>Own CSS</Text>
+      <TextInput style={[styles.input, styles.code]} value={css} onChangeText={setCss} multiline autoCapitalize="none" autoCorrect={false} />
+      <Text style={styles.hint}>Added at the start of every page of this pane's site. Takes effect when the pane loads again.</Text>
+      <Text style={[styles.label, styles.codeLabel]}>Own script</Text>
+      <TextInput style={[styles.input, styles.code]} value={script} onChangeText={setScript} multiline autoCapitalize="none" autoCorrect={false} />
+      <Text style={styles.warning}>
+        {bundled
+          ? 'The script runs inside this launcher page with all its rights: your apps, your notifications and the layout data. Paste only a script that you understand.'
+          : 'The script runs inside this site with all your rights there: it can read what the site shows, act as you, and send it anywhere. It gets no launcher bridge. Paste only a script that you understand. Anyone who can change your layout (the sync server) can change it.'}
+      </Text>
+    </View>
+  );
+
+  if (bundled) {
+    return (
+      <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <Text style={styles.heading}>Launcher pane</Text>
+        <Field label="Name" value={label} onChange={setLabel} />
+        {code}
+        {error !== null && <Text style={styles.error}>{error}</Text>}
+        <View style={styles.buttons}>
+          <Button label="Save" onPress={save} primary />
+          <Button label="Cancel" onPress={onCancel} />
+        </View>
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
@@ -110,6 +164,7 @@ export function PaneEditor({
         </View>
         <Switch value={launcher} onValueChange={setLauncher} />
       </View>
+      {code}
       {error !== null && <Text style={styles.error}>{error}</Text>}
       {onDelete !== null && (
         <View style={styles.hidden}>
@@ -187,6 +242,9 @@ const styles = StyleSheet.create({
   switchRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: palette.card, borderRadius: 12, padding: 14, marginBottom: 16 },
   switchText: { flex: 1 },
   error: { color: palette.danger, marginBottom: 12, fontSize: 14 },
+  code: { fontFamily: 'monospace', fontSize: 13, minHeight: 96, maxHeight: 240, textAlignVertical: 'top' },
+  codeLabel: { marginTop: 12 },
+  warning: { fontSize: 13, color: palette.danger, marginTop: 6 },
   buttons: { backgroundColor: palette.card, borderRadius: 16, overflow: 'hidden' },
   hidden: { marginBottom: 16 },
   hiddenRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border },

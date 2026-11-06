@@ -29,7 +29,32 @@ export type PaneSpec = {
    * stored data). Always true for panes on `LAUNCHER_ORIGIN`.
    */
   readonly launcher: boolean;
+  /**
+   * The person's own CSS for this pane (README R35): Florb adds it as a style sheet at document start, in every page and
+   * frame of the start page's origin. Missing: none.
+   */
+  readonly css?: string;
+  /**
+   * The person's own script for this pane (README R35): it runs at document start in every page and frame of the start
+   * page's origin, with that site's rights. A website pane's script gets no launcher bridge. Missing: none.
+   */
+  readonly script?: string;
 };
+
+/** Characters of `PaneSpec.css` and of `PaneSpec.script`. The same as `Pane.CODE_LIMIT` in Pane.kt. */
+export const PANE_CODE_LIMIT = 50_000;
+
+/** The pane with new CSS and script. Empty text removes the key, so a stored pane never holds an empty one. */
+export function withCode(pane: PaneSpec, css: string, script: string): PaneSpec {
+  const next: { -readonly [K in keyof PaneSpec]: PaneSpec[K] } = { ...pane, css, script };
+  if (css === '') {
+    delete next.css;
+  }
+  if (script === '') {
+    delete next.script;
+  }
+  return next;
+}
 
 export type Settings = {
   readonly hiddenApps: ReadonlyArray<string>;
@@ -129,21 +154,36 @@ function bool(value: unknown, what: string): boolean {
   return value;
 }
 
+/** `css` or `script` of a pane: '' when missing. */
+function code(value: unknown, what: string): string {
+  if (value === undefined) {
+    return '';
+  }
+  if (typeof value !== 'string' || value.length > PANE_CODE_LIMIT) {
+    fail(`${what} is not text of at most ${PANE_CODE_LIMIT} characters`);
+  }
+  return value;
+}
+
 function parsePane(value: unknown, what: string): PaneSpec {
   if (!isObject(value) || !isObject(value.at)) {
     fail(`${what} is not a pane`);
   }
-  const pane: PaneSpec = {
-    id: str(value.id, `${what}.id`),
-    at: { x: int(value.at.x, `${what}.at.x`), y: int(value.at.y, `${what}.at.y`) },
-    label: str(value.label, `${what}.label`),
-    url: str(value.url, `${what}.url`),
-    appHosts: strings(value.appHosts, `${what}.appHosts`),
-    signInHosts: strings(value.signInHosts, `${what}.signInHosts`),
-    desktopMode: bool(value.desktopMode, `${what}.desktopMode`),
-    hiddenElements: strings(value.hiddenElements, `${what}.hiddenElements`),
-    launcher: bool(value.launcher, `${what}.launcher`),
-  };
+  const pane: PaneSpec = withCode(
+    {
+      id: str(value.id, `${what}.id`),
+      at: { x: int(value.at.x, `${what}.at.x`), y: int(value.at.y, `${what}.at.y`) },
+      label: str(value.label, `${what}.label`),
+      url: str(value.url, `${what}.url`),
+      appHosts: strings(value.appHosts, `${what}.appHosts`),
+      signInHosts: strings(value.signInHosts, `${what}.signInHosts`),
+      desktopMode: bool(value.desktopMode, `${what}.desktopMode`),
+      hiddenElements: strings(value.hiddenElements, `${what}.hiddenElements`),
+      launcher: bool(value.launcher, `${what}.launcher`),
+    },
+    code(value.css, `${what}.css`),
+    code(value.script, `${what}.script`),
+  );
   const host = httpsHost(pane.url);
   if (host === null || !pane.appHosts.some(pattern => hostMatches(host, pattern))) {
     fail(`${what}.url must be an https address on one of its app hosts`);

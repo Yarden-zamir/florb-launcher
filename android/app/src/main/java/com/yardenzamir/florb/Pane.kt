@@ -24,6 +24,10 @@ data class Pane(
   /** CSS selectors of parts of the site to hide. */
   val hiddenElements: List<String> = emptyList(),
   val launcher: Boolean = false,
+  /** The person's own CSS (README R35), "" for none. */
+  val css: String = "",
+  /** The person's own script (README R35), "" for none. It runs with the site's rights. */
+  val script: String = "",
 ) {
   /** The origin that gets the bridge and owns the stored data. */
   val origin: String = requireNotNull(httpsOrigin(url)) { "Pane '$id' must start on an https page" }
@@ -45,7 +49,21 @@ data class Pane(
   init {
     require(destination(url) == Destination.PAGE) { "Pane '$id' must start on an https page of its app hosts" }
     require(!bundled || launcher) { "Pane '$id' is a bundled launcher pane, so launcher must be true" }
+    require(css.length <= CODE_LIMIT && script.length <= CODE_LIMIT) { "Pane '$id' has CSS or a script longer than $CODE_LIMIT characters" }
   }
+
+  /**
+   * The document-start scripts for [css] and [script], in that order: one each, so a mistake in the script never stops
+   * the CSS. The CSS goes in as a constructed style sheet, which a site's Content Security Policy does not block.
+   */
+  fun codeScripts(): List<String> =
+    listOfNotNull(
+      css.takeIf { it.isNotEmpty() }?.let {
+        "(function(c){try{var s=new CSSStyleSheet();s.replaceSync(c);document.adoptedStyleSheets=document.adoptedStyleSheets.concat([s])}" +
+          "catch(e){console.error('Florb pane CSS: '+e)}})(${org.json.JSONObject.quote(it)});"
+      },
+      script.takeIf { it.isNotEmpty() },
+    )
 
   fun destination(url: String): Destination {
     val host = httpsHost(url) ?: return Destination.OUTSIDE
@@ -66,6 +84,8 @@ data class Pane(
     /** The origin of the bundled launcher pages. The same value as `LAUNCHER_ORIGIN` in web/launcher/src/protocol.ts. */
     const val LAUNCHER_ORIGIN = "https://appassets.androidplatform.net"
     const val LAUNCHER_HOST = "appassets.androidplatform.net"
+    /** Characters of [css] and of [script]. The same as `PANE_CODE_LIMIT` in src/config.ts. */
+    const val CODE_LIMIT = 50_000
 
     fun httpsHost(url: String): String? {
       val uri = parse(url) ?: return null

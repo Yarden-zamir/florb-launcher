@@ -1,4 +1,4 @@
-import { InvalidConfigError, DEFAULT_PAGE_DOTS, defaultAppHosts, pageDotsBand, hostMatches, httpsHost, httpsOrigin, launcherPane, launcherPaneKind, newSitePane, parseConfig, reachablePanes, siteDomain } from '../src/config';
+import { InvalidConfigError, DEFAULT_PAGE_DOTS, PANE_CODE_LIMIT, withCode, defaultAppHosts, pageDotsBand, hostMatches, httpsHost, httpsOrigin, launcherPane, launcherPaneKind, newSitePane, parseConfig, reachablePanes, siteDomain } from '../src/config';
 import { seedConfig } from '../src/seed';
 import type { LauncherApp } from '../src/apps';
 import { fits } from '../web/launcher/src/grid';
@@ -57,6 +57,19 @@ describe('configuration', () => {
     expect(parseConfig(withData({ 'https://example.com:8443': { [KEYS.dock]: ['a.b'] } })).appData).toEqual({
       'https://example.com:8443': { dock: ['a.b'] },
     });
+  });
+
+  it('keeps own CSS and scripts of a pane within the limit, and stores none when they are empty', () => {
+    const config = seedConfig(apps);
+    const withCss = { ...config, panes: config.panes.map(pane => (pane.id === 'groceries' ? withCode(pane, 'body{margin:0}', 'console.log(1)') : pane)) };
+    const groceries = parseConfig(JSON.stringify(withCss)).panes.find(pane => pane.id === 'groceries');
+    expect(groceries?.css).toBe('body{margin:0}');
+    expect(groceries?.script).toBe('console.log(1)');
+    expect(groceries && Object.keys(withCode(groceries, '', ''))).not.toContain('css');
+    const tooLong = { ...config, panes: config.panes.map(pane => (pane.id === 'groceries' ? { ...pane, script: 'x'.repeat(PANE_CODE_LIMIT + 1) } : pane)) };
+    expect(() => parseConfig(JSON.stringify(tooLong))).toThrow('script');
+    const notText = { ...config, panes: config.panes.map(pane => (pane.id === 'groceries' ? { ...pane, css: 7 } : pane)) };
+    expect(() => parseConfig(JSON.stringify(notText))).toThrow(InvalidConfigError);
   });
 
   it('keeps the bundled launcher panes launchers', () => {

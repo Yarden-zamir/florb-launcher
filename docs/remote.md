@@ -75,10 +75,12 @@ $R convert-1.9                  # write it
 
 ```text
 { version: 2,
-  panes:    [{id, at: {x, y}, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher}],
+  panes:    [{id, at: {x, y}, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher, css?, script?}],
   settings: {hiddenApps, appLabels, iconPack, iconOverrides, iconPackSources, pageDots?: {shown, holdMs}},
   appData:  {"<origin>": {"<key>": <JSON>}} }
 ```
+
+`css` and `script` are the pane's own CSS and script (README R35), at most 50 000 characters each; an empty one is left out. A script that an agent writes runs on the phone in that site with Yarden's rights there: write one only when Yarden asks for it.
 
 A pane is the web page in one cell of the page map. The app grids and the app list are panes of the bundled web app: `url` is `https://appassets.androidplatform.net/launcher/grid.html`, `.../drawer.html` or `.../search.html` (search, README R34), and `launcher` is `true`. Their data is `appData["https://appassets.androidplatform.net"]` (`web/launcher/src/model.ts`):
 

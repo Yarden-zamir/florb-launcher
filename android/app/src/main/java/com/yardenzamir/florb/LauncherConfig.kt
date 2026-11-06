@@ -96,6 +96,8 @@ data class LauncherConfig(
           desktopMode = value.getBoolean("desktopMode"),
           hiddenElements = value.getJSONArray("hiddenElements").strings(),
           launcher = value.getBoolean("launcher"),
+          css = if (value.has("css")) value.getString("css") else "",
+          script = if (value.has("script")) value.getString("script") else "",
         )
       return PaneEntry(at.getInt("x"), at.getInt("y"), pane)
     }
