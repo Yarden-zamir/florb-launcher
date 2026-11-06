@@ -18,8 +18,8 @@ export interface Spec extends TurboModule {
   openSettings(): void;
   /** Shows the page at map position x, y (Home is 0, 0). */
   showPage(x: number, y: number): void;
-  /** Shows the site page in picker mode: tap parts of the page to hide them. */
-  pickElements(pageId: string): void;
+  /** Shows a website pane in picker mode: tap parts of the page to hide them. */
+  pickElements(paneId: string): void;
   /** Remote control: opens `url` in a sign-in WebView that shares the cookies of site pages (SignInActivity.kt). */
   openSignIn(url: string): void;
 

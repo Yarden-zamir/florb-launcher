@@ -3,11 +3,6 @@ package com.yardenzamir.florb
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.content.pm.LauncherApps
-import android.net.Uri
-import android.os.Process
-import android.provider.Settings
-import android.view.HapticFeedbackConstants
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
@@ -16,8 +11,6 @@ import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
 import com.yardenzamir.florb.specs.NativeFlorbSpec
-import org.json.JSONArray
-import org.json.JSONObject
 
 /** JavaScript side: `specs/NativeFlorb.ts`. */
 class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
@@ -42,93 +35,17 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     )
   }
 
+  override fun setLauncherApps(json: String) {
+    LauncherAppList.update(reactApplicationContext, json)
+    UiThreadUtil.runOnUiThread { launcher?.appsChanged() }
+  }
+
   override fun showPage(x: Double, y: Double) {
     UiThreadUtil.runOnUiThread { launcher?.showPage(x.toInt(), y.toInt()) }
   }
 
-  override fun holdPager(hold: Boolean) {
-    UiThreadUtil.runOnUiThread { launcher?.holdPager(hold) }
-  }
-
-  override fun haptic() {
-    UiThreadUtil.runOnUiThread {
-      reactApplicationContext.currentActivity?.window?.decorView?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-    }
-  }
-
-  override fun expandNotifications() {
-    expandNotifications(reactApplicationContext)
-  }
-
-  override fun lockScreen(promise: Promise) {
-    promise.resolve(LockService.lock())
-  }
-
-  override fun openAccessibilitySettings() {
-    reactApplicationContext.startActivity(
-      Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    )
-  }
-
-  override fun getShortcuts(packageName: String, promise: Promise) {
-    val apps = reactApplicationContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
-    val result = JSONArray()
-    try {
-      if (apps.hasShortcutHostPermission()) {
-        val query =
-          LauncherApps.ShortcutQuery()
-            .setPackage(packageName)
-            .setQueryFlags(
-              LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
-                LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
-                LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
-            )
-        apps.getShortcuts(query, Process.myUserHandle())?.sortedBy { it.rank }?.forEach { shortcut ->
-          result.put(
-            JSONObject()
-              .put("id", shortcut.id)
-              .put("label", (shortcut.shortLabel ?: shortcut.longLabel ?: shortcut.id).toString())
-          )
-        }
-      }
-    } catch (_: SecurityException) {
-      // Only the default Home app may read shortcuts: return none.
-    } catch (_: IllegalStateException) {
-      // The user is locked: return none.
-    }
-    promise.resolve(result.toString())
-  }
-
-  override fun startShortcut(packageName: String, shortcutId: String) {
-    val apps = reactApplicationContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
-    try {
-      apps.startShortcut(packageName, shortcutId, null, null, Process.myUserHandle())
-    } catch (_: RuntimeException) {
-      // The shortcut is gone or Florb lost the Home role.
-    }
-  }
-
-  override fun openAppInfo(packageName: String) {
-    reactApplicationContext.startActivity(
-      Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    )
-  }
-
-  override fun uninstallApp(packageName: String) {
-    reactApplicationContext.startActivity(
-      Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    )
-  }
-
-  override fun pickWallpaper() {
-    reactApplicationContext.startActivity(
-      Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    )
-  }
-
-  override fun pickElements(pageId: String) {
-    UiThreadUtil.runOnUiThread { launcher?.pickElements(pageId) }
+  override fun pickElements(paneId: String) {
+    UiThreadUtil.runOnUiThread { launcher?.pickElements(paneId) }
   }
 
   override fun openSignIn(url: String) {

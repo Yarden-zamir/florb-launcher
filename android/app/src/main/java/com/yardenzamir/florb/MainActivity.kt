@@ -2,10 +2,18 @@ package com.yardenzamir.florb
 
 import android.app.WallpaperColors
 import android.app.WallpaperManager
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.graphics.Color
+import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
+import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -19,32 +27,42 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
-import com.facebook.react.interfaces.fabric.ReactSurface
+import com.yardenzamir.florb.BridgeMessages.Refused
+import com.yardenzamir.florb.BridgeMessages.Request
 import java.lang.ref.WeakReference
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
- * The launcher. Its content is a native [LauncherPager] with the pages of the configuration: React Native surfaces
- * for app grids and the app drawer ("FlorbPage" in `index.js`), and [SitePageView]s for websites.
+ * The launcher. Its content is a native [LauncherPager] with one [PaneView] per pane of the configuration. The app
+ * grids and the app list are panes of the bundled web app; launcher panes reach the launcher through
+ * [LauncherBridge], and this activity answers them ([LauncherHost]).
  */
-class MainActivity : ReactActivity(), LauncherPager.Listener {
+class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
 
   private var pager: LauncherPager? = null
   private var config = LauncherConfig.FALLBACK
-  private val surfaces = mutableMapOf<String, ReactSurface>()
-  private val sites = mutableMapOf<String, SitePageView>()
+  private val views = mutableMapOf<String, PaneView>()
+  /** Launcher panes that hold the pager (a drag, an open folder) and that have a layer open for Back, by pane id. */
+  private val holds = mutableSetOf<String>()
+  private val layers = mutableSetOf<String>()
+  private var picking = false
+  private var lightWallpaper = false
 
-  /** Away from Home, Back goes back in a site, then to Home. On Home, React Native handles Back. */
-  private val backToHome =
-    object : OnBackPressedCallback(false) {
+  /** Back closes a layer of a launcher pane, goes back in a website, else goes to Home. On Home it does nothing. */
+  private val back =
+    object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         val current = pager ?: return
-        val entry = config.pageAt(current.currentX, current.currentY)
-        val site = entry?.let { sites[it.id] }
-        if (site != null && site.picking) {
-          site.stopPicker()
-          return
+        val entry = config.paneAt(current.currentX, current.currentY) ?: return
+        val view = views[entry.id] ?: return
+        when {
+          view.picking -> view.stopPicker()
+          entry.id in layers -> view.bridge?.send(BridgeMessages.event("back"))
+          view.bridge == null && view.goBack() -> Unit
+          else -> current.showPage(0, 0, animate = true)
         }
-        if (site == null || !site.goBack()) current.showPage(0, 0, animate = true)
       }
     }
 
@@ -56,8 +74,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     instance = WeakReference(this)
-    // Added after React Native's own callback, so it runs first while it is enabled.
-    onBackPressedDispatcher.addCallback(this, backToHome)
+    lightWallpaper = wallpaperIsLight()
+    // Added after React Native's own callback, so it runs first.
+    onBackPressedDispatcher.addCallback(this, back)
   }
 
   /**
@@ -88,140 +107,335 @@ class MainActivity : ReactActivity(), LauncherPager.Listener {
     )
   }
 
-  /** Shows exactly the pages of [newConfig]. Pages that stay keep their state, for example a site's session. */
+  /**
+   * Shows exactly the panes of [newConfig]. Panes that stay keep their state, for example a site's session. Launcher
+   * panes get the stored data that changed and the new page map.
+   */
   fun applyConfig(newConfig: LauncherConfig) {
     val launcher = pager ?: return
+    val old = config
     config = newConfig
-    val ids = newConfig.pages.map { it.id }.toSet()
-    for ((id, surface) in surfaces.toMap()) {
-      val kind = newConfig.pages.firstOrNull { it.id == id }?.kind
-      if (id !in ids || kind == LauncherConfig.PageEntry.Kind.SITE) {
-        surface.stop()
-        surfaces.remove(id)
+    val byId = newConfig.panes.associateBy { it.id }
+    for ((id, view) in views.toMap()) {
+      val next = byId[id]?.pane
+      if (next == null || next.launcher != view.pane.launcher || next.origin != view.pane.origin) {
+        view.destroy()
+        views.remove(id)
+        holds.remove(id)
+        layers.remove(id)
       }
     }
-    for ((id, site) in sites.toMap()) {
-      if (newConfig.pages.firstOrNull { it.id == id }?.kind != LauncherConfig.PageEntry.Kind.SITE) {
-        site.destroy()
-        sites.remove(id)
-      }
-    }
-    val views =
-      newConfig.pages.map { entry ->
+    val pages =
+      newConfig.panes.map { entry ->
         val view =
-          when (entry.kind) {
-            LauncherConfig.PageEntry.Kind.SITE -> {
-              val sitePage = requireNotNull(entry.site)
-              val site = sites[entry.id]?.also { it.update(sitePage) } ?: SitePageView(this, sitePage, ::onThemeColor, ::onAllowHost, ::onHideElement, ::onPickerDone)
-              sites[entry.id] = site
-              site.setRefreshEnabled(newConfig.pageAt(entry.x, entry.y + 1) == null)
-              site
-            }
-            LauncherConfig.PageEntry.Kind.GRID,
-            LauncherConfig.PageEntry.Kind.DRAWER -> surfaceView(entry.id)
-          }
+          views[entry.id]?.also { it.update(entry.pane) }
+            ?: PaneView(this, entry.pane, this, ::onThemeColor, ::onAllowHost, ::onHideElement, ::onPickerDone)
+        views[entry.id] = view
+        view.setRefreshEnabled(newConfig.paneAt(entry.x, entry.y + 1) == null)
         Triple(view, entry.x, entry.y)
       }
-    launcher.setPages(views)
+    launcher.setPages(pages)
+    val mapChanged = old.panes.map { Triple(it.id, it.x, it.y) } != newConfig.panes.map { Triple(it.id, it.x, it.y) }
+    for (view in launcherViews()) {
+      val origin = view.pane.origin
+      for ((key, value) in BridgeMessages.changedKeys(old.appData[origin], newConfig.appData[origin])) {
+        view.bridge?.send(BridgeMessages.event("data").put("key", key).put("value", value))
+      }
+      if (mapChanged) view.bridge?.send(BridgeMessages.event("panes").put("panes", panesFor(view.pane)))
+      view.bridge?.stateChanged()
+    }
     onPageShown(launcher.currentX, launcher.currentY)
   }
 
-  private fun surfaceView(pageId: String): View {
-    val surface =
-      surfaces.getOrPut(pageId) {
-        val host = requireNotNull((application as ReactApplication).reactHost) { "React Native is not ready" }
-        host.createSurface(this, "FlorbPage", Bundle().apply { putString("pageId", pageId) }).also { it.start() }
-      }
-    return requireNotNull(surface.view) { "The React Native surface of page $pageId has no view" }
-  }
+  private fun launcherViews(): List<PaneView> = views.values.filter { it.bridge != null }
+
+  private fun currentPane(): LauncherConfig.PaneEntry? = pager?.let { config.paneAt(it.currentX, it.currentY) }
 
   fun showPage(x: Int, y: Int) {
     pager?.showPage(x, y, animate = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
   }
 
-  fun holdPager(hold: Boolean) {
-    pager?.hold = hold
+  private fun applyHold() {
+    pager?.hold = picking || currentPane()?.id in holds
   }
 
   override fun onPageChanged(x: Int, y: Int) {
     onPageShown(x, y)
-    emit("florbPageChanged", Arguments.createMap().apply {
-      putInt("x", x)
-      putInt("y", y)
-    })
   }
 
+  private var shownPane: String? = null
+
   private fun onPageShown(x: Int, y: Int) {
-    backToHome.isEnabled = x != 0 || y != 0
+    val id = config.paneAt(x, y)?.id
+    if (id != shownPane) {
+      shownPane?.let { views[it]?.bridge?.send(BridgeMessages.event("visible").put("visible", false)) }
+      id?.let { views[it]?.bridge?.send(BridgeMessages.event("visible").put("visible", true)) }
+      shownPane = id
+      launcherViews().forEach { it.bridge?.stateChanged() }
+    }
+    applyHold()
     updateBars()
   }
 
   override fun onSwipeDownWithoutPage(x: Int, y: Int): Boolean {
-    val entry = config.pageAt(x, y) ?: return false
-    // A site page uses the pull for refreshing; app pages open the notifications.
-    if (entry.kind == LauncherConfig.PageEntry.Kind.SITE || !config.swipeDownNotifications) return false
+    val entry = config.paneAt(x, y) ?: return false
+    // A website uses the pull for refreshing; launcher panes open the notifications.
+    if (!entry.pane.launcher || !config.swipeDownNotifications) return false
     expandNotifications(this)
     return true
   }
 
-  /** Adds [host] to the app hosts of [site] in the stored configuration, tells JavaScript, and loads the site again. */
-  private fun onAllowHost(site: SitePageView, host: String) {
-    addToSiteList(site, "appHosts", host)
-    site.loadStart()
+  // --- Launcher panes ([LauncherHost]) ------------------------------------------------------------------------
+
+  private fun panesFor(pane: Pane): JSONArray =
+    JSONArray(
+      config.panes.map {
+        JSONObject().put("id", it.id).put("x", it.x).put("y", it.y).put("sameOrigin", it.pane.launcher && it.pane.origin == pane.origin)
+      }
+    )
+
+  override fun stateFor(pane: Pane): JSONObject =
+    JSONObject()
+      .put("protocol", BridgeMessages.PROTOCOL)
+      .put("paneId", pane.id)
+      .put("panes", panesFor(pane))
+      .put("apps", LauncherAppList.apps)
+      .put("data", config.appData[pane.origin] ?: JSONObject())
+      .put("insets", views[pane.id]?.insets ?: JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0))
+      .put("visible", currentPane()?.id == pane.id)
+      .put("theme", JSONObject().put("lightWallpaper", lightWallpaper))
+
+  /** JavaScript sent a new app list ([LauncherAppList]). */
+  fun appsChanged() {
+    for (view in launcherViews()) {
+      view.bridge?.send(BridgeMessages.event("apps").put("apps", LauncherAppList.apps))
+      view.bridge?.stateChanged()
+    }
   }
 
-  /** Adds [selector] to the hidden elements of [site]; the site hides it at once. */
-  private fun onHideElement(site: SitePageView, selector: String) {
-    addToSiteList(site, "hiddenElements", selector)
+  override fun handle(pane: Pane, request: Request): Any {
+    fun installed(packageName: String) {
+      if (packageName !in LauncherAppList.packages) throw Refused(request.id, "$packageName is not an installed app")
+    }
+    when (request) {
+      is Request.Hello -> return stateFor(pane)
+      is Request.Launch -> {
+        installed(request.packageName)
+        launch(pane, request)
+      }
+      is Request.Shortcuts -> {
+        installed(request.packageName)
+        return shortcuts(request.packageName)
+      }
+      is Request.StartShortcut -> {
+        installed(request.packageName)
+        try {
+          launcherApps().startShortcut(request.packageName, request.shortcutId, null, null, Process.myUserHandle())
+        } catch (error: RuntimeException) {
+          throw Refused(request.id, "The shortcut did not start: ${error.message}")
+        }
+      }
+      is Request.AppInfo -> {
+        installed(request.packageName)
+        start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${request.packageName}")))
+      }
+      is Request.Uninstall -> {
+        installed(request.packageName)
+        start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${request.packageName}")))
+      }
+      is Request.ChangeIcon -> {
+        installed(request.packageName)
+        start(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_ICON_FOR, request.packageName))
+      }
+      is Request.SetAppHidden -> {
+        installed(request.packageName)
+        setAppHidden(request)
+      }
+      is Request.OpenSettings -> start(Intent(this, SettingsActivity::class.java))
+      is Request.PickWallpaper -> start(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
+      is Request.OpenAccessibilitySettings -> start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+      is Request.HoldPager -> {
+        if (request.hold) holds.add(pane.id) else holds.remove(pane.id)
+        applyHold()
+      }
+      is Request.BackLayer -> if (request.open) layers.add(pane.id) else layers.remove(pane.id)
+      is Request.Haptic ->
+        window.decorView.performHapticFeedback(
+          when (request.kind) {
+            "pick" -> HapticFeedbackConstants.LONG_PRESS
+            "drop" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+            else -> HapticFeedbackConstants.CLOCK_TICK
+          }
+        )
+      is Request.ExpandNotifications -> expandNotifications(this)
+      is Request.LockScreen -> return LockService.lock()
+      is Request.SetData -> writeData(pane, request)
+    }
+    return JSONObject.NULL
   }
 
-  /** Adds [value] to the list [field] of the site's page in the stored configuration, and tells JavaScript. */
-  private fun addToSiteList(site: SitePageView, field: String, value: String) {
+  private fun launcherApps() = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+
+  private fun start(intent: Intent) {
+    try {
+      startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (error: ActivityNotFoundException) {
+      throw Refused(null, "Nothing on this phone opens that: ${error.message}")
+    }
+  }
+
+  /** Opens the app's main activity, growing out of the icon ([Request.Launch.bounds], CSS pixels of the pane). */
+  private fun launch(pane: Pane, request: Request.Launch) {
+    val activity =
+      launcherApps().getActivityList(request.packageName, Process.myUserHandle()).firstOrNull()
+        ?: throw Refused(request.id, "${request.packageName} has no screen to open")
+    val view = views[pane.id]
+    val bounds =
+      request.bounds?.let { box ->
+        val origin = IntArray(2).also { view?.getLocationOnScreen(it) }
+        val density = resources.displayMetrics.density
+        Rect(
+          origin[0] + (box.x * density).toInt(),
+          origin[1] + (box.y * density).toInt(),
+          origin[0] + ((box.x + box.width) * density).toInt(),
+          origin[1] + ((box.y + box.height) * density).toInt(),
+        )
+      }
+    try {
+      launcherApps().startMainActivity(activity.componentName, Process.myUserHandle(), bounds, null)
+    } catch (error: RuntimeException) {
+      throw Refused(request.id, "${request.packageName} did not open: ${error.message}")
+    }
+  }
+
+  /** App shortcuts `[{id, label}]`. Empty unless Florb is the default Home app. */
+  private fun shortcuts(packageName: String): JSONArray {
+    val result = JSONArray()
+    try {
+      val apps = launcherApps()
+      if (apps.hasShortcutHostPermission()) {
+        val query =
+          LauncherApps.ShortcutQuery()
+            .setPackage(packageName)
+            .setQueryFlags(
+              LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+                LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
+            )
+        apps.getShortcuts(query, Process.myUserHandle())?.sortedBy { it.rank }?.forEach { shortcut ->
+          result.put(JSONObject().put("id", shortcut.id).put("label", (shortcut.shortLabel ?: shortcut.longLabel ?: shortcut.id).toString()))
+        }
+      }
+    } catch (_: SecurityException) {
+      // Only the default Home app may read shortcuts: none.
+    } catch (_: IllegalStateException) {
+      // The user is locked: none.
+    }
+    return result
+  }
+
+  /** Reads, changes and stores the configuration JSON. The result must parse, or nothing is stored. */
+  private fun changeStored(id: Int, change: (JSONObject) -> Unit) {
+    val json = LauncherConfig.readJson(this)
+    if (json.isEmpty()) throw Refused(id, "The launcher has no layout yet")
+    val text =
+      try {
+        JSONObject(json).also(change).toString()
+      } catch (error: JSONException) {
+        throw Refused(id, "The stored layout cannot be read: ${error.message}")
+      }
+    val parsed =
+      try {
+        LauncherConfig.parse(text)
+      } catch (error: IllegalArgumentException) {
+        throw Refused(id, "The stored layout cannot be read: ${error.message}")
+      }
+    LauncherConfig.writeJson(this, text)
+    config = parsed
+    emit("florbConfigChanged")
+  }
+
+  /** Stores one key of the pane's origin. Other panes of the origin get the new value at once. */
+  private fun writeData(pane: Pane, request: Request.SetData) {
+    changeStored(request.id) { root ->
+      val all = root.getJSONObject("appData")
+      all.put(pane.origin, BridgeMessages.applyWrite(all.optJSONObject(pane.origin), request, all.length()))
+    }
+    for (view in launcherViews().filter { it.pane.origin == pane.origin }) {
+      if (view.pane.id != pane.id) {
+        view.bridge?.send(BridgeMessages.event("data").put("key", request.key).put("value", request.value ?: JSONObject.NULL))
+      }
+      view.bridge?.stateChanged()
+    }
+  }
+
+  /** The app list of JavaScript follows: it sends the apps again with the new `hidden`. */
+  private fun setAppHidden(request: Request.SetAppHidden) {
+    changeStored(request.id) { root ->
+      val list = root.getJSONObject("settings").getJSONArray("hiddenApps")
+      val names = (0 until list.length()).map { list.getString(it) }.filter { it != request.packageName }
+      root.getJSONObject("settings").put("hiddenApps", JSONArray(if (request.hidden) names + request.packageName else names))
+    }
+  }
+
+  // --- Website panes --------------------------------------------------------------------------------------------
+
+  /** Adds [host] to the app hosts of the pane in the stored configuration, tells JavaScript, and loads it again. */
+  private fun onAllowHost(view: PaneView, host: String) {
+    addToPaneList(view, "appHosts", host)
+    view.loadStart()
+  }
+
+  /** Adds [selector] to the hidden elements of the pane; it hides it at once. */
+  private fun onHideElement(view: PaneView, selector: String) {
+    addToPaneList(view, "hiddenElements", selector)
+  }
+
+  /** Adds [value] to the list [field] of the pane in the stored configuration, and tells JavaScript. */
+  private fun addToPaneList(view: PaneView, field: String, value: String) {
     val json = LauncherConfig.readJson(this)
     if (json.isEmpty()) return
-    val root = org.json.JSONObject(json)
-    val pages = root.getJSONArray("pages")
-    for (index in 0 until pages.length()) {
-      val page = pages.getJSONObject(index)
-      if (page.getString("id") != site.page.id) continue
-      val list = page.optJSONArray(field) ?: org.json.JSONArray().also { page.put(field, it) }
+    val root = JSONObject(json)
+    val panes = root.getJSONArray("panes")
+    for (index in 0 until panes.length()) {
+      val pane = panes.getJSONObject(index)
+      if (pane.getString("id") != view.pane.id) continue
+      val list = pane.getJSONArray(field)
       if ((0 until list.length()).none { list.getString(it) == value }) list.put(value)
     }
     val updated = root.toString()
     LauncherConfig.writeJson(this, updated)
     applyConfig(LauncherConfig.parse(updated))
-    emit("florbConfigChanged", null)
+    emit("florbConfigChanged")
   }
 
-  /** Shows a site page in picker mode. The pager holds still until the person taps Done. */
-  fun pickElements(pageId: String) {
-    val entry = config.pages.firstOrNull { it.id == pageId } ?: return
-    val site = sites[pageId] ?: return
+  /** Shows a website pane in picker mode. The pager holds still until the person taps Done. */
+  fun pickElements(paneId: String) {
+    val entry = config.panes.firstOrNull { it.id == paneId } ?: return
+    val view = views[paneId] ?: return
     pager?.showPage(entry.x, entry.y, animate = false)
-    pager?.hold = true
-    site.startPicker()
+    picking = true
+    applyHold()
+    view.startPicker()
   }
 
-  private fun onPickerDone(site: SitePageView) {
-    pager?.hold = false
+  private fun onPickerDone(view: PaneView) {
+    picking = false
+    applyHold()
   }
 
-  private fun onThemeColor(site: SitePageView, color: Int) {
-    val launcher = pager ?: return
-    if (config.pageAt(launcher.currentX, launcher.currentY)?.id == site.page.id) updateBars()
+  private fun onThemeColor(view: PaneView, color: Int) {
+    if (currentPane()?.id == view.pane.id) updateBars()
   }
 
-  /** Dark bar icons on light pages, light icons on dark ones. App pages follow the wallpaper. */
+  /** Dark bar icons on light websites, light icons on dark ones. Launcher panes follow the wallpaper. */
   private fun updateBars() {
-    val launcher = pager ?: return
-    val entry = config.pageAt(launcher.currentX, launcher.currentY)
+    val entry = currentPane()
     val light =
-      when (entry?.kind) {
-        LauncherConfig.PageEntry.Kind.SITE -> {
-          val color = sites[entry.id]?.themeColor ?: Color.WHITE
-          ColorUtils.calculateLuminance(color) > 0.5
-        }
-        else -> wallpaperIsLight()
+      if (entry == null || entry.pane.launcher) {
+        lightWallpaper
+      } else {
+        ColorUtils.calculateLuminance(views[entry.id]?.themeColor ?: Color.WHITE) > 0.5
       }
     WindowCompat.getInsetsController(window, window.decorView).apply {
       isAppearanceLightStatusBars = light
@@ -235,38 +449,45 @@ class MainActivity : ReactActivity(), LauncherPager.Listener {
     return colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
   }
 
-  /** The Home button opens the launcher again: show Home, and tell JavaScript so it closes menus and folders. */
+  /** The Home button opens the launcher again: show Home, and tell the launcher panes so they close menus and folders. */
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     if (intent.hasCategory(Intent.CATEGORY_HOME)) {
       // Slide only while the launcher is on screen; coming back from another app shows Home at once.
       showPage(0, 0)
-      emit("florbHomePressed", null)
+      launcherViews().forEach { it.bridge?.send(BridgeMessages.event("home")) }
     }
   }
 
-  private fun emit(event: String, params: com.facebook.react.bridge.WritableMap?) {
-    (application as ReactApplication).reactHost?.currentReactContext?.emitDeviceEvent(event, params)
+  private fun emit(event: String) {
+    (application as ReactApplication).reactHost?.currentReactContext?.emitDeviceEvent(event, Arguments.createMap())
   }
 
   override fun onResume() {
     super.onResume()
+    val light = wallpaperIsLight()
+    if (light != lightWallpaper) {
+      lightWallpaper = light
+      launcherViews().forEach {
+        it.bridge?.send(BridgeMessages.event("theme").put("theme", JSONObject().put("lightWallpaper", light)))
+        it.bridge?.stateChanged()
+      }
+    }
+    applyHold()
     updateBars()
   }
 
   override fun onPause() {
-    sites.values.filter { it.picking }.forEach { it.stopPicker() }
+    views.values.filter { it.picking }.forEach { it.stopPicker() }
     // A drag that an app switch or the screen turning off interrupts must not stay between two pages.
     pager?.settleNow()
-    sites.values.forEach { it.flushCookies() }
+    views.values.forEach { it.flushCookies() }
     super.onPause()
   }
 
   override fun onDestroy() {
-    surfaces.values.forEach { it.stop() }
-    surfaces.clear()
-    sites.values.forEach { it.destroy() }
-    sites.clear()
+    views.values.forEach { it.destroy() }
+    views.clear()
     pager = null
     if (instance?.get() === this) instance = null
     super.onDestroy()

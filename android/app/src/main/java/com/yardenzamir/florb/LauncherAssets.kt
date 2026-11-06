@@ -1,0 +1,99 @@
+package com.yardenzamir.florb
+
+import android.content.Context
+import java.net.URI
+import androidx.webkit.WebViewAssetLoader
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * What launcher panes load from the launcher itself, on [Pane.LAUNCHER_ORIGIN] (WebViewAssetLoader):
+ * - `/launcher/…`: the bundled web app, from the APK assets `launcher/` (web/launcher, built by Gradle);
+ * - `/icons/app/…`: the apps' own icons, rendered by react-native-launcher-kit to `cacheDir/icons`;
+ * - `/icons/pack/…`: icon pack icons, rendered by [IconPacks] to `filesDir/icon-cache`.
+ * Nothing else of the app's files: no other path of `filesDir` or `cacheDir` has a handler.
+ */
+object LauncherAssets {
+  const val APP_ICONS = "/icons/app/"
+  const val PACK_ICONS = "/icons/pack/"
+
+  fun appIconDir(context: Context) = File(context.cacheDir, "icons")
+
+  fun packIconDir(context: Context) = File(context.filesDir, "icon-cache")
+
+  fun loader(context: Context): WebViewAssetLoader {
+    val assets = WebViewAssetLoader.AssetsPathHandler(context)
+    return WebViewAssetLoader.Builder()
+      .setDomain(Pane.LAUNCHER_HOST)
+      .addPathHandler("/launcher/") { path -> assets.handle("launcher/$path") }
+      .addPathHandler(APP_ICONS, WebViewAssetLoader.InternalStoragePathHandler(context, appIconDir(context).apply { mkdirs() }))
+      .addPathHandler(PACK_ICONS, WebViewAssetLoader.InternalStoragePathHandler(context, packIconDir(context).apply { mkdirs() }))
+      .build()
+  }
+
+  /**
+   * The address of an icon file for a launcher pane, or '' when the file is not in one of the two icon folders.
+   * [file] is a `file://` address as JavaScript has it (src/launcherApps.ts); a query (`?load=3`) stays, so a new
+   * render of the same file loads again.
+   */
+  fun iconAddress(file: String, appIcons: String, packIcons: String): String {
+    val uri =
+      try {
+        URI(file)
+      } catch (_: java.net.URISyntaxException) {
+        return ""
+      }
+    if (uri.scheme != "file" || uri.path == null) return ""
+    val path = uri.path
+    if (path.split('/').any { it == ".." }) return ""
+    val (prefix, rest) =
+      when {
+        path.startsWith("$appIcons/") -> APP_ICONS to path.removePrefix("$appIcons/")
+        path.startsWith("$packIcons/") -> PACK_ICONS to path.removePrefix("$packIcons/")
+        else -> return ""
+      }
+    // Only the cache tag of src/store.ts (`load=3`) stays as the query.
+    val query = uri.rawQuery?.takeIf { tag -> tag.all { it.isLetterOrDigit() || it == '=' || it == '&' } }
+    val address = URI(null, null, "$prefix$rest", null).rawPath
+    return "${Pane.LAUNCHER_ORIGIN}$address${if (query == null) "" else "?$query"}"
+  }
+}
+
+/**
+ * The installed apps as the launcher panes get them (`AppEntry` of protocol.ts). JavaScript sends the list through
+ * [FlorbModule.setLauncherApps] whenever the apps, their names or their icons change.
+ */
+object LauncherAppList {
+  /** `[{packageName, label, icon, ownIcon, hidden}]` with icon addresses on the launcher origin. */
+  var apps = JSONArray()
+    private set
+  var packages: Set<String> = emptySet()
+    private set
+
+  /** Checks and stores the list from JavaScript. Throws [IllegalArgumentException] for a list of another shape. */
+  fun update(context: Context, json: String) {
+    val list = JSONArray(json)
+    // The same paths as the file addresses: launcher-kit and IconPacks write them from cacheDir and filesDir as they are.
+    val appIcons = LauncherAssets.appIconDir(context).absolutePath
+    val packIcons = LauncherAssets.packIconDir(context).absolutePath
+    val next = JSONArray()
+    val names = LinkedHashSet<String>()
+    for (index in 0 until list.length()) {
+      val app = list.getJSONObject(index)
+      val packageName = app.getString("packageName")
+      require(BridgeMessages.isPackageName(packageName)) { "apps[$index].packageName is not a package name" }
+      names.add(packageName)
+      next.put(
+        JSONObject()
+          .put("packageName", packageName)
+          .put("label", app.getString("label"))
+          .put("icon", LauncherAssets.iconAddress(app.getString("icon"), appIcons, packIcons))
+          .put("ownIcon", LauncherAssets.iconAddress(app.getString("ownIcon"), appIcons, packIcons))
+          .put("hidden", app.getBoolean("hidden"))
+      )
+    }
+    apps = next
+    packages = names
+  }
+}

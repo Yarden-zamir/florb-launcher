@@ -18,6 +18,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -30,30 +31,39 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONArray
 import org.json.JSONException
+import org.json.JSONObject
 
 /**
- * One [SitePage] as a launcher page. Android's WebView keeps cookies and site storage on disk, so a sign-in
- * survives restarts.
+ * One [Pane] on the page map. Android's WebView keeps cookies and site storage on disk, so a sign-in survives
+ * restarts.
+ *
+ * A launcher pane ([Pane.launcher]) also gets the launcher bridge ([LauncherBridge]), loads the bundled pages and the
+ * icons through [LauncherAssets], and draws edge to edge on the wallpaper: no padding, a transparent background, and
+ * the bar sizes in its state before the first load, so nothing moves after the first paint. It has no progress bar,
+ * no pull to refresh, no zoom and no long-press text selection.
  *
  * The page reports where its content scrolls ([SCROLL_REPORTER]) after each scroll, resize and DOM change, so
  * [LauncherPager] can leave those swipes to the page without waiting for the page at touch time. The only JavaScript
- * interface is that report and the theme colour: the page cannot call anything else in the launcher.
+ * interface ("FlorbPage") is that report, the theme colour and the picker: the page cannot call anything else in the
+ * launcher through it.
  */
 @SuppressLint("ViewConstructor", "SetJavaScriptEnabled")
-class SitePageView(
+class PaneView(
   context: Context,
-  page: SitePage,
-  private val onThemeColor: (SitePageView, Int) -> Unit,
+  pane: Pane,
+  /** The launcher side of the bridge, for a pane with `launcher: true`. */
+  private val launcherHost: LauncherHost,
+  private val onThemeColor: (PaneView, Int) -> Unit,
   /** The person allowed a host that the start page sent them to: add it to this page's app hosts. */
-  private val onAllowHost: (SitePageView, String) -> Unit,
+  private val onAllowHost: (PaneView, String) -> Unit,
   /** The person picked a part of the page to hide: add the CSS selector to this page's hidden elements. */
-  private val onHideElement: (SitePageView, String) -> Unit,
+  private val onHideElement: (PaneView, String) -> Unit,
   /** Picker mode ended. */
-  private val onPickerDone: (SitePageView) -> Unit,
+  private val onPickerDone: (PaneView) -> Unit,
 ) :
   LinearLayout(context), LauncherPager.SwipeContent {
 
-  var page: SitePage = page
+  var pane: Pane = pane
     private set
 
   private val signInBar = TextView(context)
@@ -81,6 +91,16 @@ class SitePageView(
   var themeColor: Int = Color.WHITE
     private set
 
+  /** The bridge of a launcher pane, else null. */
+  val bridge: LauncherBridge?
+  private val assets = if (pane.launcher) LauncherAssets.loader(context) else null
+  /** A launcher pane loads once it knows the bar sizes, so its first paint has them. */
+  private var waitingForInsets = pane.launcher
+
+  /** The bar and keyboard sizes in CSS pixels (`Insets` of protocol.ts), for launcher panes. */
+  var insets: JSONObject = JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0)
+    private set
+
   /** Areas that scroll, in WebView pixels. Written on the JavaScript thread, read on the UI thread. */
   @Volatile private var scrollAreas: List<ScrollArea> = emptyList()
 
@@ -95,6 +115,11 @@ class SitePageView(
 
   init {
     orientation = VERTICAL
+    // Transparent before anything loads: a launcher pane never flashes white over the wallpaper.
+    if (pane.launcher) {
+      themeColor = Color.TRANSPARENT
+      webView.setBackgroundColor(Color.TRANSPARENT)
+    }
     setBackgroundColor(themeColor)
 
     signInBar.apply {
@@ -105,7 +130,7 @@ class SitePageView(
       visibility = GONE
       setOnClickListener {
         signingIn = false
-        webView.loadUrl(this@SitePageView.page.url)
+        webView.loadUrl(this@PaneView.pane.url)
       }
     }
     progress.apply {
@@ -144,11 +169,11 @@ class SitePageView(
       allowButton.setBackgroundColor(Color.parseColor("#3a63d6"))
       outsideButton.setTextColor(Color.parseColor("#3a63d6"))
       outsideButton.setBackgroundColor(Color.parseColor("#eef1fb"))
-      outsideButton.text = context.getString(R.string.site_page_open_outside)
+      outsideButton.text = context.getString(R.string.pane_open_outside)
       allowButton.setOnClickListener {
-        val host = blockedUri?.let { SitePage.httpsHost(it.toString()) } ?: return@setOnClickListener
+        val host = blockedUri?.let { Pane.httpsHost(it.toString()) } ?: return@setOnClickListener
         visibility = GONE
-        onAllowHost(this@SitePageView, host)
+        onAllowHost(this@PaneView, host)
       }
       outsideButton.setOnClickListener {
         blockedUri?.let(::openOutside)
@@ -191,7 +216,7 @@ class SitePageView(
       button(R.string.picker_hide, true) {
         val selector = pickedSelector ?: return@button
         pickedSelector = null
-        onHideElement(this@SitePageView, selector)
+        onHideElement(this@PaneView, selector)
         webView.evaluateJavascript("window.__florbPicker && window.__florbPicker.clear()", null)
         showPickerHint()
       }
@@ -203,14 +228,19 @@ class SitePageView(
     addView(content, LayoutParams(MATCH_PARENT, 0, 1f))
     addView(pickerBar, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
-    // Android draws the launcher edge to edge. Keep the page clear of the bars and the keyboard.
-    ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
-      val bars =
-        insets.getInsets(
-          WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
-        )
-      view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-      insets
+    // Android draws the launcher edge to edge. A website keeps clear of the bars and the keyboard; a launcher pane
+    // draws under them and gets their sizes.
+    ViewCompat.setOnApplyWindowInsetsListener(this) { view, windowInsets ->
+      if (this.pane.launcher) {
+        onLauncherInsets(windowInsets)
+      } else {
+        val bars =
+          windowInsets.getInsets(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
+          )
+        view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      }
+      windowInsets
     }
 
     CookieManager.getInstance().setAcceptCookie(true)
@@ -223,26 +253,65 @@ class SitePageView(
       javaScriptCanOpenWindowsAutomatically = true
     }
     webView.overScrollMode = OVER_SCROLL_NEVER
+    if (pane.launcher) {
+      webView.settings.apply {
+        setSupportZoom(false)
+        builtInZoomControls = false
+        displayZoomControls = false
+        textZoom = 100
+      }
+      // No text selection, no callout menu, no long-press haptic: the page handles long presses itself.
+      webView.isLongClickable = false
+      webView.setOnLongClickListener { true }
+      webView.isHapticFeedbackEnabled = false
+      webView.isVerticalScrollBarEnabled = false
+      webView.isHorizontalScrollBarEnabled = false
+    }
     webView.addJavascriptInterface(PageBridge(), "FlorbPage")
     webView.webViewClient = PageClient()
     webView.webChromeClient = PageChromeClient()
     webView.setDownloadListener { url, _, _, _, _ -> openOutside(Uri.parse(url)) }
     applyPageSettings()
-    webView.loadUrl(page.url)
+    bridge = if (pane.launcher) LauncherBridge(webView, pane, launcherHost).also { it.attach() } else null
+    if (!waitingForInsets) webView.loadUrl(pane.url)
   }
 
-  /** Applies new site settings. Loads the start page again only when it changed. */
-  fun update(newPage: SitePage) {
-    val reload = newPage.url != page.url || newPage.desktopMode != page.desktopMode
-    val rehide = newPage.hiddenElements != page.hiddenElements
-    page = newPage
+  private fun onLauncherInsets(windowInsets: WindowInsetsCompat) {
+    val density = resources.displayMetrics.density
+    val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+    val keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+    val next =
+      JSONObject()
+        .put("top", bars.top / density)
+        .put("bottom", bars.bottom / density)
+        .put("left", bars.left / density)
+        .put("right", bars.right / density)
+        .put("ime", maxOf(0, keyboard.bottom - bars.bottom) / density)
+    if (next.toString() == insets.toString() && !waitingForInsets) return
+    insets = next
+    val bridge = bridge ?: return
+    bridge.send(BridgeMessages.event("insets").put("insets", next))
+    bridge.stateChanged()
+    if (waitingForInsets) {
+      waitingForInsets = false
+      bridge.refreshInit()
+      webView.loadUrl(pane.url)
+    }
+  }
+
+  /** Applies new pane settings. Loads the start page again only when it changed. */
+  fun update(newPane: Pane) {
+    require(newPane.launcher == pane.launcher && newPane.origin == pane.origin) { "Pane '${pane.id}' changed its origin or launcher flag: make a new view" }
+    val reload = newPane.url != pane.url || newPane.desktopMode != pane.desktopMode
+    val rehide = newPane.hiddenElements != pane.hiddenElements
+    pane = newPane
     applyPageSettings()
     if (reload) loadStart() else if (rehide) applyHiding()
   }
 
   /** Hides the picked parts of the page with a style sheet. An invalid selector skips only its own rule. */
   private fun applyHiding() {
-    val selectors = org.json.JSONArray(page.hiddenElements).toString()
+    val selectors = org.json.JSONArray(pane.hiddenElements).toString()
     webView.evaluateJavascript(
       "(function(s){var o=document.getElementById('florb-hidden');if(o)o.remove();if(!s.length)return;" +
         "var e=document.createElement('style');e.id='florb-hidden';(document.head||document.documentElement).appendChild(e);" +
@@ -276,7 +345,9 @@ class SitePageView(
   fun loadStart() {
     shownPage = false
     blockedView.visibility = GONE
-    webView.loadUrl(page.url)
+    if (waitingForInsets) return
+    bridge?.refreshInit()
+    webView.loadUrl(pane.url)
   }
 
   /**
@@ -284,25 +355,25 @@ class SitePageView(
    * would leave a blank page, so ask instead: allow the host here, or open it in the browser.
    */
   private fun showBlocked(uri: Uri) {
-    val host = SitePage.httpsHost(uri.toString()) ?: return
+    val host = Pane.httpsHost(uri.toString()) ?: return
     blockedUri = uri
-    blockedText.text = context.getString(R.string.site_page_blocked, page.label, host)
-    allowButton.text = context.getString(R.string.site_page_allow_host, host)
+    blockedText.text = context.getString(R.string.pane_blocked, pane.label, host)
+    allowButton.text = context.getString(R.string.pane_allow_host, host)
     blockedView.visibility = VISIBLE
   }
 
   private fun applyPageSettings() {
-    signInBar.contentDescription = context.getString(R.string.site_page_sign_in_bar_hint, page.label)
+    signInBar.contentDescription = context.getString(R.string.pane_sign_in_bar_hint, pane.label)
     webView.settings.apply {
-      userAgentString = if (page.desktopMode) DESKTOP_USER_AGENT else null
-      useWideViewPort = page.desktopMode
-      loadWithOverviewMode = page.desktopMode
+      userAgentString = if (pane.desktopMode) DESKTOP_USER_AGENT else null
+      useWideViewPort = pane.desktopMode
+      loadWithOverviewMode = pane.desktopMode
     }
   }
 
   /** Pull to refresh works only when no launcher page is above this one, because pulling down would show it. */
   fun setRefreshEnabled(enabled: Boolean) {
-    refresh.isEnabled = enabled
+    refresh.isEnabled = enabled && !pane.launcher
   }
 
   /** Goes back in the page history. Returns false at the start of the history. */
@@ -379,23 +450,28 @@ class SitePageView(
     /** [color]: the CSS colour of `<meta name="theme-color">`, or ''. */
     @JavascriptInterface
     fun themeColor(color: String) {
+      // A launcher pane stays transparent; the bars follow the wallpaper.
+      if (pane.launcher) return
       val parsed = parseCssColor(color) ?: Color.WHITE
       post {
         if (parsed != themeColor) {
           themeColor = parsed
           setBackgroundColor(parsed)
-          onThemeColor(this@SitePageView, parsed)
+          onThemeColor(this@PaneView, parsed)
         }
       }
     }
   }
 
   private inner class PageClient : WebViewClient() {
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
+      assets?.shouldInterceptRequest(request.url)
+
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
       if (!request.isForMainFrame) return false
-      if (page.destination(request.url.toString()) != SitePage.Destination.OUTSIDE) return false
+      if (pane.destination(request.url.toString()) != Pane.Destination.OUTSIDE) return false
       refresh.isRefreshing = false
-      if (!shownPage && SitePage.httpsHost(request.url.toString()) != null) {
+      if (!shownPage && Pane.httpsHost(request.url.toString()) != null) {
         showBlocked(request.url)
       } else {
         openOutside(request.url)
@@ -404,6 +480,7 @@ class SitePageView(
     }
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+      bridge?.forgetPage()
       errorView.visibility = GONE
       scrollAreas = emptyList()
       showAddress(url)
@@ -422,15 +499,15 @@ class SitePageView(
     }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-      if (page.destination(url) != SitePage.Destination.OUTSIDE) shownPage = true
-      when (page.destination(url)) {
-        SitePage.Destination.SIGN_IN -> signingIn = true
-        SitePage.Destination.PAGE ->
+      if (pane.destination(url) != Pane.Destination.OUTSIDE) shownPage = true
+      when (pane.destination(url)) {
+        Pane.Destination.SIGN_IN -> signingIn = true
+        Pane.Destination.PAGE ->
           if (signingIn) {
             signingIn = false
             view.clearHistory()
           }
-        SitePage.Destination.OUTSIDE -> Unit
+        Pane.Destination.OUTSIDE -> Unit
       }
       showAddress(url)
     }
@@ -438,7 +515,7 @@ class SitePageView(
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
       if (request.isForMainFrame) {
         refresh.isRefreshing = false
-        errorView.text = context.getString(R.string.site_page_load_error, page.label, error.description)
+        errorView.text = context.getString(R.string.pane_load_error, pane.label, error.description)
         errorView.visibility = VISIBLE
       }
     }
@@ -447,7 +524,7 @@ class SitePageView(
   private inner class PageChromeClient : WebChromeClient() {
     override fun onProgressChanged(view: WebView, newProgress: Int) {
       progress.progress = newProgress
-      progress.visibility = if (newProgress < 100 && !refresh.isRefreshing) VISIBLE else GONE
+      progress.visibility = if (newProgress < 100 && !refresh.isRefreshing && !pane.launcher) VISIBLE else GONE
     }
 
     /**
@@ -487,8 +564,8 @@ class SitePageView(
 
   /** Shows the address bar on sign-in pages, so the person sees the real site before they type a password. */
   private fun showAddress(url: String) {
-    if (page.destination(url) == SitePage.Destination.SIGN_IN) {
-      signInBar.text = context.getString(R.string.site_page_sign_in_bar, SitePage.httpsHost(url), page.label)
+    if (pane.destination(url) == Pane.Destination.SIGN_IN) {
+      signInBar.text = context.getString(R.string.pane_sign_in_bar, Pane.httpsHost(url), pane.label)
       signInBar.visibility = VISIBLE
     } else {
       signInBar.visibility = GONE
@@ -506,7 +583,7 @@ class SitePageView(
     try {
       context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
-      Toast.makeText(context, context.getString(R.string.site_page_no_handler, uri.toString()), Toast.LENGTH_LONG).show()
+      Toast.makeText(context, context.getString(R.string.pane_no_handler, uri.toString()), Toast.LENGTH_LONG).show()
     }
   }
 
@@ -523,7 +600,7 @@ class SitePageView(
     parsed.selector = null
     if (parsed.resolveActivity(context.packageManager) != null) return parsed
     val fallback = parsed.getStringExtra("browser_fallback_url")
-    return if (fallback != null && SitePage.httpsHost(fallback) != null) {
+    return if (fallback != null && Pane.httpsHost(fallback) != null) {
       Intent(Intent.ACTION_VIEW, Uri.parse(fallback)).addCategory(Intent.CATEGORY_BROWSABLE)
     } else {
       null

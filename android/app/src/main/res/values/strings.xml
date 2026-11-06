@@ -1,16 +1,16 @@
 <resources>
     <string name="app_name">Florb Launcher</string>
-    <string name="site_page_sign_in_bar">🔒 %1$s · sign-in for %2$s. Tap to cancel.</string>
-    <string name="site_page_sign_in_bar_hint">Sign-in page address. Tap to cancel the sign-in and go back to %1$s.</string>
-    <string name="site_page_load_error">Could not open %1$s: %2$s\n\nTap to try again.</string>
-    <string name="site_page_no_handler">No app can open %1$s</string>
+    <string name="pane_sign_in_bar">🔒 %1$s · sign-in for %2$s. Tap to cancel.</string>
+    <string name="pane_sign_in_bar_hint">Sign-in page address. Tap to cancel the sign-in and go back to %1$s.</string>
+    <string name="pane_load_error">Could not open %1$s: %2$s\n\nTap to try again.</string>
+    <string name="pane_no_handler">No app can open %1$s</string>
     <string name="lock_service_label">Florb Launcher double-tap to lock</string>
     <string name="lock_service_description">Locks the screen when you double-tap an empty area of the Florb Launcher home screen. It reads nothing on the screen.</string>
     <string name="settings_label">Florb settings</string>
     <string name="share_label">Add to Florb Launcher</string>
-    <string name="site_page_blocked">%1$s sent you to %2$s, which is not part of this page. Links outside a page open in the browser.</string>
-    <string name="site_page_allow_host">Allow %1$s in this page</string>
-    <string name="site_page_open_outside">Open in the browser</string>
+    <string name="pane_blocked">%1$s sent you to %2$s, which is not part of this pane. Links outside a pane open in the browser.</string>
+    <string name="pane_allow_host">Allow %1$s in this pane</string>
+    <string name="pane_open_outside">Open in the browser</string>
     <string name="picker_hint">Tap a part of the page to hide it. Scroll as usual.</string>
     <string name="picker_selected">%1$s · %2$s</string>
     <string name="picker_bigger">Bigger</string>

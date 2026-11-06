@@ -118,7 +118,8 @@ export type LauncherEvent =
   | { readonly type: 'home' }
   | { readonly type: 'back' }
   | { readonly type: 'visible'; readonly visible: boolean }
-  | { readonly type: 'insets'; readonly insets: Insets };
+  | { readonly type: 'insets'; readonly insets: Insets }
+  | { readonly type: 'theme'; readonly theme: LauncherState['theme'] };
 
 // --- Checks -----------------------------------------------------------------------------------------------------
 
