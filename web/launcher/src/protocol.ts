@@ -76,6 +76,24 @@ export type Recents = { readonly access: boolean; readonly apps: ReadonlyArray<s
 /** The most apps in `Recents.apps`. The same as `RecentApps.LIMIT`. */
 export const RECENTS_LIMIT = 20;
 
+/**
+ * The notification dots: the count of each app (the sum of `Notification.number`, at least 1 per notification), by
+ * package name. `access` is false until the person allows Notification access for Florb. The content of a notification
+ * never comes in the state: a pane asks for one app's notifications (`notifications`) when it shows them.
+ */
+export type NotificationState = { readonly access: boolean; readonly counts: Readonly<Record<string, number>> };
+
+/** One notification of an app, for the long-press menu. `key` names it in `openNotification` and `dismissNotification`. */
+export type NotificationEntry = {
+  readonly key: string;
+  readonly title: string;
+  readonly text: string;
+  /** Milliseconds since 1970. */
+  readonly time: number;
+  /** False for a notification that the person cannot swipe away. */
+  readonly clearable: boolean;
+};
+
 export type LauncherState = {
   readonly protocol: typeof PROTOCOL_VERSION;
   /** The id of this pane. */
@@ -89,6 +107,7 @@ export type LauncherState = {
   readonly visible: boolean;
   readonly theme: { readonly lightWallpaper: boolean };
   readonly recents: Recents;
+  readonly notifications: NotificationState;
 };
 
 /** Haptic feedback kinds. */
@@ -114,6 +133,13 @@ export type Request =
   | { readonly type: 'openAccessibilitySettings' }
   /** Opens Android's usage access settings, where the person allows Florb to read the recent apps. */
   | { readonly type: 'openUsageAccess' }
+  /** The app's notifications, newest first, at most 10: `NotificationEntry[]`. */
+  | { readonly type: 'notifications'; readonly packageName: string }
+  /** Opens a notification as the shade does. Fails when it is gone. */
+  | { readonly type: 'openNotification'; readonly key: string }
+  | { readonly type: 'dismissNotification'; readonly key: string }
+  /** Opens Android's notification access settings, where the person allows Florb to read notifications. */
+  | { readonly type: 'openNotificationAccess' }
   /** While true, the pager leaves every gesture to the page. */
   | { readonly type: 'holdPager'; readonly hold: boolean }
   /** While true, Back goes to the page as a `back` event: the page has a folder, menu or search open. */
@@ -149,7 +175,30 @@ export type LauncherEvent =
   | { readonly type: 'insets'; readonly insets: Insets }
   | { readonly type: 'theme'; readonly theme: LauncherState['theme'] }
   /** The recent apps changed, for example after the person used an app or allowed usage access. */
-  | { readonly type: 'recents'; readonly recents: Recents };
+  | { readonly type: 'recents'; readonly recents: Recents }
+  /** A notification came or went, or the access changed. */
+  | { readonly type: 'notifications'; readonly notifications: NotificationState };
+
+/** The reply of a `notifications` request. Throws on a field of the wrong type. */
+export function parseNotifications(value: unknown): NotificationEntry[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError('The notifications are not a list');
+  }
+  return value.map(item => {
+    if (
+      typeof item !== 'object' ||
+      item === null ||
+      typeof item.key !== 'string' ||
+      typeof item.title !== 'string' ||
+      typeof item.text !== 'string' ||
+      typeof item.time !== 'number' ||
+      typeof item.clearable !== 'boolean'
+    ) {
+      throw new TypeError('A notification has a field of the wrong type');
+    }
+    return { key: item.key, title: item.title, text: item.text, time: item.time, clearable: item.clearable };
+  });
+}
 
 // --- Checks -----------------------------------------------------------------------------------------------------
 

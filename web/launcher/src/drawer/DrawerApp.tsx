@@ -7,6 +7,7 @@ import type { AppEntry, LauncherState } from '../protocol';
 import { runAction } from '../runner';
 import { byLabel, searchApps } from '../search';
 import { call, onCommand, setData, useLauncher } from '../store';
+import { badgeFor } from '../badges';
 import { Icon } from '../ui/Icon';
 import { Menu, type MenuRequest } from '../ui/Menu';
 import { Notices } from '../ui/Notices';
@@ -179,7 +180,7 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
         <div class="drawer-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, paddingBottom: `${state.insets.bottom + state.insets.ime + 24}px` }}>
           {shown.map(app => (
             <div key={app.packageName} class={`drawer-slot press${app.hidden ? ' hidden-app' : ''}`} onPointerDown={pressApp(app)} aria-label={app.label}>
-              <Icon app={app} size={icon} shape={data.grid.iconShape} />
+              <Icon app={app} size={icon} shape={data.grid.iconShape} badge={badgeFor(state.notifications, data.grid.notificationDots, [app.packageName])} />
               <div class="label">
                 {known !== null && !known.has(app.packageName) && <span class="new-dot" />}
                 {app.label}

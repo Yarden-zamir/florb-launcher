@@ -133,6 +133,8 @@ object BridgeMessages {
   const val DATA_WRITE_LIMIT = 200_000
   const val ORIGINS_LIMIT = 20
   const val SHORTCUT_ID_LIMIT = 500
+  /** Characters of a notification key (`StatusBarNotification.key`: user, package, id, tag, uid). */
+  const val NOTIFICATION_KEY_LIMIT = 1000
   /** Map positions that a page can name. The same as `MAP_LIMIT` in web/launcher/src/actions.ts. */
   const val MAP_LIMIT = 1000
   private const val PACKAGE_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_."
@@ -158,6 +160,10 @@ object BridgeMessages {
     data class PickWallpaper(override val id: Int) : Request
     data class OpenAccessibilitySettings(override val id: Int) : Request
     data class OpenUsageAccess(override val id: Int) : Request
+    data class Notifications(override val id: Int, val packageName: String) : Request
+    data class OpenNotification(override val id: Int, val key: String) : Request
+    data class DismissNotification(override val id: Int, val key: String) : Request
+    data class OpenNotificationAccess(override val id: Int) : Request
     data class HoldPager(override val id: Int, val hold: Boolean) : Request
     data class BackLayer(override val id: Int, val open: Boolean) : Request
     data class Haptic(override val id: Int, val kind: String) : Request
@@ -212,6 +218,10 @@ object BridgeMessages {
       "pickWallpaper" -> Request.PickWallpaper(id)
       "openAccessibilitySettings" -> Request.OpenAccessibilitySettings(id)
       "openUsageAccess" -> Request.OpenUsageAccess(id)
+      "notifications" -> Request.Notifications(id, packageName())
+      "openNotification" -> Request.OpenNotification(id, text("key", NOTIFICATION_KEY_LIMIT))
+      "dismissNotification" -> Request.DismissNotification(id, text("key", NOTIFICATION_KEY_LIMIT))
+      "openNotificationAccess" -> Request.OpenNotificationAccess(id)
       "holdPager" -> Request.HoldPager(id, bool("hold"))
       "backLayer" -> Request.BackLayer(id, bool("open"))
       "haptic" -> Request.Haptic(id, text("kind", 10).also { if (it !in HAPTICS) refuse("kind is not a known haptic") })

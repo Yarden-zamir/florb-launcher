@@ -11,6 +11,7 @@ import {
   type ItemGestures,
   type ItemTrigger,
 } from '../actions';
+import { badgeFor } from '../badges';
 import { appEntries, launch, savePane, useApps, useData } from '../data';
 import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
 import { addRecents, recentApps, removeFromFolder, removeItem, resizeItem, updateFolder } from '../grid';
@@ -298,6 +299,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   };
 
   const labelOf = (packageName: string) => live.current.apps.get(packageName)?.label ?? packageName;
+  const badgeOf = (packageNames: ReadonlyArray<string>) => badgeFor(state.notifications, data.grid.notificationDots, packageNames);
   const tileName = (tile: Tile): string => {
     switch (tile.kind) {
       case 'app':
@@ -836,7 +838,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           >
             {tile.kind === 'app' ? (
               <div class="tile press" onPointerDown={pressItem(item)} aria-label={labelOf(tile.packageName)} data-florb-swipe={boundSwipes(item.gestures) || undefined}>
-                <Icon app={apps.get(tile.packageName)} size={m.iconSize} shape={data.grid.iconShape} />
+                <Icon app={apps.get(tile.packageName)} size={m.iconSize} shape={data.grid.iconShape} badge={badgeOf([tile.packageName])} />
                 {data.grid.showLabels && <div class="label">{labelOf(tile.packageName)}</div>}
               </div>
             ) : tile.kind === 'recents' ? (
@@ -850,6 +852,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 swipes={boundSwipes(item.gestures)}
                 pressTile={pressItem(item)}
                 pressApp={packageName => pressRecentApp(packageName, item)}
+                badgeOf={badgeOf}
                 pressAllow={event => press(event, { onTap: allowUsageAccess, onLongPress: () => longPress(itemMenu(item, event.currentTarget as HTMLElement)), ...dragHandlers({ from: 'grid', item }, event.currentTarget as HTMLElement) })}
               />
             ) : (
@@ -867,6 +870,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 swipes={boundSwipes(item.gestures)}
                 pressFolder={pressItem(item)}
                 pressApp={packageName => pressFolderApp(item.id, packageName)}
+                badgeOf={badgeOf}
               />
             )}
           </div>
@@ -911,7 +915,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
               }}
             >
               <div class="press" onPointerDown={pressDockApp(packageName)} aria-label={labelOf(packageName)} data-florb-swipe={boundSwipes(data.dockGestures[packageName]) || undefined}>
-                <Icon app={apps.get(packageName)} size={m.iconSize} shape={data.grid.iconShape} />
+                <Icon app={apps.get(packageName)} size={m.iconSize} shape={data.grid.iconShape} badge={badgeOf([packageName])} />
               </div>
             </div>
           ))}
@@ -958,6 +962,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           pressApp={packageName => pressFolderApp(folderOpen.id, packageName)}
           onClose={() => setOpenFolder(null)}
           onRename={name => save({ ...layout, items: updateFolder(items, folderOpen.id, folder => ({ ...folder, name })) })}
+          badgeOf={badgeOf}
         />
       )}
 
@@ -1002,6 +1007,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           pressApp={packageName => pressRecentApp(packageName)}
           onAllow={allowUsageAccess}
           onClose={() => setRecentsOpen(false)}
+          badgeOf={badgeOf}
         />
       )}
       <Notices above={m.dockH} />

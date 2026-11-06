@@ -54,6 +54,10 @@ export type GridPaneData = { readonly items: ReadonlyArray<GridItem> };
 export const ICON_SHAPES = ['circle', 'squircle', 'rounded', 'square'] as const;
 export type IconShape = (typeof ICON_SHAPES)[number];
 
+export const NOTIFICATION_DOTS = ['off', 'dot', 'count'] as const;
+/** How icons show their notifications: nothing, a dot, or a dot with the count. */
+export type NotificationDots = (typeof NOTIFICATION_DOTS)[number];
+
 export type GridSettings = {
   readonly columns: number;
   readonly rows: number;
@@ -64,6 +68,8 @@ export type GridSettings = {
   readonly dockEnabled: boolean;
   /** No moving, resizing or removing. */
   readonly lockLayout: boolean;
+  /** For every launcher pane of the bundled app: the grids and the app list. Missing: `dot`. */
+  readonly notificationDots: NotificationDots;
 };
 
 export type DrawerSettings = { readonly columns: number };
@@ -83,6 +89,7 @@ export const DEFAULT_GRID: GridSettings = {
   iconShape: 'rounded',
   dockEnabled: true,
   lockLayout: false,
+  notificationDots: 'dot',
 };
 
 export const DEFAULT_DRAWER: DrawerSettings = { columns: 5 };
@@ -222,6 +229,7 @@ export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
     iconShape: oneOf(value.iconShape, ICON_SHAPES, `${what}.iconShape`),
     dockEnabled: bool(value.dockEnabled, `${what}.dockEnabled`),
     lockLayout: bool(value.lockLayout, `${what}.lockLayout`),
+    notificationDots: value.notificationDots === undefined ? DEFAULT_GRID.notificationDots : oneOf(value.notificationDots, NOTIFICATION_DOTS, `${what}.notificationDots`),
   };
 }
 

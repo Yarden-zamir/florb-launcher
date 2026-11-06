@@ -1,11 +1,12 @@
 import { saveGridSettings } from '../data';
-import { GRID_LIMITS, ICON_SHAPES, type GridSettings, type LauncherData } from '../model';
-import { call } from '../store';
+import { GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type GridSettings, type LauncherData } from '../model';
+import { call, useLauncher } from '../store';
 import { Choice, Sheet, SheetButton, Stepper, Toggle } from '../ui/Sheet';
 
 /** The grid settings: the stored data of the launcher pages, so they sync with the layout. Changes show at once. */
 export function GridSettingsSheet({ data, bottom, onClose, onGestures }: { data: LauncherData; bottom: number; onClose: () => void; onGestures: () => void }) {
   const grid = data.grid;
+  const access = useLauncher().notifications.access;
   const change = <K extends keyof GridSettings>(key: K, value: GridSettings[K]) => saveGridSettings(data, { ...grid, [key]: value });
   return (
     <Sheet title="Grid settings" bottom={bottom} onClose={onClose}>
@@ -16,6 +17,15 @@ export function GridSettingsSheet({ data, bottom, onClose, onGestures }: { data:
       <Toggle label="App names under icons" value={grid.showLabels} onChange={value => change('showLabels', value)} />
       <Toggle label="Dock" value={grid.dockEnabled} onChange={value => change('dockEnabled', value)} />
       <Toggle label="Lock layout" value={grid.lockLayout} onChange={value => change('lockLayout', value)} />
+      <Choice label="Notification dots" options={NOTIFICATION_DOTS} value={grid.notificationDots} onChange={value => change('notificationDots', value)} />
+      {!access && grid.notificationDots !== 'off' && (
+        <>
+          <div class="row-detail">
+            Dots need notification access. Android then shows Florb your notifications. Florb keeps them on the phone: they never go to the sync server or to websites.
+          </div>
+          <SheetButton label="Allow notification access" onPress={() => call({ type: 'openNotificationAccess' })} />
+        </>
+      )}
       <SheetButton label="Gestures…" onPress={onGestures} />
       <SheetButton
         label="Launcher settings"
