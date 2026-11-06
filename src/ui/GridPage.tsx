@@ -34,6 +34,7 @@ import { launchApp } from '../launcher';
 import { appsByPackage, updateConfig, useApps } from '../store';
 import { AppIcon } from './AppIcon';
 import { FolderOverlay } from './FolderOverlay';
+import { IconPicker } from './IconPicker';
 import { Menu, type MenuRequest } from './Menu';
 import { PageIndicator } from './PageIndicator';
 import { colors, text } from './theme';
@@ -368,9 +369,13 @@ export function GridPage({ page, config }: { page: GridPageSpec; config: Config 
 
   // --- Menus --------------------------------------------------------------------------------------------------
 
+  const [pickingIcon, setPickingIcon] = useState<string | null>(null);
+  const closeIconPicker = useCallback(() => setPickingIcon(null), []);
+
   const appEntries = useCallback(
     (packageName: string, remove: (() => void) | null) => [
       ...(remove && !locked ? [{ label: 'Remove', onPress: remove }] : []),
+      { label: 'Change icon…', onPress: () => setPickingIcon(packageName) },
       { label: 'App info', onPress: () => Florb.openAppInfo(packageName) },
       { label: 'Uninstall', onPress: () => Florb.uninstallApp(packageName), danger: true },
     ],
@@ -712,6 +717,9 @@ export function GridPage({ page, config }: { page: GridPageSpec; config: Config 
       )}
 
       {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
+      {pickingIcon !== null && apps.has(pickingIcon) && (
+        <IconPicker app={apps.get(pickingIcon) as LauncherApp} pack={settings.iconPack} onClose={closeIconPicker} />
+      )}
 
       {notice !== null && (
         <Pressable

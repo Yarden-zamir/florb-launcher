@@ -77,6 +77,10 @@ export type Settings = {
   /** No moving, resizing or removing on the app grids. */
   readonly lockLayout: boolean;
   readonly pageIndicator: boolean;
+  /** The icon pack in use, or null for the apps' own icons. */
+  readonly iconPack: IconPackId | null;
+  /** Icons that the user picked for single apps, by package name. */
+  readonly iconOverrides: Readonly<Record<string, IconOverride>>;
 };
 
 export type Config = {
@@ -107,6 +111,8 @@ export const DEFAULT_SETTINGS: Settings = {
   doubleTapToLock: false,
   lockLayout: false,
   pageIndicator: true,
+  iconPack: null,
+  iconOverrides: {},
 };
 
 export class InvalidConfigError extends Error {}
@@ -279,6 +285,57 @@ function parseSettings(value: unknown): Settings {
     doubleTapToLock: bool(value.doubleTapToLock, 'settings.doubleTapToLock'),
     lockLayout: bool(value.lockLayout, 'settings.lockLayout'),
     pageIndicator: bool(value.pageIndicator, 'settings.pageIndicator'),
+    ...parseIconSettings(value),
+  };
+}
+
+// --- Icons --------------------------------------------------------------------------------------------------------
+
+/** A Florb icon pack stored by Florb (src/iconPack.ts), or an installed Android icon pack app. */
+export type IconPackId = `florb:${string}` | `android:${string}`;
+
+export type IconOverride =
+  | { readonly kind: 'original' }
+  /** `icon` is a name from `Florb.listPackIcons(pack)`. */
+  | { readonly kind: 'pack'; readonly pack: IconPackId; readonly icon: string };
+
+export function isIconPackId(value: string): value is IconPackId {
+  const [kind, ...rest] = value.split(':');
+  return (kind === 'florb' || kind === 'android') && rest.join(':') !== '';
+}
+
+function iconPackId(value: unknown, what: string): IconPackId {
+  const id = str(value, what);
+  if (!isIconPackId(id)) {
+    fail(`${what} is not an icon pack id`);
+  }
+  return id;
+}
+
+function parseIconOverride(value: unknown, what: string): IconOverride {
+  if (!isObject(value)) {
+    fail(`${what} is not an object`);
+  }
+  if (value.kind === 'original') {
+    return { kind: 'original' };
+  }
+  if (value.kind === 'pack') {
+    return { kind: 'pack', pack: iconPackId(value.pack, `${what}.pack`), icon: str(value.icon, `${what}.icon`) };
+  }
+  fail(`${what}.kind is unknown`);
+}
+
+function parseIconSettings(value: Record<string, unknown>): Pick<Settings, 'iconPack' | 'iconOverrides'> {
+  // Added with icon packs; a layout from before has neither.
+  const overrides = value.iconOverrides ?? {};
+  if (!isObject(overrides)) {
+    fail('settings.iconOverrides is not an object');
+  }
+  return {
+    iconPack: value.iconPack === undefined || value.iconPack === null ? null : iconPackId(value.iconPack, 'settings.iconPack'),
+    iconOverrides: Object.fromEntries(
+      Object.entries(overrides).map(([key, item]) => [key, parseIconOverride(item, `settings.iconOverrides.${key}`)]),
+    ),
   };
 }
 

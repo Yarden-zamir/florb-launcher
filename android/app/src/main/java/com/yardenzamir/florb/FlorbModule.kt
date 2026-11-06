@@ -139,8 +139,38 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     )
   }
 
+  // --- Icon packs (IconPacks.kt) ---------------------------------------------------------------------------------
+
+  /** Runs icon work off the JavaScript thread. Rendering a pack for every app takes a moment on first use. */
+  private fun iconWork(promise: Promise, work: () -> Any?) {
+    iconExecutor.execute {
+      try {
+        promise.resolve(work())
+      } catch (error: Exception) {
+        promise.reject("icon_pack", error.message ?: error.toString(), error)
+      }
+    }
+  }
+
+  override fun listIconPacks(promise: Promise) = iconWork(promise) { IconPacks.list(reactApplicationContext).toString() }
+
+  override fun saveIconPack(json: String, promise: Promise) = iconWork(promise) { IconPacks.save(reactApplicationContext, json); null }
+
+  override fun removeIconPack(packId: String, promise: Promise) =
+    iconWork(promise) { IconPacks.remove(reactApplicationContext, packId); null }
+
+  override fun loadIconPack(packId: String, promise: Promise) =
+    iconWork(promise) { IconPacks.load(reactApplicationContext, packId).toString() }
+
+  override fun listPackIcons(packId: String, promise: Promise) =
+    iconWork(promise) { IconPacks.names(reactApplicationContext, packId).toString() }
+
+  override fun renderPackIcon(packId: String, name: String, promise: Promise) =
+    iconWork(promise) { IconPacks.render(reactApplicationContext, packId, name) }
+
   companion object {
     const val NAME = "Florb"
+    private val iconExecutor = java.util.concurrent.Executors.newFixedThreadPool(3)
   }
 }
 
