@@ -18,7 +18,12 @@ const parse = (change: object) => parseIconPack(JSON.stringify({ ...pack, ...cha
 
 describe('Florb icon pack format', () => {
   it('accepts a full pack and fills optional parts', () => {
-    expect(parse({})).toEqual({ ...pack, fallback: { background: SVG, mask: null, overlay: null, scale: 0.7 } });
+    expect(parse({})).toEqual({ ...pack, fallback: { background: SVG, mask: null, overlay: null, scale: 0.7, monochrome: null }, live: {} });
+    const clock = '<svg viewBox="0 0 100 100"><style>.h{stroke:#000}</style><line class="h" transform="rotate({hourAngle} 50 50)"/></svg>';
+    expect(parse({ live: { 'com.oneplus.deskclock': clock }, fallback: { background: SVG, monochrome: '#1a1a1a' } })).toMatchObject({
+      live: { 'com.oneplus.deskclock': clock },
+      fallback: { monochrome: '#1a1a1a' },
+    });
     expect(parse({ extras: undefined, fallback: undefined })).toMatchObject({ extras: {}, fallback: null });
   });
 
@@ -33,6 +38,9 @@ describe('Florb icon pack format', () => {
     expect(() => parse({ extras: { 'com.android.chrome': PNG } })).toThrow('both icons and extras');
     expect(() => parse({ fallback: { scale: 0.7 } })).toThrow('fallback needs');
     expect(() => parse({ fallback: { background: PNG, scale: 2 } })).toThrow('fallback.scale');
+    expect(() => parse({ fallback: { background: PNG, monochrome: 'black' } })).toThrow('fallback.monochrome');
+    expect(() => parse({ live: { 'com.a': '<img src=x>' } })).toThrow('live.com.a');
+    expect(() => parse({ live: { calendar: '<svg/>' } })).toThrow('not a package name');
   });
 });
 
@@ -66,12 +74,15 @@ describe('which icon an app gets', () => {
     id: 'florb:paper',
     icons: { 'a.pack': 'file:///pack/a.png' },
     fallback: { 'a.pack': 'file:///fallback/a.png', 'b.plain': 'file:///fallback/b.png' },
+    live: { 'a.pack': { kind: 'svg', template: '<svg>{day}</svg>' }, 'd.live': { kind: 'svg', template: '<svg/>' } },
   };
   const settings = { iconPack: 'florb:paper' as const, iconOverrides: {} };
   const own = 'file:///own.png';
 
   it('prefers the pack icon, then the fallback, then the own icon', () => {
-    expect(resolveIcon('a.pack', own, settings, loaded, {})).toEqual({ uri: 'file:///pack/a.png', source: 'pack' });
+    expect(resolveIcon('a.pack', own, settings, loaded, {})).toEqual({ uri: 'file:///pack/a.png', source: 'pack', live: { kind: 'svg', template: '<svg>{day}</svg>' } });
+    // A live icon without a static icon keeps the app's own icon under it.
+    expect(resolveIcon('d.live', own, settings, loaded, {})).toEqual({ uri: own, source: 'pack', live: { kind: 'svg', template: '<svg/>' } });
     expect(resolveIcon('b.plain', own, settings, loaded, {})).toEqual({ uri: 'file:///fallback/b.png', source: 'fallback' });
     expect(resolveIcon('c.none', own, settings, loaded, {})).toEqual({ uri: own, source: 'original' });
   });

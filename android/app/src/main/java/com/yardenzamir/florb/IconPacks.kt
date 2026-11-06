@@ -13,8 +13,12 @@ import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
+import android.graphics.drawable.RotateDrawable
+import android.os.Build
 import android.net.Uri
 import android.os.Process
 import android.util.Base64
@@ -71,6 +75,12 @@ object IconPacks {
 
     /** The app's own icon in the pack's style, or null when the pack has no fallback. */
     fun fallback(own: Drawable): Bitmap?
+
+    /**
+     * The live icon of an app (`LiveIcon` of web/launcher/src/protocol.ts, README R36) with `file://` addresses, or
+     * null. [dir] is the cache folder of this pack revision.
+     */
+    fun live(activity: LauncherActivityInfo, dir: File): JSONObject?
   }
 
   private class FlorbPack(id: String, private val json: JSONObject, modified: Long) : Pack {
@@ -94,11 +104,21 @@ object IconPacks {
       return if (address.isEmpty()) null else decodeImage(address)
     }
 
+    private val live = json.optJSONObject("live") ?: JSONObject()
+
     override fun fallback(own: Drawable): Bitmap? {
       val spec = fallback ?: return null
       val (background, mask, overlay) = fallbackLayers ?: return null
-      return composite(own, background, mask, PorterDuff.Mode.DST_IN, overlay, spec.optDouble("scale", 1.0).toFloat())
+      val scale = spec.optDouble("scale", 1.0).toFloat()
+      val tint = if (spec.isNull("monochrome")) null else spec.optString("monochrome").takeIf { it.isNotEmpty() }
+      val glyph = tint?.let { monochromeLayer(own, android.graphics.Color.parseColor(it)) }
+      // The monochrome layer is an adaptive icon layer: 108 units with the glyph in the middle 72, so it draws 1.5 times larger.
+      return if (glyph != null) composite(glyph, background, mask, PorterDuff.Mode.DST_IN, overlay, scale, bleed = 1.5f)
+      else composite(own, background, mask, PorterDuff.Mode.DST_IN, overlay, scale)
     }
+
+    override fun live(activity: LauncherActivityInfo, dir: File): JSONObject? =
+      live.optString(activity.componentName.packageName).takeIf { it.isNotEmpty() }?.let { JSONObject().put("kind", "svg").put("template", it) }
 
     private fun JSONObject.image(key: String): Bitmap? =
       if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }?.let(::decodeImage)
@@ -113,10 +133,33 @@ object IconPacks {
     private var mask: String? = null
     private var upon: String? = null
     private var scale = 1f
+    /** Nova `<calendar component prefix>`: the drawables `<prefix>1` to `<prefix>31`, by component and by package. */
+    private val calendarByComponent = HashMap<String, String>()
+    private val calendarByPackage = HashMap<String, String>()
+    /** Nova `<dynamic-clock>`, by drawable name. */
+    private val clocks = HashMap<String, Clock>()
+
+    private data class Clock(val hourLayer: Int, val minuteLayer: Int, val secondLayer: Int, val defaultHour: Int, val defaultMinute: Int)
 
     init {
       read("appfilter") { parser ->
         when (parser.name) {
+          "calendar" -> {
+            val parsed = parser.getAttributeValue(null, "component")?.let(::parseComponent)
+            val prefix = parser.getAttributeValue(null, "prefix")
+            if (parsed != null && !prefix.isNullOrEmpty()) {
+              calendarByComponent.putIfAbsent("${parsed.first}/${parsed.second}", prefix)
+              calendarByPackage.putIfAbsent(parsed.first, prefix)
+            }
+          }
+          "dynamic-clock" -> {
+            val drawable = parser.getAttributeValue(null, "drawable")
+            fun number(name: String, default: Int) = parser.getAttributeValue(null, name)?.toIntOrNull() ?: default
+            if (!drawable.isNullOrEmpty()) {
+              clocks[drawable] =
+                Clock(number("hourLayerIndex", -1), number("minuteLayerIndex", -1), number("secondLayerIndex", -1), number("defaultHour", 0), number("defaultMinute", 0))
+            }
+          }
           "item" -> {
             val component = parser.getAttributeValue(null, "component")
             val drawable = parser.getAttributeValue(null, "drawable")
@@ -168,6 +211,59 @@ object IconPacks {
     }
 
     private fun drawableId(name: String): Int = res.getIdentifier(name, "drawable", packageName)
+
+    override fun live(activity: LauncherActivityInfo, dir: File): JSONObject? {
+      val component = activity.componentName
+      val prefix = calendarByComponent["${component.packageName}/${component.className}"] ?: calendarByPackage[component.packageName]
+      if (prefix != null) {
+        val days = (1..31).map { day -> iconFile(dir, this, "$prefix$day") ?: return null }
+        return JSONObject().put("kind", "calendar").put("days", JSONArray(days))
+      }
+      val name = iconFor(activity) ?: return null
+      val clock = clocks[name] ?: return null
+      return renderClock(name, clock, dir)
+    }
+
+    /**
+     * A dynamic clock as a face and upright hands (README R36): the face is the layer list without its hand layers,
+     * each hand is the list with only that layer, at level 0. The page turns the hands. Null when the drawable is not a
+     * layer list of `RotateDrawable` hands that turn around their centre: then the static icon shows.
+     */
+    private fun renderClock(name: String, clock: Clock, dir: File): JSONObject? {
+      val id = drawableId(name)
+      fun layers(): LayerDrawable? = res.getDrawable(id, null).mutate() as? LayerDrawable
+      val probe = layers() ?: return null
+      val hands = listOf(clock.hourLayer, clock.minuteLayer, clock.secondLayer).filter { it in 0 until probe.numberOfLayers }
+      fun rotation(index: Int): RotateDrawable? =
+        (probe.getDrawable(index) as? RotateDrawable)?.takeIf { it.isPivotXRelative && it.isPivotYRelative && it.pivotX == 0.5f && it.pivotY == 0.5f }
+      val hourRotation = clock.hourLayer.takeIf { it in hands }?.let { rotation(it) ?: return null }
+      val minuteRotation = clock.minuteLayer.takeIf { it in hands }?.let { rotation(it) ?: return null }
+      fun render(file: String, visible: Int?): String? {
+        val target = File(dir, "clock-$file-${safe(name)}.png")
+        if (!target.isFile) {
+          val drawable = layers() ?: return null
+          for (index in 0 until drawable.numberOfLayers) {
+            val layer = drawable.getDrawable(index)
+            if (visible == null) { if (index in hands) layer.alpha = 0 } else if (index != visible) layer.alpha = 0 else layer.level = 0
+          }
+          if (!writePng(target, toBitmap(drawable))) return null
+        }
+        return Uri.fromFile(target).toString()
+      }
+      fun hand(index: Int, rotate: RotateDrawable?): Any {
+        if (rotate == null) return JSONObject.NULL
+        val image = render("hand$index", index) ?: return JSONObject.NULL
+        // Drawn at level 0, so the page turns it by the part of the turn above `fromDegrees`.
+        return JSONObject().put("image", image).put("from", 0).put("to", (rotate.toDegrees - rotate.fromDegrees).toDouble())
+      }
+      return JSONObject()
+        .put("kind", "clock")
+        .put("face", render("face", null) ?: return null)
+        .put("hour", hand(clock.hourLayer, hourRotation))
+        .put("minute", hand(clock.minuteLayer, minuteRotation))
+        .put("defaultHour", clock.defaultHour)
+        .put("defaultMinute", clock.defaultMinute)
+    }
 
     /** Reads `res/xml/<name>.xml`, else `assets/<name>.xml`, and calls [onTag] for each start tag. */
     private fun read(name: String, onTag: (XmlPullParser) -> Unit) {
@@ -306,10 +402,16 @@ object IconPacks {
     val dir = cacheDir(context, pack)
     val icons = JSONObject()
     val fallback = JSONObject()
+    val live = JSONObject()
     val apps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
     val pm = context.packageManager
     apps.getActivityList(null, Process.myUserHandle()).distinctBy { it.componentName.packageName }.forEach { activity ->
       val packageName = activity.componentName.packageName
+      try {
+        pack.live(activity, dir)?.let { live.put(packageName, it) }
+      } catch (error: Exception) {
+        Log.w(TAG, "Cannot draw the live icon of $packageName", error)
+      }
       val name = pack.iconFor(activity)
       val uri = name?.let { iconFile(dir, pack, it) }
       if (uri != null) {
@@ -336,7 +438,7 @@ object IconPacks {
         fallback.put(packageName, Uri.fromFile(file).toString())
       }
     }
-    return JSONObject().put("icons", icons).put("fallback", fallback)
+    return JSONObject().put("icons", icons).put("fallback", fallback).put("live", live)
   }
 
   fun names(context: Context, packId: String): JSONArray = JSONArray(open(context, packId).names())
@@ -470,7 +572,13 @@ object IconPacks {
     return bitmap
   }
 
-  /** The app's own icon at [scale], cut by [mask] with [maskMode], over [background] and under [overlay]. */
+  /** The monochrome layer of an adaptive icon (Android 13 and later) in [colour], or null when the app has none. */
+  private fun monochromeLayer(own: Drawable, colour: Int): Drawable? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || own !is AdaptiveIconDrawable) return null
+    return own.monochrome?.mutate()?.apply { setTint(colour) }
+  }
+
+  /** The app's own icon at [scale] ([bleed] times larger for an adaptive layer), cut by [mask] with [maskMode], over [background] and under [overlay]. */
   private fun composite(
     own: Drawable,
     background: Bitmap?,
@@ -478,10 +586,11 @@ object IconPacks {
     maskMode: PorterDuff.Mode,
     overlay: Bitmap?,
     scale: Float,
+    bleed: Float = 1f,
   ): Bitmap {
     val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
-    val inner = (SIZE * scale).toInt()
+    val inner = (SIZE * scale * bleed).toInt()
     val offset = (SIZE - inner) / 2
     own.setBounds(offset, offset, offset + inner, offset + inner)
     own.draw(canvas)

@@ -5,16 +5,18 @@
  */
 import Florb from '../specs/NativeFlorb';
 import type { Config } from './config';
+import type { LiveIcon } from '../web/launcher/src/protocol';
 import { iconOf, iconsReadyFor, subscribeIcons, watchIcons, type IconsState } from './icons';
 import { subscribeApps, subscribeConfig, type AppsState } from './store';
 
-/** One app as `Florb.setLauncherApps` takes it. `icon` and `ownIcon` are `file://` addresses or ''. */
+/** One app as `Florb.setLauncherApps` takes it. `icon`, `ownIcon` and the images of `live` are `file://` addresses or ''. */
 export type NativeApp = {
   readonly packageName: string;
   readonly label: string;
   readonly icon: string;
   readonly ownIcon: string;
   readonly hidden: boolean;
+  readonly live?: LiveIcon;
 };
 
 export function launcherApps(apps: AppsState, config: Config, icons: IconsState): NativeApp[] {
@@ -22,13 +24,17 @@ export function launcherApps(apps: AppsState, config: Config, icons: IconsState)
     return [];
   }
   const hidden = new Set(config.settings.hiddenApps);
-  return apps.apps.map(app => ({
-    packageName: app.packageName,
-    label: config.settings.appLabels[app.packageName] ?? app.label,
-    icon: iconOf(app, config.settings, icons),
-    ownIcon: app.icon,
-    hidden: hidden.has(app.packageName),
-  }));
+  return apps.apps.map(app => {
+    const icon = iconOf(app, config.settings, icons);
+    return {
+      packageName: app.packageName,
+      label: config.settings.appLabels[app.packageName] ?? app.label,
+      icon: icon.uri,
+      ownIcon: app.icon,
+      hidden: hidden.has(app.packageName),
+      ...(icon.live === undefined ? {} : { live: icon.live }),
+    };
+  });
 }
 
 let started = false;

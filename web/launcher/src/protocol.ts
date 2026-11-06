@@ -56,7 +56,31 @@ export type AppEntry = {
   readonly ownIcon: string;
   /** Hidden from the app list (launcher settings). */
   readonly hidden: boolean;
+  /** An icon that changes with the date or the time (README R36). When it is there, it shows instead of `icon`. */
+  readonly live?: LiveIcon;
 };
+
+/**
+ * A hand of an Android icon pack's dynamic clock: its image, drawn upright, turns around the centre. The angle follows
+ * Launcher3's `ClockDrawableWrapper`: a level from 0 to 10000 maps to `from` to `to` degrees.
+ */
+export type ClockHand = { readonly image: string; readonly from: number; readonly to: number };
+
+/** README R36. Addresses are on the launcher origin, like `AppEntry.icon`. */
+export type LiveIcon =
+  /** A Florb pack's SVG template with `{day}`, `{weekday}`, `{month}`, `{hour}`, `{minute}`, `{hourAngle}`, `{minuteAngle}`. */
+  | { readonly kind: 'svg'; readonly template: string }
+  /** An Android pack's calendar icons: one for each day of the month, 1 to 31. */
+  | { readonly kind: 'calendar'; readonly days: ReadonlyArray<string> }
+  /** An Android pack's dynamic clock: the face without hands, and the hands. `defaultHour` and `defaultMinute`: what the face shows at level 0. */
+  | {
+      readonly kind: 'clock';
+      readonly face: string;
+      readonly hour: ClockHand | null;
+      readonly minute: ClockHand | null;
+      readonly defaultHour: number;
+      readonly defaultMinute: number;
+    };
 
 export const PANE_KINDS = ['grid', 'drawer', 'search', 'site'] as const;
 /** `grid`, `drawer` and `search`: the bundled app grid, app list and search. `site`: any other web page. */

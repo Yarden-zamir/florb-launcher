@@ -5,6 +5,7 @@
  */
 import type { LauncherApp } from './apps';
 import { httpsHost, type FlorbPackId, type IconOverride, type IconPackId, type Settings } from './config';
+import type { LiveIcon } from '../web/launcher/src/protocol';
 
 // --- App list -----------------------------------------------------------------------------------------------------
 
@@ -34,6 +35,11 @@ export type IconFallback = {
   readonly overlay: string | null;
   /** Size of the app's own icon, as a part of the full icon. */
   readonly scale: number;
+  /**
+   * A colour (`#rrggbb`). When set, an app with a monochrome icon layer (Android 13 and later) shows that layer in this
+   * colour instead of its full icon. Null: always the full icon.
+   */
+  readonly monochrome: string | null;
 };
 
 export type FlorbIconPack = {
@@ -48,6 +54,11 @@ export type FlorbIconPack = {
   readonly extras: Readonly<Record<string, string>>;
   /** How apps without an icon in the pack look. Null keeps their own icon. */
   readonly fallback: IconFallback | null;
+  /**
+   * Live icons by package name (README R36): SVG text with `{day}`, `{weekday}`, `{month}`, `{hour}`, `{minute}`,
+   * `{hourAngle}` and `{minuteAngle}`. On the phone a live icon shows instead of the app's entry in `icons`.
+   */
+  readonly live: Readonly<Record<string, string>>;
 };
 
 export const PACK_LIMITS = {
@@ -57,6 +68,9 @@ export const PACK_LIMITS = {
   /** Characters of one icon image address. */
   image: 1_000_000,
   scale: [0.3, 1],
+  /** Live icons, and the characters of one SVG template. */
+  live: 50,
+  template: 100_000,
 } as const;
 
 const IMAGE_PREFIXES = [
@@ -131,6 +145,33 @@ function optionalImage(value: unknown, what: string): string | null {
   return value === undefined || value === null ? null : image(value, what);
 }
 
+function isColour(value: unknown): value is string {
+  return typeof value === 'string' && value.length === 7 && value.startsWith('#') && [...value.slice(1)].every(char => '0123456789abcdefABCDEF'.includes(char));
+}
+
+/** Live icon templates: SVG text, by package name. */
+function parseLive(value: unknown): Record<string, string> {
+  if (value === undefined) {
+    return {};
+  }
+  if (!isObject(value)) {
+    fail('live is not an object');
+  }
+  const entries = Object.entries(value);
+  if (entries.length > PACK_LIMITS.live) {
+    fail(`live has more than ${PACK_LIMITS.live} icons`);
+  }
+  for (const [key, template] of entries) {
+    if (!isPackageName(key)) {
+      fail(`live: "${key.slice(0, 60)}" is not a package name`);
+    }
+    if (typeof template !== 'string' || !template.trimStart().startsWith('<svg') || template.length > PACK_LIMITS.template) {
+      fail(`live.${key} is not SVG text of at most ${PACK_LIMITS.template} characters`);
+    }
+  }
+  return value as Record<string, string>;
+}
+
 function parseFallback(value: unknown): IconFallback | null {
   if (value === undefined || value === null) {
     return null;
@@ -143,11 +184,16 @@ function parseFallback(value: unknown): IconFallback | null {
   if (typeof scale !== 'number' || scale < low || scale > high) {
     fail(`fallback.scale must be a number between ${low} and ${high}`);
   }
+  const monochrome = value.monochrome ?? null;
+  if (monochrome !== null && !isColour(monochrome)) {
+    fail('fallback.monochrome must be a colour like #1a1a1a');
+  }
   const fallback = {
     background: optionalImage(value.background, 'fallback.background'),
     mask: optionalImage(value.mask, 'fallback.mask'),
     overlay: optionalImage(value.overlay, 'fallback.overlay'),
     scale,
+    monochrome,
   };
   if (fallback.background === null && fallback.mask === null && fallback.overlay === null) {
     fail('fallback needs a background, a mask or an overlay');
@@ -186,6 +232,7 @@ export function parseIconPack(json: string): FlorbIconPack {
     icons,
     extras,
     fallback: parseFallback(value.fallback),
+    live: parseLive(value.live),
   };
 }
 
@@ -233,6 +280,32 @@ export async function downloadPack(
   }
 }
 
+/** The live icons of `IconPacks.load` (README R36). Throws on a shape that the launcher pages cannot draw. */
+export function parseLiveIcons(value: unknown): Record<string, LiveIcon> {
+  if (value === undefined) {
+    return {};
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('live is not an object');
+  }
+  const isText = (item: unknown): item is string => typeof item === 'string';
+  const isHand = (hand: unknown): boolean =>
+    hand === null || (typeof hand === 'object' && isText((hand as Record<string, unknown>).image) && typeof (hand as Record<string, unknown>).from === 'number' && typeof (hand as Record<string, unknown>).to === 'number');
+  for (const [packageName, item] of Object.entries(value)) {
+    const live = item as Record<string, unknown> | null;
+    const ok =
+      typeof live === 'object' &&
+      live !== null &&
+      ((live.kind === 'svg' && isText(live.template)) ||
+        (live.kind === 'calendar' && Array.isArray(live.days) && live.days.length === 31 && live.days.every(isText)) ||
+        (live.kind === 'clock' && isText(live.face) && isHand(live.hour) && isHand(live.minute) && typeof live.defaultHour === 'number' && typeof live.defaultMinute === 'number'));
+    if (!ok) {
+      throw new Error(`The live icon of ${packageName} has a wrong shape`);
+    }
+  }
+  return value as Record<string, LiveIcon>;
+}
+
 // --- Which icon an app gets ---------------------------------------------------------------------------------------
 
 /** The rendered icon files of the active pack (`Florb.loadIconPack`), by package name. */
@@ -242,6 +315,8 @@ export type LoadedPack = {
   readonly icons: Readonly<Record<string, string>>;
   /** Apps without an icon in the pack, drawn with the pack's fallback. */
   readonly fallback: Readonly<Record<string, string>>;
+  /** Live icons of the pack (README R36), with `file://` addresses, by package name. */
+  readonly live: Readonly<Record<string, LiveIcon>>;
 };
 
 export type IconSource = 'original' | 'override' | 'pack' | 'fallback';
@@ -250,7 +325,7 @@ export type IconSource = 'original' | 'override' | 'pack' | 'fallback';
  * The icon file for an app, first match wins:
  * 1. The user picked "Original icon": the app's own icon.
  * 2. The user picked an icon from a pack, and it rendered.
- * 3. The active pack has an icon for the app.
+ * 3. The active pack has an icon for the app; with a live icon too (`live`, README R36).
  * 4. The active pack has a fallback.
  * 5. The app's own icon.
  * `picked` holds the rendered file of each pack override ('' when it did not render).
@@ -261,7 +336,7 @@ export function resolveIcon(
   settings: Pick<Settings, 'iconPack' | 'iconOverrides'>,
   pack: LoadedPack | null,
   picked: Readonly<Record<string, string>>,
-): { readonly uri: string; readonly source: IconSource } {
+): { readonly uri: string; readonly source: IconSource; readonly live?: LiveIcon } {
   const override: IconOverride | undefined = settings.iconOverrides[packageName];
   if (override?.kind === 'original') {
     return { uri: own, source: 'original' };
@@ -273,8 +348,10 @@ export function resolveIcon(
   // A pack that loaded for an earlier setting does not count.
   const active = pack !== null && pack.id === settings.iconPack ? pack : null;
   const packUri = active?.icons[packageName];
-  if (packUri !== undefined) {
-    return { uri: packUri, source: 'pack' };
+  const live = active?.live[packageName];
+  if (packUri !== undefined || live !== undefined) {
+    // A live icon without a static one: the app's own icon shows where the live icon cannot draw.
+    return { uri: packUri ?? own, source: 'pack', ...(live === undefined ? {} : { live }) };
   }
   const fallbackUri = active?.fallback[packageName];
   if (fallbackUri !== undefined) {
