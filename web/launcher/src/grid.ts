@@ -1,4 +1,5 @@
-import { newId, type FolderTile, type GridItem, type Tile } from './model';
+import { KEYS, newId, toJson, type FolderTile, type GridItem, type GridSettings, type LauncherData, type Tile } from './model';
+import type { Json } from './protocol';
 
 /** Pure rules of an app grid: where tiles fit, moving, folders, resizing and making room. No DOM here, so tests cover it. */
 
@@ -174,6 +175,22 @@ export function packagesOn(items: ReadonlyArray<GridItem>): Set<string> {
 }
 
 /** Keeps the items that fit a smaller grid. Items that no longer fit move to free cells, or go away when none is left. */
+/**
+ * The data keys to write for new grid settings. A smaller grid moves the tiles of every grid pane that no longer fit,
+ * and shortens the dock. The phone writes them through the bridge (data.ts), the layout editor into the layout.
+ */
+export function gridSettingsEntries(data: LauncherData, grid: GridSettings): Record<string, Json> {
+  const entries: Record<string, Json> = { [KEYS.grid]: toJson(grid) };
+  if (grid.columns !== data.grid.columns || grid.rows !== data.grid.rows) {
+    const size = { columns: grid.columns, rows: grid.rows };
+    for (const [paneId, pane] of Object.entries(data.panes)) {
+      entries[KEYS.pane(paneId)] = toJson({ items: fitToSize(pane.items, size) });
+    }
+    entries[KEYS.dock] = toJson(data.dock.slice(0, grid.columns));
+  }
+  return entries;
+}
+
 export function fitToSize(items: ReadonlyArray<GridItem>, size: GridSize): GridItem[] {
   const kept: GridItem[] = [];
   const homeless: GridItem[] = [];

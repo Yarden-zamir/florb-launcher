@@ -1,5 +1,7 @@
 import { applyDrop, type DragSource, type Layout } from '../web/launcher/src/drop';
-import type { GridItem } from '../web/launcher/src/model';
+import { cellBox, metrics } from '../web/launcher/src/grid/metrics';
+import { gridTarget } from '../web/launcher/src/grid/target';
+import { DEFAULT_GRID, type GridItem } from '../web/launcher/src/model';
 
 const size = { columns: 3, rows: 2 };
 const app = (id: string, col: number, row: number): GridItem => ({ id, col, row, w: 1, h: 1, tile: { kind: 'app', packageName: id } });
@@ -63,5 +65,35 @@ describe('drops', () => {
   it('refuses a drop on a full grid instead of putting the app somewhere else', () => {
     const full: Layout = { items: [a, b, f, app('c', 0, 1), app('e', 1, 1), app('g', 2, 1)], dock: ['d1'] };
     expect(applyDrop(full, { from: 'dock', packageName: 'd1' }, { kind: 'cell', col: 0, row: 0 }, size, 3)).toBeNull();
+  });
+});
+
+describe('apps from a list (the layout editor)', () => {
+  const layout: Layout = { items: [app('a', 0, 0)], dock: ['d1'] };
+  const list: DragSource = { from: 'list', packageName: 'n' };
+
+  it('adds the app where it lands, to the grid, a new folder or the dock', () => {
+    expect(applyDrop(layout, list, { kind: 'cell', col: 2, row: 1 }, size, 3)?.items.at(-1)).toMatchObject({ col: 2, row: 1, tile: { packageName: 'n' } });
+    expect(applyDrop(layout, list, { kind: 'merge', itemId: 'a' }, size, 3)?.items[0].tile).toMatchObject({ kind: 'folder', apps: ['a', 'n'] });
+    expect(applyDrop(layout, list, { kind: 'dock', index: 0 }, size, 3)?.dock).toEqual(['n', 'd1']);
+    expect(applyDrop(layout, list, { kind: 'remove' }, size, 3)).toBe(layout);
+  });
+});
+
+describe('the drop target under a point', () => {
+  const settings = { ...DEFAULT_GRID, columns: 3, rows: 2, showLabels: false };
+  const m = metrics(settings, 300, 600, { top: 24, bottom: 16, left: 0, right: 0, ime: 0 });
+  const layout: Layout = { items: [app('a', 0, 0)], dock: [] };
+  const centre = (col: number, row: number) => {
+    const box = cellBox(m, { col, row, w: 1, h: 1 });
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const source: DragSource = { from: 'list', packageName: 'n' };
+
+  it('merges on the centre of an app, takes a free cell, and the dock below the grid', () => {
+    expect(gridTarget(m, layout, settings, source, { x: 0, y: 0 }, centre(0, 0))).toEqual({ kind: 'merge', itemId: 'a' });
+    expect(gridTarget(m, layout, settings, source, { x: 0, y: 0 }, centre(1, 1))).toEqual({ kind: 'cell', col: 1, row: 1 });
+    expect(gridTarget(m, layout, settings, source, { x: 0, y: 0 }, { x: 150, y: m.dockTop + 10 })).toEqual({ kind: 'dock', index: 0 });
+    expect(gridTarget(m, layout, { ...settings, dockEnabled: false }, source, { x: 0, y: 0 }, { x: 150, y: 599 })).toBeNull();
   });
 });

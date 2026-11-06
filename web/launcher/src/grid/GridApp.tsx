@@ -13,7 +13,7 @@ import {
 } from '../actions';
 import { appEntries, launch, savePane, useApps, useData } from '../data';
 import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
-import { insideGrid, itemAt, removeFromFolder, removeItem, resizeItem, updateFolder } from '../grid';
+import { removeFromFolder, removeItem, resizeItem, updateFolder } from '../grid';
 import { FOLDER_OVERFLOWS, KEYS, toJson, type FolderOverflow, type GridItem, type LauncherData } from '../model';
 import { press, type Point } from '../press';
 import type { LauncherState } from '../protocol';
@@ -28,7 +28,8 @@ import { FolderOverlay } from './FolderOverlay';
 import { insideOverlay, overlayGeometry, overlayIndex, overlayRows } from './overlayGeometry';
 import { FolderTile } from './FolderTile';
 import { GridSettingsSheet } from './GridSettingsSheet';
-import { cellAt, cellBox, dockSlotX, metrics, translate, type Box } from './metrics';
+import { cellBox, dockSlotX, metrics, translate, type Box } from './metrics';
+import { gridTarget } from './target';
 
 /** A drop target of the grid page: the layout targets, and the two drop zones that act on the app instead. */
 type Target = DropTarget | { readonly kind: 'info' } | { readonly kind: 'uninstall' };
@@ -286,7 +287,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   };
 
   const findTarget = (at: Point, current: Drag): Target | null => {
-    const { m: mm, layout: lay, data: d, gridSize: grid, geometry: g } = live.current;
+    const { m: mm, layout: lay, data: d, geometry: g } = live.current;
     const { x, y } = at;
     const packageName = packageOf(current.source);
     if (current.fromOverlay && !current.leftOverlay && current.source.from === 'folder' && onOverlay(at, current)) {
@@ -302,35 +303,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       const third = mm.width / 3;
       return x < third ? { kind: 'remove' } : x < third * 2 ? { kind: 'info' } : { kind: 'uninstall' };
     }
-    if (d.grid.dockEnabled && y >= mm.dockTop - 4 && packageName !== null) {
-      const others = lay.dock.filter(name => name !== packageName);
-      const index = Math.floor((x - dockSlotX(mm, others.length + 1, 0)) / mm.cellW);
-      return { kind: 'dock', index: Math.max(0, Math.min(others.length, index)) };
-    }
-    const ignoreId = current.source.from === 'grid' ? current.source.item.id : undefined;
-    if (packageName !== null) {
-      const { col, row } = cellAt(mm, x, y);
-      if (!insideGrid({ col, row, w: 1, h: 1 }, grid)) {
-        return null;
-      }
-      const occupant = itemAt(lay.items, col, row, ignoreId);
-      if (occupant !== undefined) {
-        if (occupant.tile.kind === 'folder') {
-          return { kind: 'merge', itemId: occupant.id };
-        }
-        const box = cellBox(mm, occupant);
-        const iconCenterY = box.y + (box.height - (d.grid.showLabels ? 19 : 0)) / 2;
-        if (Math.hypot(x - (box.x + box.width / 2), y - iconCenterY) < mm.iconSize * 0.45) {
-          return { kind: 'merge', itemId: occupant.id };
-        }
-      }
-      return { kind: 'cell', col, row };
-    }
-    // A folder lands by its top-left corner, where the ghost shows it.
-    const { w, h } = sizeOf(current.source);
-    const col = Math.round((x - current.offset.x - mm.padX) / mm.cellW);
-    const row = Math.round((y - current.offset.y - mm.top) / mm.cellH);
-    return { kind: 'cell', col: Math.max(0, Math.min(grid.columns - w, col)), row: Math.max(0, Math.min(grid.rows - h, row)) };
+    return gridTarget(mm, lay, d.grid, current.source, current.offset, at);
   };
 
   const previewFor = (target: Target | null, current: Drag): Layout | null => {

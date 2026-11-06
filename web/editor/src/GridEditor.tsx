@@ -7,10 +7,12 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Config } from '../../../src/config';
+import { coverApp } from '../../launcher/src/actions';
 import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
-import { insideGrid, itemAt, packagesOn, resizeItem } from '../../launcher/src/grid';
+import { packagesOn, resizeItem } from '../../launcher/src/grid';
 import { FolderTile } from '../../launcher/src/grid/FolderTile';
-import { cellAt, cellBox, dockSlotX, metrics, type Metrics } from '../../launcher/src/grid/metrics';
+import { cellBox, dockSlotX, metrics, type Metrics } from '../../launcher/src/grid/metrics';
+import { gridTarget } from '../../launcher/src/grid/target';
 import type { GridItem, LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
@@ -39,13 +41,6 @@ type Resize = { readonly id: string; readonly w: number; readonly h: number; rea
 /** The phone screen in CSS pixels: the bars of a common phone. */
 const INSETS = { top: 24, bottom: 16, left: 0, right: 0, ime: 0 } as const;
 const DRAG_START_PX = 5;
-
-/**
- * An app from the app list enters the drop rules as an app that leaves a folder that does not exist: `lift` then
- * changes nothing, and `applyDrop` places it like any app from outside the grid.
- * Revisit when drop.ts gets a source for apps from a list: then use that source.
- */
-const LIST_FOLDER_ID = '\u0000app-list';
 
 /** The phone fills the window height below the top bar, between a small and a large phone. */
 function phoneSize(): { width: number; height: number } {
@@ -96,7 +91,7 @@ export function GridEditor({
   const labelOf = (packageName: string) => apps.get(packageName)?.label ?? packageName;
   const save = (next: Layout) => edit(current => setGridPane(current, paneId, { items: next.items }, next.dock === layout.dock ? undefined : next.dock));
 
-  // --- Drop targets: the same places as GridApp.tsx findTarget, without the open folder of the phone. ---------
+  // --- Drop targets: the Remove area, then the grid and the dock as on the phone (gridTarget). -------------------
 
   const findTarget = (client: Point, current: Pick<Drag, 'source' | 'offset'>): DropTarget | null => {
     const removeBox = removeRef.current?.getBoundingClientRect();
@@ -112,35 +107,7 @@ export function GridEditor({
     if (x < 0 || y < 0 || x > screen.width || y > screen.height) {
       return null;
     }
-    const packageName = packageOf(current.source);
-    if (grid.dockEnabled && y >= m.dockTop - 4 && packageName !== null) {
-      const others = layout.dock.filter(name => name !== packageName);
-      const index = Math.floor((x - dockSlotX(m, others.length + 1, 0)) / m.cellW);
-      return { kind: 'dock', index: Math.max(0, Math.min(others.length, index)) };
-    }
-    if (packageName !== null) {
-      const { col, row } = cellAt(m, x, y);
-      if (!insideGrid({ col, row, w: 1, h: 1 }, gridSize)) {
-        return null;
-      }
-      const occupant = itemAt(layout.items, col, row, current.source.from === 'grid' ? current.source.item.id : undefined);
-      if (occupant !== undefined) {
-        if (occupant.tile.kind === 'folder') {
-          return { kind: 'merge', itemId: occupant.id };
-        }
-        const box = cellBox(m, occupant);
-        const iconCenterY = box.y + (box.height - (grid.showLabels ? 19 : 0)) / 2;
-        if (Math.hypot(x - (box.x + box.width / 2), y - iconCenterY) < m.iconSize * 0.45) {
-          return { kind: 'merge', itemId: occupant.id };
-        }
-      }
-      return { kind: 'cell', col, row };
-    }
-    // A folder lands by its top-left corner, where the ghost shows it.
-    const { w, h } = sizeOf(current.source);
-    const col = Math.round((x - current.offset.x - m.padX) / m.cellW);
-    const row = Math.round((y - current.offset.y - m.top) / m.cellH);
-    return { kind: 'cell', col: Math.max(0, Math.min(grid.columns - w, col)), row: Math.max(0, Math.min(grid.rows - h, row)) };
+    return gridTarget(m, layout, grid, current.source, current.offset, { x, y });
   };
 
   const withTarget = (current: Omit<Drag, 'target' | 'preview'>): Drag => {
@@ -265,7 +232,7 @@ export function GridEditor({
                 key={packageName}
                 class="app-row"
                 data-tip={`${packageName}. Drag onto the grid, a folder or the dock.`}
-                onPointerDown={press({ from: 'folder', folderId: LIST_FOLDER_ID, packageName }, true, () => undefined)}
+                onPointerDown={press({ from: 'list', packageName }, true, () => undefined)}
               >
                 <Icon app={app} size={28} shape={grid.iconShape} />
                 <span class="app-name">{labelOf(packageName)}</span>
@@ -313,6 +280,8 @@ export function GridEditor({
                       cellW={m.cellW}
                       cellH={m.cellH}
                       hidden={drag?.source.from === 'folder' && drag.source.folderId === item.id ? drag.source.packageName : null}
+                      cover={coverApp(item.gestures)}
+                      swipes=""
                       pressFolder={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
                       pressApp={packageName => press({ from: 'folder', folderId: item.id, packageName }, false, () => onSelect({ kind: 'item', id: item.id }))}
                     />
