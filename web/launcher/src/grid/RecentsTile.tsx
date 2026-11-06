@@ -9,12 +9,24 @@ export const USAGE_ACCESS_TEXT =
   'Recent apps need usage access. Android then tells Florb which apps you opened and when. Florb keeps that on the phone: it never goes to the sync server or to websites.';
 
 /** One recent app as the Pixel launcher shows a suggestion: the icon in a soft ring, and a quiet label. */
-export function RecentApp({ app, grid, iconSize, onPress }: { app: AppEntry | undefined; grid: GridSettings; iconSize: number; onPress?: PressHandler }) {
+export function RecentApp({
+  app,
+  grid,
+  iconSize,
+  onPress,
+  badgeOf,
+}: {
+  app: AppEntry | undefined;
+  grid: GridSettings;
+  iconSize: number;
+  onPress?: PressHandler;
+  badgeOf?: (packageNames: ReadonlyArray<string>) => string | null;
+}) {
   // An empty place keeps its ring, so the row does not jump when the list grows.
   return (
     <div class={`tile recent${app === undefined ? ' empty' : ' press'}`} onPointerDown={onPress} aria-label={app?.label}>
       <div class="recent-ring" style={{ width: `${iconSize}px`, height: `${iconSize}px`, borderRadius: `${radius(grid.iconShape, iconSize)}px` }}>
-        {app !== undefined && <Icon app={app} size={iconSize} shape={grid.iconShape} />}
+        {app !== undefined && <Icon app={app} size={iconSize} shape={grid.iconShape} badge={badgeOf?.([app.packageName])} />}
       </div>
       {grid.showLabels && <div class="label recent-label">{app?.label ?? ' '}</div>}
     </div>
@@ -36,6 +48,7 @@ export function RecentsTile({
   pressTile,
   pressApp,
   pressAllow,
+  badgeOf,
 }: {
   w: number;
   h: number;
@@ -49,6 +62,7 @@ export function RecentsTile({
   pressApp: (packageName: string) => PressHandler;
   /** A press on the tile without usage access: a tap opens the setting. */
   pressAllow: PressHandler;
+  badgeOf?: (packageNames: ReadonlyArray<string>) => string | null;
 }) {
   const swipeAttribute = swipes === '' ? undefined : swipes;
   if (!access) {
@@ -71,7 +85,7 @@ export function RecentsTile({
       data-florb-swipe={swipeAttribute}
     >
       {places.map((app, index) => (
-        <RecentApp key={app?.packageName ?? `empty-${index}`} app={app} grid={grid} iconSize={iconSize} onPress={app === undefined ? undefined : pressApp(app.packageName)} />
+        <RecentApp key={app?.packageName ?? `empty-${index}`} app={app} grid={grid} iconSize={iconSize} onPress={app === undefined ? undefined : pressApp(app.packageName)} badgeOf={badgeOf} />
       ))}
     </div>
   );

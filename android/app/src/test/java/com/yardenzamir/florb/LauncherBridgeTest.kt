@@ -28,6 +28,9 @@ class LauncherBridgeTest {
     assertNull((BridgeMessages.parse("""{"id":6,"type":"setData","key":"dock","value":null}""") as Request.SetData).value)
     assertEquals(Request.ShowPane(7, -1, 2), BridgeMessages.parse("""{"id":7,"type":"showPane","x":-1,"y":2}"""))
     assertEquals(Request.OpenUsageAccess(8), BridgeMessages.parse("""{"id":8,"type":"openUsageAccess"}"""))
+    assertEquals(Request.Notifications(9, "com.whatsapp"), BridgeMessages.parse("""{"id":9,"type":"notifications","packageName":"com.whatsapp"}"""))
+    assertEquals(Request.DismissNotification(10, "0|com.whatsapp|1|null|10123"), BridgeMessages.parse("""{"id":10,"type":"dismissNotification","key":"0|com.whatsapp|1|null|10123"}"""))
+    assertEquals(Request.OpenNotificationAccess(11), BridgeMessages.parse("""{"id":11,"type":"openNotificationAccess"}"""))
   }
 
   @Test
@@ -46,6 +49,9 @@ class LauncherBridgeTest {
     refusal("""{"id":1,"type":"showPane","x":"0","y":0}""")
     refusal("""{"id":1,"type":"setData","key":""}""")
     refusal("""{"id":1,"type":"setData","key":"${"k".repeat(101)}","value":1}""")
+    refusal("""{"id":1,"type":"openNotification","key":""}""")
+    refusal("""{"id":1,"type":"dismissNotification","key":"${"k".repeat(BridgeMessages.NOTIFICATION_KEY_LIMIT + 1)}"}""")
+    refusal("""{"id":1,"type":"notifications","packageName":"not a package"}""")
     refusal("x".repeat(BridgeMessages.MESSAGE_LIMIT + 1))
   }
 

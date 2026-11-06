@@ -84,7 +84,7 @@ A pane is the web page in one cell of the page map. The app grids and the app li
 
 | Key | Value |
 |---|---|
-| `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, lockLayout}` |
+| `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, lockLayout, notificationDots?}`; `notificationDots` is `off`, `dot` (when missing) or `count` |
 | `dock` | package names, left to right |
 | `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?}]}`; `tile` is `{kind: "app", packageName}`, `{kind: "folder", name, apps, overflow}` or `{kind: "recents"}` (the recent apps, any size; the phone fills it, the layout never holds the list) |
 | `gestures` | `{tap, doubleTap, swipeUp, swipeDown, swipeLeft, swipeRight, home}`: one action each. Missing key: only a swipe down acts (notifications) |
@@ -143,7 +143,7 @@ Open https://florb-sync.yarden-zamir.com/editor/ in a browser. Access asks for t
 - **Grid panes.** Drag tiles to move them; the tiles under the drop place make room. Drop an app on the centre of an app for a folder, or on a folder to add it. Drag apps from the app list to the grid, a folder or the dock. Drag a tile to Remove, or press Delete.
 - **Folders.** Click a folder: name, size, overflow and the order of its apps are in the panel. Drag the corner handle to resize it.
 - **Recent apps.** With no tile selected, the Tile tab has Add recent apps. The editor shows the tile as empty rings: the list stays on the phone.
-- **Grid settings.** The Grid tab. They hold for every app grid.
+- **Grid settings.** The Grid tab. They hold for every app grid. Notification dots need notification access on the phone; the editor never gets the notifications.
 - **Save.** Save or Ctrl+S (⌘S). Undo and Redo work until you leave the page. The phone takes the change within 60 seconds while the launcher is in front.
 - **Phone.** The top bar shows when the phone last called the server.
 - **History.** Restore loads a kept version into the editor; Save writes it.

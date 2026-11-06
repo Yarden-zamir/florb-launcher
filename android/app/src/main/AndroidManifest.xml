@@ -76,5 +76,16 @@
         </intent-filter>
         <meta-data android:name="android.accessibilityservice" android:resource="@xml/lock_service" />
       </service>
+      <!-- Notification dots and the notifications in the long-press menu. Android binds it only after the person
+           allows Notification access for Florb. -->
+      <service
+        android:name=".FlorbNotifications"
+        android:label="@string/app_name"
+        android:exported="false"
+        android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+        <intent-filter>
+          <action android:name="android.service.notification.NotificationListenerService" />
+        </intent-filter>
+      </service>
     </application>
 </manifest>

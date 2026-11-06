@@ -10,6 +10,7 @@
   --accent: #8fb8ff;
   --danger: #ff8a80;
   --drop: rgba(255, 255, 255, 0.35);
+  --dot: #f0544f;
   --search: rgba(255, 255, 255, 0.16);
   --scrim: rgba(24, 26, 32, 0.86);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -86,6 +87,37 @@ button {
   color: #fff;
   font-weight: 600;
   flex: none;
+}
+
+.icon-box {
+  position: relative;
+  display: block;
+  flex: none;
+}
+
+/* Notification dots (badges.ts), sized by the icon: a dot, or a pill with the count. */
+.badge {
+  position: absolute;
+  top: calc(var(--icon) * -0.04);
+  right: calc(var(--icon) * -0.04);
+  width: calc(var(--icon) * 0.24);
+  height: calc(var(--icon) * 0.24);
+  border-radius: 999px;
+  background: var(--dot);
+  box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.18);
+  pointer-events: none;
+}
+
+.badge.count {
+  width: auto;
+  min-width: calc(var(--icon) * 0.36);
+  height: calc(var(--icon) * 0.36);
+  padding: 0 calc(var(--icon) * 0.08);
+  color: #fff;
+  font-size: calc(var(--icon) * 0.22);
+  font-weight: 700;
+  line-height: calc(var(--icon) * 0.36);
+  text-align: center;
 }
 
 .label {
@@ -547,6 +579,54 @@ button {
   height: 1px;
   background: rgba(255, 255, 255, 0.12);
   margin: 4px 0;
+}
+
+.menu-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 62px;
+  padding: 0 6px 0 18px;
+  color: var(--panel-text);
+}
+
+.menu-note.pressed {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.menu-note.placeholder {
+  opacity: 0;
+}
+
+.menu-note-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.menu-note-title,
+.menu-note-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-note-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.menu-note-text {
+  font-size: 13px;
+  color: var(--panel-muted);
+}
+
+.menu-note-dismiss {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  color: var(--panel-muted);
+  font-size: 15px;
 }
 
 .sheet-layer {

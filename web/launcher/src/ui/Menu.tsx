@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { press } from '../press';
-import type { Shortcut } from '../protocol';
-import { call } from '../store';
+import { parseNotifications, type NotificationEntry, type Shortcut } from '../protocol';
+import { call, getState } from '../store';
 
 export type MenuEntry = {
   readonly label: string;
@@ -19,12 +19,18 @@ export type MenuRequest = {
   };
   readonly title?: string;
   readonly entries: ReadonlyArray<MenuEntry>;
-  /** Shows the app's shortcuts above the entries (needs Florb as the default Home app). */
+  /**
+   * The app of the menu: its notifications (with Notification access) and its shortcuts (with Florb as the default
+   * Home app) show above the entries.
+   */
   readonly shortcutsOf?: string;
 };
 
 const WIDTH = 232;
 const ROW = 46;
+const NOTE_ROW = 62;
+/** Notifications that the menu shows; the newest first. */
+const NOTES_SHOWN = 3;
 
 export function parseShortcuts(value: unknown): Shortcut[] {
   if (!Array.isArray(value)) {
@@ -52,6 +58,26 @@ export function Menu({
   onClose: () => void;
 }) {
   const [shortcuts, setShortcuts] = useState<Shortcut[]>([]);
+  // The dot count says how many notifications come, so the menu has its height before they arrive.
+  const expected = request.shortcutsOf === undefined ? 0 : Math.min(NOTES_SHOWN, getState().notifications.counts[request.shortcutsOf] ?? 0);
+  const [notes, setNotes] = useState<NotificationEntry[] | null>(null);
+  useEffect(() => {
+    const packageName = request.shortcutsOf;
+    if (packageName === undefined || expected === 0) {
+      return;
+    }
+    let live = true;
+    call({ type: 'notifications', packageName }).then(value => {
+      if (live && value !== null) {
+        setNotes(parseNotifications(value).slice(0, NOTES_SHOWN));
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [request.shortcutsOf, expected]);
+  const noteRows = notes === null ? expected : notes.length;
+
   useEffect(() => {
     const packageName = request.shortcutsOf;
     if (packageName === undefined) {
@@ -72,7 +98,7 @@ export function Menu({
     shortcuts.length +
     request.entries.length +
     (request.title === undefined ? 0 : 1);
-  const height = rows * ROW + 12 + (shortcuts.length > 0 ? 9 : 0);
+  const height = rows * ROW + noteRows * NOTE_ROW + 12 + (shortcuts.length > 0 ? 9 : 0) + (noteRows > 0 ? 9 : 0);
   const { anchor } = request;
   const below = anchor.y + anchor.height + 6;
   const top =
@@ -112,6 +138,32 @@ export function Menu({
         {request.title !== undefined && (
           <div class="menu-title">{request.title}</div>
         )}
+        {(notes ?? []).map(note => (
+          <div key={note.key} class="menu-note" onPointerDown={choose(() => call({ type: 'openNotification', key: note.key }))}>
+            <div class="menu-note-words">
+              <div class="menu-note-title">{note.title}</div>
+              <div class="menu-note-text">{note.text}</div>
+            </div>
+            {note.clearable && (
+              <button
+                class="menu-note-dismiss"
+                aria-label={`Dismiss ${note.title}`}
+                onPointerDown={event =>
+                  press(event, {
+                    onTap: () => {
+                      setNotes(current => (current ?? []).filter(other => other.key !== note.key));
+                      call({ type: 'dismissNotification', key: note.key });
+                    },
+                  })
+                }
+              >
+                ✕
+              </button>
+            )}
+          </div>
+        ))}
+        {notes === null && expected > 0 && Array.from({ length: expected }, (_, index) => <div key={index} class="menu-note placeholder" />)}
+        {noteRows > 0 && <div class="menu-divider" />}
         {shortcuts.map(shortcut => (
           <button
             key={shortcut.id}

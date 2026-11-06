@@ -9,6 +9,7 @@ import {
   type Json,
   type LauncherEvent,
   type LauncherState,
+  type NotificationEntry,
   type Request,
   type Shortcut,
 } from './protocol';
@@ -126,6 +127,7 @@ function browserBridge(): Bridge {
     visible: true,
     theme: { lightWallpaper: false },
     recents: { access: true, apps: apps.slice(0, 6).map(app => app.packageName) },
+    notifications: { access: true, counts: { [apps[0].packageName]: 1, [apps[2].packageName]: 3 } },
   };
   const listeners = new Set<Listener>();
   // Other tabs of the same pages: the same "data" events that Florb sends between pages.
@@ -159,6 +161,11 @@ function browserBridge(): Bridge {
           return [] satisfies Shortcut[];
         case 'lockScreen':
           return false;
+        case 'notifications':
+          return [
+            { key: 'sample-1', title: 'Dana', text: 'Are we still on for tonight?', time: Date.now() - 60_000, clearable: true },
+            { key: 'sample-2', title: 'Build finished', text: 'florb-launcher: all checks passed', time: Date.now() - 3_600_000, clearable: true },
+          ] satisfies NotificationEntry[];
         case 'hello':
           return null;
         default:

@@ -2,7 +2,7 @@
 import type { Config } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
 import { addRecents, firstFree, moveInList, removeItem, resizeItem, updateFolder } from '../../launcher/src/grid';
-import { FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SHAPES, type FolderOverflow, type GridItem, type GridSettings, type IconShape, type LauncherData } from '../../launcher/src/model';
+import { FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
 import type { Selection } from './GridEditor';
@@ -15,6 +15,12 @@ const OVERFLOW_TEXT: Record<FolderOverflow, { text: string; tip: string }> = {
   preview: { text: 'Preview', tip: 'Apps that do not fit show as a small 2 × 2 grid in the last spot.' },
   horizontal: { text: 'Sideways', tip: 'The folder scrolls its apps sideways.' },
   vertical: { text: 'Up/down', tip: 'The folder scrolls its apps up and down.' },
+};
+
+const DOTS_TEXT: Record<NotificationDots, { text: string; tip: string }> = {
+  off: { text: 'Off', tip: 'No notification dots.' },
+  dot: { text: 'Dot', tip: 'A dot on apps and folders with notifications. It needs notification access on the phone.' },
+  count: { text: 'Count', tip: 'A dot with the number of notifications. It needs notification access on the phone.' },
 };
 
 const SHAPE_TIP: Record<IconShape, string> = {
@@ -236,6 +242,12 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
       <Switch label="App names" tip="Show the name under each icon." checked={grid.showLabels} onChange={showLabels => set({ ...grid, showLabels })} />
       <Switch label="Dock" tip="Show the dock row at the bottom of every grid." checked={grid.dockEnabled} onChange={dockEnabled => set({ ...grid, dockEnabled })} />
       <Switch label="Lock layout" tip="On the phone: no moving, resizing or removing." checked={grid.lockLayout} onChange={lockLayout => set({ ...grid, lockLayout })} />
+      <Segmented
+        label="Notification dots"
+        value={grid.notificationDots}
+        options={NOTIFICATION_DOTS.map(value => ({ value, ...DOTS_TEXT[value] }))}
+        onChange={notificationDots => set({ ...grid, notificationDots })}
+      />
     </div>
   );
 }

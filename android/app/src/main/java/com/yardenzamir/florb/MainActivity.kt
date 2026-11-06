@@ -82,6 +82,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     instance = WeakReference(this)
+    Notifications.onChange = ::notificationsChanged
     if (BuildConfig.WEB_DEBUG) android.webkit.WebView.setWebContentsDebuggingEnabled(true)
     LauncherAppList.restore(this)
     lightWallpaper = wallpaperIsLight()
@@ -239,6 +240,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       .put("visible", currentPane()?.id == pane.id)
       .put("theme", JSONObject().put("lightWallpaper", lightWallpaper))
       .put("recents", recents)
+      .put("notifications", Notifications.state(this))
 
   /** JavaScript sent a new app list ([LauncherAppList]). */
   fun appsChanged() {
@@ -247,6 +249,20 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       view.bridge?.stateChanged()
     }
     refreshRecents()
+  }
+
+  private var sentNotifications = ""
+
+  /** The dot counts or the access changed: launcher panes get the new `NotificationState`. */
+  private fun notificationsChanged() {
+    val state = Notifications.state(this)
+    val text = state.toString()
+    if (text == sentNotifications) return
+    sentNotifications = text
+    for (view in launcherViews()) {
+      view.bridge?.send(BridgeMessages.event("notifications").put("notifications", state))
+      view.bridge?.stateChanged()
+    }
   }
 
   /** Reads the recent apps again (on resume: the person may have used an app or allowed usage access). */
@@ -307,6 +323,17 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       is Request.PickWallpaper -> start(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null))
       is Request.OpenAccessibilitySettings -> start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
       is Request.OpenUsageAccess -> openUsageAccess()
+      is Request.Notifications -> return Notifications.forApp(request.packageName)
+      is Request.OpenNotification -> {
+        val entry = Notifications.find(request.key) ?: throw Refused(request.id, "That notification is gone")
+        if (!Notifications.open(entry)) throw Refused(request.id, "That notification has nothing to open")
+      }
+      is Request.DismissNotification -> {
+        val entry = Notifications.find(request.key) ?: throw Refused(request.id, "That notification is gone")
+        if (!entry.clearable) throw Refused(request.id, "That notification cannot be dismissed")
+        if (!Notifications.dismiss(entry)) throw Refused(request.id, "Notification access is off")
+      }
+      is Request.OpenNotificationAccess -> openNotificationAccess()
       is Request.HoldPager -> {
         if (request.hold) holds.add(pane.id) else holds.remove(pane.id)
         applyHold()
@@ -338,6 +365,23 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     } catch (_: ActivityNotFoundException) {
       start(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
     }
+  }
+
+  /** Florb's own switch in Notification access where Android offers it (Android 11 and later), else the list. */
+  private fun openNotificationAccess() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      try {
+        startActivity(
+          Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, Notifications.component(this).flattenToString())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+        return
+      } catch (_: ActivityNotFoundException) {
+        // Some phones have only the list.
+      }
+    }
+    start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
   }
 
   private fun launcherApps() = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
@@ -546,6 +590,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     applyHold()
     updateBars()
     refreshRecents()
+    notificationsChanged()
   }
 
   override fun onPause() {
@@ -560,6 +605,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     views.values.forEach { it.destroy() }
     views.clear()
     background.shutdownNow()
+    if (Notifications.onChange == ::notificationsChanged) Notifications.onChange = null
     pager = null
     if (instance?.get() === this) instance = null
     super.onDestroy()

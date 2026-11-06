@@ -22,6 +22,7 @@ export function FolderOverlay({
   pressApp,
   onClose,
   onRename,
+  badgeOf,
 }: {
   tile: FolderTile;
   /** The apps in the order to show; while an app drags, the order with the gap where it would land. */
@@ -37,6 +38,7 @@ export function FolderOverlay({
   pressApp: (packageName: string) => (event: PointerEvent) => void;
   onClose: () => void;
   onRename: (name: string) => void;
+  badgeOf: (packageNames: ReadonlyArray<string>) => string | null;
 }) {
   const [draft, setDraft] = useState(tile.name);
   const [page, setPage] = useState(0);
@@ -102,7 +104,7 @@ export function FolderOverlay({
               onPointerDown={pressApp(packageName)}
               aria-label={apps.get(packageName)?.label ?? packageName}
             >
-              <Icon app={apps.get(packageName)} size={g.icon} shape={grid.iconShape} />
+              <Icon app={apps.get(packageName)} size={g.icon} shape={grid.iconShape} badge={badgeOf([packageName])} />
               <div class="label">{apps.get(packageName)?.label ?? packageName}</div>
             </div>
           );

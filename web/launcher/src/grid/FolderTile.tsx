@@ -1,7 +1,7 @@
 import { folderLayout } from '../grid';
 import type { FolderTile as Folder, GridSettings } from '../model';
 import type { AppEntry } from '../protocol';
-import { Icon } from '../ui/Icon';
+import { Badge, Icon } from '../ui/Icon';
 
 type PressHandler = (event: PointerEvent) => void;
 
@@ -24,6 +24,7 @@ export function FolderTile({
   swipes,
   pressFolder,
   pressApp,
+  badgeOf,
 }: {
   tile: Folder;
   w: number;
@@ -41,14 +42,18 @@ export function FolderTile({
   swipes: string;
   pressFolder: PressHandler;
   pressApp: (packageName: string) => PressHandler;
+  /** The notification badge of some apps (badges.ts). Without it (the layout editor), no dots. */
+  badgeOf?: (packageNames: ReadonlyArray<string>) => string | null;
 }) {
   const shape = grid.iconShape;
+  const badge = (packageNames: ReadonlyArray<string>) => (badgeOf === undefined ? undefined : badgeOf(packageNames));
+  const total = badge(tile.apps);
   const swipeAttribute = swipes === '' ? undefined : swipes;
   if (w === 1 && h === 1 && cover !== null) {
     return (
       <div class="tile press" onPointerDown={pressFolder} aria-label={`Folder ${tile.name}, opens ${apps.get(cover)?.label ?? cover}`} data-florb-swipe={swipeAttribute}>
         <div style={{ position: 'relative' }}>
-          <Icon app={apps.get(cover)} size={iconSize} shape={shape} />
+          <Icon app={apps.get(cover)} size={iconSize} shape={shape} badge={total} />
           <span class="cover-mark" />
         </div>
         {grid.showLabels && <div class="label">{tile.name}</div>}
@@ -59,10 +64,13 @@ export function FolderTile({
     const mini = (iconSize - 16) / 2;
     return (
       <div class="tile press" onPointerDown={pressFolder} aria-label={`Folder ${tile.name}`} data-florb-swipe={swipeAttribute}>
-        <div class="folder-box mini-grid" style={{ width: `${iconSize}px`, height: `${iconSize}px`, borderRadius: `${iconSize * 0.28}px` }}>
-          {tile.apps.slice(0, 4).map(packageName => (
-            <Icon key={packageName} app={apps.get(packageName)} size={mini} shape={shape} />
-          ))}
+        <div class="icon-box" style={{ width: `${iconSize}px`, height: `${iconSize}px` }}>
+          <div class="folder-box mini-grid" style={{ width: `${iconSize}px`, height: `${iconSize}px`, borderRadius: `${iconSize * 0.28}px` }}>
+            {tile.apps.slice(0, 4).map(packageName => (
+              <Icon key={packageName} app={apps.get(packageName)} size={mini} shape={shape} />
+            ))}
+          </div>
+          {typeof total === 'string' && <Badge text={total} size={iconSize} />}
         </div>
         {grid.showLabels && <div class="label">{tile.name}</div>}
       </div>
@@ -81,12 +89,13 @@ export function FolderTile({
       onPointerDown={pressApp(packageName)}
       aria-label={apps.get(packageName)?.label ?? packageName}
     >
-      <Icon app={apps.get(packageName)} size={layout.icon} shape={shape} />
+      <Icon app={apps.get(packageName)} size={layout.icon} shape={shape} badge={badge([packageName])} />
     </div>
   );
   let body;
   if (tile.overflow === 'preview') {
     const previewApps = tile.apps.slice(layout.shown, layout.shown + 4);
+    const previewBadge = badge(tile.apps.slice(layout.shown));
     body = (
       <div class="folder-grid">
         {tile.apps.slice(0, layout.shown).map(slot)}
@@ -97,10 +106,13 @@ export function FolderTile({
             onPointerDown={pressFolder}
             aria-label={`Open folder ${tile.name}, ${tile.apps.length - layout.shown} more apps`}
           >
-            <div class="preview-grid" style={{ width: `${layout.icon}px`, height: `${layout.icon}px` }}>
-              {previewApps.map(packageName => (
-                <Icon key={packageName} app={apps.get(packageName)} size={(layout.icon - 4) / 2} shape={shape} />
-              ))}
+            <div class="icon-box" style={{ width: `${layout.icon}px`, height: `${layout.icon}px` }}>
+              <div class="preview-grid" style={{ width: `${layout.icon}px`, height: `${layout.icon}px` }}>
+                {previewApps.map(packageName => (
+                  <Icon key={packageName} app={apps.get(packageName)} size={(layout.icon - 4) / 2} shape={shape} />
+                ))}
+              </div>
+              {typeof previewBadge === 'string' && <Badge text={previewBadge} size={layout.icon} />}
             </div>
           </div>
         )}

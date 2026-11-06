@@ -15,6 +15,7 @@ export function RecentsSheet({
   pressApp,
   onAllow,
   onClose,
+  badgeOf,
 }: {
   entries: ReadonlyArray<AppEntry>;
   access: boolean;
@@ -24,6 +25,7 @@ export function RecentsSheet({
   pressApp: (packageName: string) => PressHandler;
   onAllow: () => void;
   onClose: () => void;
+  badgeOf: (packageNames: ReadonlyArray<string>) => string | null;
 }) {
   return (
     <Sheet title="Recent apps" bottom={bottom} onClose={onClose}>
@@ -37,7 +39,7 @@ export function RecentsSheet({
       {access && entries.length > 0 && (
         <div class="recents sheet-recents" style={{ gridTemplateColumns: `repeat(${columns}, 1fr)` }}>
           {entries.map(app => (
-            <RecentApp key={app.packageName} app={app} grid={{ ...grid, showLabels: true }} iconSize={Math.min(grid.iconSize, 52)} onPress={pressApp(app.packageName)} />
+            <RecentApp key={app.packageName} app={app} grid={{ ...grid, showLabels: true }} iconSize={Math.min(grid.iconSize, 52)} onPress={pressApp(app.packageName)} badgeOf={badgeOf} />
           ))}
         </div>
       )}
