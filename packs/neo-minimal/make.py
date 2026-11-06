@@ -97,6 +97,8 @@ GLYPHS = {
     "wind": '<path d="M8 36 H62 A12 12 0 1 0 50 24 M8 56 H78 A12 12 0 1 1 66 68 M8 76 H40" fill="none" stroke="{s}" stroke-width="9"/>',
     "compass": '<circle cx="50" cy="50" r="38" fill="none" stroke="{s}" stroke-width="9"/><path d="M50 18 L62 50 L50 82 L38 50 Z" fill="{s}"/><circle cx="50" cy="50" r="5" fill="{f}"/>',
     "phone": '<path d="M26 10 L40 24 L32 36 Q42 56 64 68 L76 60 L90 74 L78 90 Q40 84 12 26 Z" fill="{s}"/>',
+    # A round chat bubble with its tail at the bottom left, around a small handset: chat, not the dialer.
+    "chat-phone": '<path d="M50 9 A41 41 0 1 1 25 82 L8 92 L16 73 A41 41 0 0 1 50 9 Z" fill="none" stroke="{s}" stroke-width="9" stroke-linejoin="miter"/><g transform="translate(29 29) scale(0.44)"><path d="M26 10 L40 24 L32 36 Q42 56 64 68 L76 60 L90 74 L78 90 Q40 84 12 26 Z" fill="{s}"/></g>',
     # Glyphs for the apps that had a monogram before.
     "map": '<path d="M12 22 L36 12 L64 22 L88 12 V78 L64 88 L36 78 L12 88 Z M36 12 V78 M64 22 V88" fill="none" stroke="{s}" stroke-width="9" stroke-linejoin="round"/>',
     "leaf": '<path d="M16 84 Q12 18 86 14 Q88 86 16 84 Z" fill="{s}"/><path d="M22 78 L62 38" stroke="{f}" stroke-width="7"/>',
@@ -255,7 +257,7 @@ ICONS = {
     "com.google.android.apps.photos": ("yellow", "petals"),  # Photos
     "com.oplus.camera": ("white", "camera"),  # Camera
     "com.android.chrome": ("yellow", "ring"),  # Chrome
-    "com.whatsapp": ("green", "phone"),  # WhatsApp
+    "com.whatsapp": ("green", "chat-phone"),  # WhatsApp
     # Apps that are not on the Home page, where a drawing reads better than a letter.
     "com.google.android.contacts": ("info", "person"),  # Contacts
     "com.google.android.dialer": ("green", "phone"),  # Phone
