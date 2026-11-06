@@ -235,6 +235,11 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     views[entry.id]?.bridge?.send(BridgeMessages.event("swipe").put("direction", name))
   }
 
+  /** Website panes off screen pause; the ones that come on screen run again (README R37). */
+  override fun onPagesOnScreen(cells: Set<Pair<Int, Int>>) {
+    for (entry in config.panes) views[entry.id]?.setOnScreen((entry.x to entry.y) in cells)
+  }
+
   // --- Launcher panes ([LauncherHost]) ------------------------------------------------------------------------
 
   private fun panesFor(pane: Pane): JSONArray =

@@ -37,4 +37,13 @@ class PagerGesturesTest {
     // A fling against the drag direction returns to the start page.
     assertEquals(1, settle(start = 1, scroll = 1300, velocity = 900f))
   }
+
+  @Test
+  fun `finds the cells on screen while settled and during a drag`() {
+    val cells = listOf(0 to 0, -1 to 0, 1 to 0, 0 to -1)
+    // minX = -1, maxY = 0: Home sits at (1000, 0) on a 1000 x 2000 pager.
+    org.junit.Assert.assertEquals(setOf(0 to 0), PagerGestures.onScreen(cells, 1000, 0, 1000, 2000, -1, 0))
+    org.junit.Assert.assertEquals(setOf(0 to 0, -1 to 0), PagerGestures.onScreen(cells, 999, 0, 1000, 2000, -1, 0))
+    org.junit.Assert.assertEquals(setOf(0 to 0, 0 to -1), PagerGestures.onScreen(cells, 1000, 1, 1000, 2000, -1, 0))
+  }
 }

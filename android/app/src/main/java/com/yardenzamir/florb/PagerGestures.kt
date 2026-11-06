@@ -60,4 +60,17 @@ object PagerGestures {
       }
     return target.coerceIn(lowest, highest)
   }
+
+  /**
+   * The map cells that show at least one pixel at this scroll position. A cell at map position x, y sits at
+   * ((x - minX) * width, (maxY - y) * height) in the pager.
+   */
+  fun onScreen(cells: Collection<Pair<Int, Int>>, scrollX: Int, scrollY: Int, width: Int, height: Int, minX: Int, maxY: Int): Set<Pair<Int, Int>> =
+    cells
+      .filter { (x, y) ->
+        val left = (x - minX) * width - scrollX
+        val top = (maxY - y) * height - scrollY
+        left < width && left + width > 0 && top < height && top + height > 0
+      }
+      .toSet()
 }
