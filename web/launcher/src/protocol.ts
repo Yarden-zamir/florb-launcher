@@ -94,6 +94,19 @@ export type NotificationEntry = {
   readonly clearable: boolean;
 };
 
+/**
+ * Colours from the wallpaper, as `#rrggbb`: Material You's system colours on Android 12 and later, else the wallpaper's
+ * main colours. `primary` and `secondary` are light tones for accents; `surface` is a dark tone for panels.
+ */
+export type Palette = { readonly primary: string; readonly secondary: string; readonly surface: string };
+
+export type Theme = {
+  /** Dark text reads better on this wallpaper. */
+  readonly lightWallpaper: boolean;
+  /** Null when the phone gives no wallpaper colours. */
+  readonly palette: Palette | null;
+};
+
 export type LauncherState = {
   readonly protocol: typeof PROTOCOL_VERSION;
   /** The id of this pane. */
@@ -105,7 +118,7 @@ export type LauncherState = {
   readonly insets: Insets;
   /** True while this pane is on screen. */
   readonly visible: boolean;
-  readonly theme: { readonly lightWallpaper: boolean };
+  readonly theme: Theme;
   readonly recents: Recents;
   readonly notifications: NotificationState;
 };
@@ -173,7 +186,8 @@ export type LauncherEvent =
   | { readonly type: 'back' }
   | { readonly type: 'visible'; readonly visible: boolean }
   | { readonly type: 'insets'; readonly insets: Insets }
-  | { readonly type: 'theme'; readonly theme: LauncherState['theme'] }
+  /** The wallpaper or its colours changed. */
+  | { readonly type: 'theme'; readonly theme: Theme }
   /** The recent apps changed, for example after the person used an app or allowed usage access. */
   | { readonly type: 'recents'; readonly recents: Recents }
   /** A notification came or went, or the access changed. */

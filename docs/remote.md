@@ -84,7 +84,7 @@ A pane is the web page in one cell of the page map. The app grids and the app li
 
 | Key | Value |
 |---|---|
-| `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, lockLayout, notificationDots?}`; `notificationDots` is `off`, `dot` (when missing) or `count` |
+| `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, lockLayout, notificationDots?, colors?}`; `notificationDots` is `off`, `dot` (when missing) or `count`; `colors` is `fixed` (when missing) or `wallpaper` |
 | `dock` | package names, left to right |
 | `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?}]}`; `tile` is `{kind: "app", packageName}`, `{kind: "folder", name, apps, overflow}` or `{kind: "recents"}` (the recent apps, any size; the phone fills it, the layout never holds the list) |
 | `gestures` | `{tap, doubleTap, swipeUp, swipeDown, swipeLeft, swipeRight, home}`: one action each. Missing key: only a swipe down acts (notifications) |
