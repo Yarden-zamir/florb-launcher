@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Required by react-native-launcher-kit on Android 11+ to list installed apps. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- Swipe down on a page with no page above opens the notifications. -->
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
 
     <application
       android:name=".MainApplication"
@@ -18,6 +20,9 @@
         android:label="@string/app_name"
         android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
         android:launchMode="singleTask"
+        android:stateNotNeeded="true"
+        android:clearTaskOnLaunch="true"
+        android:excludeFromRecents="true"
         android:windowSoftInputMode="adjustResize"
         android:exported="true">
         <intent-filter>
@@ -31,5 +36,35 @@
             <category android:name="android.intent.category.DEFAULT" />
         </intent-filter>
       </activity>
+      <activity
+        android:name=".SettingsActivity"
+        android:label="@string/settings_label"
+        android:theme="@style/SettingsTheme"
+        android:exported="false"
+        android:windowSoftInputMode="adjustResize"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" />
+      <!-- "Add to Florb Launcher" in the share sheet of a browser. -->
+      <activity
+        android:name=".ShareActivity"
+        android:label="@string/share_label"
+        android:theme="@android:style/Theme.NoDisplay"
+        android:excludeFromRecents="true"
+        android:exported="true">
+        <intent-filter>
+          <action android:name="android.intent.action.SEND" />
+          <category android:name="android.intent.category.DEFAULT" />
+          <data android:mimeType="text/plain" />
+        </intent-filter>
+      </activity>
+      <service
+        android:name=".LockService"
+        android:label="@string/lock_service_label"
+        android:exported="false"
+        android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+        <intent-filter>
+          <action android:name="android.accessibilityservice.AccessibilityService" />
+        </intent-filter>
+        <meta-data android:name="android.accessibilityservice" android:resource="@xml/lock_service" />
+      </service>
     </application>
 </manifest>

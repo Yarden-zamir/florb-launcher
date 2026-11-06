@@ -1,4 +1,4 @@
-package com.yardenzamir.quietlauncher
+package com.yardenzamir.florb
 
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
@@ -27,6 +27,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONArray
 import org.json.JSONException
 
@@ -34,37 +35,45 @@ import org.json.JSONException
  * One [SitePage] as a launcher page. Android's WebView keeps cookies and site storage on disk, so a sign-in
  * survives restarts.
  *
- * The page reports where its content scrolls sideways ([SIDEWAYS_REPORTER]) after each scroll, resize and DOM
- * change, so [LauncherPager] can leave those swipes to the page without waiting for the page at touch time.
- * The only JavaScript interface is that report: the page cannot call anything else in the launcher.
+ * The page reports where its content scrolls ([SCROLL_REPORTER]) after each scroll, resize and DOM change, so
+ * [LauncherPager] can leave those swipes to the page without waiting for the page at touch time. The only JavaScript
+ * interface is that report and the theme colour: the page cannot call anything else in the launcher.
  */
 @SuppressLint("ViewConstructor", "SetJavaScriptEnabled")
-class SitePageView(context: Context, val page: SitePage) :
-  LinearLayout(context), LauncherPager.SidewaysContent {
+class SitePageView(context: Context, page: SitePage, private val onThemeColor: (SitePageView, Int) -> Unit) :
+  LinearLayout(context), LauncherPager.SwipeContent {
+
+  var page: SitePage = page
+    private set
 
   private val signInBar = TextView(context)
   private val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
+  private val refresh = SwipeRefreshLayout(context)
   private val webView = WebView(context)
   private val errorView = TextView(context)
   private val popups = mutableListOf<WebView>()
   /** True after a sign-in page. The next app page clears history, so Back does not return to the sign-in form. */
   private var signingIn = false
 
-  /** Areas that scroll sideways, in WebView pixels. Written on the JavaScript thread, read on the UI thread. */
-  @Volatile private var sidewaysAreas: List<SidewaysArea> = emptyList()
+  /** The page colour behind the status bar, from the site's `theme-color`, else white. */
+  var themeColor: Int = Color.WHITE
+    private set
 
-  private class SidewaysArea(
+  /** Areas that scroll, in WebView pixels. Written on the JavaScript thread, read on the UI thread. */
+  @Volatile private var scrollAreas: List<ScrollArea> = emptyList()
+
+  private class ScrollArea(
     val left: Float,
     val top: Float,
     val right: Float,
     val bottom: Float,
-    val takesFingerLeft: Boolean,
-    val takesFingerRight: Boolean,
+    /** Index by [LauncherPager.Direction.ordinal]: the content can still move with a finger in that direction. */
+    val takes: BooleanArray,
   )
 
   init {
     orientation = VERTICAL
-    setBackgroundColor(page.themeColor)
+    setBackgroundColor(themeColor)
 
     signInBar.apply {
       setBackgroundColor(Color.parseColor("#1f1e1c"))
@@ -72,10 +81,9 @@ class SitePageView(context: Context, val page: SitePage) :
       setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
       setPadding(dp(16), dp(10), dp(16), dp(10))
       visibility = GONE
-      contentDescription = context.getString(R.string.site_page_sign_in_bar_hint, page.label)
       setOnClickListener {
         signingIn = false
-        webView.loadUrl(page.url)
+        webView.loadUrl(this@SitePageView.page.url)
       }
     }
     progress.apply {
@@ -94,9 +102,16 @@ class SitePageView(context: Context, val page: SitePage) :
         webView.reload()
       }
     }
+    refresh.apply {
+      addView(webView, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+      setOnRefreshListener { webView.reload() }
+      // The web page decides whether it is at its top, also when an inner element scrolls.
+      setOnChildScrollUpCallback { _, _ -> webView.scrollY > 0 }
+      isEnabled = false
+    }
     val content =
       FrameLayout(context).apply {
-        addView(webView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        addView(refresh, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         addView(errorView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
       }
     addView(signInBar, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
@@ -107,9 +122,7 @@ class SitePageView(context: Context, val page: SitePage) :
     ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
       val bars =
         insets.getInsets(
-          WindowInsetsCompat.Type.systemBars() or
-            WindowInsetsCompat.Type.displayCutout() or
-            WindowInsetsCompat.Type.ime()
+          WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
         )
       view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       insets
@@ -125,18 +138,39 @@ class SitePageView(context: Context, val page: SitePage) :
       javaScriptCanOpenWindowsAutomatically = true
     }
     webView.overScrollMode = OVER_SCROLL_NEVER
-    webView.addJavascriptInterface(SidewaysBridge(), "QuietLauncherSideways")
+    webView.addJavascriptInterface(PageBridge(), "FlorbPage")
     webView.webViewClient = PageClient()
     webView.webChromeClient = PageChromeClient()
     webView.setDownloadListener { url, _, _, _, _ -> openOutside(Uri.parse(url)) }
+    applyPageSettings()
     webView.loadUrl(page.url)
+  }
+
+  /** Applies new site settings. Loads the start page again only when it changed. */
+  fun update(newPage: SitePage) {
+    val reload = newPage.url != page.url || newPage.desktopMode != page.desktopMode
+    page = newPage
+    applyPageSettings()
+    if (reload) webView.loadUrl(page.url)
+  }
+
+  private fun applyPageSettings() {
+    signInBar.contentDescription = context.getString(R.string.site_page_sign_in_bar_hint, page.label)
+    webView.settings.apply {
+      userAgentString = if (page.desktopMode) DESKTOP_USER_AGENT else null
+      useWideViewPort = page.desktopMode
+      loadWithOverviewMode = page.desktopMode
+    }
+  }
+
+  /** Pull to refresh works only when no launcher page is above this one, because pulling down would show it. */
+  fun setRefreshEnabled(enabled: Boolean) {
+    refresh.isEnabled = enabled
   }
 
   /** Goes back in the page history. Returns false at the start of the history. */
   fun goBack(): Boolean {
-    if (!webView.canGoBack()) {
-      return false
-    }
+    if (!webView.canGoBack()) return false
     webView.goBack()
     return true
   }
@@ -151,74 +185,85 @@ class SitePageView(context: Context, val page: SitePage) :
     webView.destroy()
   }
 
-  override fun takesSideways(x: Float, y: Float, fingerMovesLeft: Boolean): Boolean {
+  override fun takesSwipe(x: Float, y: Float, direction: LauncherPager.Direction): Boolean {
     // The WebView sits below the sign-in bar and progress bar, inside this view's padding.
-    val webX = x - webView.left - (webView.parent as View).left
-    val webY = y - webView.top - (webView.parent as View).top
-    if (webX < 0 || webY < 0 || webX > webView.width || webY > webView.height) {
-      return false
-    }
-    if (webView.canScrollHorizontally(if (fingerMovesLeft) 1 else -1)) {
-      return true
-    }
-    return sidewaysAreas.any { area ->
-      webX >= area.left && webX <= area.right && webY >= area.top && webY <= area.bottom &&
-        (if (fingerMovesLeft) area.takesFingerLeft else area.takesFingerRight)
+    val webX = x - (refresh.parent as View).left
+    val webY = y - (refresh.parent as View).top
+    if (webX < 0 || webY < 0 || webX > webView.width || webY > webView.height) return false
+    val pageScrolls =
+      when (direction) {
+        LauncherPager.Direction.FINGER_LEFT -> webView.canScrollHorizontally(1)
+        LauncherPager.Direction.FINGER_RIGHT -> webView.canScrollHorizontally(-1)
+        LauncherPager.Direction.FINGER_UP -> webView.canScrollVertically(1)
+        LauncherPager.Direction.FINGER_DOWN -> webView.canScrollVertically(-1)
+      }
+    if (pageScrolls) return true
+    return scrollAreas.any { area ->
+      webX >= area.left && webX <= area.right && webY >= area.top && webY <= area.bottom && area.takes[direction.ordinal]
     }
   }
 
-  private inner class SidewaysBridge {
+  private inner class PageBridge {
     /**
-     * [areasJson]: `[[left, top, right, bottom, takesFingerLeft, takesFingerRight], ...]` in CSS pixels of a
-     * viewport [viewportWidth] CSS pixels wide. Malformed input clears the areas.
+     * [areasJson]: `[[left, top, right, bottom, fingerLeft, fingerRight, fingerUp, fingerDown], ...]` in CSS pixels
+     * of a viewport [viewportWidth] CSS pixels wide. Malformed input clears the areas.
      */
     @JavascriptInterface
-    fun update(viewportWidth: Double, areasJson: String) {
+    fun scrollAreas(viewportWidth: Double, areasJson: String) {
       val scale = if (viewportWidth > 0) webView.width / viewportWidth else 0.0
-      sidewaysAreas =
+      scrollAreas =
         try {
           val list = JSONArray(areasJson)
           (0 until minOf(list.length(), MAX_AREAS)).map { index ->
             val item = list.getJSONArray(index)
-            SidewaysArea(
+            ScrollArea(
               left = (item.getDouble(0) * scale).toFloat(),
               top = (item.getDouble(1) * scale).toFloat(),
               right = (item.getDouble(2) * scale).toFloat(),
               bottom = (item.getDouble(3) * scale).toFloat(),
-              takesFingerLeft = item.getInt(4) == 1,
-              takesFingerRight = item.getInt(5) == 1,
+              takes = BooleanArray(4) { item.getInt(4 + it) == 1 },
             )
           }
         } catch (_: JSONException) {
           emptyList()
         }
     }
+
+    /** [color]: the CSS colour of `<meta name="theme-color">`, or ''. */
+    @JavascriptInterface
+    fun themeColor(color: String) {
+      val parsed = parseCssColor(color) ?: Color.WHITE
+      post {
+        if (parsed != themeColor) {
+          themeColor = parsed
+          setBackgroundColor(parsed)
+          onThemeColor(this@SitePageView, parsed)
+        }
+      }
+    }
   }
 
   private inner class PageClient : WebViewClient() {
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-      if (!request.isForMainFrame) {
-        return false
-      }
-      if (page.destination(request.url.toString()) != SitePage.Destination.OUTSIDE) {
-        return false
-      }
+      if (!request.isForMainFrame) return false
+      if (page.destination(request.url.toString()) != SitePage.Destination.OUTSIDE) return false
       openOutside(request.url)
       return true
     }
 
     override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
       errorView.visibility = GONE
-      sidewaysAreas = emptyList()
+      scrollAreas = emptyList()
       showAddress(url)
     }
 
     override fun onPageCommitVisible(view: WebView, url: String) {
-      view.evaluateJavascript(SIDEWAYS_REPORTER, null)
+      view.evaluateJavascript(SCROLL_REPORTER, null)
     }
 
     override fun onPageFinished(view: WebView, url: String) {
-      view.evaluateJavascript(SIDEWAYS_REPORTER, null)
+      refresh.isRefreshing = false
+      view.evaluateJavascript(SCROLL_REPORTER, null)
     }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -236,6 +281,7 @@ class SitePageView(context: Context, val page: SitePage) :
 
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
       if (request.isForMainFrame) {
+        refresh.isRefreshing = false
         errorView.text = context.getString(R.string.site_page_load_error, page.label, error.description)
         errorView.visibility = VISIBLE
       }
@@ -245,7 +291,7 @@ class SitePageView(context: Context, val page: SitePage) :
   private inner class PageChromeClient : WebChromeClient() {
     override fun onProgressChanged(view: WebView, newProgress: Int) {
       progress.progress = newProgress
-      progress.visibility = if (newProgress < 100) VISIBLE else GONE
+      progress.visibility = if (newProgress < 100 && !refresh.isRefreshing) VISIBLE else GONE
     }
 
     /**
@@ -262,9 +308,7 @@ class SitePageView(context: Context, val page: SitePage) :
           }
 
           override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-            if (url != "about:blank") {
-              finish(view, Uri.parse(url))
-            }
+            if (url != "about:blank") finish(view, Uri.parse(url))
           }
 
           private fun finish(view: WebView, uri: Uri) {
@@ -306,8 +350,7 @@ class SitePageView(context: Context, val page: SitePage) :
     try {
       context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
-      Toast.makeText(context, context.getString(R.string.site_page_no_handler, uri.toString()), Toast.LENGTH_LONG)
-        .show()
+      Toast.makeText(context, context.getString(R.string.site_page_no_handler, uri.toString()), Toast.LENGTH_LONG).show()
     }
   }
 
@@ -322,9 +365,7 @@ class SitePageView(context: Context, val page: SitePage) :
     parsed.addCategory(Intent.CATEGORY_BROWSABLE)
     parsed.component = null
     parsed.selector = null
-    if (parsed.resolveActivity(context.packageManager) != null) {
-      return parsed
-    }
+    if (parsed.resolveActivity(context.packageManager) != null) return parsed
     val fallback = parsed.getStringExtra("browser_fallback_url")
     return if (fallback != null && SitePage.httpsHost(fallback) != null) {
       Intent(Intent.ACTION_VIEW, Uri.parse(fallback)).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -338,27 +379,48 @@ class SitePageView(context: Context, val page: SitePage) :
 
   companion object {
     private const val MAX_AREAS = 64
+    private const val DESKTOP_USER_AGENT =
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
+
+    /** `#rgb`, `#rrggbb` or `rgb(r, g, b)`; null for anything else. */
+    fun parseCssColor(css: String): Int? {
+      val value = css.trim().lowercase()
+      try {
+        if (value.startsWith("#") && (value.length == 4 || value.length == 7)) {
+          val hex = if (value.length == 4) value.drop(1).map { "$it$it" }.joinToString("") else value.drop(1)
+          return Color.parseColor("#$hex")
+        }
+        if (value.startsWith("rgb")) {
+          val parts = value.substringAfter("(").substringBefore(")").split(",").map { it.trim() }
+          if (parts.size >= 3) return Color.rgb(parts[0].toInt(), parts[1].toInt(), parts[2].toInt())
+        }
+      } catch (_: IllegalArgumentException) {
+        return null
+      }
+      return null
+    }
 
     /**
-     * Reports the areas of the page that scroll sideways, or that handle their own drags (`touch-action: none`),
-     * with the swipe directions that they can still take. It scans for such elements on load and on DOM changes,
-     * and measures them again after every scroll and resize, at most once per frame.
+     * Reports the areas of the page that scroll, or that handle their own drags (`touch-action: none`), with the
+     * swipe directions that they can still take, and the theme colour. It scans for such elements on load and on
+     * DOM changes, and measures them again after every scroll and resize, at most once per frame.
      */
-    private const val SIDEWAYS_REPORTER = """(function () {
-  if (window.__quietLauncherSideways || !window.QuietLauncherSideways) return;
-  window.__quietLauncherSideways = true;
+    private const val SCROLL_REPORTER = """(function () {
+  if (window.__florbPage || !window.FlorbPage) return;
+  window.__florbPage = true;
   var candidates = [];
   var frame = 0;
   var scanTimer = 0;
+  function scrolls(value) { return value === 'auto' || value === 'scroll'; }
   function scan() {
     var all = document.getElementsByTagName('*');
     candidates = [];
     for (var i = 0; i < all.length; i++) {
       var style = getComputedStyle(all[i]);
-      if (style.overflowX === 'auto' || style.overflowX === 'scroll' || style.touchAction === 'none') {
-        candidates.push(all[i]);
-      }
+      if (scrolls(style.overflowX) || scrolls(style.overflowY) || style.touchAction === 'none') candidates.push(all[i]);
     }
+    var meta = document.querySelector('meta[name="theme-color"]');
+    window.FlorbPage.themeColor(meta ? meta.getAttribute('content') || '' : '');
     report();
   }
   function report() {
@@ -366,32 +428,41 @@ class SitePageView(context: Context, val page: SitePage) :
     var areas = [];
     for (var i = 0; i < candidates.length && areas.length < 64; i++) {
       var el = candidates[i];
-      if (!el.isConnected) continue;
+      if (!el.isConnected || el === document.documentElement || el === document.body) continue;
       var r = el.getBoundingClientRect();
       if (r.width === 0 || r.height === 0 || r.bottom < 0 || r.top > innerHeight) continue;
       var style = getComputedStyle(el);
-      var fingerLeft = true, fingerRight = true;
-      if (style.touchAction !== 'none') {
-        var max = el.scrollWidth - el.clientWidth;
-        if (max <= 8) continue;
-        var rtl = style.direction === 'rtl';
-        var low = rtl ? -max : 0, high = rtl ? 0 : max;
-        // A finger moving left shows more content on the right. Scroll snapping can leave a few pixels at an end,
-        // so an end counts as reached within 8 pixels: the swipe then turns the launcher page.
-        fingerLeft = el.scrollLeft < high - 8;
-        fingerRight = el.scrollLeft > low + 8;
-        if (!fingerLeft && !fingerRight) continue;
+      var left = false, right = false, up = false, down = false;
+      if (style.touchAction === 'none') {
+        left = right = up = down = true;
+      } else {
+        // An end counts as reached within 8 pixels, because scroll snapping can leave a few pixels there.
+        var maxX = el.scrollWidth - el.clientWidth;
+        if (scrolls(style.overflowX) && maxX > 8) {
+          var rtl = style.direction === 'rtl';
+          var low = rtl ? -maxX : 0, high = rtl ? 0 : maxX;
+          // A finger moving left shows more content on the right.
+          left = el.scrollLeft < high - 8;
+          right = el.scrollLeft > low + 8;
+        }
+        var maxY = el.scrollHeight - el.clientHeight;
+        if (scrolls(style.overflowY) && maxY > 8) {
+          up = el.scrollTop < maxY - 8;
+          down = el.scrollTop > 8;
+        }
       }
-      areas.push([r.left, r.top, r.right, r.bottom, fingerLeft ? 1 : 0, fingerRight ? 1 : 0]);
+      if (left || right || up || down) {
+        areas.push([r.left, r.top, r.right, r.bottom, left ? 1 : 0, right ? 1 : 0, up ? 1 : 0, down ? 1 : 0]);
+      }
     }
-    window.QuietLauncherSideways.update(innerWidth, JSON.stringify(areas));
+    window.FlorbPage.scrollAreas(innerWidth, JSON.stringify(areas));
   }
   function soon() { if (!frame) frame = requestAnimationFrame(report); }
   function rescan() { clearTimeout(scanTimer); scanTimer = setTimeout(scan, 150); }
   addEventListener('scroll', soon, { capture: true, passive: true });
   addEventListener('resize', rescan);
   new MutationObserver(rescan).observe(document.documentElement, {
-    subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'hidden']
+    subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'hidden', 'content']
   });
   scan();
 })();"""

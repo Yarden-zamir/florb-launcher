@@ -2,7 +2,7 @@ import { InstalledApps, RNLauncherKitHelper } from 'react-native-launcher-kit';
 import { toLauncherApps, type LauncherApp } from './apps';
 
 /** Must match `applicationId` in android/app/build.gradle. */
-export const OWN_PACKAGE = 'com.yardenzamir.quietlauncher';
+export const OWN_PACKAGE = 'com.yardenzamir.florb';
 
 export async function loadApps(): Promise<LauncherApp[]> {
   const raw = await InstalledApps.getApps({

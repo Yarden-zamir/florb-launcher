@@ -1,0 +1,31 @@
+import type { TurboModule } from 'react-native';
+import { TurboModuleRegistry } from 'react-native';
+
+/**
+ * The native side of Florb Launcher: android/app/src/main/java/com/yardenzamir/florb/FlorbModule.kt.
+ * Events (DeviceEventEmitter): `florbHomePressed`, `florbPageChanged` ({x, y}), `florbConfigChanged`.
+ */
+export interface Spec extends TurboModule {
+  /** The stored launcher configuration as JSON, or '' before the first save. */
+  getConfig(): string;
+  /** Stores the launcher configuration. The native pager rebuilds its pages from it. */
+  setConfig(json: string): void;
+  openSettings(): void;
+  /** Shows the page at map position x, y (Home is 0, 0). */
+  showPage(x: number, y: number): void;
+  /** While true, the native pager leaves every gesture to the page: dragging an icon, resizing a folder. */
+  holdPager(hold: boolean): void;
+  haptic(): void;
+  expandNotifications(): void;
+  /** Locks the screen through the accessibility service. Resolves false when the service is off. */
+  lockScreen(): Promise<boolean>;
+  openAccessibilitySettings(): void;
+  /** App shortcuts as JSON `[{id, label}]`. Empty unless Florb is the default Home app. */
+  getShortcuts(packageName: string): Promise<string>;
+  startShortcut(packageName: string, shortcutId: string): void;
+  openAppInfo(packageName: string): void;
+  uninstallApp(packageName: string): void;
+  pickWallpaper(): void;
+}
+
+export default TurboModuleRegistry.getEnforcing<Spec>('Florb');
