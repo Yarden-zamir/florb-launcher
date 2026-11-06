@@ -1,5 +1,5 @@
 import { DEFAULT_SETTINGS, parseConfig } from '../src/config';
-import { InvalidIconPackError, appList, parseIconPack, rankIconNames, resolveIcon, type LoadedPack } from '../src/iconPack';
+import { InvalidIconPackError, appList, downloadPack, parseIconPack, rankIconNames, resolveIcon, type LoadedPack } from '../src/iconPack';
 import { seedConfig } from '../src/seed';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
@@ -115,5 +115,50 @@ describe('icon picker order', () => {
     const app = { label: 'Google Chrome', packageName: 'com.android.chrome' };
     expect(rankIconNames(['camera', 'chrome_beta', 'com.android.chrome'], app, '')).toEqual(['com.android.chrome', 'chrome_beta', 'camera']);
     expect(rankIconNames(['camera', 'chrome_beta'], app, 'CAM')).toEqual(['camera']);
+  });
+});
+
+describe('pack addresses (settings.iconPackSources)', () => {
+  const config = seedConfig([]);
+  const withSources = (iconPackSources: object) => JSON.stringify({ ...config, settings: { ...config.settings, iconPackSources } });
+
+  it('keeps https addresses of Florb packs and refuses everything else', () => {
+    expect(parseConfig(withSources({ 'florb:paper-2': 'https://packs.example.com/paper.json' })).settings.iconPackSources).toEqual({
+      'florb:paper-2': 'https://packs.example.com/paper.json',
+    });
+    expect(() => parseConfig(withSources({ 'florb:paper-2': 'http://packs.example.com/paper.json' }))).toThrow('https');
+    expect(() => parseConfig(withSources({ 'android:com.pack': 'https://packs.example.com/a.json' }))).toThrow('only Florb packs');
+  });
+
+  type Reply = { url?: string; status?: number; body?: string; length?: string };
+  const fake = (reply: Reply) => {
+    const calls: Array<RequestInit | undefined> = [];
+    const impl = (async (url: string, init?: RequestInit) => {
+      calls.push(init);
+      return {
+        url: reply.url ?? url,
+        ok: (reply.status ?? 200) < 300,
+        status: reply.status ?? 200,
+        headers: { get: (name: string) => (name === 'content-length' ? reply.length ?? null : null) },
+        text: async () => reply.body ?? JSON.stringify(pack),
+      };
+    }) as unknown as typeof fetch;
+    return { impl, calls };
+  };
+  const URL_ = 'https://packs.example.com/paper.json';
+
+  it('downloads without cookies and checks the pack', async () => {
+    const { impl, calls } = fake({});
+    await expect(downloadPack('florb:paper-2', URL_, impl)).resolves.toMatchObject({ pack: { id: 'paper-2' } });
+    expect(calls[0]).toMatchObject({ credentials: 'omit' });
+  });
+
+  it('refuses a pack with another id, a redirect away from https, a large or a bad pack', async () => {
+    await expect(downloadPack('florb:other', URL_, fake({}).impl)).rejects.toThrow('not "florb:other"');
+    await expect(downloadPack('florb:paper-2', URL_, fake({ url: 'http://packs.example.com/paper.json' }).impl)).rejects.toThrow('not https');
+    await expect(downloadPack('florb:paper-2', URL_, fake({ length: String(50_000_000) }).impl)).rejects.toThrow('larger');
+    await expect(downloadPack('florb:paper-2', URL_, fake({ body: '{"florbIconPack":2}' }).impl)).rejects.toThrow(InvalidIconPackError);
+    await expect(downloadPack('florb:paper-2', URL_, fake({ status: 404 }).impl)).rejects.toThrow('404');
+    await expect(downloadPack('florb:paper-2', 'http://packs.example.com/paper.json', fake({}).impl)).rejects.toThrow('not an https');
   });
 });

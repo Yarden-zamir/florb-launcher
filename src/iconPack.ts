@@ -4,7 +4,7 @@
  * file; this file only checks packs and picks a file.
  */
 import type { LauncherApp } from './apps';
-import { httpsHost, type IconOverride, type IconPackId, type Settings } from './config';
+import { httpsHost, type FlorbPackId, type IconOverride, type IconPackId, type Settings } from './config';
 
 // --- App list -----------------------------------------------------------------------------------------------------
 
@@ -187,6 +187,50 @@ export function parseIconPack(json: string): FlorbIconPack {
     extras,
     fallback: parseFallback(value.fallback),
   };
+}
+
+// --- Download from an address ---------------------------------------------------------------------------------
+
+const DOWNLOAD_TIMEOUT_MS = 20_000;
+
+/**
+ * Downloads a pack from its address in `settings.iconPackSources` and checks it. A layout from the sync server can
+ * name the address, so the download trusts nothing:
+ * - https only, also after redirects; no cookies go with it;
+ * - a time limit, and the size limit of `PACK_LIMITS.json` before the body is read when the server names its size;
+ * - every rule of `parseIconPack`, and the pack id must be the id that the layout names.
+ */
+export async function downloadPack(
+  id: FlorbPackId,
+  url: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ readonly json: string; readonly pack: FlorbIconPack }> {
+  if (httpsHost(url) === null) {
+    fail(`${url} is not an https address`);
+  }
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), DOWNLOAD_TIMEOUT_MS);
+  try {
+    const response = await fetchImpl(url, { credentials: 'omit', signal: abort.signal, headers: { accept: 'application/json' } });
+    if (response.url !== '' && httpsHost(response.url) === null) {
+      fail('The address sent the download to a page that is not https');
+    }
+    if (!response.ok) {
+      fail(`The address answered ${response.status}`);
+    }
+    const size = Number(response.headers.get('content-length') ?? '0');
+    if (size > PACK_LIMITS.json * 4) {
+      fail(`The pack is larger than ${PACK_LIMITS.json} characters`);
+    }
+    const json = await response.text();
+    const pack = parseIconPack(json);
+    if (`florb:${pack.id}` !== id) {
+      fail(`The address holds the pack "florb:${pack.id}", not "${id}"`);
+    }
+    return { json, pack };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // --- Which icon an app gets ---------------------------------------------------------------------------------------

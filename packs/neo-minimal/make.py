@@ -10,6 +10,7 @@ Known limit: only the apps of Yarden's Home page have icons. Other apps keep the
 """
 
 import base64
+import hashlib
 import json
 import urllib.request
 from pathlib import Path
@@ -190,13 +191,10 @@ def icon_svg(font: TTFont, colour: str, glyph: str | tuple[str, str]) -> str:
 def main() -> None:
     font = load_font()
     svgs = {package: icon_svg(font, colour, glyph) for package, (colour, glyph) in ICONS.items()}
-    pack = {
-        "florbIconPack": 1,
-        "id": "neo-minimal",
-        "name": "Neo minimal",
-        "version": "1.0",
-        "icons": {package: "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode() for package, svg in svgs.items()},
-    }
+    icons = {package: "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode() for package, svg in svgs.items()}
+    # The phone downloads the pack again when the version changes (settings.iconPackSources), so it follows the icons.
+    digest = hashlib.sha256(json.dumps(icons, sort_keys=True).encode()).hexdigest()[:8]
+    pack = {"florbIconPack": 1, "id": "neo-minimal", "name": "Neo minimal", "version": f"1-{digest}", "icons": icons}
     (HERE / "pack.json").write_text(json.dumps(pack, separators=(",", ":")))
     tiles = "".join(f'<figure>{svg}<figcaption>{package}</figcaption></figure>' for package, svg in svgs.items())
     (HERE / "preview.html").write_text(

@@ -24,6 +24,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R14. Backup and restore of the whole layout as text | settings, `config.ts` (`parseConfig`) |
 | R15. Remote control: a sync server keeps the layout in step with the phone, and agents read and change it; the phone also sends its app list | [`docs/remote.md`](docs/remote.md) |
 | R16. Icon packs: Florb packs (JSON) and installed Android icon pack apps; a bad icon falls back to the app's own icon | `iconPack.ts`, `icons.ts`, `IconPacks.kt`, `settings/IconSettings.tsx` |
+| R19. A Florb pack can have an https address in the layout (`settings.iconPackSources`). The phone downloads it when it is missing or has another version, so the sync server can install a pack | `iconPack.ts` (`downloadPack`), `icons.ts` |
 | R17. Change the icon of one app: an icon from the active pack, or the original | `ui/IconPicker.tsx` |
 | R18. Share the list of installed apps (name and package name) as the input for a custom icon pack | settings > Apps, `iconPack.ts` (`appList`) |
 
@@ -68,6 +69,16 @@ An app gets its icon in this order (`resolveIcon` in `src/iconPack.ts`):
 5. The app's own icon.
 
 An icon that does not draw (a bad image, a failed download) is left out, and the next step applies.
+
+### Packs from an address
+
+A pack imported from an https address keeps that address in `settings.iconPackSources`. An agent can also write an address there through the sync server. The phone downloads each listed pack when the address list changes and when the launcher starts. It stores the pack when it is missing or its `version` differs. Change `version` with every change of a pack. The download (`downloadPack` in `src/iconPack.ts`):
+
+- uses https only, also after redirects, and sends no cookies;
+- stops after 20 seconds, and refuses a body larger than the pack size limit;
+- checks every rule of the pack format, and refuses a pack whose `id` differs from the listed id.
+
+A pack image at an https address follows the existing image rules (at most 2 MiB).
 
 ### Packs in this repo
 
@@ -151,6 +162,6 @@ How it fits together:
 - The release APK is signed with the React Native debug keystore, which is fine for side-loading. A store release needs a private key.
 - arm64-v8a only. Remove `-PreactNativeArchitectures` to build all ABIs.
 - No widgets, by choice.
-- Icon packs are stored on the phone, not in the backup. The backup keeps the pack choice and the picked icons. After a restore on a new phone, import the Florb packs again.
+- Icon packs are stored on the phone, not in the backup. The backup keeps the pack choice, the picked icons and the address of each pack that came from an address. After a restore, the phone downloads those packs again. Import a pasted pack again by hand.
 - Android icon packs: Florb reads `appfilter.xml`, `drawable.xml`, `iconback`, `iconmask`, `iconupon` and `scale`. Calendar icons that change by date and themed (monochrome) icons are not supported.
 - Icons are dragged within one page; to move an app to another page, use the app list's "Add to Home" or drag it out and add it there.

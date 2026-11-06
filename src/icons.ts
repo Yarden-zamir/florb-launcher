@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import Florb from '../specs/NativeFlorb';
 import type { LauncherApp } from './apps';
-import { isIconPackId, type IconPackId, type Settings } from './config';
-import { resolveIcon, type IconSource, type LoadedPack } from './iconPack';
+import { isIconPackId, type FlorbPackId, type IconPackId, type Settings } from './config';
+import { downloadPack, resolveIcon, type IconSource, type LoadedPack } from './iconPack';
 import { createStore, useApps, useConfigState, type AppsState } from './store';
 
 /**
@@ -19,9 +19,11 @@ export type IconsState = {
   readonly loading: boolean;
   /** Why the active pack did not load, or null. */
   readonly error: string | null;
+  /** Why a pack from `settings.iconPackSources` did not download, or null. */
+  readonly sourceError: string | null;
 };
 
-const iconsStore = createStore<IconsState>({ pack: null, picked: {}, loading: false, error: null });
+const iconsStore = createStore<IconsState>({ pack: null, picked: {}, loading: false, error: null, sourceError: null });
 let requestedKey = '';
 let requestedApps: AppsState | null = null;
 
@@ -58,7 +60,7 @@ async function load(settings: IconSettings, key: string): Promise<void> {
     }
   }
   if (key === requestedKey) {
-    iconsStore.set({ pack, picked, loading: false, error });
+    iconsStore.set({ ...iconsStore.get(), pack, picked, loading: false, error });
   }
 }
 
@@ -72,11 +74,50 @@ function requestIcons(settings: IconSettings, apps: AppsState): void {
   requestedApps = apps;
   if (settings.iconPack === null && Object.keys(settings.iconOverrides).length === 0) {
     // Nothing to render. Set after this render, like a native answer.
-    Promise.resolve().then(() => key === requestedKey && iconsStore.set({ pack: null, picked: {}, loading: false, error: null }));
+    Promise.resolve().then(() => key === requestedKey && iconsStore.set({ ...iconsStore.get(), pack: null, picked: {}, loading: false, error: null }));
     return;
   }
   Promise.resolve().then(() => key === requestedKey && iconsStore.set({ ...iconsStore.get(), loading: true }));
   load(settings, key).catch(() => undefined);
+}
+
+let requestedSources = '';
+
+/**
+ * Downloads each pack of `settings.iconPackSources` that is missing or has another version than the stored one.
+ * Runs once per JavaScript runtime and again when the addresses change, never on every sync.
+ */
+async function syncSources(sources: Readonly<Record<FlorbPackId, string>>, key: string): Promise<void> {
+  const stored = new Map((await listIconPacks()).map(pack => [pack.id, pack.version]));
+  const problems: string[] = [];
+  let changed = false;
+  for (const [id, url] of Object.entries(sources) as Array<[FlorbPackId, string]>) {
+    try {
+      const { json, pack } = await downloadPack(id, url);
+      if (stored.get(id) !== pack.version) {
+        await Florb.saveIconPack(json);
+        changed = true;
+      }
+    } catch (problem) {
+      problems.push(`${id}: ${problem instanceof Error ? problem.message : String(problem)}`);
+    }
+  }
+  if (key !== requestedSources) {
+    return;
+  }
+  iconsStore.set({ ...iconsStore.get(), sourceError: problems.length === 0 ? null : problems.join('; ') });
+  if (changed) {
+    reloadIcons();
+  }
+}
+
+function requestSources(sources: Readonly<Record<FlorbPackId, string>>): void {
+  const key = JSON.stringify(sources);
+  if (key === requestedSources) {
+    return;
+  }
+  requestedSources = key;
+  syncSources(sources, key).catch(problem => iconsStore.set({ ...iconsStore.get(), sourceError: String(problem) }));
 }
 
 export function useIcons(): IconsState {
@@ -84,6 +125,7 @@ export function useIcons(): IconsState {
   const apps = useApps();
   if (config.kind === 'ready') {
     requestIcons(config.config.settings, apps);
+    requestSources(config.config.settings.iconPackSources);
   }
   return useSyncExternalStore(iconsStore.subscribe, iconsStore.get);
 }

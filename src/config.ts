@@ -81,6 +81,8 @@ export type Settings = {
   readonly iconPack: IconPackId | null;
   /** Icons that the user picked for single apps, by package name. */
   readonly iconOverrides: Readonly<Record<string, IconOverride>>;
+  /** The https address of each Florb pack. The phone downloads a pack from it when the pack is missing or changed. */
+  readonly iconPackSources: Readonly<Record<FlorbPackId, string>>;
 };
 
 export type Config = {
@@ -113,6 +115,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pageIndicator: true,
   iconPack: null,
   iconOverrides: {},
+  iconPackSources: {},
 };
 
 export class InvalidConfigError extends Error {}
@@ -292,7 +295,8 @@ function parseSettings(value: unknown): Settings {
 // --- Icons --------------------------------------------------------------------------------------------------------
 
 /** A Florb icon pack stored by Florb (src/iconPack.ts), or an installed Android icon pack app. */
-export type IconPackId = `florb:${string}` | `android:${string}`;
+export type FlorbPackId = `florb:${string}`;
+export type IconPackId = FlorbPackId | `android:${string}`;
 
 export type IconOverride =
   | { readonly kind: 'original' }
@@ -325,13 +329,34 @@ function parseIconOverride(value: unknown, what: string): IconOverride {
   fail(`${what}.kind is unknown`);
 }
 
-function parseIconSettings(value: Record<string, unknown>): Pick<Settings, 'iconPack' | 'iconOverrides'> {
+function parsePackSources(value: unknown): Record<FlorbPackId, string> {
+  if (!isObject(value)) {
+    fail('settings.iconPackSources is not an object');
+  }
+  const sources: Record<FlorbPackId, string> = {};
+  for (const [id, url] of Object.entries(value)) {
+    const what = `settings.iconPackSources.${id}`;
+    if (!id.startsWith('florb:') || !isIconPackId(id)) {
+      fail(`${what}: only Florb packs have an address`);
+    }
+    const address = str(url, what);
+    if (httpsHost(address) === null) {
+      fail(`${what} must be an https address`);
+    }
+    sources[id as FlorbPackId] = address;
+  }
+  return sources;
+}
+
+function parseIconSettings(value: Record<string, unknown>): Pick<Settings, 'iconPack' | 'iconOverrides' | 'iconPackSources'> {
   // Added with icon packs; a layout from before has neither.
   const overrides = value.iconOverrides ?? {};
   if (!isObject(overrides)) {
     fail('settings.iconOverrides is not an object');
   }
   return {
+    // Added in 1.7; a layout from before has none.
+    iconPackSources: parsePackSources(value.iconPackSources ?? {}),
     iconPack: value.iconPack === undefined || value.iconPack === null ? null : iconPackId(value.iconPack, 'settings.iconPack'),
     iconOverrides: Object.fromEntries(
       Object.entries(overrides).map(([key, item]) => [key, parseIconOverride(item, `settings.iconOverrides.${key}`)]),

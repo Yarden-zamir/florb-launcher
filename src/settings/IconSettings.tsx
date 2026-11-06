@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
 import Florb from '../../specs/NativeFlorb';
 import type { LauncherApp } from '../apps';
-import { httpsHost, type IconPackId, type Settings } from '../config';
+import { httpsHost, type FlorbPackId, type Settings } from '../config';
 import { InvalidIconPackError, parseIconPack } from '../iconPack';
 import { listIconPacks, reloadIcons, useIcons, type PackInfo } from '../icons';
 import { updateConfig } from '../store';
 import { Button, Row, Section, palette } from './controls';
 
-function setIconSettings(change: Partial<Pick<Settings, 'iconPack' | 'iconOverrides'>>): void {
+function setIconSettings(change: Partial<Pick<Settings, 'iconPack' | 'iconOverrides' | 'iconPackSources'>>): void {
   updateConfig(current => ({ ...current, settings: { ...current.settings, ...change } }));
 }
 
@@ -45,8 +45,14 @@ export function IconSettings({ settings, apps }: { settings: Settings; apps: Rea
       const json = await packText(input);
       const pack = parseIconPack(json);
       await Florb.saveIconPack(json);
-      const id: IconPackId = `florb:${pack.id}`;
-      setIconSettings({ iconPack: id });
+      const id: FlorbPackId = `florb:${pack.id}`;
+      // A pack from an address keeps its address, so the sync server and a restore can download it again.
+      const otherSources = Object.fromEntries(Object.entries(settings.iconPackSources).filter(([key]) => key !== id));
+      const address = input.trim();
+      setIconSettings({
+        iconPack: id,
+        iconPackSources: httpsHost(address) === null ? otherSources : { ...otherSources, [id]: address },
+      });
       reloadIcons();
       setInput('');
       setMessage(`Imported "${pack.name}" ${pack.version}: ${Object.keys(pack.icons).length} app icons.`);
@@ -62,7 +68,8 @@ export function IconSettings({ settings, apps }: { settings: Settings; apps: Rea
       const iconOverrides = Object.fromEntries(
         Object.entries(settings.iconOverrides).filter(([, override]) => override.kind !== 'pack' || override.pack !== pack.id),
       );
-      setIconSettings({ iconPack: settings.iconPack === pack.id ? null : settings.iconPack, iconOverrides });
+      const iconPackSources = Object.fromEntries(Object.entries(settings.iconPackSources).filter(([id]) => id !== pack.id));
+      setIconSettings({ iconPack: settings.iconPack === pack.id ? null : settings.iconPack, iconOverrides, iconPackSources });
       refresh();
     } catch (error) {
       setMessage(`Not removed: ${error instanceof Error ? error.message : String(error)}`);
@@ -88,6 +95,7 @@ export function IconSettings({ settings, apps }: { settings: Settings; apps: Rea
       hint="Long-press an app and pick Change icon to choose one icon. Get icon pack apps from a store, or import a Florb icon pack: paste its JSON or its https address."
     >
       <Row label={active?.name ?? (settings.iconPack === null ? 'No icon pack' : settings.iconPack)} detail={status} />
+      {icons.sourceError !== null && <Row label="A pack did not download" detail={icons.sourceError} />}
       <PackRow name="App icons" detail="No icon pack" selected={settings.iconPack === null} onPress={() => setIconSettings({ iconPack: null })} />
       {packs === null && <Row label="Looking for icon packs…" />}
       {packs?.map(pack => (
