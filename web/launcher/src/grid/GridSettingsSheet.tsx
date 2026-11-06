@@ -4,7 +4,7 @@ import { call } from '../store';
 import { Choice, Sheet, SheetButton, Stepper, Toggle } from '../ui/Sheet';
 
 /** The grid settings: the stored data of the launcher pages, so they sync with the layout. Changes show at once. */
-export function GridSettingsSheet({ data, bottom, onClose }: { data: LauncherData; bottom: number; onClose: () => void }) {
+export function GridSettingsSheet({ data, bottom, onClose, onGestures }: { data: LauncherData; bottom: number; onClose: () => void; onGestures: () => void }) {
   const grid = data.grid;
   const change = <K extends keyof GridSettings>(key: K, value: GridSettings[K]) => saveGridSettings(data, { ...grid, [key]: value });
   return (
@@ -17,7 +17,7 @@ export function GridSettingsSheet({ data, bottom, onClose }: { data: LauncherDat
       <Toggle label="Dock" value={grid.dockEnabled} onChange={value => change('dockEnabled', value)} />
       <Toggle label="Page map dots" value={grid.pageIndicator} onChange={value => change('pageIndicator', value)} />
       <Toggle label="Lock layout" value={grid.lockLayout} onChange={value => change('lockLayout', value)} />
-      <Toggle label="Double-tap to lock the screen" value={grid.doubleTapToLock} onChange={value => change('doubleTapToLock', value)} />
+      <SheetButton label="Gestures…" onPress={onGestures} />
       <SheetButton
         label="Launcher settings"
         onPress={() => {

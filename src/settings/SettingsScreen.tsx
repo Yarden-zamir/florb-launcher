@@ -30,7 +30,7 @@ import { isDefaultHome, openHomeSettings, requestDefaultHome } from '../launcher
 import { seedConfig } from '../seed';
 import { saveConfig, updateConfig, useApps } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
-import { Button, Row, Section, Toggle, palette } from './controls';
+import { Button, Row, Section, palette } from './controls';
 import { PaneEditor } from './PaneEditor';
 import { RemoteSection } from './RemoteSection';
 import { IconSettings } from './IconSettings';
@@ -258,11 +258,9 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
         </Section>
 
         <Section title="Gestures">
-          <Toggle
-            label="Swipe down for notifications"
-            detail="On an app grid or app list with no pane above it. On a website pane, the same pull refreshes the page."
-            value={settings.swipeDownNotifications}
-            onChange={value => setSetting('swipeDownNotifications', value)}
+          <Row
+            label="Gestures and actions"
+            detail="Long-press an empty area of an app grid, then Gestures: taps, swipes where no pane is, and Home. Long-press an app or a folder, then Gestures, for its own taps and swipes. On a website pane, a pull down refreshes the page."
           />
           <Row label="App grid and app list settings" detail="Long-press an empty area of an app grid or the app list, then pick Grid settings." />
         </Section>

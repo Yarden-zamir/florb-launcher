@@ -30,8 +30,8 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
   interface Listener {
     fun onPageChanged(x: Int, y: Int)
 
-    /** The finger moved down on a page with no page above. Returns true when it handled the gesture. */
-    fun onSwipeDownWithoutPage(x: Int, y: Int): Boolean
+    /** The finger moved in [direction] on the page at [x], [y], and the map has no page on that side. */
+    fun onSwipeWithoutPage(x: Int, y: Int, direction: Direction)
   }
 
   /** A page that knows where its content scrolls, for example a web page. */
@@ -289,7 +289,7 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
       return
     }
     if (!hasPage(targetX, targetY)) {
-      if (direction == Direction.FINGER_DOWN) listener.onSwipeDownWithoutPage(currentX, currentY)
+      listener.onSwipeWithoutPage(currentX, currentY, direction)
       claim = Claim.CONTENT
       return
     }

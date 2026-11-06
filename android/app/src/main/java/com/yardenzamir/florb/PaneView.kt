@@ -718,7 +718,8 @@ class PaneView(
 
     /**
      * Reports the areas of the page that scroll, or that handle their own drags (`touch-action: none`), with the
-     * swipe directions that they can still take, and the theme colour. It scans for such elements on load and on
+     * swipe directions that they can still take, and the theme colour. An element with `data-florb-swipe` (finger
+     * directions: "up down left right") takes those swipes, for example an app icon with a swipe gesture. It scans for such elements on load and on
      * DOM changes, and measures them again after every scroll and resize, at most once per frame.
      */
     private const val SCROLL_REPORTER = """(function () {
@@ -733,7 +734,7 @@ class PaneView(
     candidates = [];
     for (var i = 0; i < all.length; i++) {
       var style = getComputedStyle(all[i]);
-      if (scrolls(style.overflowX) || scrolls(style.overflowY) || style.touchAction === 'none') candidates.push(all[i]);
+      if (scrolls(style.overflowX) || scrolls(style.overflowY) || style.touchAction === 'none' || all[i].hasAttribute('data-florb-swipe')) candidates.push(all[i]);
     }
     var meta = document.querySelector('meta[name="theme-color"]');
     window.FlorbPage.themeColor(meta ? meta.getAttribute('content') || '' : '');
@@ -749,7 +750,11 @@ class PaneView(
       if (r.width === 0 || r.height === 0 || r.bottom < 0 || r.top > innerHeight) continue;
       var style = getComputedStyle(el);
       var left = false, right = false, up = false, down = false;
-      if (style.touchAction === 'none') {
+      var swipes = (el.getAttribute('data-florb-swipe') || '').split(' ');
+      if (el.hasAttribute('data-florb-swipe')) {
+        left = swipes.indexOf('left') !== -1; right = swipes.indexOf('right') !== -1;
+        up = swipes.indexOf('up') !== -1; down = swipes.indexOf('down') !== -1;
+      } else if (style.touchAction === 'none') {
         left = right = up = down = true;
       } else {
         // An end counts as reached within 8 pixels, because scroll snapping can leave a few pixels there.
@@ -778,7 +783,7 @@ class PaneView(
   addEventListener('scroll', soon, { capture: true, passive: true });
   addEventListener('resize', rescan);
   new MutationObserver(rescan).observe(document.documentElement, {
-    subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'hidden', 'content']
+    subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'hidden', 'content', 'data-florb-swipe']
   });
   scan();
 })();"""

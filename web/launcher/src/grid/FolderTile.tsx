@@ -20,6 +20,8 @@ export function FolderTile({
   cellW,
   cellH,
   hidden,
+  cover,
+  swipes,
   pressFolder,
   pressApp,
 }: {
@@ -33,14 +35,30 @@ export function FolderTile({
   cellH: number;
   /** The app of this folder that drags now: it leaves a gap. */
   hidden: string | null;
+  /** The app that a 1 × 1 folder shows instead of its preview: the app that its tap opens (actions.ts). */
+  cover: string | null;
+  /** `data-florb-swipe` of the folder: the swipe directions that it has gestures for. */
+  swipes: string;
   pressFolder: PressHandler;
   pressApp: (packageName: string) => PressHandler;
 }) {
   const shape = grid.iconShape;
+  const swipeAttribute = swipes === '' ? undefined : swipes;
+  if (w === 1 && h === 1 && cover !== null) {
+    return (
+      <div class="tile press" onPointerDown={pressFolder} aria-label={`Folder ${tile.name}, opens ${apps.get(cover)?.label ?? cover}`} data-florb-swipe={swipeAttribute}>
+        <div style={{ position: 'relative' }}>
+          <Icon app={apps.get(cover)} size={iconSize} shape={shape} />
+          <span class="cover-mark" />
+        </div>
+        {grid.showLabels && <div class="label">{tile.name}</div>}
+      </div>
+    );
+  }
   if (w === 1 && h === 1) {
     const mini = (iconSize - 16) / 2;
     return (
-      <div class="tile press" onPointerDown={pressFolder} aria-label={`Folder ${tile.name}`}>
+      <div class="tile press" onPointerDown={pressFolder} aria-label={`Folder ${tile.name}`} data-florb-swipe={swipeAttribute}>
         <div class="folder-box mini-grid" style={{ width: `${iconSize}px`, height: `${iconSize}px`, borderRadius: `${iconSize * 0.28}px` }}>
           {tile.apps.slice(0, 4).map(packageName => (
             <Icon key={packageName} app={apps.get(packageName)} size={mini} shape={shape} />
@@ -111,7 +129,7 @@ export function FolderTile({
     );
   }
   return (
-    <div class="folder-wrap" onPointerDown={pressFolder}>
+    <div class="folder-wrap" onPointerDown={pressFolder} data-florb-swipe={swipeAttribute}>
       <div class="folder-box" style={{ width: `${innerW}px`, height: `${innerH}px`, borderRadius: '24px' }}>
         {body}
       </div>

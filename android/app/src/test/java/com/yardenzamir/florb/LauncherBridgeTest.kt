@@ -26,6 +26,7 @@ class LauncherBridgeTest {
     assertEquals("pane:home", write.key)
     assertTrue(write.value is JSONObject)
     assertNull((BridgeMessages.parse("""{"id":6,"type":"setData","key":"dock","value":null}""") as Request.SetData).value)
+    assertEquals(Request.ShowPane(7, -1, 2), BridgeMessages.parse("""{"id":7,"type":"showPane","x":-1,"y":2}"""))
   }
 
   @Test
@@ -39,6 +40,9 @@ class LauncherBridgeTest {
     refusal("""{"id":1,"type":"launch","packageName":"com.a","bounds":{"x":"1","y":0,"width":1,"height":1}}""")
     refusal("""{"id":1,"type":"holdPager","hold":"yes"}""")
     refusal("""{"id":1,"type":"haptic","kind":"buzz"}""")
+    refusal("""{"id":1,"type":"showPane","x":0.5,"y":0}""")
+    refusal("""{"id":1,"type":"showPane","x":0,"y":1001}""")
+    refusal("""{"id":1,"type":"showPane","x":"0","y":0}""")
     refusal("""{"id":1,"type":"setData","key":""}""")
     refusal("""{"id":1,"type":"setData","key":"${"k".repeat(101)}","value":1}""")
     refusal("x".repeat(BridgeMessages.MESSAGE_LIMIT + 1))

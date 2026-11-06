@@ -67,6 +67,8 @@ $R history                      # kept versions, newest first
 $R restore <id>                 # write a kept version back
 $R convert-v1 --dry-run         # print the version 2 form of a version 1 layout (until 1.7)
 $R convert-v1                   # write it; the version 1 layout stays in the history
+$R convert-gestures --dry-run   # print a 1.8 layout with doubleTapToLock and swipeDownNotifications as gestures (1.9)
+$R convert-gestures             # write it
 ```
 
 ### The layout (version 2)
@@ -74,7 +76,7 @@ $R convert-v1                   # write it; the version 1 layout stays in the hi
 ```text
 { version: 2,
   panes:    [{id, at: {x, y}, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher}],
-  settings: {hiddenApps, appLabels, swipeDownNotifications, iconPack, iconOverrides, iconPackSources},
+  settings: {hiddenApps, appLabels, iconPack, iconOverrides, iconPackSources},
   appData:  {"<origin>": {"<key>": <JSON>}} }
 ```
 
@@ -82,9 +84,23 @@ A pane is the web page in one cell of the page map. The app grids and the app li
 
 | Key | Value |
 |---|---|
-| `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, pageIndicator, lockLayout, doubleTapToLock}` |
+| `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, pageIndicator, lockLayout}` |
 | `dock` | package names, left to right |
-| `pane:<pane id>` | `{items: [{id, col, row, w, h, tile}]}`; `tile` is `{kind: "app", packageName}` or `{kind: "folder", name, apps, overflow}` |
+| `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?}]}`; `tile` is `{kind: "app", packageName}` or `{kind: "folder", name, apps, overflow}` |
+| `gestures` | `{tap, doubleTap, swipeUp, swipeDown, swipeLeft, swipeRight, home}`: one action each. Missing key: only a swipe down acts (notifications) |
+| `dockGestures` | `{"<package name>": <item gestures>}` |
+
+Item gestures (`gestures` of an item, and the values of `dockGestures`) are `{tap?, longPress?, swipeUp?, swipeDown?}`. A missing trigger keeps the item's own behaviour. An action is one of (`web/launcher/src/actions.ts`):
+
+```text
+{kind: "none" | "drawer" | "notifications" | "lock" | "settings" | "gridMenu"}
+{kind: "app", packageName}
+{kind: "shortcut", packageName, shortcutId, label}
+{kind: "folder", itemId}          a folder on the same grid pane
+{kind: "pane", x, y}              -1000 to 1000
+```
+
+A folder cover: `{"tap": {"kind": "app", "packageName": "<first app>"}, "swipeUp": {"kind": "folder", "itemId": "<the folder's id>"}}`.
 | `drawer` | `{columns}` |
 | `known` | package names that are not new any more |
 

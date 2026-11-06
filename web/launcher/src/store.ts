@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { BridgeError, connect } from './bridge';
-import type { Json, LauncherState, Request } from './protocol';
+import type { Json, LauncherState, Request, SwipeDirection } from './protocol';
 
 const bridge = connect();
 let state: LauncherState = bridge.initial;
@@ -15,7 +15,12 @@ function set(next: LauncherState): void {
   listeners.forEach(listener => listener());
 }
 
-export type Command = 'home' | 'back' | 'hidden';
+/** Launcher events for the page's own layers and gestures. `hidden`: the pane left the screen. */
+export type Command =
+  | { readonly type: 'home'; readonly again: boolean }
+  | { readonly type: 'back' }
+  | { readonly type: 'hidden' }
+  | { readonly type: 'swipe'; readonly direction: SwipeDirection };
 const commandListeners = new Set<(command: Command) => void>();
 
 export type Notice = { readonly id: number; readonly text: string; readonly action?: { readonly label: string; readonly run: () => void } };
@@ -67,12 +72,13 @@ bridge.on(event => {
     case 'visible':
       set({ ...state, visible: event.visible });
       if (!event.visible) {
-        commandListeners.forEach(listener => listener('hidden'));
+        commandListeners.forEach(listener => listener({ type: 'hidden' }));
       }
       return;
     case 'home':
     case 'back':
-      commandListeners.forEach(listener => listener(event.type));
+    case 'swipe':
+      commandListeners.forEach(listener => listener(event));
       return;
   }
 });

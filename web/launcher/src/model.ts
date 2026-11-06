@@ -10,9 +10,12 @@
  * | `pane:<pane id>` | `GridPaneData`, one per grid pane |
  * | `drawer` | `DrawerSettings` |
  * | `known` | package names that are not new any more |
+ * | `gestures` | `GlobalGestures` (actions.ts) |
+ * | `dockGestures` | `ItemGestures` of dock apps, by package name (actions.ts) |
  *
  * Plain TypeScript without DOM types: React Native (src/seed.ts) and the tests use it too.
  */
+import { DEFAULT_GLOBAL_GESTURES, parseDockGestures, parseGlobalGestures, parseItemGestures, type GlobalGestures, type ItemGestures } from './actions';
 import type { Json } from './protocol';
 
 export type FolderTile = {
@@ -39,6 +42,8 @@ export type GridItem = {
   readonly w: number;
   readonly h: number;
   readonly tile: Tile;
+  /** Triggers bound to actions (actions.ts). Missing: the tile's own behaviour. */
+  readonly gestures?: ItemGestures;
 };
 
 export type GridPaneData = { readonly items: ReadonlyArray<GridItem> };
@@ -57,7 +62,6 @@ export type GridSettings = {
   readonly pageIndicator: boolean;
   /** No moving, resizing or removing. */
   readonly lockLayout: boolean;
-  readonly doubleTapToLock: boolean;
 };
 
 export type DrawerSettings = { readonly columns: number };
@@ -78,7 +82,6 @@ export const DEFAULT_GRID: GridSettings = {
   dockEnabled: true,
   pageIndicator: true,
   lockLayout: false,
-  doubleTapToLock: false,
 };
 
 export const DEFAULT_DRAWER: DrawerSettings = { columns: 5 };
@@ -88,6 +91,8 @@ export const KEYS = {
   dock: 'dock',
   drawer: 'drawer',
   known: 'known',
+  gestures: 'gestures',
+  dockGestures: 'dockGestures',
   pane: (paneId: string) => `pane:${paneId}`,
 } as const;
 
@@ -179,6 +184,7 @@ export function parseItem(value: unknown, what: string): GridItem {
     w: int(value.w, `${what}.w`),
     h: int(value.h, `${what}.h`),
     tile,
+    ...(value.gestures === undefined ? {} : { gestures: parseItemGestures(value.gestures, `${what}.gestures`) }),
   };
   if (item.w < 1 || item.h < 1 || item.col < 0 || item.row < 0) {
     fail(`${what} has a negative position or an empty size`);
@@ -213,7 +219,6 @@ export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
     dockEnabled: bool(value.dockEnabled, `${what}.dockEnabled`),
     pageIndicator: bool(value.pageIndicator, `${what}.pageIndicator`),
     lockLayout: bool(value.lockLayout, `${what}.lockLayout`),
-    doubleTapToLock: bool(value.doubleTapToLock, `${what}.doubleTapToLock`),
   };
 }
 
@@ -237,6 +242,8 @@ export type LauncherData = {
   readonly known: ReadonlyArray<string> | null;
   /** Grid panes by pane id. A pane without stored data is empty. */
   readonly panes: Readonly<Record<string, GridPaneData>>;
+  readonly gestures: GlobalGestures;
+  readonly dockGestures: Readonly<Record<string, ItemGestures>>;
 };
 
 export function parseLauncherData(data: Readonly<Record<string, Json>>): LauncherData {
@@ -252,11 +259,15 @@ export function parseLauncherData(data: Readonly<Record<string, Json>>): Launche
     drawer: data[KEYS.drawer] === undefined ? DEFAULT_DRAWER : parseDrawerSettings(data[KEYS.drawer]),
     known: data[KEYS.known] === undefined ? null : parsePackageList(data[KEYS.known], KEYS.known),
     panes,
+    gestures: data[KEYS.gestures] === undefined ? DEFAULT_GLOBAL_GESTURES : parseGlobalGestures(data[KEYS.gestures]),
+    dockGestures: data[KEYS.dockGestures] === undefined ? {} : parseDockGestures(data[KEYS.dockGestures]),
   };
 }
 
 /** Plain JSON for storage. The types are JSON already; this only tells TypeScript. */
-export function toJson(value: GridSettings | DrawerSettings | GridPaneData | ReadonlyArray<string>): Json {
+export function toJson(
+  value: GridSettings | DrawerSettings | GridPaneData | ReadonlyArray<string> | GlobalGestures | Readonly<Record<string, ItemGestures>>,
+): Json {
   return value as unknown as Json;
 }
 

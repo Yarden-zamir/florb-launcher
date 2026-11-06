@@ -758,3 +758,81 @@ button {
     opacity: 0;
   }
 }
+
+/* --- Gestures (actions.ts) --- */
+
+.row-value {
+  font-size: 13px;
+  opacity: 0.7;
+  text-align: right;
+  max-width: 55%;
+}
+
+.row-detail {
+  font-size: 13px;
+  opacity: 0.7;
+  padding: 10px 0;
+}
+
+.picker-filter {
+  width: 100%;
+  height: 42px;
+  margin: 4px 0 6px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  font: inherit;
+}
+
+.picker-app {
+  justify-content: flex-start;
+}
+
+.pane-map {
+  position: relative;
+  margin: 12px auto;
+}
+
+.pane-cell {
+  position: absolute;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 18px;
+}
+
+.pane-cell.grid,
+.pane-cell.drawer {
+  background: rgba(143, 184, 255, 0.25);
+}
+
+/* A tile with swipe gestures: the browser never pans it up or down, so the swipe reaches press.ts. */
+[data-florb-swipe] {
+  touch-action: pan-x;
+}
+
+/* A folder shown as its cover app: a small stack mark says that it holds more apps. */
+.cover-mark {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 5px;
+  background: var(--panel);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+}
+
+.row-button {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 14px;
+  flex: none;
+}
+
+.row > .row-label:first-child {
+  flex: 1;
+}

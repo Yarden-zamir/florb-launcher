@@ -116,9 +116,9 @@ function browserBridge(): Bridge {
     protocol: PROTOCOL_VERSION,
     paneId: pane,
     panes: [
-      { id: 'home', x: 0, y: 0, sameOrigin: true },
-      { id: 'second', x: 1, y: 0, sameOrigin: true },
-      { id: 'drawer', x: 0, y: -1, sameOrigin: true },
+      { id: 'home', x: 0, y: 0, sameOrigin: true, kind: 'grid' },
+      { id: 'second', x: 1, y: 0, sameOrigin: true, kind: 'grid' },
+      { id: 'drawer', x: 0, y: -1, sameOrigin: true, kind: 'drawer' },
     ],
     apps,
     data,

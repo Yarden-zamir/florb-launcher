@@ -45,8 +45,9 @@ describe('version 1 to 2', () => {
     ]);
     expect(data.dock).toEqual(['com.x', 'com.y']);
     expect(data.drawer.columns).toBe(4);
-    expect(data.grid).toMatchObject({ columns: 5, rows: 7, doubleTapToLock: true });
-    expect(v2.settings).toEqual({ hiddenApps: ['com.h'], appLabels: { 'com.a': 'A' }, swipeDownNotifications: true, iconPack: 'florb:neo-minimal', iconOverrides: {}, iconPackSources: {} });
+    expect(data.grid).toMatchObject({ columns: 5, rows: 7 });
+    expect(data.gestures).toMatchObject({ doubleTap: { kind: 'lock' }, swipeDown: { kind: 'notifications' } });
+    expect(v2.settings).toEqual({ hiddenApps: ['com.h'], appLabels: { 'com.a': 'A' }, iconPack: 'florb:neo-minimal', iconOverrides: {}, iconPackSources: {} });
   });
 
   it('refuses a layout that is not version 1', () => {

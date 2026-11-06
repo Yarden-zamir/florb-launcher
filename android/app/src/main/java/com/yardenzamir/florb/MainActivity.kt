@@ -179,12 +179,17 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     updateBars()
   }
 
-  override fun onSwipeDownWithoutPage(x: Int, y: Int): Boolean {
-    val entry = config.paneAt(x, y) ?: return false
-    // A website uses the pull for refreshing; launcher panes open the notifications.
-    if (!entry.pane.launcher || !config.swipeDownNotifications) return false
-    expandNotifications(this)
-    return true
+  /** A launcher pane decides what a swipe off the map does (its gestures). A website uses the pull for refreshing. */
+  override fun onSwipeWithoutPage(x: Int, y: Int, direction: LauncherPager.Direction) {
+    val entry = config.paneAt(x, y) ?: return
+    val name =
+      when (direction) {
+        LauncherPager.Direction.FINGER_UP -> "up"
+        LauncherPager.Direction.FINGER_DOWN -> "down"
+        LauncherPager.Direction.FINGER_LEFT -> "left"
+        LauncherPager.Direction.FINGER_RIGHT -> "right"
+      }
+    views[entry.id]?.bridge?.send(BridgeMessages.event("swipe").put("direction", name))
   }
 
   // --- Launcher panes ([LauncherHost]) ------------------------------------------------------------------------
@@ -192,7 +197,12 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   private fun panesFor(pane: Pane): JSONArray =
     JSONArray(
       config.panes.map {
-        JSONObject().put("id", it.id).put("x", it.x).put("y", it.y).put("sameOrigin", it.pane.launcher && it.pane.origin == pane.origin)
+        JSONObject()
+          .put("id", it.id)
+          .put("x", it.x)
+          .put("y", it.y)
+          .put("sameOrigin", it.pane.launcher && it.pane.origin == pane.origin)
+          .put("kind", it.pane.kind)
       }
     )
 
@@ -271,6 +281,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
         )
       is Request.ExpandNotifications -> expandNotifications(this)
       is Request.LockScreen -> return LockService.lock()
+      is Request.ShowPane -> {
+        if (config.paneAt(request.x, request.y) == null) throw Refused(request.id, "No pane at ${request.x}, ${request.y}")
+        showPage(request.x, request.y)
+      }
       is Request.SetData -> writeData(pane, request)
     }
     return JSONObject.NULL
@@ -455,9 +469,12 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     if (intent.hasCategory(Intent.CATEGORY_HOME)) {
+      // Like Launcher3: the window has focus and the intent did not bring the launcher to the front.
+      val inFront = hasWindowFocus() && (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0
+      val again = inFront && pager?.let { it.currentX == 0 && it.currentY == 0 } == true
       // Slide only while the launcher is on screen; coming back from another app shows Home at once.
       showPage(0, 0)
-      launcherViews().forEach { it.bridge?.send(BridgeMessages.event("home")) }
+      launcherViews().forEach { it.bridge?.send(BridgeMessages.event("home").put("again", again)) }
     }
   }
 

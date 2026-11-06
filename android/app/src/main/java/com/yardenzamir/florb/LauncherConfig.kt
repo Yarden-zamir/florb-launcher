@@ -6,13 +6,12 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * The parts of the launcher configuration that the native side needs: the panes on the page map, one setting and
- * the stored data of launcher panes. JavaScript owns the full schema (`src/config.ts`) and stores it as JSON through
+ * The parts of the launcher configuration that the native side needs: the panes on the page map and the stored data
+ * of launcher panes. JavaScript owns the full schema (`src/config.ts`) and stores it as JSON through
  * [FlorbModule.setConfig]. [LauncherBridge] writes the stored data here directly.
  */
 data class LauncherConfig(
   val panes: List<PaneEntry>,
-  val swipeDownNotifications: Boolean,
   /** `appData`: the stored data by origin. Each value is a JSON object of keys. Do not change these objects. */
   val appData: Map<String, JSONObject>,
 ) {
@@ -40,7 +39,6 @@ data class LauncherConfig(
             Pane("home", "Home", "${Pane.LAUNCHER_ORIGIN}/launcher/grid.html", setOf(Pane.LAUNCHER_HOST), emptySet(), launcher = true),
           )
         ),
-        swipeDownNotifications = true,
         appData = emptyMap(),
       )
 
@@ -66,10 +64,9 @@ data class LauncherConfig(
         require(entries.any { it.x == 0 && it.y == 0 }) { "The configuration has no Home pane at 0, 0" }
         require(entries.map { it.x to it.y }.toSet().size == entries.size) { "Two panes share a map position" }
         require(entries.map { it.id }.toSet().size == entries.size) { "Two panes share an id" }
-        val settings = root.getJSONObject("settings")
         val data = root.getJSONObject("appData")
         val appData = data.keys().asSequence().associateWith { origin -> data.getJSONObject(origin) }
-        return LauncherConfig(entries, settings.getBoolean("swipeDownNotifications"), appData)
+        return LauncherConfig(entries, appData)
       } catch (error: JSONException) {
         throw IllegalArgumentException("The configuration is not valid: ${error.message}", error)
       }

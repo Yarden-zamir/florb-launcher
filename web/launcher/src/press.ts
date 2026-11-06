@@ -5,7 +5,8 @@
  * - A press that holds still for `LONG_PRESS_MS` is a long press. From then on the page blocks the browser's own
  *   scrolling, so the next moves belong to the drag. Moving more than `DRAG_PX` starts the drag.
  * - A press that moves before the long press is a swipe: the page scrolls, or the launcher turns the page (the browser
- *   then sends `pointercancel`).
+ *   then sends `pointercancel`). With `onSwipe`, a move up or down of `SWIPE_PX` is a swipe of the tile. The tile
+ *   must carry `data-florb-swipe` with those directions, so the launcher leaves that swipe to the page.
  *
  * Drag moves reach the handler once per frame, with the newest finger position.
  */
@@ -13,6 +14,7 @@
 export const LONG_PRESS_MS = 350;
 const MOVE_PX = 10;
 const DRAG_PX = 8;
+const SWIPE_PX = 28;
 
 export type Point = { readonly x: number; readonly y: number };
 
@@ -26,6 +28,8 @@ export type PressHandlers = {
   readonly onDragEnd?: (now: Point, cancelled: boolean) => void;
   /** The finger lifted after a long press, without a drag. */
   readonly onRelease?: () => void;
+  /** A quick move up or down before the long press. */
+  readonly onSwipe?: (direction: 'up' | 'down') => void;
 };
 
 type Phase = 'down' | 'long' | 'drag';
@@ -71,7 +75,17 @@ function onMove(event: PointerEvent): void {
   const now = { x: event.clientX, y: event.clientY };
   current.latest = now;
   if (current.phase === 'down') {
-    if (Math.hypot(now.x - current.start.x, now.y - current.start.y) > MOVE_PX) {
+    const dx = now.x - current.start.x;
+    const dy = now.y - current.start.y;
+    const onSwipe = current.handlers.onSwipe;
+    if (onSwipe !== undefined && Math.abs(dy) >= Math.abs(dx) * 1.2) {
+      if (Math.abs(dy) > SWIPE_PX) {
+        clear();
+        onSwipe(dy < 0 ? 'up' : 'down');
+      }
+      return;
+    }
+    if (Math.hypot(dx, dy) > MOVE_PX) {
       clear();
     }
     return;

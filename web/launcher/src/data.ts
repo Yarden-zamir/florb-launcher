@@ -1,5 +1,6 @@
 /** The stored data of the launcher pages as typed values, and the actions that both pages use. */
 import { useMemo } from 'preact/hooks';
+import { InvalidActionError } from './actions';
 import { addApp, fitToSize, packagesOn } from './grid';
 import { InvalidDataError, KEYS, parseLauncherData, toJson, type GridPaneData, type GridSettings, type LauncherData } from './model';
 import type { AppEntry, Json, LauncherState } from './protocol';
@@ -13,7 +14,7 @@ export function useData(data: LauncherState['data']): DataResult {
     try {
       return { kind: 'ok', data: parseLauncherData(data) };
     } catch (problem) {
-      if (problem instanceof InvalidDataError) {
+      if (problem instanceof InvalidDataError || problem instanceof InvalidActionError) {
         return { kind: 'broken', message: problem.message };
       }
       throw problem;

@@ -1,7 +1,10 @@
 // Converts a Florb Launcher configuration of version 1 (React Native app grids, until 1.7) to version 2 (panes of
 // the bundled launcher web app, 1.8). The grids, the dock and the grid settings move to the stored data of the
 // launcher origin (web/launcher/src/model.ts). `bin/florb-remote.mjs convert-v1` runs it against the sync server.
-// The app has no code for version 1: this script is the only way from 1 to 2.
+// The app has no code for version 1: this script is the only way from 1 to 2. The result has the shape of today's
+// app: the gesture settings go through convert-gestures.mjs.
+
+import { convertGestures } from './convert-gestures.mjs';
 
 export const LAUNCHER_ORIGIN = 'https://appassets.androidplatform.net';
 const LAUNCHER_HOST = 'appassets.androidplatform.net';
@@ -72,7 +75,7 @@ export function convertV1(config) {
         throw new Error(`page ${page.id} has the unknown kind ${JSON.stringify(page.kind)}`);
     }
   });
-  return {
+  return convertGestures({
     version: 2,
     panes,
     settings: {
@@ -84,5 +87,5 @@ export function convertV1(config) {
       iconPackSources: s.iconPackSources ?? {},
     },
     appData: { [LAUNCHER_ORIGIN]: data },
-  };
+  });
 }

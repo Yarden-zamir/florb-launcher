@@ -117,9 +117,13 @@ export function dropAppOnItem(
       if (item.tile.packageName === packageName) {
         return item;
       }
+      // A new kind of tile: the app's gestures do not carry over.
       return {
-        ...item,
         id: newId('folder'),
+        col: item.col,
+        row: item.row,
+        w: item.w,
+        h: item.h,
         tile: { kind: 'folder', name: 'Folder', apps: [item.tile.packageName, packageName], overflow: 'preview' },
       };
     }
@@ -144,7 +148,7 @@ export function removeFromFolder(
       return [];
     }
     if (apps.length === 1) {
-      return [{ ...item, w: 1, h: 1, tile: { kind: 'app', packageName: apps[0] } as Tile }];
+      return [{ id: item.id, col: item.col, row: item.row, w: 1, h: 1, tile: { kind: 'app', packageName: apps[0] } as Tile }];
     }
     return [{ ...item, tile: { ...item.tile, apps } }];
   });
