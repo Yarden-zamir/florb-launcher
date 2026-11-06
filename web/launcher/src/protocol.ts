@@ -67,6 +67,15 @@ export type MapPane = { readonly id: string; readonly x: number; readonly y: num
 /** Finger directions of a swipe. */
 export type SwipeDirection = 'up' | 'down' | 'left' | 'right';
 
+/**
+ * The apps that the person used last, newest first: launchable apps only, without Florb. `access` is false until the
+ * person allows usage access for Florb (Android Settings > Usage access); `apps` is then empty. Only launcher panes get it.
+ */
+export type Recents = { readonly access: boolean; readonly apps: ReadonlyArray<string> };
+
+/** The most apps in `Recents.apps`. The same as `RecentApps.LIMIT`. */
+export const RECENTS_LIMIT = 20;
+
 export type LauncherState = {
   readonly protocol: typeof PROTOCOL_VERSION;
   /** The id of this pane. */
@@ -79,6 +88,7 @@ export type LauncherState = {
   /** True while this pane is on screen. */
   readonly visible: boolean;
   readonly theme: { readonly lightWallpaper: boolean };
+  readonly recents: Recents;
 };
 
 /** Haptic feedback kinds. */
@@ -102,6 +112,8 @@ export type Request =
   | { readonly type: 'openSettings' }
   | { readonly type: 'pickWallpaper' }
   | { readonly type: 'openAccessibilitySettings' }
+  /** Opens Android's usage access settings, where the person allows Florb to read the recent apps. */
+  | { readonly type: 'openUsageAccess' }
   /** While true, the pager leaves every gesture to the page. */
   | { readonly type: 'holdPager'; readonly hold: boolean }
   /** While true, Back goes to the page as a `back` event: the page has a folder, menu or search open. */
@@ -135,7 +147,9 @@ export type LauncherEvent =
   | { readonly type: 'back' }
   | { readonly type: 'visible'; readonly visible: boolean }
   | { readonly type: 'insets'; readonly insets: Insets }
-  | { readonly type: 'theme'; readonly theme: LauncherState['theme'] };
+  | { readonly type: 'theme'; readonly theme: LauncherState['theme'] }
+  /** The recent apps changed, for example after the person used an app or allowed usage access. */
+  | { readonly type: 'recents'; readonly recents: Recents };
 
 // --- Checks -----------------------------------------------------------------------------------------------------
 

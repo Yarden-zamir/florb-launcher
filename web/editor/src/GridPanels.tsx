@@ -1,7 +1,7 @@
 /** The side panels of a grid pane: the selected tile or dock app, and the grid settings (R25). */
 import type { Config } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
-import { firstFree, moveInList, removeItem, resizeItem, updateFolder } from '../../launcher/src/grid';
+import { addRecents, firstFree, moveInList, removeItem, resizeItem, updateFolder } from '../../launcher/src/grid';
 import { FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SHAPES, type FolderOverflow, type GridItem, type GridSettings, type IconShape, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
@@ -45,7 +45,21 @@ export function TilePanel({
   const labelOf = (packageName: string) => apps.get(packageName)?.label ?? packageName;
 
   if (selection === null) {
-    return <p class="muted">Click a tile or a dock app to edit it. Drag tiles to move them, and drag apps from the list to add them.</p>;
+    const withRecents = addRecents(layout.items, size);
+    return (
+      <div class="panel-body">
+        <p class="muted">Click a tile or a dock app to edit it. Drag tiles to move them, and drag apps from the list to add them.</p>
+        <div class="button-row">
+          <Button
+            tip={withRecents === null ? 'The grid has no free row.' : 'Add a row of the apps that you used last, at the first free row. The phone fills it; it needs usage access there.'}
+            disabled={withRecents === null}
+            onClick={() => withRecents !== null && save({ ...layout, items: withRecents })}
+          >
+            Add recent apps
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   if (selection.kind === 'dock') {
@@ -102,7 +116,6 @@ export function TilePanel({
     );
   }
 
-  const folder = item.tile;
   const resize = (w: number, h: number) => {
     const next = resizeItem(layout.items, item.id, w, h, size);
     if (next !== null) {
@@ -110,6 +123,30 @@ export function TilePanel({
     }
   };
   const canResize = (w: number, h: number) => w >= 1 && h >= 1 && resizeItem(layout.items, item.id, w, h, size) !== null;
+  const sizeSteppers = (
+    <>
+      <Stepper label="Width" tip="Columns that the tile spans. It grows to the right and must fit next to the other tiles." value={item.w} min={1} max={canResize(item.w + 1, item.h) ? item.w + 1 : item.w} onChange={w => resize(w, item.h)} />
+      <Stepper label="Height" tip="Rows that the tile spans. It grows down and must fit above the other tiles." value={item.h} min={1} max={canResize(item.w, item.h + 1) ? item.h + 1 : item.h} onChange={h => resize(item.w, h)} />
+    </>
+  );
+
+  if (item.tile.kind === 'recents') {
+    return (
+      <div class="panel-body">
+        <SectionLabel>
+          Recent apps at column {item.col + 1}, row {item.row + 1}
+        </SectionLabel>
+        <p class="muted">The phone shows the apps that you used last here, one per cell, newest first. It needs usage access on the phone. The editor never gets that list.</p>
+        {sizeSteppers}
+        <div class="button-row">
+          <Button danger tip="Remove the recent apps from the grid." onClick={remove}>
+            Remove
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  const folder = item.tile;
   /** Takes an app out of the folder to the first free cell, through the same drop rule as a drag out of the folder. */
   const takeOut = (packageName: string) => {
     const lifted = applyDrop(layout, { from: 'folder', folderId: item.id, packageName }, { kind: 'remove' }, size, size.columns);
@@ -126,8 +163,7 @@ export function TilePanel({
         Folder at column {item.col + 1}, row {item.row + 1}
       </SectionLabel>
       <Field label="Name" tip="The name under the folder." value={folder.name} onCommit={name => save({ ...layout, items: updateFolder(layout.items, item.id, tile => ({ ...tile, name })) })} />
-      <Stepper label="Width" tip="Columns that the folder spans. It grows to the right and must fit next to the other tiles." value={item.w} min={1} max={canResize(item.w + 1, item.h) ? item.w + 1 : item.w} onChange={w => resize(w, item.h)} />
-      <Stepper label="Height" tip="Rows that the folder spans. It grows down and must fit above the other tiles." value={item.h} min={1} max={canResize(item.w, item.h + 1) ? item.h + 1 : item.h} onChange={h => resize(item.w, h)} />
+      {sizeSteppers}
       <Segmented
         label="More apps"
         value={folder.overflow}

@@ -1,10 +1,13 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Required by react-native-launcher-kit on Android 11+ to list installed apps. -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <!-- Swipe down on a page with no page above opens the notifications. -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- The recent apps tile. Android grants it only when the person turns on Usage access for Florb. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" tools:ignore="ProtectedPermissions" />
 
     <application
       android:name=".MainApplication"

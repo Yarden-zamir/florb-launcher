@@ -8,6 +8,7 @@ import { call, getState, notify } from './store';
 export type PageActions = {
   readonly openFolder?: (itemId: string) => void;
   readonly openGridMenu?: () => void;
+  readonly openRecents?: () => void;
 };
 
 /**
@@ -62,6 +63,13 @@ export function runAction(action: Action, data: LauncherData, page: PageActions,
         return;
       }
       page.openGridMenu();
+      return;
+    case 'recents':
+      if (page.openRecents === undefined) {
+        notify('The recent apps open only on an app grid.');
+        return;
+      }
+      page.openRecents();
       return;
     default:
       throw new TypeError(`No runner for the action ${JSON.stringify(action satisfies never)}`);

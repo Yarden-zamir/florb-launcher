@@ -86,14 +86,14 @@ A pane is the web page in one cell of the page map. The app grids and the app li
 |---|---|
 | `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, lockLayout}` |
 | `dock` | package names, left to right |
-| `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?}]}`; `tile` is `{kind: "app", packageName}` or `{kind: "folder", name, apps, overflow}` |
+| `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?}]}`; `tile` is `{kind: "app", packageName}`, `{kind: "folder", name, apps, overflow}` or `{kind: "recents"}` (the recent apps, any size; the phone fills it, the layout never holds the list) |
 | `gestures` | `{tap, doubleTap, swipeUp, swipeDown, swipeLeft, swipeRight, home}`: one action each. Missing key: only a swipe down acts (notifications) |
 | `dockGestures` | `{"<package name>": <item gestures>}` |
 
 Item gestures (`gestures` of an item, and the values of `dockGestures`) are `{tap?, longPress?, swipeUp?, swipeDown?}`. A missing trigger keeps the item's own behaviour. An action is one of (`web/launcher/src/actions.ts`):
 
 ```text
-{kind: "none" | "drawer" | "notifications" | "lock" | "settings" | "gridMenu"}
+{kind: "none" | "drawer" | "notifications" | "lock" | "settings" | "gridMenu" | "recents"}
 {kind: "app", packageName}
 {kind: "shortcut", packageName, shortcutId, label}
 {kind: "folder", itemId}          a folder on the same grid pane
@@ -142,6 +142,7 @@ Open https://florb-sync.yarden-zamir.com/editor/ in a browser. Access asks for t
 - **Phone preview.** The grid uses the bars of a common phone with gesture navigation, plus the page dots bar of the phone (`pageDotsBand` in `src/config.ts`), so the dock sits where it sits on the phone.
 - **Grid panes.** Drag tiles to move them; the tiles under the drop place make room. Drop an app on the centre of an app for a folder, or on a folder to add it. Drag apps from the app list to the grid, a folder or the dock. Drag a tile to Remove, or press Delete.
 - **Folders.** Click a folder: name, size, overflow and the order of its apps are in the panel. Drag the corner handle to resize it.
+- **Recent apps.** With no tile selected, the Tile tab has Add recent apps. The editor shows the tile as empty rings: the list stays on the phone.
 - **Grid settings.** The Grid tab. They hold for every app grid.
 - **Save.** Save or Ctrl+S (⌘S). Undo and Redo work until you leave the page. The phone takes the change within 60 seconds while the launcher is in front.
 - **Phone.** The top bar shows when the phone last called the server.

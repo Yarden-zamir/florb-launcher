@@ -157,6 +157,7 @@ object BridgeMessages {
     data class OpenSettings(override val id: Int) : Request
     data class PickWallpaper(override val id: Int) : Request
     data class OpenAccessibilitySettings(override val id: Int) : Request
+    data class OpenUsageAccess(override val id: Int) : Request
     data class HoldPager(override val id: Int, val hold: Boolean) : Request
     data class BackLayer(override val id: Int, val open: Boolean) : Request
     data class Haptic(override val id: Int, val kind: String) : Request
@@ -210,6 +211,7 @@ object BridgeMessages {
       "openSettings" -> Request.OpenSettings(id)
       "pickWallpaper" -> Request.PickWallpaper(id)
       "openAccessibilitySettings" -> Request.OpenAccessibilitySettings(id)
+      "openUsageAccess" -> Request.OpenUsageAccess(id)
       "holdPager" -> Request.HoldPager(id, bool("hold"))
       "backLayer" -> Request.BackLayer(id, bool("open"))
       "haptic" -> Request.Haptic(id, text("kind", 10).also { if (it !in HAPTICS) refuse("kind is not a known haptic") })

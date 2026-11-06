@@ -125,6 +125,7 @@ function browserBridge(): Bridge {
     insets: { top: 24, bottom: 16, left: 0, right: 0, ime: 0 },
     visible: true,
     theme: { lightWallpaper: false },
+    recents: { access: true, apps: apps.slice(0, 6).map(app => app.packageName) },
   };
   const listeners = new Set<Listener>();
   // Other tabs of the same pages: the same "data" events that Florb sends between pages.

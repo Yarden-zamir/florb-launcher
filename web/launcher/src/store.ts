@@ -69,6 +69,8 @@ bridge.on(event => {
       return set({ ...state, insets: event.insets });
     case 'theme':
       return set({ ...state, theme: event.theme });
+    case 'recents':
+      return set({ ...state, recents: event.recents });
     case 'visible':
       set({ ...state, visible: event.visible });
       if (!event.visible) {
