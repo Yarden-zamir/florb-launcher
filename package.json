@@ -8,9 +8,11 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p server && tsc --noEmit -p web/launcher",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server && tsc --noEmit -p web/launcher && tsc --noEmit -p web/editor",
     "sync-dev": "node scripts/sync-dev-server.mjs",
-    "build:web": "vite build web/launcher"
+    "build:web": "vite build web/launcher",
+    "build:editor": "vite build web/editor",
+    "editor-dev": "npm run build:editor && node scripts/sync-dev-server.mjs"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "3.1.1",

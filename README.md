@@ -34,6 +34,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R24. Folders: a tap that is not on an app closes the open folder; a drag inside the open folder reorders its apps; a drag out of it closes it, and the app drops anywhere on the grid; a folder with one app left becomes that app | `web/launcher/src/grid/FolderOverlay.tsx`, `web/launcher/src/drop.ts` |
 | R25. Grid settings (columns, rows, icon size, icon shape, names, dock, page dots, lock layout, double-tap to lock) live in the grid: long-press an empty area > Grid settings. App list: new apps have a dot until they open; the best search match comes first | `web/launcher/src/grid/GridSettingsSheet.tsx`, `web/launcher/src/drawer/DrawerApp.tsx`, `web/launcher/src/search.ts` |
 | R26. Launcher panes load only the bundled pages (`/launcher/`) and the icon files (`/icons/app/`, `/icons/pack/`) from the app, through `WebViewAssetLoader`; no other file of the app | `LauncherAssets.kt` |
+| R29. Layout editor: a web page on the sync server (`/editor/`) to arrange the panes, the grids, the folders, the dock and the grid settings with the mouse, with the phone's grid rules and the active Florb pack's icons | `web/editor/`, [`docs/remote.md`](docs/remote.md) (RC13 to RC17) |
 
 ## Use
 
@@ -45,7 +46,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 - **App list.** Search, then press Enter to open the first match. Long-press for Add to Home and Hide.
 - **Icons.** Settings > Icons: pick an icon pack, or import a Florb icon pack. Long-press an app > Change icon to pick one icon.
 - **Settings.** Long-press an empty area of an app grid: Grid settings (columns, rows, icons, dock) or Launcher settings. In the app list, tap ⚙.
-- **Remote control.** Settings > Remote control. Turn it on, then Sign in. If the server has another layout, pick the layout to keep. Change the layout from a computer with `bin/florb-remote.mjs` ([`docs/remote.md`](docs/remote.md)).
+- **Remote control.** Settings > Remote control. Turn it on, then Sign in. If the server has another layout, pick the layout to keep. Change the layout from a computer in the layout editor at https://florb-sync.yarden-zamir.com/editor/, or with `bin/florb-remote.mjs` ([`docs/remote.md`](docs/remote.md)).
 - **Websites.** In a browser, Share a page and pick "Add to Florb Launcher". Or tap an empty cell in Settings > Panes > Website.
 
 ## Websites

@@ -1,0 +1,207 @@
+/** The side panels of a grid pane: the selected tile or dock app, and the grid settings (R25). */
+import type { Config } from '../../../src/config';
+import { applyDrop, type Layout } from '../../launcher/src/drop';
+import { firstFree, moveInList, removeItem, resizeItem, updateFolder } from '../../launcher/src/grid';
+import { FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SHAPES, type FolderOverflow, type GridItem, type GridSettings, type IconShape, type LauncherData } from '../../launcher/src/model';
+import type { AppEntry } from '../../launcher/src/protocol';
+import { Icon } from '../../launcher/src/ui/Icon';
+import type { Selection } from './GridEditor';
+import { setGridPane, setGridSettings } from './layout';
+import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
+
+type Edit = (change: (config: Config) => Config | null) => void;
+
+const OVERFLOW_TEXT: Record<FolderOverflow, { text: string; tip: string }> = {
+  preview: { text: 'Preview', tip: 'Apps that do not fit show as a small 2 × 2 grid in the last spot.' },
+  horizontal: { text: 'Sideways', tip: 'The folder scrolls its apps sideways.' },
+  vertical: { text: 'Up/down', tip: 'The folder scrolls its apps up and down.' },
+};
+
+const SHAPE_TIP: Record<IconShape, string> = {
+  circle: 'Round icons.',
+  squircle: 'Icons with soft, large corners.',
+  rounded: 'Icons with small round corners.',
+  square: 'Square icons with very small corners.',
+};
+
+export function TilePanel({
+  paneId,
+  data,
+  selection,
+  apps,
+  edit,
+  onSelect,
+}: {
+  paneId: string;
+  data: LauncherData;
+  selection: Selection;
+  apps: ReadonlyMap<string, AppEntry>;
+  edit: Edit;
+  onSelect: (selection: Selection) => void;
+}) {
+  const layout: Layout = { items: data.panes[paneId]?.items ?? [], dock: data.dock };
+  const size = { columns: data.grid.columns, rows: data.grid.rows };
+  const save = (next: Layout) => edit(config => setGridPane(config, paneId, { items: next.items }, next.dock === layout.dock ? undefined : next.dock));
+  const labelOf = (packageName: string) => apps.get(packageName)?.label ?? packageName;
+
+  if (selection === null) {
+    return <p class="muted">Click a tile or a dock app to edit it. Drag tiles to move them, and drag apps from the list to add them.</p>;
+  }
+
+  if (selection.kind === 'dock') {
+    const index = layout.dock.indexOf(selection.packageName);
+    if (index === -1) {
+      return <p class="muted">This app is not in the dock any more.</p>;
+    }
+    return (
+      <div class="panel-body">
+        <SectionLabel>Dock app</SectionLabel>
+        <AppLine packageName={selection.packageName} apps={apps} shape={data.grid.iconShape} />
+        <div class="button-row">
+          <Button tip="Move this app one place to the left in the dock." disabled={index === 0} onClick={() => save({ ...layout, dock: moveInList(layout.dock, index, index - 1) })}>
+            ← Left
+          </Button>
+          <Button tip="Move this app one place to the right in the dock." disabled={index === layout.dock.length - 1} onClick={() => save({ ...layout, dock: moveInList(layout.dock, index, index + 1) })}>
+            Right →
+          </Button>
+          <Button
+            danger
+            tip="Take this app out of the dock."
+            onClick={() => {
+              save({ ...layout, dock: layout.dock.filter(name => name !== selection.packageName) });
+              onSelect(null);
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const item: GridItem | undefined = layout.items.find(candidate => candidate.id === selection.id);
+  if (item === undefined) {
+    return <p class="muted">This tile is not on the grid any more.</p>;
+  }
+  const remove = () => {
+    save({ ...layout, items: removeItem(layout.items, item.id) });
+    onSelect(null);
+  };
+
+  if (item.tile.kind === 'app') {
+    return (
+      <div class="panel-body">
+        <SectionLabel>App at column {item.col + 1}, row {item.row + 1}</SectionLabel>
+        <AppLine packageName={item.tile.packageName} apps={apps} shape={data.grid.iconShape} />
+        <div class="button-row">
+          <Button danger tip="Remove this app from the grid. It stays installed and in the app list." onClick={remove}>
+            Remove
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const folder = item.tile;
+  const resize = (w: number, h: number) => {
+    const next = resizeItem(layout.items, item.id, w, h, size);
+    if (next !== null) {
+      save({ ...layout, items: next });
+    }
+  };
+  const canResize = (w: number, h: number) => w >= 1 && h >= 1 && resizeItem(layout.items, item.id, w, h, size) !== null;
+  /** Takes an app out of the folder to the first free cell, through the same drop rule as a drag out of the folder. */
+  const takeOut = (packageName: string) => {
+    const lifted = applyDrop(layout, { from: 'folder', folderId: item.id, packageName }, { kind: 'remove' }, size, size.columns);
+    const cell = lifted === null ? null : firstFree(lifted.items, 1, 1, size);
+    const next = cell === null ? null : applyDrop(layout, { from: 'folder', folderId: item.id, packageName }, { kind: 'cell', ...cell }, size, size.columns);
+    if (next !== null) {
+      save(next);
+    }
+  };
+
+  return (
+    <div class="panel-body">
+      <SectionLabel>
+        Folder at column {item.col + 1}, row {item.row + 1}
+      </SectionLabel>
+      <Field label="Name" tip="The name under the folder." value={folder.name} onCommit={name => save({ ...layout, items: updateFolder(layout.items, item.id, tile => ({ ...tile, name })) })} />
+      <Stepper label="Width" tip="Columns that the folder spans. It grows to the right and must fit next to the other tiles." value={item.w} min={1} max={canResize(item.w + 1, item.h) ? item.w + 1 : item.w} onChange={w => resize(w, item.h)} />
+      <Stepper label="Height" tip="Rows that the folder spans. It grows down and must fit above the other tiles." value={item.h} min={1} max={canResize(item.w, item.h + 1) ? item.h + 1 : item.h} onChange={h => resize(item.w, h)} />
+      <Segmented
+        label="More apps"
+        value={folder.overflow}
+        options={FOLDER_OVERFLOWS.map(value => ({ value, ...OVERFLOW_TEXT[value] }))}
+        onChange={overflow => save({ ...layout, items: updateFolder(layout.items, item.id, tile => ({ ...tile, overflow })) })}
+      />
+      <SectionLabel>Apps, in order</SectionLabel>
+      <ul class="plain-list">
+        {folder.apps.map((packageName, index) => (
+          <li key={packageName}>
+            <Icon app={apps.get(packageName)} size={26} shape={data.grid.iconShape} />
+            <span class="app-name">{labelOf(packageName)}</span>
+            <span class="icon-buttons">
+              <Button
+                tip="Move this app one place up in the folder."
+                disabled={index === 0}
+                onClick={() => save(applyDrop(layout, { from: 'folder', folderId: item.id, packageName }, { kind: 'folder', index: index - 1 }, size, size.columns) ?? layout)}
+              >
+                ↑
+              </Button>
+              <Button
+                tip="Move this app one place down in the folder."
+                disabled={index === folder.apps.length - 1}
+                onClick={() => save(applyDrop(layout, { from: 'folder', folderId: item.id, packageName }, { kind: 'folder', index: index + 1 }, size, size.columns) ?? layout)}
+              >
+                ↓
+              </Button>
+              <Button tip="Take this app out of the folder, to the first free cell of the grid." onClick={() => takeOut(packageName)}>
+                Out
+              </Button>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div class="button-row">
+        <Button danger tip="Remove the folder and its apps from the grid. The apps stay installed." onClick={remove}>
+          Remove folder
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function AppLine({ packageName, apps, shape }: { packageName: string; apps: ReadonlyMap<string, AppEntry>; shape: IconShape }) {
+  const app = apps.get(packageName);
+  return (
+    <div class="app-line">
+      <Icon app={app} size={40} shape={shape} />
+      <div>
+        <div class="strong">{app?.label ?? packageName}</div>
+        <code>{packageName}</code>
+      </div>
+    </div>
+  );
+}
+
+export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Edit }) {
+  const grid = data.grid;
+  const set = (next: GridSettings) => edit(config => setGridSettings(config, data, next));
+  const [columnsLow, columnsHigh] = GRID_LIMITS.columns;
+  const [rowsLow, rowsHigh] = GRID_LIMITS.rows;
+  const [iconLow, iconHigh] = GRID_LIMITS.iconSize;
+  return (
+    <div class="panel-body">
+      <p class="muted">These settings hold for every app grid. A smaller grid moves tiles that no longer fit, like on the phone.</p>
+      <Stepper label="Columns" tip="Columns of every app grid, and places in the dock." value={grid.columns} min={columnsLow} max={columnsHigh} onChange={columns => set({ ...grid, columns })} />
+      <Stepper label="Rows" tip="Rows of every app grid." value={grid.rows} min={rowsLow} max={rowsHigh} onChange={rows => set({ ...grid, rows })} />
+      <Stepper label="Icon size" tip="Icon size in CSS pixels. The cells limit the size that shows." value={grid.iconSize} min={iconLow} max={iconHigh} onChange={iconSize => set({ ...grid, iconSize })} />
+      <Segmented label="Icon shape" value={grid.iconShape} options={ICON_SHAPES.map(value => ({ value, text: value, tip: SHAPE_TIP[value] }))} onChange={iconShape => set({ ...grid, iconShape })} />
+      <Switch label="App names" tip="Show the name under each icon." checked={grid.showLabels} onChange={showLabels => set({ ...grid, showLabels })} />
+      <Switch label="Dock" tip="Show the dock row at the bottom of every grid." checked={grid.dockEnabled} onChange={dockEnabled => set({ ...grid, dockEnabled })} />
+      <Switch label="Page dots" tip="Show the small map of panes above the dock." checked={grid.pageIndicator} onChange={pageIndicator => set({ ...grid, pageIndicator })} />
+      <Switch label="Lock layout" tip="On the phone: no moving, resizing or removing." checked={grid.lockLayout} onChange={lockLayout => set({ ...grid, lockLayout })} />
+      <Switch label="Double-tap to lock" tip="On the phone: a double tap on an empty area locks the screen." checked={grid.doubleTapToLock} onChange={doubleTapToLock => set({ ...grid, doubleTapToLock })} />
+    </div>
+  );
+}

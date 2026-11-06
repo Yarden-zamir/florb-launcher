@@ -5,6 +5,7 @@ import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from '../
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { AccessError, verifyAccessToken, type AccessSettings } from '../server/access';
 import { handleApi, type Storage } from '../server/api';
+import worker, { type Env } from '../server/worker';
 
 function layout(label: string): Config {
   return {
@@ -30,14 +31,18 @@ function memoryStorage(): Storage {
   };
 }
 
-function api(storage: Storage, method: string, path: string, body?: unknown, now = 1_000) {
+const noFetch: typeof fetch = async () => {
+  throw new Error('This test makes no downloads');
+};
+
+function api(storage: Storage, method: string, path: string, body?: unknown, now = 1_000, fetchImpl = noFetch) {
   let id = 0;
   const request = new Request(`https://florb-sync.example.com${path}`, {
     method,
     headers: { 'x-florb-client': 'agent', 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return handleApi(storage, request, { identity: { name: 'dev@example.com' }, now, newId: () => `id${(id += 1)}-${now}` }).then(async response => ({
+  return handleApi(storage, request, { identity: { name: 'dev@example.com' }, now, newId: () => `id${(id += 1)}-${now}`, fetch: fetchImpl }).then(async response => ({
     status: response.status,
     body: (await response.json()) as Record<string, any>,
   }));
@@ -95,8 +100,44 @@ describe('sync API', () => {
     const storage = memoryStorage();
     expect((await api(storage, 'DELETE', '/api/config')).status).toBe(404);
     const request = new Request('https://florb-sync.example.com/api/config', { method: 'PUT', body: '{nope' });
-    const response = await handleApi(storage, request, { identity: { name: 'x' }, now: 1, newId: () => 'id' });
+    const response = await handleApi(storage, request, { identity: { name: 'x' }, now: 1, newId: () => 'id', fetch: noFetch });
     expect(response.status).toBe(400);
+  });
+});
+
+describe('icon pack download for the editor', () => {
+  const PACK_URL = 'https://packs.example.com/paper.json';
+  const pack = { florbIconPack: 1, id: 'paper', name: 'Paper', version: '1', icons: { 'com.chat': 'data:image/png;base64,iVBORw0KGgo=' } };
+  const withSource = (): Config => ({ ...layout('a'), settings: { ...DEFAULT_SETTINGS, iconPack: 'florb:paper', iconPackSources: { 'florb:paper': PACK_URL } } });
+
+  async function stored(): Promise<Storage> {
+    const storage = memoryStorage();
+    await api(storage, 'PUT', '/api/config', { baseRevision: 0, editedAt: 1, client: 'agent', config: withSource() });
+    return storage;
+  }
+
+  it('answers the pack from the address in the stored layout, without cookies', async () => {
+    const calls: Array<[string, RequestInit | undefined]> = [];
+    const fake: typeof fetch = async (input, init) => {
+      calls.push([String(input), init]);
+      return Response.json(pack);
+    };
+    const response = await api(await stored(), 'GET', '/api/icon-pack/florb%3Apaper', undefined, 2_000, fake);
+    expect(response).toMatchObject({ status: 200, body: { id: 'paper', icons: { 'com.chat': expect.any(String) } } });
+    expect(calls).toEqual([[PACK_URL, expect.objectContaining({ credentials: 'omit' })]]);
+  });
+
+  it('fetches nothing for a pack that the layout does not name, or that is not a Florb pack', async () => {
+    const storage = await stored();
+    expect((await api(storage, 'GET', '/api/icon-pack/florb%3Aother')).status).toBe(404);
+    expect((await api(storage, 'GET', '/api/icon-pack/android%3Acom.pack')).status).toBe(400);
+  });
+
+  it('answers 502 when the address holds another pack', async () => {
+    const fake: typeof fetch = async () => Response.json({ ...pack, id: 'stone' });
+    const response = await api(await stored(), 'GET', '/api/icon-pack/florb%3Apaper', undefined, 2_000, fake);
+    expect(response.status).toBe(502);
+    expect(response.body.error).toContain('florb:stone');
   });
 });
 
@@ -148,5 +189,66 @@ describe('Access token check', () => {
     const [head, , signature] = (await token(good)).split('.');
     const forged = `${head}.${encode({ ...good, email: 'someone@example.com' })}.${signature}`;
     await expect(verifyAccessToken(forged, settings, now, fetchKeys)).rejects.toThrow('signature');
+  });
+});
+
+describe('Worker routes', () => {
+  const team = 'team.cloudflareaccess.com';
+  let keys: CryptoKeyPair;
+  let fetchSpy: jest.SpyInstance;
+  const assets = jest.fn(async (request: Request) => new Response(`asset ${new URL(request.url).pathname}`));
+  const env = (): Env => ({
+    STORE: { idFromName: () => 'launcher', get: () => ({ fetch: async () => new Response('store') }) },
+    ASSETS: { fetch: assets },
+    KITSHN_ACCESS_TEAM_DOMAIN: team,
+    KITSHN_ACCESS_AUDIENCES: 'aud-1',
+  });
+
+  const encode = (value: object | Uint8Array) => {
+    const bytes = value instanceof Uint8Array ? value : new TextEncoder().encode(JSON.stringify(value));
+    return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  };
+
+  async function accessToken(): Promise<string> {
+    const claims = { iss: `https://${team}`, aud: ['aud-1'], exp: Math.floor(Date.now() / 1000) + 60, email: 'dev@example.com' };
+    const head = `${encode({ alg: 'RS256', kid: 'worker-key' })}.${encode(claims)}`;
+    const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(head));
+    return `${head}.${encode(new Uint8Array(signature))}`;
+  }
+
+  beforeAll(async () => {
+    keys = (await crypto.subtle.generateKey(
+      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true,
+      ['sign', 'verify'],
+    )) as CryptoKeyPair;
+    const jwk = { ...(await crypto.subtle.exportKey('jwk', keys.publicKey)), kid: 'worker-key' };
+    fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ keys: [jwk] }));
+  });
+
+  afterAll(() => fetchSpy.mockRestore());
+  beforeEach(() => assets.mockClear());
+
+  const get = async (path: string, token: string | null) =>
+    worker.fetch(new Request(`https://florb-sync.example.com${path}`, { headers: token === null ? {} : { 'cf-access-jwt-assertion': token } }), env());
+
+  it('serves the editor files to a signed-in identity', async () => {
+    const response = await get('/editor/assets/main.js', await accessToken());
+    expect(await response.text()).toBe('asset /editor/assets/main.js');
+  });
+
+  it('refuses the editor files without a valid Access token', async () => {
+    expect((await get('/editor/', null)).status).toBe(401);
+    expect((await get('/editor/', 'not.a.token')).status).toBe(401);
+    expect(assets).not.toHaveBeenCalled();
+  });
+
+  it('sends /editor to /editor/ and keeps other paths away from the assets', async () => {
+    const token = await accessToken();
+    const redirect = await get('/editor', token);
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.get('location')).toBe('https://florb-sync.example.com/editor/');
+    expect(await (await get('/editorial', token)).text()).toBe('store');
+    expect(assets).not.toHaveBeenCalled();
   });
 });

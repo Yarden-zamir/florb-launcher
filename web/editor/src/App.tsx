@@ -1,0 +1,340 @@
+/** The layout editor page: the page map, the selected pane, its panels, and the save and sync controls (RC13 to RC17). */
+import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
+import { InvalidConfigError, launcherPaneKind, validateConfig, type Config, type PaneSpec } from '../../../src/config';
+import { packagesOn, removeItem } from '../../launcher/src/grid';
+import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../../launcher/src/model';
+import type { AppEntry } from '../../launcher/src/protocol';
+import { Icon } from '../../launcher/src/ui/Icon';
+import { GridEditor, type Selection } from './GridEditor';
+import { GridSettingsPanel, TilePanel } from './GridPanels';
+import { HistoryPanel } from './HistoryPanel';
+import { packNote, useAppEntries, usePack } from './icons';
+import { launcherData, setGridPane, setLauncherKeys } from './layout';
+import { PaneForm } from './PaneForm';
+import { PaneMap, paneKind } from './PaneMap';
+import { POLL_MS, useSession, type Draft } from './session';
+import { ago, Button, Sticker, Stepper, TooltipLayer } from './ui';
+
+type Tab = 'tile' | 'grid' | 'pane';
+
+/** The phone syncs every 60 s while the launcher is in front (RC5). */
+const PHONE_FRESH_MS = 2 * 60_000;
+
+function typingIn(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+}
+
+export function App() {
+  const { session, status, apps, saving, notices, polledAt, notify, edit, undo, redo, reload, keep, save } = useSession();
+  return (
+    <>
+      <TooltipLayer />
+      {session.kind === 'ready' ? (
+        <Editor
+          draft={session.draft}
+          {...{ status, apps, saving, polledAt, notify, edit, undo, redo, reload, keep, save }}
+        />
+      ) : (
+        <main class="center-message">
+          <div class="card message">
+            <h1>Florb layout editor</h1>
+            {session.kind === 'loading' && <p>Loading the layout from the sync server…</p>}
+            {session.kind === 'signed-out' && (
+              <>
+                <p>The Access session ended. Reload the page to sign in again.</p>
+                <Button primary tip="Reload the page. Access asks for the sign-in first." onClick={() => window.location.reload()}>
+                  Sign in again
+                </Button>
+              </>
+            )}
+            {session.kind === 'empty' && <p>The sync server has no layout yet. On the phone, open Settings &gt; Remote control and turn it on. This page checks again every few seconds.</p>}
+            {session.kind === 'failed' && <div class="banner error">{session.message}</div>}
+          </div>
+        </main>
+      )}
+      <div class="notices" aria-live="polite">
+        {notices.map(notice => (
+          <div key={notice.id} class={`card notice ${notice.tone}`}>
+            {notice.text}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+type SessionApi = Omit<ReturnType<typeof useSession>, 'session' | 'notices'>;
+
+function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, edit, undo, redo, reload, keep, save }: SessionApi & { draft: Draft }) {
+  const config = draft.config;
+  const home = config.panes.find(pane => pane.at.x === 0 && pane.at.y === 0) ?? config.panes[0];
+  const [selectedPaneId, setSelectedPaneId] = useState(home.id);
+  const [selection, setSelection] = useState<Selection>(null);
+  const [tab, setTab] = useState<Tab>('tile');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const pane: PaneSpec = config.panes.find(candidate => candidate.id === selectedPaneId) ?? home;
+  const kind = paneKind(pane);
+  const data = launcherData(config);
+  const dirty = draft.editedAt !== null;
+
+  const problem = useMemo(() => {
+    try {
+      validateConfig(config);
+      return null;
+    } catch (error) {
+      if (error instanceof InvalidConfigError) {
+        return error.message;
+      }
+      throw error;
+    }
+  }, [config]);
+
+  const placed = useMemo(() => {
+    if (data.kind !== 'ok') {
+      return [];
+    }
+    return [...new Set([...Object.values(data.data.panes).flatMap(gridPane => [...packagesOn(gridPane.items)]), ...data.data.dock])];
+  }, [data]);
+  const pack = usePack(config.settings);
+  const apps = useAppEntries(installedApps, placed, config.settings, pack);
+  const installed = useMemo(
+    () => [...installedApps].sort((a, b) => (apps.get(a.packageName)?.label ?? a.label).localeCompare(apps.get(b.packageName)?.label ?? b.label)).map(app => app.packageName),
+    [installedApps, apps],
+  );
+
+  const selectPane = useCallback((paneId: string) => {
+    setSelectedPaneId(paneId);
+    setSelection(null);
+  }, []);
+
+  const selectTile = useCallback((next: Selection) => {
+    setSelection(next);
+    if (next !== null) {
+      setTab('tile');
+    }
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const mod = event.metaKey || event.ctrlKey;
+      if (mod && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        if (problem === null) {
+          save();
+        }
+      } else if (typingIn(event.target)) {
+        return;
+      } else if (mod && event.key.toLowerCase() === 'z') {
+        event.preventDefault();
+        (event.shiftKey ? redo : undo)();
+      } else if (mod && event.key.toLowerCase() === 'y') {
+        event.preventDefault();
+        redo();
+      } else if ((event.key === 'Delete' || event.key === 'Backspace') && selection?.kind === 'item' && data.kind === 'ok') {
+        event.preventDefault();
+        const items = data.data.panes[pane.id]?.items ?? [];
+        edit(current => setGridPane(current, pane.id, { items: removeItem(items, selection.id) }));
+        setSelection(null);
+      } else if (event.key === 'Escape') {
+        setSelection(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [save, undo, redo, edit, selection, data, pane.id, problem]);
+
+  useEffect(() => {
+    if (!dirty) {
+      return;
+    }
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  const now = polledAt ?? Date.now();
+  const phoneSeen = status?.lastSeen.phone ?? null;
+  const phoneTone = phoneSeen === null ? 'other' : now - phoneSeen < PHONE_FRESH_MS ? 'ok' : 'wait';
+  const note = packNote(pack);
+  const tabs: ReadonlyArray<{ value: Tab; text: string; tip: string }> =
+    kind === 'grid'
+      ? [
+          { value: 'tile', text: 'Tile', tip: 'The selected tile or dock app.' },
+          { value: 'grid', text: 'Grid', tip: 'Settings of every app grid: size, icons, dock.' },
+          { value: 'pane', text: 'Pane', tip: 'This pane: name and place on the map.' },
+        ]
+      : [{ value: 'pane', text: 'Pane', tip: 'This pane: name, address and flags.' }];
+  const activeTab = kind === 'grid' ? tab : 'pane';
+  const map = (
+    <section class="card map-card">
+      <div class="section-label">Page map</div>
+      <PaneMap config={config} selectedId={pane.id} onSelect={selectPane} edit={edit} notify={notify} />
+      <p class="muted small">Swipe along a row or a column on the phone. Drag a pane to move it; drop it on a pane to swap the two.</p>
+    </section>
+  );
+
+  return (
+    <div class="page">
+      <header class="topbar">
+        <h1>Florb layout</h1>
+        <div class="facts">
+          <Sticker tone="info" tip={`The server version that this draft started from: revision ${draft.base.revision}, saved by ${draft.base.by}.`} tilt={-2}>
+            r{draft.base.revision}
+          </Sticker>
+          <Sticker tone={phoneTone} tip="The last call of the phone to the sync server. The phone syncs every 60 s while the launcher is in front, and 3 s after a change on the phone." tilt={2}>
+            Phone {ago(phoneSeen, now)}
+          </Sticker>
+          <Sticker tone={dirty ? 'wait' : 'ok'} tip={dirty ? 'You have edits that are not on the server yet. Save sends them (Ctrl+S or ⌘S).' : 'The draft is the same as the server version.'} tilt={-1.5}>
+            {dirty ? 'Unsaved' : 'Saved'}
+          </Sticker>
+          <span class="muted small" data-tip={`The page asks the server for changes every ${POLL_MS / 1000} s while it is open.`}>
+            checked {ago(polledAt, Date.now())}
+            {status !== null && ` · ${status.identity}`}
+          </span>
+        </div>
+        <div class="button-row">
+          <Button tip="Undo the last edit (Ctrl+Z or ⌘Z)." disabled={draft.undo.length === 0} onClick={undo}>
+            Undo
+          </Button>
+          <Button tip="Redo the edit that you undid (Ctrl+Shift+Z or ⌘⇧Z)." disabled={draft.redo.length === 0} onClick={redo}>
+            Redo
+          </Button>
+          <Button tip="The versions that the server kept. Restore one into the editor." onClick={() => setHistoryOpen(true)}>
+            History
+          </Button>
+          <Button primary tip={problem === null ? 'Send the draft to the sync server (Ctrl+S or ⌘S).' : `The layout has a problem: ${problem}`} disabled={!dirty || saving || problem !== null} onClick={save}>
+            {saving ? 'Saving…' : 'Save'}
+          </Button>
+        </div>
+      </header>
+
+      {draft.incoming !== null && (
+        <div class="banner warn">
+          <span>
+            {draft.lost
+              ? `Your save lost: the server has a newer edit, revision ${draft.incoming.revision} by ${draft.incoming.by}. Your version is in the history.`
+              : `The layout changed on the server while you edited: revision ${draft.incoming.revision} by ${draft.incoming.by}, ${ago(draft.incoming.savedAt, now)}.`}
+          </span>
+          <span class="button-row">
+            <Button tip="Drop your edits and load the server version. Undo brings your edits back." onClick={reload}>
+              Reload
+            </Button>
+            <Button primary tip="Keep your edits. The next save replaces the server version, and the server keeps that version in the history." onClick={keep}>
+              Keep my edit
+            </Button>
+          </span>
+        </div>
+      )}
+      {problem !== null && <div class="banner error">The server would refuse this layout: {problem}</div>}
+      {data.kind === 'broken' && <div class="banner error">The launcher data is broken, so the grids cannot open: {data.message}</div>}
+      {note !== null && <div class="banner info">{note}</div>}
+
+      <main class="workspace">
+        {kind === 'grid' && data.kind === 'ok' ? (
+          <GridEditor side={map} config={config} paneId={pane.id} data={data.data} apps={apps} installed={installed} selection={selection} onSelect={selectTile} edit={edit} />
+        ) : (
+          <div class="pane-view">
+            <div class="side-column">{map}</div>
+            <PaneSummary pane={pane} data={data.kind === 'ok' ? data.data : null} apps={apps} installed={installed} />
+          </div>
+        )}
+
+        <aside class="card inspector">
+          <div class="inspector-head">
+            <h2>{pane.label === '' ? '(no name)' : pane.label}</h2>
+            <div class="seg" role="tablist">
+              {tabs.map(entry => (
+                <button key={entry.value} type="button" role="tab" aria-selected={activeTab === entry.value} data-tip={entry.tip} onClick={() => setTab(entry.value)}>
+                  {entry.text}
+                </button>
+              ))}
+            </div>
+          </div>
+          {activeTab === 'tile' && data.kind === 'ok' && <TilePanel paneId={pane.id} data={data.data} selection={selection} apps={apps} edit={edit} onSelect={setSelection} />}
+          {activeTab === 'grid' && data.kind === 'ok' && <GridSettingsPanel data={data.data} edit={edit} />}
+          {activeTab === 'pane' && (
+            <>
+              <PaneForm pane={pane} edit={edit} onRemoved={() => selectPane(home.id)} />
+              {kind === 'drawer' && data.kind === 'ok' && <DrawerSettings data={data.data} edit={edit} />}
+            </>
+          )}
+        </aside>
+      </main>
+
+      {historyOpen && (
+        <HistoryPanel
+          revision={draft.base.revision}
+          onClose={() => setHistoryOpen(false)}
+          onSignedOut={() => window.location.reload()}
+          onRestore={(kept, restored) => {
+            edit(() => restored);
+            setHistoryOpen(false);
+            notify(`Revision ${kept.revision} is in the editor now. Save writes it to the server.`);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function DrawerSettings({ data, edit }: { data: LauncherData; edit: (change: (config: Config) => Config | null) => void }) {
+  const [low, high] = GRID_LIMITS.drawerColumns;
+  return (
+    <div class="panel-body">
+      <Stepper
+        label="App list columns"
+        tip="Columns of the app list. Every app list pane uses this setting."
+        value={data.drawer.columns}
+        min={low}
+        max={high}
+        onChange={columns => edit(config => setLauncherKeys(config, { [KEYS.drawer]: toJson({ columns }) }))}
+      />
+    </div>
+  );
+}
+
+/** The middle of the page for a pane that is not an app grid: what the phone shows there. */
+function PaneSummary({ pane, data, apps, installed }: { pane: PaneSpec; data: LauncherData | null; apps: ReadonlyMap<string, AppEntry>; installed: ReadonlyArray<string> }) {
+  if (launcherPaneKind(pane) === 'drawer' && data !== null) {
+    const shown = installed.filter(name => apps.get(name)?.hidden !== true);
+    return (
+      <div class="card summary">
+        <div class="section-label">App list · {shown.length} apps</div>
+        <div class="drawer-preview" style={{ gridTemplateColumns: `repeat(${data.drawer.columns}, 1fr)` }}>
+          {shown.map(name => (
+            <div key={name} class="drawer-app" data-tip={name}>
+              <Icon app={apps.get(name)} size={40} shape={data.grid.iconShape} />
+              <span class="small">{apps.get(name)?.label ?? name}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (launcherPaneKind(pane) === 'grid') {
+    return <div class="card summary">The launcher data is broken, so this grid cannot open. See the message above.</div>;
+  }
+  return (
+    <div class="card summary">
+      <div class="section-label">Website pane</div>
+      <h2>{pane.label}</h2>
+      <p>
+        <code>{pane.url}</code>
+      </p>
+      <div class="facts">
+        {pane.launcher && (
+          <Sticker tone="accent" tip="This site gets the launcher bridge: the installed apps, launching apps and its own data in the layout." tilt={-2}>
+            Launcher
+          </Sticker>
+        )}
+        {pane.desktopMode && (
+          <Sticker tone="info" tip="The pane asks the site for its desktop layout." tilt={2}>
+            Desktop site
+          </Sticker>
+        )}
+        <span class="muted small">{pane.appHosts.length} hosts load in the pane</span>
+      </div>
+      <p class="muted small">Sites usually refuse to load inside another page, so the editor shows no preview. Edit the pane on the right.</p>
+    </div>
+  );
+}

@@ -10,14 +10,21 @@ type DurableObjectId = unknown;
 type DurableObjectStub = { fetch(request: Request): Promise<Response> };
 type DurableObjectNamespace = { idFromName(name: string): DurableObjectId; get(id: DurableObjectId): DurableObjectStub };
 
-type Env = {
+/** The built editor files (`assets` in kitshn.config.ts). `runWorkerFirst` sends every request to the Worker first. */
+type Assets = { fetch(request: Request): Promise<Response> };
+
+export type Env = {
   readonly STORE: DurableObjectNamespace;
+  readonly ASSETS: Assets;
   readonly KITSHN_ACCESS_TEAM_DOMAIN?: string;
   readonly KITSHN_ACCESS_AUDIENCES?: string;
 };
 
 /** The header that carries the verified identity from the Worker to the Durable Object. Only the Worker sets it. */
 const IDENTITY_HEADER = 'x-florb-identity';
+
+/** The layout editor (web/editor). Its built files sit under this path in the assets folder. */
+export const EDITOR_PATH = '/editor';
 
 const SIGNED_IN_PAGE = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Florb sync</title><body style="font:18px system-ui;padding:32px;text-align:center">
@@ -26,7 +33,7 @@ const SIGNED_IN_PAGE = `<!doctype html><meta name="viewport" content="width=devi
 const HOME_PAGE = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Florb sync</title><body style="font:16px system-ui;padding:24px;max-width:640px;margin:auto">
 <h1>Florb sync</h1><p>The remote control of Florb Launcher. See <code>docs/remote.md</code> in the repo.</p>
-<ul><li><a href="/api/status">Status</a></li><li><a href="/api/config">Configuration</a></li>
+<ul><li><a href="/editor/">Layout editor</a></li><li><a href="/api/status">Status</a></li><li><a href="/api/config">Configuration</a></li>
 <li><a href="/api/apps">Installed apps</a></li><li><a href="/api/history">History</a></li></ul></body>`;
 
 function html(body: string): Response {
@@ -52,6 +59,13 @@ export default {
     if (path === '/') {
       return html(HOME_PAGE);
     }
+    // The editor files pass the same Access check as the API: only a signed-in identity gets them.
+    if (path === EDITOR_PATH) {
+      return Response.redirect(new URL(`${EDITOR_PATH}/`, request.url).href, 308);
+    }
+    if (path.startsWith(`${EDITOR_PATH}/`)) {
+      return env.ASSETS.fetch(request);
+    }
     const forwarded = new Request(request);
     forwarded.headers.set(IDENTITY_HEADER, identity);
     // One store for the one launcher. Known limit: a second phone would share it. Revisit for more than one device.
@@ -71,6 +85,6 @@ export class FlorbStore {
     if (identity === null) {
       throw new Error('The Durable Object got a request without an identity: only the Worker may call it');
     }
-    return handleApi(this.storage, request, { identity: { name: identity }, now: Date.now(), newId: () => crypto.randomUUID() });
+    return handleApi(this.storage, request, { identity: { name: identity }, now: Date.now(), newId: () => crypto.randomUUID(), fetch: (input, init) => fetch(input, init) });
   }
 }

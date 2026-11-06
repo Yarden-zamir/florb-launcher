@@ -13,6 +13,8 @@ import {
   type Kept,
   type Stored,
 } from '../src/remote/protocol';
+import { isIconPackId, type FlorbPackId } from '../src/config';
+import { downloadPack } from '../src/iconPack';
 import type { Identity } from './access';
 
 /** The part of Durable Object storage that the API uses. A Map-backed fake implements it in the tests. */
@@ -25,12 +27,28 @@ export type Storage = {
 /** One line of `GET /api/history`. The full version is at `GET /api/history/<id>`. */
 export type KeptSummary = Omit<Kept, 'config'>;
 
+/** The answer of `GET /api/status`. `lastSeen` holds the time of the last call of each client, for example `phone`. */
+export type Status = {
+  readonly identity: string;
+  readonly revision: number;
+  readonly savedAt: number | null;
+  readonly by: string | null;
+  readonly appsUploadedAt: number | null;
+  readonly lastSeen: Readonly<Record<string, number>>;
+};
+
 /** Requests above this size are refused. A layout is a few tens of KB. */
 export const BODY_LIMIT = 512 * 1024;
 
 const KEYS = { current: 'current', history: 'history', apps: 'apps', seen: 'seen' } as const;
 
-type Context = { readonly identity: Identity; readonly now: number; readonly newId: () => string };
+type Context = {
+  readonly identity: Identity;
+  readonly now: number;
+  readonly newId: () => string;
+  /** The fetch for icon pack downloads. The tests pass a fake. */
+  readonly fetch: typeof fetch;
+};
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -94,6 +112,41 @@ async function writeConfig(storage: Storage, request: Request, context: Context)
   );
 }
 
+/**
+ * The address of a Florb pack in the stored layout (`settings.iconPackSources`), or null. The stored layout can come
+ * from older rules, so the shape is checked here.
+ */
+function packSource(current: Stored | undefined, id: FlorbPackId): string | null {
+  const sources: unknown = (current?.config as { settings?: { iconPackSources?: unknown } } | undefined)?.settings?.iconPackSources;
+  if (typeof sources !== 'object' || sources === null) {
+    return null;
+  }
+  const url: unknown = (sources as Record<string, unknown>)[id];
+  return typeof url === 'string' ? url : null;
+}
+
+/**
+ * `GET /api/icon-pack/<id>`: the Florb pack at the address that the stored layout names for it. The editor needs this
+ * because a browser page cannot read a pack from a site without CORS headers. The server fetches only addresses from
+ * the stored layout, with the checks of `downloadPack` (https only, no cookies, size and time limits, the pack format,
+ * the pack id). It answers the checked pack JSON.
+ */
+async function iconPack(storage: Storage, id: string, context: Context): Promise<Response> {
+  if (!id.startsWith('florb:') || !isIconPackId(id)) {
+    return problem(400, 'Only a Florb pack id like florb:name has an address');
+  }
+  const url = packSource(await storage.get<Stored>(KEYS.current), id as FlorbPackId);
+  if (url === null) {
+    return problem(404, 'The layout has no address for this pack in settings.iconPackSources');
+  }
+  try {
+    const download = await downloadPack(id as FlorbPackId, url, context.fetch);
+    return new Response(download.json, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+  } catch (error) {
+    return problem(502, `The pack did not load: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /** Handles one `/api/...` request of an identity that Access let in. */
 export async function handleApi(storage: Storage, request: Request, context: Context): Promise<Response> {
   const path = new URL(request.url).pathname;
@@ -121,15 +174,19 @@ export async function handleApi(storage: Storage, request: Request, context: Con
       case 'GET /api/status': {
         const current = (await storage.get<Stored>(KEYS.current)) ?? null;
         const apps = (await storage.get<AppsReport>(KEYS.apps)) ?? null;
-        return json({
+        const status: Status = {
           identity: context.identity.name,
           revision: current?.revision ?? 0,
           savedAt: current?.savedAt ?? null,
           by: current?.by ?? null,
           appsUploadedAt: apps?.uploadedAt ?? null,
           lastSeen: isClientName(client) ? { ...seen, [client]: context.now } : seen,
-        });
+        };
+        return json(status);
       }
+    }
+    if (request.method === 'GET' && path.startsWith('/api/icon-pack/')) {
+      return await iconPack(storage, decodeURIComponent(path.slice('/api/icon-pack/'.length)), context);
     }
     if (request.method === 'GET' && path.startsWith('/api/history/')) {
       const kept = await storage.get<Kept>(`kept:${path.slice('/api/history/'.length)}`);

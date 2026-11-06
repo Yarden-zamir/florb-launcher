@@ -13,7 +13,8 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 | Phone settings | `src/settings/RemoteSection.tsx` | Settings > Remote control. |
 | Phone sign-in | `SignInActivity.kt` | The Access login in a WebView. |
 | Agent CLI | `bin/florb-remote.mjs` | Read and write the configuration from a computer. |
-| Dev server | `scripts/sync-dev-server.mjs` | The sync server on your computer, with a stand-in for Access. |
+| Layout editor | `web/editor/` | A web page at `/editor/` to change the layout with the mouse (see "Layout editor"). |
+| Dev server | `scripts/sync-dev-server.mjs` | The sync server on your computer, with a stand-in for Access and the editor files. |
 
 ## Requirements
 
@@ -33,8 +34,13 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC10. The phone holds no secret. It uses the Access cookie in the shared WebView cookie store (see "Sign-in").
 - RC11. The configuration includes the stored data of launcher panes (`appData`, by origin and key), so the grids, the dock and the grid settings sync with the layout. A launcher pane writes its keys on the phone (`LauncherBridge.kt`); that write is a local change (RC5, RC7).
 - RC12. When the phone cannot read its own configuration (for example a version 1 layout after the update to 1.8), the sync takes the server's configuration and sends nothing up.
+- RC13. The Worker serves the layout editor at `/editor/` from the assets folder of `kitshn.config.ts`, with `runWorkerFirst`. Every request goes to the Worker first, so the editor files pass the same Access check as the API. `/editor` sends to `/editor/`.
+- RC14. The editor asks `GET /api/status` every 4 seconds while the page is visible, and loads the configuration when the revision changes. Without local edits, the new version replaces the draft. With local edits, the editor shows the new version and offers "Reload" (drop the edits) and "Keep my edit" (the draft starts from the new version, so the next save replaces it and the server keeps it in the history).
+- RC15. The editor saves through `PUT /api/config` with `client: "editor"`, the revision that the draft started from and the time of the last edit (RC3). A save that loses the conflict rule shows the server version with the same two choices. The server's `validateConfig` is the only gate for a write; the editor runs the same check to show a problem before the save.
+- RC16. `GET /api/icon-pack/<id>` answers the Florb pack at the address that the stored configuration names for `<id>` in `settings.iconPackSources`. The server fetches no other address, and uses the checks of `downloadPack` (https only, no cookies, the size and time limits, the pack format, the pack id). The editor checks the pack again with `parseIconPack`.
+- RC17. The editor draws grid panes with the launcher's code (`metrics`, `FolderTile`, `Icon`) and changes them with the launcher's rules (`applyDrop`, `resizeItem`, `fitToSize`), so a change in the editor is the same change as on the phone. History > Restore loads a kept version into the draft; Save writes it as a new revision.
 
-`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12 and the Access check. `__tests__/config.test.ts` checks the limits of RC11.
+`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16 and the Access check. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
 
 ## Sign-in
 
@@ -110,11 +116,29 @@ HTTP API, for other clients. Each call needs the Access login. Send `x-florb-cli
 | `PUT /api/apps` | `{apps: [{label, packageName}]}` | `{uploadedAt}` |
 | `GET /api/history` | | `{history: [...]}` without the configurations |
 | `GET /api/history/<id>` | | `{kept}` with the configuration |
+| `GET /api/icon-pack/<id>` | | The Florb pack JSON from the address in `settings.iconPackSources` (RC16); 404 without an address, 502 when the download fails a check |
+
+## Layout editor
+
+Open https://florb-sync.yarden-zamir.com/editor/ in a browser. Access asks for the same sign-in as the phone.
+
+- **Page map.** Click a pane to edit it. Drag a pane to another cell; drop it on a pane to swap the two. Click `+` in an empty cell to add an app grid, the app list or a website.
+- **Grid panes.** Drag tiles to move them; the tiles under the drop place make room. Drop an app on the centre of an app for a folder, or on a folder to add it. Drag apps from the app list to the grid, a folder or the dock. Drag a tile to Remove, or press Delete.
+- **Folders.** Click a folder: name, size, overflow and the order of its apps are in the panel. Drag the corner handle to resize it.
+- **Grid settings.** The Grid tab. They hold for every app grid.
+- **Save.** Save or Ctrl+S (⌘S). Undo and Redo work until you leave the page. The phone takes the change within 60 seconds while the launcher is in front.
+- **Phone.** The top bar shows when the phone last called the server.
+- **History.** Restore loads a kept version into the editor; Save writes it.
+
+Icons come from the active Florb pack (RC16). An Android icon pack app, a pack without an address, or a pack that does not load gives letter tiles.
+
+Known limit: each status call writes the editor's last-seen time to the Durable Object, about 900 writes per open hour. Revisit if the store nears its daily write limit.
 
 ## Test on your computer
 
 ```sh
 npm run sync-dev            # prints FLORB_REMOTE_TOKEN; port 8787, or: node scripts/sync-dev-server.mjs 18787
+npm run editor-dev          # builds web/editor first; open http://localhost:8787/editor/ and sign in on the dev login page
 FLORB_REMOTE_URL=http://localhost:8787 FLORB_REMOTE_TOKEN=<token> bin/florb-remote.mjs status
 ```
 
@@ -122,7 +146,7 @@ For a phone or an emulator, run `adb reverse tcp:<port> tcp:<port>` and set Sett
 
 ## Deploy
 
-`kitshn.config.ts` deploys the server from `main` to `florb-sync.yarden-zamir.com`, through `.github/workflows/kitshn.yml`. Other branches do not deploy. Steps that need the owner:
+`kitshn.config.ts` deploys the server from `main` to `florb-sync.yarden-zamir.com`, through `.github/workflows/kitshn.yml`. Other branches do not deploy. The deploy builds the editor first (`build` in `kitshn.config.ts`: `npm ci`, then `npm run build:editor`) and uploads `web/editor/dist` as the assets folder. The editor bundles code from `web/launcher/src` and `src/`, so a change there deploys too. Steps that need the owner:
 
 1. Allow the repo on the kitshn map (K-819).
 2. Put the card in a circle that holds Yarden's login without a passkey (see "Sign-in").

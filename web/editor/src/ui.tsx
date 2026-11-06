@@ -1,0 +1,242 @@
+/** Shared controls in the tick3d neo-brutalism style (neo-brutalism skill). No native tooltips, checkboxes or selects. */
+import type { ComponentChildren } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+
+export function Button({
+  children,
+  tip,
+  onClick,
+  primary = false,
+  danger = false,
+  disabled = false,
+}: {
+  children: ComponentChildren;
+  tip: string;
+  onClick: () => void;
+  primary?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <button type="button" class={`btn${primary ? ' primary' : ''}${danger ? ' danger' : ''}`} data-tip={tip} disabled={disabled} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
+export function Switch({ label, tip, checked, onChange, disabled = false }: { label: string; tip: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
+  return (
+    <label class="choice" data-tip={tip}>
+      <input type="checkbox" role="switch" class="switch" checked={checked} disabled={disabled} onChange={event => onChange(event.currentTarget.checked)} />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+/**
+ * A text field. It keeps the typed text locally and commits it on Enter or when it loses focus, so one edit is one
+ * undo step. `invalid` marks it with the error colours.
+ */
+export function Field({
+  label,
+  tip,
+  value,
+  onCommit,
+  mono = false,
+  invalid = false,
+  disabled = false,
+  placeholder,
+}: {
+  label: string;
+  tip: string;
+  value: string;
+  onCommit: (value: string) => void;
+  mono?: boolean;
+  invalid?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+}) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <label class="field-row">
+      <span class="field-label">{label}</span>
+      <input
+        class={`field${mono ? ' mono' : ''}`}
+        data-tip={tip}
+        value={text}
+        placeholder={placeholder}
+        disabled={disabled}
+        aria-invalid={invalid}
+        spellcheck={false}
+        onInput={event => setText(event.currentTarget.value)}
+        onChange={() => text !== value && onCommit(text)}
+        onKeyDown={event => event.key === 'Enter' && event.currentTarget.blur()}
+      />
+    </label>
+  );
+}
+
+export function Stepper({ label, tip, value, min, max, onChange }: { label: string; tip: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
+  return (
+    <div class="stepper-row" data-tip={tip}>
+      <span class="field-label">{label}</span>
+      <div class="seg">
+        <button type="button" aria-label={`Less ${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}>
+          −
+        </button>
+        <span class="stepper-value mono">{value}</span>
+        <button type="button" aria-label={`More ${label}`} disabled={value >= max} onClick={() => onChange(value + 1)}>
+          +
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: ReadonlyArray<{ readonly value: T; readonly text: string; readonly tip: string }>;
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div class="stepper-row">
+      <span class="field-label">{label}</span>
+      <div class="seg" role="group" aria-label={label}>
+        {options.map(option => (
+          <button key={option.value} type="button" aria-pressed={option.value === value} data-tip={option.tip} onClick={() => onChange(option.value)}>
+            {option.text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export type StickerTone = 'ok' | 'wait' | 'other' | 'info' | 'warn' | 'accent';
+
+export function Sticker({ children, tone, tip, tilt = -2 }: { children: ComponentChildren; tone: StickerTone; tip: string; tilt?: number }) {
+  return (
+    <span class={`sticker ${tone}`} data-tip={tip} tabIndex={0} style={{ '--tilt': `${tilt}deg` }}>
+      {children}
+    </span>
+  );
+}
+
+export function SectionLabel({ children }: { children: ComponentChildren }) {
+  return <div class="section-label">{children}</div>;
+}
+
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ComponentChildren }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <>
+      <div class="scrim" onClick={onClose} />
+      <div class="dialog" role="dialog" aria-label={title}>
+        <div class="dialog-head">
+          <h2>{title}</h2>
+          <Button tip="Close this panel (Escape)." onClick={onClose}>
+            ✕
+          </Button>
+        </div>
+        {children}
+      </div>
+    </>
+  );
+}
+
+type Tip = { readonly text: string; readonly x: number; readonly y: number; readonly below: boolean };
+
+/**
+ * One tooltip for the whole page. Any element with `data-tip` gets it: after 300 ms of hover, at once on keyboard
+ * focus. It is positioned from the element's box, so no `overflow` clips it.
+ */
+export function TooltipLayer() {
+  const [tip, setTip] = useState<Tip | null>(null);
+  useEffect(() => {
+    let timer = 0;
+    let shownFor: Element | null = null;
+    const show = (element: Element) => {
+      const text = element.getAttribute('data-tip');
+      if (text === null || text === '') {
+        return;
+      }
+      const box = element.getBoundingClientRect();
+      const below = box.top < 64;
+      shownFor = element;
+      setTip({ text, x: Math.min(Math.max(box.left + box.width / 2, 150), window.innerWidth - 150), y: below ? box.bottom + 8 : box.top - 8, below });
+    };
+    const hide = () => {
+      window.clearTimeout(timer);
+      shownFor = null;
+      setTip(null);
+    };
+    const target = (event: Event) => (event.target instanceof Element ? event.target.closest('[data-tip]') : null);
+    const over = (event: MouseEvent) => {
+      const element = target(event);
+      if (element === shownFor) {
+        return;
+      }
+      hide();
+      if (element !== null) {
+        timer = window.setTimeout(() => show(element), 300);
+      }
+    };
+    const focus = (event: FocusEvent) => {
+      const element = target(event);
+      if (element !== null && element.matches(':focus-visible')) {
+        hide();
+        show(element);
+      }
+    };
+    const key = (event: KeyboardEvent) => event.key === 'Escape' && hide();
+    document.addEventListener('mouseover', over);
+    document.addEventListener('focusin', focus);
+    document.addEventListener('focusout', hide);
+    document.addEventListener('pointerdown', hide);
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('mouseover', over);
+      document.removeEventListener('focusin', focus);
+      document.removeEventListener('focusout', hide);
+      document.removeEventListener('pointerdown', hide);
+      document.removeEventListener('keydown', key);
+    };
+  }, []);
+  if (tip === null) {
+    return null;
+  }
+  return (
+    <div class="tooltip" role="tooltip" style={{ left: `${tip.x}px`, top: `${tip.y}px`, transform: `translate(-50%, ${tip.below ? '0' : '-100%'})` }}>
+      {tip.text}
+    </div>
+  );
+}
+
+/** "12 s ago", "4 min ago", "3 h ago", or the date. */
+export function ago(time: number | null | undefined, now: number): string {
+  if (time === null || time === undefined) {
+    return 'never';
+  }
+  const seconds = Math.max(0, Math.round((now - time) / 1000));
+  if (seconds < 60) {
+    return `${seconds} s ago`;
+  }
+  if (seconds < 3600) {
+    return `${Math.round(seconds / 60)} min ago`;
+  }
+  if (seconds < 86_400) {
+    return `${Math.round(seconds / 3600)} h ago`;
+  }
+  return new Date(time).toLocaleString();
+}
