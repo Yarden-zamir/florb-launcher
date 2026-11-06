@@ -747,6 +747,25 @@ p {
   touch-action: none;
   font-family: system-ui, -apple-system, 'Roboto', sans-serif;
 }
+.page-dots {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.page-dots span {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border-radius: 1.5px;
+  background: #ffffff73;
+}
+.page-dots span.round {
+  border-radius: 50%;
+}
+.page-dots span.current {
+  background: #ffffff;
+}
 .remove-zone {
   width: 100%;
   padding: 10px;

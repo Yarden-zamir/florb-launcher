@@ -77,16 +77,32 @@ export function Field({
   );
 }
 
-export function Stepper({ label, tip, value, min, max, onChange }: { label: string; tip: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
+export function Stepper({
+  label,
+  tip,
+  value,
+  min,
+  max,
+  step = 1,
+  onChange,
+}: {
+  label: string;
+  tip: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  onChange: (value: number) => void;
+}) {
   return (
     <div class="stepper-row" data-tip={tip}>
       <span class="field-label">{label}</span>
       <div class="seg">
-        <button type="button" aria-label={`Less ${label}`} disabled={value <= min} onClick={() => onChange(value - 1)}>
+        <button type="button" aria-label={`Less ${label}`} disabled={value <= min} onClick={() => onChange(Math.max(min, value - step))}>
           −
         </button>
         <span class="stepper-value mono">{value}</span>
-        <button type="button" aria-label={`More ${label}`} disabled={value >= max} onClick={() => onChange(value + 1)}>
+        <button type="button" aria-label={`More ${label}`} disabled={value >= max} onClick={() => onChange(Math.min(max, value + step))}>
           +
         </button>
       </div>
