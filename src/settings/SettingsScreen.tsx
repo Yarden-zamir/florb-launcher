@@ -145,7 +145,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
         title: `${describe(pane)} · ${at.x}, ${at.y}${reachablePanes(config).has(pane.id) ? '' : ' · not reachable by swiping: move it next to a pane'}`,
         entries: [
           { label: 'Show this pane', onPress: () => Florb.showPage(at.x, at.y) },
-          ...(launcherPaneKind(pane) === null ? [{ label: 'Edit pane…', onPress: () => setEditing({ pane, isNew: false }) }] : []),
+          { label: launcherPaneKind(pane) === null ? 'Edit pane…' : 'CSS and script…', onPress: () => setEditing({ pane, isNew: false }) },
           ...move(-1, 0, 'left'),
           ...move(1, 0, 'right'),
           ...move(0, 1, 'up'),

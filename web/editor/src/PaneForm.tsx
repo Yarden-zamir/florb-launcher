@@ -1,7 +1,7 @@
 /** Edits one pane: its name, address, hosts and flags. The server checks the result with `validateConfig` (RC2). */
-import { defaultAppHosts, hostMatches, httpsHost, launcherPaneKind, type Config, type PaneSpec } from '../../../src/config';
+import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, launcherPaneKind, withCode, type Config, type PaneSpec } from '../../../src/config';
 import { putPane, removePane } from './layout';
-import { Button, Field, SectionLabel, Switch } from './ui';
+import { Button, CodeField, Field, SectionLabel, Switch } from './ui';
 
 function hostList(text: string): string[] {
   return [...new Set(text.split(',').map(host => host.trim().toLowerCase()).filter(host => host !== ''))];
@@ -75,6 +75,27 @@ export function PaneForm({ pane, edit, onRemoved }: { pane: PaneSpec; edit: (cha
           )}
         </>
       )}
+      <SectionLabel>Own CSS and script</SectionLabel>
+      <CodeField
+        label="CSS"
+        tip="Added as a style sheet at the start of every page of this pane's site (R35)."
+        value={pane.css ?? ''}
+        limit={PANE_CODE_LIMIT}
+        onCommit={css => set(withCode(pane, css, pane.script ?? ''))}
+      />
+      <CodeField
+        label="Script"
+        tip="Runs at the start of every page of this pane's site, before the site's own scripts (R35)."
+        value={pane.script ?? ''}
+        limit={PANE_CODE_LIMIT}
+        onCommit={script => set(withCode(pane, pane.css ?? '', script))}
+      />
+      <p class="banner warn">
+        {bundled
+          ? 'The script runs inside this launcher page with all its rights: the apps, the notifications and the layout data.'
+          : 'The script runs inside this site with your rights there: it can read what the site shows, act as you and send it anywhere. It gets no launcher bridge.'}{' '}
+        Paste only a script that you understand. The phone applies both when the pane loads again.
+      </p>
       <div class="row-end">
         <Button
           danger

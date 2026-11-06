@@ -42,4 +42,15 @@ class PaneTest {
     assertThrows(IllegalArgumentException::class.java) { bundled.copy(launcher = false) }
     assertEquals(true, bundled.bundled)
   }
+
+  @Test
+  fun `own CSS goes in as quoted text, the script as it is, and both stay within the limit`() {
+    assertEquals(emptyList<String>(), pane.codeScripts())
+    val css = "a{content:\"</script>\"}"
+    val scripts = pane.copy(css = css, script = "window.x=1").codeScripts()
+    assertEquals(2, scripts.size)
+    assertEquals(true, scripts[0].contains(org.json.JSONObject.quote(css)))
+    assertEquals("window.x=1", scripts[1])
+    assertThrows(IllegalArgumentException::class.java) { pane.copy(script = "x".repeat(Pane.CODE_LIMIT + 1)) }
+  }
 }

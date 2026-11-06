@@ -77,6 +77,30 @@ export function Field({
   );
 }
 
+/** A text area for code that commits on blur, like `Field`. */
+export function CodeField({ label, tip, value, limit, onCommit }: { label: string; tip: string; value: string; limit: number; onCommit: (value: string) => void }) {
+  const [text, setText] = useState(value);
+  useEffect(() => setText(value), [value]);
+  return (
+    <label class="field-row">
+      <span class="field-label">
+        {label} <span class="muted small">{text.length} / {limit}</span>
+      </span>
+      <textarea
+        class="field mono code"
+        data-tip={tip}
+        value={text}
+        rows={6}
+        wrap="off"
+        spellcheck={false}
+        aria-invalid={text.length > limit}
+        onInput={event => setText(event.currentTarget.value)}
+        onChange={() => text !== value && text.length <= limit && onCommit(text)}
+      />
+    </label>
+  );
+}
+
 export function Stepper({
   label,
   tip,
