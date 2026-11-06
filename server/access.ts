@@ -54,7 +54,13 @@ function base64UrlBytes(part: string): Uint8Array<ArrayBuffer> {
 }
 
 function base64UrlJson(part: string): Record<string, unknown> {
-  const value: unknown = JSON.parse(new TextDecoder().decode(base64UrlBytes(part)));
+  let value: unknown;
+  try {
+    value = JSON.parse(new TextDecoder().decode(base64UrlBytes(part)));
+  } catch {
+    // A token that is not base64url JSON is not from Access: 401, not a crash.
+    throw new AccessError('The token part is not base64url JSON');
+  }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new AccessError('The token part is not a JSON object');
   }
