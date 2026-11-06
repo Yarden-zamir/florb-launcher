@@ -19,7 +19,10 @@ export type Metrics = {
 
 export function metrics(grid: GridSettings, width: number, height: number, insets: Insets): Metrics {
   const padX = 8;
-  const top = insets.top + 8;
+  // While a tile drags, the drop zones fill the band above the grid. The band ends where the grid starts, so a drop
+  // on the top row never lands in Remove, and it is at least 48 pixels tall, also under a short status bar.
+  const zoneH = Math.max(insets.top, 40) + 8;
+  const top = zoneH;
   const dotsH = grid.pageIndicator ? 18 : 0;
   const dockH = grid.dockEnabled ? grid.iconSize + 28 : 0;
   const bottom = insets.bottom + 6;
@@ -37,7 +40,7 @@ export function metrics(grid: GridSettings, width: number, height: number, inset
     dockTop,
     dockH,
     dotsTop: dockTop - dotsH,
-    zoneH: insets.top + 52,
+    zoneH,
     iconSize: Math.max(20, Math.min(grid.iconSize, cellW - 12, cellH - (grid.showLabels ? 24 : 8))),
   };
 }

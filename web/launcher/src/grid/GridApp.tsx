@@ -10,7 +10,8 @@ import { Icon } from '../ui/Icon';
 import { Menu, type MenuRequest } from '../ui/Menu';
 import { Notices } from '../ui/Notices';
 import { PageDots } from '../ui/PageDots';
-import { FolderOverlay, insideOverlay, overlayGeometry, overlayIndex } from './FolderOverlay';
+import { FolderOverlay } from './FolderOverlay';
+import { insideOverlay, overlayGeometry, overlayIndex, overlayRows } from './overlayGeometry';
 import { FolderTile } from './FolderTile';
 import { GridSettingsSheet } from './GridSettingsSheet';
 import { cellAt, cellBox, dockSlotX, metrics, translate, type Box } from './metrics';
@@ -180,11 +181,22 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
 
   // --- Drag and drop ------------------------------------------------------------------------------------------
 
+  /** True when the point is on the open folder that the drag started in. */
+  const onOverlay = (at: Point, current: Drag): boolean => {
+    if (current.source.from !== 'folder') {
+      return false;
+    }
+    const folderId = current.source.folderId;
+    const folder = live.current.layout.items.find(item => item.id === folderId);
+    const count = folder?.tile.kind === 'folder' ? folder.tile.apps.length : 1;
+    return insideOverlay(live.current.geometry, overlayRows(count, overlayPage.current), at.x, at.y);
+  };
+
   const findTarget = (at: Point, current: Drag): Target | null => {
     const { m: mm, layout: lay, data: d, gridSize: grid, geometry: g } = live.current;
     const { x, y } = at;
     const packageName = packageOf(current.source);
-    if (current.fromOverlay && !current.leftOverlay && current.source.from === 'folder' && insideOverlay(g, x, y)) {
+    if (current.fromOverlay && !current.leftOverlay && current.source.from === 'folder' && onOverlay(at, current)) {
       const folderId = current.source.folderId;
       const folder = lay.items.find(item => item.id === folderId);
       const count = folder?.tile.kind === 'folder' ? folder.tile.apps.length : 1;
@@ -251,7 +263,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
 
   const retarget = (at: Point, current: Drag) => {
     let next = current;
-    if (current.fromOverlay && !current.leftOverlay && !insideOverlay(live.current.geometry, at.x, at.y)) {
+    if (current.fromOverlay && !current.leftOverlay && !onOverlay(at, current)) {
       next = { ...next, leftOverlay: true };
     }
     const target = findTarget(at, next);
@@ -306,7 +318,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     if (current === null) {
       return;
     }
-    const leftOverlay = current.leftOverlay || (current.fromOverlay && !insideOverlay(live.current.geometry, now.x, now.y));
+    const leftOverlay = current.leftOverlay || (current.fromOverlay && !onOverlay(now, current));
     if (current.fromOverlay && leftOverlay) {
       setOpenFolder(null);
     }
@@ -519,7 +531,10 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const draggedPackage = drag === null ? null : packageOf(drag.source);
   const showPreview = drag !== null && drag.settled && drag.preview !== null && drag.target?.kind === 'cell';
   const previewAt = new Map(showPreview && drag?.preview ? drag.preview.items.map(item => [item.id, item]) : []);
-  const dockShown = drag?.preview !== null && drag?.preview !== undefined ? drag.preview.dock : layout.dock;
+  // The dragged dock app keeps its element until the drag ends: the touch belongs to it (press.ts).
+  const previewDock = drag?.preview?.dock ?? layout.dock;
+  const dockShown = drag?.source.from === 'dock' && !previewDock.includes(drag.source.packageName) ? [...previewDock, drag.source.packageName] : previewDock;
+  const dockCount = previewDock.length;
   const folderOpen = openFolder === null ? undefined : items.find(item => item.id === openFolder);
   const previewFolder = drag?.target?.kind === 'folder' ? drag.preview?.items.find(item => item.id === openFolder) : undefined;
   const folderOrder =
@@ -601,7 +616,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 top: 0,
                 height: '100%',
                 width: `${m.cellW}px`,
-                transform: translate(dockSlotX(m, dockShown.length, index), 0),
+                transform: translate(dockSlotX(m, dockCount, Math.min(index, dockCount)), 0),
                 opacity: packageName === draggedPackage ? 0 : 1,
               }}
             >

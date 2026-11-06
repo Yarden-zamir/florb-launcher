@@ -65,11 +65,26 @@ object LauncherAssets {
  * [FlorbModule.setLauncherApps] whenever the apps, their names or their icons change.
  */
 object LauncherAppList {
+  private const val PREFS = "florb"
+  private const val KEY = "launcherApps"
+
   /** `[{packageName, label, icon, ownIcon, hidden}]` with icon addresses on the launcher origin. */
   var apps = JSONArray()
     private set
   var packages: Set<String> = emptySet()
     private set
+
+  /**
+   * The list of the last run, so the launcher panes have the apps in their first paint after a cold start. JavaScript
+   * sends the new list a moment later.
+   */
+  fun restore(context: Context) {
+    if (apps.length() > 0) return
+    val json = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) ?: return
+    val list = JSONArray(json)
+    apps = list
+    packages = (0 until list.length()).map { list.getJSONObject(it).getString("packageName") }.toSet()
+  }
 
   /** Checks and stores the list from JavaScript. Throws [IllegalArgumentException] for a list of another shape. */
   fun update(context: Context, json: String) {
@@ -95,5 +110,6 @@ object LauncherAppList {
     }
     apps = next
     packages = names
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, next.toString()).apply()
   }
 }

@@ -74,6 +74,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     instance = WeakReference(this)
+    if (BuildConfig.WEB_DEBUG) android.webkit.WebView.setWebContentsDebuggingEnabled(true)
+    LauncherAppList.restore(this)
     lightWallpaper = wallpaperIsLight()
     // Added after React Native's own callback, so it runs first.
     onBackPressedDispatcher.addCallback(this, back)

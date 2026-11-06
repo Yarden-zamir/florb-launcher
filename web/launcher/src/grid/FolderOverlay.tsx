@@ -1,43 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { FolderTile, GridSettings } from '../model';
 import { press } from '../press';
-import type { AppEntry, Insets } from '../protocol';
+import type { AppEntry } from '../protocol';
 import { Icon } from '../ui/Icon';
-
-export const OVERLAY_COLUMNS = 3;
-export const OVERLAY_ROWS = 4;
-const PER_PAGE = OVERLAY_COLUMNS * OVERLAY_ROWS;
-
-/** Where the open folder draws its parts, in CSS pixels. GridApp uses it to find the place under the finger. */
-export type OverlayGeometry = {
-  readonly slotW: number;
-  readonly slotH: number;
-  readonly icon: number;
-  readonly left: number;
-  readonly titleTop: number;
-  readonly gridTop: number;
-  readonly gridW: number;
-};
-
-export function overlayGeometry(width: number, height: number, insets: Insets, iconSize: number): OverlayGeometry {
-  // Whole pixels, so three slots never add up to a hair more than the page and wrap.
-  const slotW = Math.floor(Math.min((width - 48) / OVERLAY_COLUMNS, 130));
-  const icon = Math.min(Math.round(iconSize * 1.15), slotW - 24);
-  const titleTop = insets.top + Math.round(height * 0.1);
-  return { slotW, slotH: icon + 44, icon, left: Math.round((width - slotW * OVERLAY_COLUMNS) / 2), titleTop, gridTop: titleTop + 76, gridW: slotW * OVERLAY_COLUMNS };
-}
-
-/** True when the point is on the open folder: its name, its apps and a margin around them. */
-export function insideOverlay(g: OverlayGeometry, x: number, y: number): boolean {
-  return x >= g.left - 24 && x <= g.left + g.gridW + 24 && y >= g.titleTop - 24 && y <= g.gridTop + g.slotH * OVERLAY_ROWS + 48;
-}
-
-/** The place in the folder's app list under the point, on folder page `page`. */
-export function overlayIndex(g: OverlayGeometry, page: number, count: number, x: number, y: number): number {
-  const col = Math.max(0, Math.min(OVERLAY_COLUMNS - 1, Math.floor((x - g.left) / g.slotW)));
-  const row = Math.max(0, Math.min(OVERLAY_ROWS - 1, Math.floor((y - g.gridTop) / g.slotH)));
-  return Math.max(0, Math.min(count - 1, page * PER_PAGE + row * OVERLAY_COLUMNS + col));
-}
+import { OVERLAY_COLUMNS, OVERLAY_ROWS, PER_PAGE, type OverlayGeometry } from './overlayGeometry';
 
 /**
  * An open folder, full screen over a dimmed launcher: its name (tap to rename) and its apps in pages of 3 × 4, with

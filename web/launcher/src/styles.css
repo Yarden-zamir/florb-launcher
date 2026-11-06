@@ -125,6 +125,7 @@ button {
   position: absolute;
   left: 0;
   top: 0;
+  contain: layout style;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -154,8 +155,6 @@ button {
   background: var(--folder);
   border: 1px solid var(--folder-border);
   overflow: hidden;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
 }
 
 .mini-grid {
@@ -283,7 +282,13 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.35));
+}
+
+/* A shadow drawn once into the ghost's own layer; a CSS filter would run on the GPU in every frame of the drag. */
+.ghost .icon,
+.ghost .icon-letter,
+.ghost .folder-box {
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.35);
 }
 
 .zones {

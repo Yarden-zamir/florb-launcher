@@ -88,14 +88,14 @@ export function PaneEditor({
       />
       <Field
         label="Sign-in pages"
-        hint="These open in the pane with an address bar, so you can check the pane before typing a password."
+        hint="These open in the pane with an address bar, so you can check the site before typing a password."
         value={signInHosts}
         onChange={setSignInHosts}
       />
       <View style={styles.switchRow}>
         <View style={styles.switchText}>
           <Text style={styles.label}>Desktop site</Text>
-          <Text style={styles.hint}>Asks the pane for its desktop layout.</Text>
+          <Text style={styles.hint}>Asks the site for its desktop layout.</Text>
         </View>
         <Switch value={desktopMode} onValueChange={setDesktopMode} />
       </View>
@@ -114,7 +114,7 @@ export function PaneEditor({
       {onDelete !== null && (
         <View style={styles.hidden}>
           <Text style={styles.label}>Hidden parts</Text>
-          <Text style={styles.hint}>Parts of the pane you chose not to see. They stay hidden on every visit.</Text>
+          <Text style={styles.hint}>Parts of the site you chose not to see. They stay hidden on every visit.</Text>
           <View style={styles.buttons}>
             <Button
               label="Hide parts of this pane…"

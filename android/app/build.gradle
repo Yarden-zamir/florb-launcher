@@ -78,12 +78,17 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
 
     namespace "com.yardenzamir.florb"
+    buildFeatures {
+        buildConfig true
+    }
     defaultConfig {
         applicationId "com.yardenzamir.florb"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 9
         versionName "1.8"
+        // Test builds only: -PflorbWebDebug=true lets chrome://inspect read the panes. Release APKs keep it false.
+        buildConfigField "boolean", "WEB_DEBUG", (project.findProperty("florbWebDebug") ?: "false").toString()
     }
     signingConfigs {
         debug {
@@ -154,3 +159,5 @@ def copyLauncherWeb = tasks.register("copyLauncherWeb", Sync) {
 
 android.sourceSets.main.assets.srcDir(webAssets)
 tasks.named("preBuild") { dependsOn copyLauncherWeb }
+// The React Native bundle task reads the whole project folder, web/launcher/dist too.
+tasks.matching { it.name.startsWith("createBundle") && it.name.endsWith("JsAndAssets") }.configureEach { dependsOn buildLauncherWeb }

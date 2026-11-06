@@ -45,10 +45,18 @@ type Active = {
 
 let active: Active | null = null;
 
+/** Blocks the browser's own scrolling while a press is past its long press. */
+function blockScroll(event: TouchEvent): void {
+  if (active !== null && active.phase !== 'down' && event.cancelable) {
+    event.preventDefault();
+  }
+}
+
 function clear(): void {
   if (active === null) {
     return;
   }
+  active.element.removeEventListener('touchmove', blockScroll);
   clearTimeout(active.timer);
   cancelAnimationFrame(active.frame);
   active.element.classList.remove('pressed');
@@ -120,16 +128,10 @@ function onCancel(event: PointerEvent): void {
 addEventListener('pointermove', onMove, { passive: true });
 addEventListener('pointerup', onUp);
 addEventListener('pointercancel', onCancel);
-// After a long press the moves belong to the drag: no scrolling, so the browser never cancels the pointer.
-addEventListener(
-  'touchmove',
-  event => {
-    if (active !== null && active.phase !== 'down' && event.cancelable) {
-      event.preventDefault();
-    }
-  },
-  { passive: false },
-);
+// After a long press the moves belong to the drag: no scrolling, so the browser never cancels the pointer. Touch
+// events keep going to the element that the finger first touched, also when it left the page, so the pressed
+// element gets the same listener (press()).
+addEventListener('touchmove', blockScroll, { passive: false });
 addEventListener('contextmenu', event => event.preventDefault());
 
 /** Starts a press on `element`. Call it from `onPointerDown`. The press stops here: outer tiles do not see it. */
@@ -145,6 +147,7 @@ export function press(event: PointerEvent, handlers: PressHandlers): void {
   }
   const start = { x: event.clientX, y: event.clientY };
   element.classList.add('pressed');
+  element.addEventListener('touchmove', blockScroll, { passive: false });
   const current: Active = {
     pointerId: event.pointerId,
     element,
