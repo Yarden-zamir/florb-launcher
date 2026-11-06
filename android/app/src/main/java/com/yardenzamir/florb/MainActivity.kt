@@ -19,7 +19,9 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -42,6 +44,7 @@ import org.json.JSONObject
 class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
 
   private var pager: LauncherPager? = null
+  private var dots: PageDotsView? = null
   private var config = LauncherConfig.FALLBACK
   private val views = mutableMapOf<String, PaneView>()
   /** Launcher panes that hold the pager (a drag, an open folder) and that have a layer open for Back, by pane id. */
@@ -94,10 +97,18 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     }
     val launcher = LauncherPager(this, this)
     pager = launcher
+    val pageDots = PageDotsView(this) { x, y -> launcher.showPage(x, y, animate = false) }
+    dots = pageDots
+    ViewCompat.setOnApplyWindowInsetsListener(pageDots) { _, insets ->
+      pageDots.bottomInset = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom
+      pageDots.keyboardOpen = insets.isVisible(WindowInsetsCompat.Type.ime())
+      insets
+    }
     val root =
       FrameLayout(this).apply {
         addView(view, FrameLayout.LayoutParams(0, 0))
         addView(launcher, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        addView(pageDots, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
       }
     super.setContentView(root)
     applyConfig(
@@ -137,6 +148,11 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
         Triple(view, entry.x, entry.y)
       }
     launcher.setPages(pages)
+    dots?.let { pageDots ->
+      pageDots.setMap(newConfig.panes.map { PageDotsView.Cell(it.x, it.y, it.pane.launcher) }, newConfig.pageDots.shown, newConfig.pageDots.holdMs)
+      val band = pageDots.bandHeight()
+      views.values.forEach { it.dotsBand = band }
+    }
     val mapChanged = old.panes.map { Triple(it.id, it.x, it.y) } != newConfig.panes.map { Triple(it.id, it.x, it.y) }
     for (view in launcherViews()) {
       val origin = view.pane.origin
@@ -175,6 +191,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       shownPane = id
       launcherViews().forEach { it.bridge?.stateChanged() }
     }
+    dots?.setCurrent(x, y)
     applyHold()
     updateBars()
   }
@@ -457,6 +474,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       isAppearanceLightStatusBars = light
       isAppearanceLightNavigationBars = light
     }
+    dots?.lightBackground = light
   }
 
   private fun wallpaperIsLight(): Boolean {

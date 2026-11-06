@@ -32,7 +32,11 @@ export const DATA_LIMITS = {
   stored: 240_000,
 } as const;
 
-/** CSS pixels. `ime` is the keyboard height, 0 when it is closed. */
+/**
+ * CSS pixels. `bottom` includes the page dots bar that the launcher draws over every pane (0 without dots), so a pane
+ * that keeps clear of `bottom` never sits under the dots. `ime` is the keyboard height above `bottom`, 0 when it is
+ * closed.
+ */
 export type Insets = {
   readonly top: number;
   readonly bottom: number;

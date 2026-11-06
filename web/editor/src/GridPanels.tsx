@@ -199,7 +199,6 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
       <Segmented label="Icon shape" value={grid.iconShape} options={ICON_SHAPES.map(value => ({ value, text: value, tip: SHAPE_TIP[value] }))} onChange={iconShape => set({ ...grid, iconShape })} />
       <Switch label="App names" tip="Show the name under each icon." checked={grid.showLabels} onChange={showLabels => set({ ...grid, showLabels })} />
       <Switch label="Dock" tip="Show the dock row at the bottom of every grid." checked={grid.dockEnabled} onChange={dockEnabled => set({ ...grid, dockEnabled })} />
-      <Switch label="Page dots" tip="Show the small map of panes above the dock." checked={grid.pageIndicator} onChange={pageIndicator => set({ ...grid, pageIndicator })} />
       <Switch label="Lock layout" tip="On the phone: no moving, resizing or removing." checked={grid.lockLayout} onChange={lockLayout => set({ ...grid, lockLayout })} />
     </div>
   );

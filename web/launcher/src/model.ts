@@ -59,7 +59,6 @@ export type GridSettings = {
   readonly showLabels: boolean;
   readonly iconShape: IconShape;
   readonly dockEnabled: boolean;
-  readonly pageIndicator: boolean;
   /** No moving, resizing or removing. */
   readonly lockLayout: boolean;
 };
@@ -80,7 +79,6 @@ export const DEFAULT_GRID: GridSettings = {
   showLabels: true,
   iconShape: 'rounded',
   dockEnabled: true,
-  pageIndicator: true,
   lockLayout: false,
 };
 
@@ -217,7 +215,6 @@ export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
     showLabels: bool(value.showLabels, `${what}.showLabels`),
     iconShape: oneOf(value.iconShape, ICON_SHAPES, `${what}.iconShape`),
     dockEnabled: bool(value.dockEnabled, `${what}.dockEnabled`),
-    pageIndicator: bool(value.pageIndicator, `${what}.pageIndicator`),
     lockLayout: bool(value.lockLayout, `${what}.lockLayout`),
   };
 }

@@ -97,6 +97,15 @@ class PaneView(
   /** A launcher pane loads once it knows the bar sizes, so its first paint has them. */
   private var waitingForInsets = pane.launcher
 
+  /** The height of the page dots bar above the navigation bar, in pixels ([PageDotsView.bandHeight]). */
+  var dotsBand: Int = 0
+    set(value) {
+      if (field != value) {
+        field = value
+        ViewCompat.requestApplyInsets(this)
+      }
+    }
+
   /** The bar and keyboard sizes in CSS pixels (`Insets` of protocol.ts), for launcher panes. */
   var insets: JSONObject = JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0)
     private set
@@ -234,11 +243,10 @@ class PaneView(
       if (this.pane.launcher) {
         onLauncherInsets(windowInsets)
       } else {
-        val bars =
-          windowInsets.getInsets(
-            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime()
-          )
-        view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        // The page ends above the dots bar, or above the keyboard when that is higher.
+        val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+        view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom + dotsBand, keyboard.bottom))
       }
       windowInsets
     }
@@ -280,13 +288,14 @@ class PaneView(
     val density = resources.displayMetrics.density
     val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
     val keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+    val bottom = bars.bottom + dotsBand
     val next =
       JSONObject()
         .put("top", bars.top / density)
-        .put("bottom", bars.bottom / density)
+        .put("bottom", bottom / density)
         .put("left", bars.left / density)
         .put("right", bars.right / density)
-        .put("ime", maxOf(0, keyboard.bottom - bars.bottom) / density)
+        .put("ime", maxOf(0, keyboard.bottom - bottom) / density)
     if (next.toString() == insets.toString() && !waitingForInsets) return
     insets = next
     val bridge = bridge ?: return

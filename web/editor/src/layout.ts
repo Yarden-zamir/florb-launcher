@@ -3,7 +3,7 @@
  * the server, which checks it with `validateConfig` (RC2). The grid rules come from web/launcher/src, so the editor
  * moves tiles exactly like the phone.
  */
-import { httpsOrigin, launcherPaneKind, type Config, type MapCell, type PaneSpec } from '../../../src/config';
+import { launcherPaneKind, type Config, type MapCell, type PaneSpec } from '../../../src/config';
 import { gridSettingsEntries } from '../../launcher/src/grid';
 import {
   InvalidDataError,
@@ -14,7 +14,7 @@ import {
   type GridSettings,
   type LauncherData,
 } from '../../launcher/src/model';
-import { LAUNCHER_ORIGIN, type Json, type MapPane } from '../../launcher/src/protocol';
+import { LAUNCHER_ORIGIN, type Json } from '../../launcher/src/protocol';
 
 export type DataResult = { readonly kind: 'ok'; readonly data: LauncherData } | { readonly kind: 'broken'; readonly message: string };
 
@@ -83,9 +83,4 @@ export function movePane(config: Config, paneId: string, to: MapCell): Config | 
       candidate.id === paneId ? { ...candidate, at: to } : candidate.id === other?.id ? { ...candidate, at: pane.at } : candidate,
     ),
   };
-}
-
-/** The page map as the launcher pages see it (`LauncherState.panes`), for the page dots. */
-export function mapPanes(config: Config): MapPane[] {
-  return config.panes.map(pane => ({ id: pane.id, x: pane.at.x, y: pane.at.y, sameOrigin: httpsOrigin(pane.url) === LAUNCHER_ORIGIN, kind: launcherPaneKind(pane) ?? 'site' }));
 }

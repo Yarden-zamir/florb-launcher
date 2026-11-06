@@ -246,32 +246,6 @@ button {
   transition: transform 200ms var(--ease), opacity 150ms linear;
 }
 
-.dots {
-  position: absolute;
-  left: 0;
-  right: 0;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-
-.dot {
-  position: absolute;
-  width: 6px;
-  height: 6px;
-  border-radius: 1.5px;
-  background: rgba(255, 255, 255, 0.45);
-}
-
-.dot.launcher {
-  border-radius: 3px;
-}
-
-.dot.current {
-  background: #fff;
-  transform: scale(1.25);
-}
-
 .ghost {
   position: fixed;
   left: 0;

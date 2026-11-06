@@ -16,8 +16,7 @@ import { gridTarget } from '../../launcher/src/grid/target';
 import type { GridItem, LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
-import { PageDots } from '../../launcher/src/ui/PageDots';
-import { mapPanes, setGridPane } from './layout';
+import { setGridPane } from './layout';
 import { Sticker } from './ui';
 
 export type Selection = { readonly kind: 'item'; readonly id: string } | { readonly kind: 'dock'; readonly packageName: string } | null;
@@ -50,7 +49,6 @@ function phoneSize(): { width: number; height: number } {
 
 export function GridEditor({
   side,
-  config,
   paneId,
   data,
   apps,
@@ -61,7 +59,6 @@ export function GridEditor({
 }: {
   /** Drawn above the app list in the left column: the page map. */
   side: ComponentChildren;
-  config: Config;
   paneId: string;
   data: LauncherData;
   apps: ReadonlyMap<string, AppEntry>;
@@ -316,7 +313,6 @@ export function GridEditor({
               })()
             )}
 
-            {grid.pageIndicator && <PageDots panes={mapPanes(config)} current={paneId} top={m.dotsTop + 4} />}
 
             {grid.dockEnabled && (
               <div class="dock" style={{ top: `${m.dockTop}px`, height: `${m.dockH}px` }}>

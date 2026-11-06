@@ -3,7 +3,7 @@
 // No dependencies: Node 22 or later, and cloudflared for the Cloudflare Access login.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { convertGestures } from './convert-gestures.mjs';
+import { convert19 } from './convert-1.9.mjs';
 import { convertV1 } from './convert-v1.mjs';
 
 let SERVER = process.env.FLORB_REMOTE_URL ?? 'https://florb-sync.yarden-zamir.com';
@@ -21,8 +21,7 @@ const USAGE = `florb-remote <command>
   kept <id>              one kept version with its configuration
   restore <id>           write a kept version back as the newest configuration
   convert-v1 [--dry-run] convert the version 1 layout on the server (until 1.7) to version 2 (1.8) and write it.
-  convert-gestures [--dry-run]
-                        move doubleTapToLock and swipeDownNotifications (1.8) into the gestures of 1.9 and write it.
+  convert-1.9 [--dry-run] convert a 1.8 layout (doubleTapToLock, swipeDownNotifications, pageIndicator) to 1.9 and write it.
                          --dry-run prints the result and writes nothing. The old version stays in the history
 
 Server: ${SERVER} (set FLORB_REMOTE_URL to change it).`;
@@ -137,14 +136,14 @@ async function main() {
       }
       return write(converted, current.revision);
     }
-    case 'convert-gestures': {
+    case 'convert-1.9': {
       const { current } = (await call('GET', '/api/config')).body;
       if (current === null) {
         fail('the server has no configuration');
       }
-      const converted = convertGestures(current.config);
+      const converted = convert19(current.config);
       if (converted === current.config) {
-        fail('the configuration on the server has no old gesture settings: nothing to convert');
+        fail('the configuration on the server has no 1.8 settings: nothing to convert');
       }
       if (args.includes('--dry-run')) {
         return print(converted);

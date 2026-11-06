@@ -15,7 +15,6 @@ export function GridSettingsSheet({ data, bottom, onClose, onGestures }: { data:
       <Choice label="Icon shape" options={ICON_SHAPES} value={grid.iconShape} onChange={value => change('iconShape', value)} />
       <Toggle label="App names under icons" value={grid.showLabels} onChange={value => change('showLabels', value)} />
       <Toggle label="Dock" value={grid.dockEnabled} onChange={value => change('dockEnabled', value)} />
-      <Toggle label="Page map dots" value={grid.pageIndicator} onChange={value => change('pageIndicator', value)} />
       <Toggle label="Lock layout" value={grid.lockLayout} onChange={value => change('lockLayout', value)} />
       <SheetButton label="Gestures…" onPress={onGestures} />
       <SheetButton

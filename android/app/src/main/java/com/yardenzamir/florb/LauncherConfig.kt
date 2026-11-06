@@ -12,6 +12,8 @@ import org.json.JSONObject
  */
 data class LauncherConfig(
   val panes: List<PaneEntry>,
+  /** `settings.pageDots` of src/config.ts. */
+  val pageDots: PageDots,
   /** `appData`: the stored data by origin. Each value is a JSON object of keys. Do not change these objects. */
   val appData: Map<String, JSONObject>,
 ) {
@@ -24,10 +26,15 @@ data class LauncherConfig(
 
   fun paneAt(x: Int, y: Int): PaneEntry? = panes.firstOrNull { it.x == x && it.y == y }
 
+  data class PageDots(val shown: Boolean, val holdMs: Long)
+
   companion object {
     private const val PREFS = "florb"
     private const val KEY = "config"
     const val VERSION = 2
+    /** `DEFAULT_PAGE_DOTS` and `PAGE_DOTS_HOLD_MS` of src/config.ts. */
+    val DEFAULT_PAGE_DOTS = PageDots(shown = true, holdMs = 400)
+    private val HOLD_MS = 200L..1500L
 
     /** Used until JavaScript saves the first configuration, and when the stored one cannot be read: an empty Home grid. */
     val FALLBACK =
@@ -39,6 +46,7 @@ data class LauncherConfig(
             Pane("home", "Home", "${Pane.LAUNCHER_ORIGIN}/launcher/grid.html", setOf(Pane.LAUNCHER_HOST), emptySet(), launcher = true),
           )
         ),
+        pageDots = DEFAULT_PAGE_DOTS,
         appData = emptyMap(),
       )
 
@@ -66,7 +74,11 @@ data class LauncherConfig(
         require(entries.map { it.id }.toSet().size == entries.size) { "Two panes share an id" }
         val data = root.getJSONObject("appData")
         val appData = data.keys().asSequence().associateWith { origin -> data.getJSONObject(origin) }
-        return LauncherConfig(entries, appData)
+        val dots = root.getJSONObject("settings").optJSONObject("pageDots")
+        val pageDots =
+          if (dots == null) DEFAULT_PAGE_DOTS
+          else PageDots(dots.getBoolean("shown"), dots.getLong("holdMs").also { require(it in HOLD_MS) { "settings.pageDots.holdMs is out of range" } })
+        return LauncherConfig(entries, pageDots, appData)
       } catch (error: JSONException) {
         throw IllegalArgumentException("The configuration is not valid: ${error.message}", error)
       }
