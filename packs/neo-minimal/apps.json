@@ -1,0 +1,805 @@
+{
+ "florbAppList": 1,
+ "apps": [
+  {
+   "label": "Documents",
+   "packageName": "andes.oplus.documentsreader"
+  },
+  {
+   "label": "CoMaps",
+   "packageName": "app.comaps.google"
+  },
+  {
+   "label": "Linear",
+   "packageName": "app.linear"
+  },
+  {
+   "label": "Morphe",
+   "packageName": "app.morphe.manager"
+  },
+  {
+   "label": "Organic Maps",
+   "packageName": "app.organicmaps"
+  },
+  {
+   "label": "microG Settings",
+   "packageName": "app.revanced.android.gms"
+  },
+  {
+   "label": "YouTube",
+   "packageName": "app.revanced.android.youtube"
+  },
+  {
+   "label": "ReVanced Manager",
+   "packageName": "app.revanced.manager.flutter"
+  },
+  {
+   "label": "Tabit",
+   "packageName": "app.tabit.il_prd"
+  },
+  {
+   "label": "IBKR Mobile",
+   "packageName": "atws.app"
+  },
+  {
+   "label": "כללית",
+   "packageName": "clalit.android"
+  },
+  {
+   "label": "Shokz",
+   "packageName": "cn.com.aftershokz.app"
+  },
+  {
+   "label": "שופרסל",
+   "packageName": "com.Shufersal"
+  },
+  {
+   "label": "Slack",
+   "packageName": "com.Slack"
+  },
+  {
+   "label": "Splitwise",
+   "packageName": "com.Splitwise.SplitwiseMobile"
+  },
+  {
+   "label": "SAI",
+   "packageName": "com.aefyr.sai"
+  },
+  {
+   "label": "Airbnb",
+   "packageName": "com.airbnb.android"
+  },
+  {
+   "label": "AliExpress",
+   "packageName": "com.alibaba.aliexpresshd"
+  },
+  {
+   "label": "AllTrails",
+   "packageName": "com.alltrails.alltrails"
+  },
+  {
+   "label": "Kindle",
+   "packageName": "com.amazon.kindle"
+  },
+  {
+   "label": "עמוד ענן",
+   "packageName": "com.amudanan.amudanan"
+  },
+  {
+   "label": "Chrome",
+   "packageName": "com.android.chrome"
+  },
+  {
+   "label": "Settings",
+   "packageName": "com.android.settings"
+  },
+  {
+   "label": "SIM services",
+   "packageName": "com.android.stk"
+  },
+  {
+   "label": "Play Store",
+   "packageName": "com.android.vending"
+  },
+  {
+   "label": "Claude",
+   "packageName": "com.anthropic.claude"
+  },
+  {
+   "label": "Jira",
+   "packageName": "com.atlassian.android.jira.core"
+  },
+  {
+   "label": "Audible",
+   "packageName": "com.audible.application"
+  },
+  {
+   "label": "PalGate",
+   "packageName": "com.bluegate.app"
+  },
+  {
+   "label": "פועלים open",
+   "packageName": "com.bnhp.openapp"
+  },
+  {
+   "label": "bit",
+   "packageName": "com.bnhp.payments.paymentsapp"
+  },
+  {
+   "label": "Booking.com",
+   "packageName": "com.booking"
+  },
+  {
+   "label": "Chrome Beta",
+   "packageName": "com.chrome.beta"
+  },
+  {
+   "label": "Compass",
+   "packageName": "com.coloros.compass2"
+  },
+  {
+   "label": "Videos",
+   "packageName": "com.coloros.video"
+  },
+  {
+   "label": "The Topo",
+   "packageName": "com.crags27.crags27"
+  },
+  {
+   "label": "Madoka Assistant",
+   "packageName": "com.daikineurope.control.assistant"
+  },
+  {
+   "label": "Flud",
+   "packageName": "com.delphicoder.flud"
+  },
+  {
+   "label": "Discord",
+   "packageName": "com.discord"
+  },
+  {
+   "label": "ECOVACS HOME",
+   "packageName": "com.eco.global.app"
+  },
+  {
+   "label": "egg",
+   "packageName": "com.egged.egg"
+  },
+  {
+   "label": "Facebook",
+   "packageName": "com.facebook.katana"
+  },
+  {
+   "label": "FNG",
+   "packageName": "com.fb.fluid"
+  },
+  {
+   "label": "Grayjay",
+   "packageName": "com.futo.platformplayer"
+  },
+  {
+   "label": "Gett",
+   "packageName": "com.gettaxi.android"
+  },
+  {
+   "label": "GitHub",
+   "packageName": "com.github.android"
+  },
+  {
+   "label": "Omio",
+   "packageName": "com.goeuro.rosie"
+  },
+  {
+   "label": "Find Hub",
+   "packageName": "com.google.android.apps.adm"
+  },
+  {
+   "label": "Authenticator",
+   "packageName": "com.google.android.apps.authenticator2"
+  },
+  {
+   "label": "Gemini",
+   "packageName": "com.google.android.apps.bard"
+  },
+  {
+   "label": "Home",
+   "packageName": "com.google.android.apps.chromecast.app"
+  },
+  {
+   "label": "Google Cloud",
+   "packageName": "com.google.android.apps.cloudconsole"
+  },
+  {
+   "label": "Passwords",
+   "packageName": "com.google.android.apps.credentialmanager"
+  },
+  {
+   "label": "Drive",
+   "packageName": "com.google.android.apps.docs"
+  },
+  {
+   "label": "Docs",
+   "packageName": "com.google.android.apps.docs.editors.docs"
+  },
+  {
+   "label": "Sheets",
+   "packageName": "com.google.android.apps.docs.editors.sheets"
+  },
+  {
+   "label": "Slides",
+   "packageName": "com.google.android.apps.docs.editors.slides"
+  },
+  {
+   "label": "Analytics",
+   "packageName": "com.google.android.apps.giant"
+  },
+  {
+   "label": "Assistant",
+   "packageName": "com.google.android.apps.googleassistant"
+  },
+  {
+   "label": "Maps",
+   "packageName": "com.google.android.apps.maps"
+  },
+  {
+   "label": "Messages",
+   "packageName": "com.google.android.apps.messaging"
+  },
+  {
+   "label": "Files",
+   "packageName": "com.google.android.apps.nbu.files"
+  },
+  {
+   "label": "Photos",
+   "packageName": "com.google.android.apps.photos"
+  },
+  {
+   "label": "Play Console",
+   "packageName": "com.google.android.apps.playconsole"
+  },
+  {
+   "label": "Google One",
+   "packageName": "com.google.android.apps.subscriptions.red"
+  },
+  {
+   "label": "Meet",
+   "packageName": "com.google.android.apps.tachyon"
+  },
+  {
+   "label": "Translate",
+   "packageName": "com.google.android.apps.translate"
+  },
+  {
+   "label": "Wallet",
+   "packageName": "com.google.android.apps.walletnfcrel"
+  },
+  {
+   "label": "Digital Wellbeing",
+   "packageName": "com.google.android.apps.wellbeing"
+  },
+  {
+   "label": "YT Studio",
+   "packageName": "com.google.android.apps.youtube.creator"
+  },
+  {
+   "label": "YT Music",
+   "packageName": "com.google.android.apps.youtube.music"
+  },
+  {
+   "label": "Calendar",
+   "packageName": "com.google.android.calendar"
+  },
+  {
+   "label": "Contacts",
+   "packageName": "com.google.android.contacts"
+  },
+  {
+   "label": "Phone",
+   "packageName": "com.google.android.dialer"
+  },
+  {
+   "label": "Gmail",
+   "packageName": "com.google.android.gm"
+  },
+  {
+   "label": "Google",
+   "packageName": "com.google.android.googlequicksearchbox"
+  },
+  {
+   "label": "Gboard",
+   "packageName": "com.google.android.inputmethod.latin"
+  },
+  {
+   "label": "Keep notes",
+   "packageName": "com.google.android.keep"
+  },
+  {
+   "label": "YouTube",
+   "packageName": "com.google.android.youtube"
+  },
+  {
+   "label": "Lens",
+   "packageName": "com.google.ar.lens"
+  },
+  {
+   "label": "GoPro Quik",
+   "packageName": "com.gopro.smarty"
+  },
+  {
+   "label": "הראל חו״ל",
+   "packageName": "com.harel360rn"
+  },
+  {
+   "label": "Slay the Spire",
+   "packageName": "com.humble.SlayTheSpire"
+  },
+  {
+   "label": "IBI Smart",
+   "packageName": "com.ibidev.ibitrade"
+  },
+  {
+   "label": "בנק הפועלים",
+   "packageName": "com.ideomobile.hapoalim"
+  },
+  {
+   "label": "‏max‏",
+   "packageName": "com.ideomobile.leumicard"
+  },
+  {
+   "label": "Instagram",
+   "packageName": "com.instagram.android"
+  },
+  {
+   "label": "Meckano",
+   "packageName": "com.kfir.Meckano"
+  },
+  {
+   "label": "Leumi Trade",
+   "packageName": "com.leumi.iLeumiTrade.UI"
+  },
+  {
+   "label": "מחירון לוי יצחק",
+   "packageName": "com.levinew.app"
+  },
+  {
+   "label": "CHIK",
+   "packageName": "com.libra.chik"
+  },
+  {
+   "label": "Lime",
+   "packageName": "com.limebike"
+  },
+  {
+   "label": "LinkedIn",
+   "packageName": "com.linkedin.android"
+  },
+  {
+   "label": "Mapeak",
+   "packageName": "com.mapeak"
+  },
+  {
+   "label": "Excel",
+   "packageName": "com.microsoft.office.excel"
+  },
+  {
+   "label": "Outlook",
+   "packageName": "com.microsoft.office.outlook"
+  },
+  {
+   "label": "PowerPoint",
+   "packageName": "com.microsoft.office.powerpoint"
+  },
+  {
+   "label": "Word",
+   "packageName": "com.microsoft.office.word"
+  },
+  {
+   "label": "Teams",
+   "packageName": "com.microsoft.teams"
+  },
+  {
+   "label": "AWS Events",
+   "packageName": "com.mobiquityinc.awsevents"
+  },
+  {
+   "label": "Israel Railways",
+   "packageName": "com.moblin.israeltrain"
+  },
+  {
+   "label": "Okta Verify",
+   "packageName": "com.okta.android.auth"
+  },
+  {
+   "label": "Clone Phone",
+   "packageName": "com.oneplus.backuprestore"
+  },
+  {
+   "label": "Calculator",
+   "packageName": "com.oneplus.calculator"
+  },
+  {
+   "label": "Clock",
+   "packageName": "com.oneplus.deskclock"
+  },
+  {
+   "label": "My Files",
+   "packageName": "com.oneplus.filemanager"
+  },
+  {
+   "label": "Photos",
+   "packageName": "com.oneplus.gallery"
+  },
+  {
+   "label": "Notes",
+   "packageName": "com.oneplus.note"
+  },
+  {
+   "label": "Recorder",
+   "packageName": "com.oneplus.soundrecorder"
+  },
+  {
+   "label": "כאל",
+   "packageName": "com.onoapps.cal4u"
+  },
+  {
+   "label": "ChatGPT",
+   "packageName": "com.openai.chatgpt"
+  },
+  {
+   "label": "Mind Space",
+   "packageName": "com.oplus.aimemory"
+  },
+  {
+   "label": "Camera",
+   "packageName": "com.oplus.camera"
+  },
+  {
+   "label": "IR Remote",
+   "packageName": "com.oplus.consumerIRApp"
+  },
+  {
+   "label": "Game Assistant",
+   "packageName": "com.oplus.games"
+  },
+  {
+   "label": "Phone Manager",
+   "packageName": "com.oplus.phonemanager"
+  },
+  {
+   "label": "PayBox",
+   "packageName": "com.payboxapp"
+  },
+  {
+   "label": "Pepper Invest",
+   "packageName": "com.pepper.invest"
+  },
+  {
+   "label": "PEPPER",
+   "packageName": "com.pepper.ldb"
+  },
+  {
+   "label": "Trailforks",
+   "packageName": "com.pinkbike.trailforks"
+  },
+  {
+   "label": "Vampire Survivors",
+   "packageName": "com.poncle.vampiresurvivors"
+  },
+  {
+   "label": "Infinitode 2",
+   "packageName": "com.prineside.tdi2"
+  },
+  {
+   "label": "KAYA",
+   "packageName": "com.project9a.redpoint"
+  },
+  {
+   "label": "Qlik Events",
+   "packageName": "com.qlikconnect.qlikevents"
+  },
+  {
+   "label": "recaipy",
+   "packageName": "com.recaipy.recaipy"
+  },
+  {
+   "label": "Replit",
+   "packageName": "com.replit.app"
+  },
+  {
+   "label": "Saily",
+   "packageName": "com.saily.android"
+  },
+  {
+   "label": "Shazam",
+   "packageName": "com.shazam.android"
+  },
+  {
+   "label": "Harmonic",
+   "packageName": "com.simon.harmonichackernews"
+  },
+  {
+   "label": "Cibus-Pluxee",
+   "packageName": "com.sodexo.mysodexo"
+  },
+  {
+   "label": "Spotify",
+   "packageName": "com.spotify.music"
+  },
+  {
+   "label": "Keep Talking and Nobody Explodes",
+   "packageName": "com.steelcrategames.keeptalkingandnobodyexplodes"
+  },
+  {
+   "label": "Stremio",
+   "packageName": "com.stremio.one"
+  },
+  {
+   "label": "Suno",
+   "packageName": "com.suno.android"
+  },
+  {
+   "label": "Superwhisper",
+   "packageName": "com.superultra.superwhisper"
+  },
+  {
+   "label": "Nova Launcher",
+   "packageName": "com.teslacoilsw.launcher"
+  },
+  {
+   "label": "Moovit",
+   "packageName": "com.tranzmate"
+  },
+  {
+   "label": "Trello",
+   "packageName": "com.trello"
+  },
+  {
+   "label": "X",
+   "packageName": "com.twitter.android"
+  },
+  {
+   "label": "Pango",
+   "packageName": "com.unicell.pangoandroid"
+  },
+  {
+   "label": "DontKillMyApp",
+   "packageName": "com.urbandroid.dontkillmyapp"
+  },
+  {
+   "label": "Twilight",
+   "packageName": "com.urbandroid.lux"
+  },
+  {
+   "label": "Steam",
+   "packageName": "com.valvesoftware.android.steam.community"
+  },
+  {
+   "label": "Steam Chat",
+   "packageName": "com.valvesoftware.android.steam.friendsui"
+  },
+  {
+   "label": "Voye Global",
+   "packageName": "com.voyeglobal.voyesim"
+  },
+  {
+   "label": "NFC Tools",
+   "packageName": "com.wakdev.wdnfc"
+  },
+  {
+   "label": "Waze",
+   "packageName": "com.waze"
+  },
+  {
+   "label": "WhatsApp",
+   "packageName": "com.whatsapp"
+  },
+  {
+   "label": "Windy",
+   "packageName": "com.windyty.android"
+  },
+  {
+   "label": "Wolt",
+   "packageName": "com.wolt.android"
+  },
+  {
+   "label": "Quiet Launcher",
+   "packageName": "com.yardenzamir.quietlauncher"
+  },
+  {
+   "label": "T3 Code Preview",
+   "packageName": "com.yardenzamir.t3code"
+  },
+  {
+   "label": "tick3d",
+   "packageName": "com.yardenzamir.tick3d"
+  },
+  {
+   "label": "YNAB",
+   "packageName": "com.youneedabudget.evergreen.app"
+  },
+  {
+   "label": "FerrataGuide",
+   "packageName": "cz.alpskyvudce.alpskyvudce"
+  },
+  {
+   "label": "Komoot",
+   "packageName": "de.komoot.android"
+  },
+  {
+   "label": "Obtainium",
+   "packageName": "dev.imranr.obtainium.fdroid"
+  },
+  {
+   "label": "Wisp",
+   "packageName": "dev.vigov5.wisp"
+  },
+  {
+   "label": "Bolt",
+   "packageName": "ee.mtakso.client"
+  },
+  {
+   "label": "Lignes d'Azur Tickets",
+   "packageName": "eu.mobeepass.nfcniceticket"
+  },
+  {
+   "label": "LinkSheet",
+   "packageName": "fe.linksheet"
+  },
+  {
+   "label": "ESTA",
+   "packageName": "gov.dhs.cbp.esta"
+  },
+  {
+   "label": "ILCA Guidebook",
+   "packageName": "guidebook.apk"
+  },
+  {
+   "label": "EL AL",
+   "packageName": "il.co.elal.mobile"
+  },
+  {
+   "label": "Htzone",
+   "packageName": "il.co.inmanage.htzone"
+  },
+  {
+   "label": "Fizikal App",
+   "packageName": "il.co.offline.fizikalapp"
+  },
+  {
+   "label": "אופניים",
+   "packageName": "il.gov.police.civilbicycle"
+  },
+  {
+   "label": "Israel Hiking Map",
+   "packageName": "il.org.osm.israelhiking"
+  },
+  {
+   "label": "Mindustry",
+   "packageName": "io.anuke.mindustry"
+  },
+  {
+   "label": "MySBC",
+   "packageName": "it.sicilybycar.mysbc"
+  },
+  {
+   "label": "Obsidian",
+   "packageName": "md.obsidian"
+  },
+  {
+   "label": "Simple ABP",
+   "packageName": "mdmt.sabp"
+  },
+  {
+   "label": "Mindspace",
+   "packageName": "me.mindspace.android"
+  },
+  {
+   "label": "Locus Map",
+   "packageName": "menion.android.locus"
+  },
+  {
+   "label": " drupe",
+   "packageName": "mobi.drupe.app"
+  },
+  {
+   "label": "Shizuku",
+   "packageName": "moe.shizuku.privileged.api"
+  },
+  {
+   "label": "Community",
+   "packageName": "net.oneplus.forums"
+  },
+  {
+   "label": "Weather",
+   "packageName": "net.oneplus.weather"
+  },
+  {
+   "label": "OsmAnd",
+   "packageName": "net.osmand"
+  },
+  {
+   "label": "SunVox",
+   "packageName": "nightradio.sunvox"
+  },
+  {
+   "label": "Notion",
+   "packageName": "notion.id"
+  },
+  {
+   "label": "Joey",
+   "packageName": "o.o.joey"
+  },
+  {
+   "label": "Digest",
+   "packageName": "org.chromium.webapk.a1fe443ea69d93bd1_v2"
+  },
+  {
+   "label": "Graphite",
+   "packageName": "org.chromium.webapk.a21905707e642158c_v2"
+  },
+  {
+   "label": "kit",
+   "packageName": "org.chromium.webapk.a4327b56421ccc702_v2"
+  },
+  {
+   "label": "T3 machines",
+   "packageName": "org.chromium.webapk.a83e179fa4a996981_v2"
+  },
+  {
+   "label": "Climbing",
+   "packageName": "org.chromium.webapk.a8de3cfc524fa05c3_v2"
+  },
+  {
+   "label": "grocries",
+   "packageName": "org.chromium.webapk.a9b4187085fd8b450_v2"
+  },
+  {
+   "label": "Z-Library",
+   "packageName": "org.chromium.webapk.ab64a433f966a479d_v2"
+  },
+  {
+   "label": "GR52",
+   "packageName": "org.chromium.webapk.ac0eb8c960b5352a1_v2"
+  },
+  {
+   "label": "ConnectBot",
+   "packageName": "org.connectbot"
+  },
+  {
+   "label": "FamiStudio",
+   "packageName": "org.famistudio"
+  },
+  {
+   "label": "Spectroid",
+   "packageName": "org.intoorbit.spectrum"
+  },
+  {
+   "label": "Jellyfin",
+   "packageName": "org.jellyfin.mobile"
+  },
+  {
+   "label": "Firefox",
+   "packageName": "org.mozilla.firefox"
+  },
+  {
+   "label": "Telegram",
+   "packageName": "org.telegram.messenger"
+  },
+  {
+   "label": "VLC",
+   "packageName": "org.videolan.vlc"
+  },
+  {
+   "label": "Twitch",
+   "packageName": "tv.twitch.android.app"
+  },
+  {
+   "label": "Zoom",
+   "packageName": "us.zoom.videomeetings"
+  },
+  {
+   "label": "Bluesky",
+   "packageName": "xyz.blueskyweb.app"
+  }
+ ]
+}

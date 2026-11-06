@@ -72,7 +72,7 @@ An icon that does not draw (a bad image, a failed download) is left out, and the
 
 ### Packs from an address
 
-A pack imported from an https address keeps that address in `settings.iconPackSources`. An agent can also write an address there through the sync server. The phone downloads each listed pack when the address list changes and when the launcher starts. It stores the pack when it is missing or its `version` differs. Change `version` with every change of a pack. The download (`downloadPack` in `src/iconPack.ts`):
+A pack imported from an https address keeps that address in `settings.iconPackSources`. An agent can also write an address there through the sync server. The phone downloads each listed pack when the address list changes and when the launcher starts. It stores the pack when it is missing or its `version` differs. Change `version` with every change of a pack. To make phones download a new version at once, also change the address, for example with `?v=<version>`. The download (`downloadPack` in `src/iconPack.ts`):
 
 - uses https only, also after redirects, and sends no cookies;
 - stops after 20 seconds, and refuses a body larger than the pack size limit;
@@ -82,7 +82,7 @@ A pack image at an https address follows the existing image rules (at most 2 MiB
 
 ### Packs in this repo
 
-- `packs/neo-minimal/`: "Neo minimal", flat tiles in the tick3d neo-brutalism style, for the apps of the Home page. `uv run packs/neo-minimal/make.py` writes `pack.json` and `preview.html`. Add an app with one line in `ICONS`.
+- `packs/neo-minimal/`: "Neo minimal", flat tiles in the tick3d neo-brutalism style. Every app in `apps.json` (the output of Share app list) gets a drawing from `ICONS` or a monogram; other apps get the fallback tile. `uv run packs/neo-minimal/make.py` writes `pack.json` and `preview.html`.
 
 ### Make a Florb icon pack
 

@@ -5,8 +5,9 @@
 """Builds the Florb icon pack "Neo minimal" (tick3d neo-brutalism): pack.json and preview.html next to this file.
 
 Run: uv run packs/neo-minimal/make.py
-Add an app: add one line to ICONS. A glyph is a drawing from GLYPHS, or a monogram ("text", "Ab").
-Known limit: only the apps of Yarden's Home page have icons. Other apps keep their own icon (no fallback).
+Every app in apps.json (the phone's "Share app list") gets an icon: a drawing from ICONS, else a monogram of its
+label on a colour picked from its package name. To draw an app, add one line to ICONS. A glyph is a drawing from
+GLYPHS, or a monogram ("text", "Ab"). Apps that are not in apps.json get the pack fallback: their own icon on a tile.
 """
 
 import base64
@@ -23,6 +24,8 @@ from fontTools.varLib.instancer import instantiateVariableFont
 HERE = Path(__file__).parent
 FONT_URL = "https://github.com/google/fonts/raw/main/ofl/bricolagegrotesque/BricolageGrotesque%5Bopsz,wdth,wght%5D.ttf"
 FONT_CACHE = Path.home() / ".cache" / "florb" / "bricolage.ttf"
+HEBREW_URL = "https://github.com/google/fonts/raw/main/ofl/notosanshebrew/NotoSansHebrew%5Bwdth,wght%5D.ttf"
+HEBREW_CACHE = Path.home() / ".cache" / "florb" / "hebrew.ttf"
 
 # tick3d tokens (~/.claude/skills/neo-brutalism).
 INK = "#000000"
@@ -82,6 +85,16 @@ GLYPHS = {
     "petals": '<path d="M50 50 V14 A18 18 0 0 1 50 50 Z M50 50 H86 A18 18 0 0 1 50 50 Z M50 50 V86 A18 18 0 0 1 50 50 Z M50 50 H14 A18 18 0 0 1 50 50 Z" fill="{s}"/>',
     "camera": '<path d="M10 30 H32 L40 18 H60 L68 30 H90 V82 H10 Z" fill="none" stroke="{s}" stroke-width="9" stroke-linejoin="miter"/><circle cx="50" cy="56" r="14" fill="{s}"/>',
     "ring": '<circle cx="50" cy="50" r="38" fill="none" stroke="{s}" stroke-width="10"/><circle cx="50" cy="50" r="15" fill="{s}"/>',
+    "person": '<circle cx="50" cy="34" r="18" fill="{s}"/><path d="M16 90 Q16 58 50 58 Q84 58 84 90 Z" fill="{s}"/>',
+    "gear": '<circle cx="50" cy="50" r="24" fill="none" stroke="{s}" stroke-width="12"/><path d="M50 8 V24 M50 76 V92 M8 50 H24 M76 50 H92 M20 20 L31 31 M69 69 L80 80 M20 80 L31 69 M69 31 L80 20" stroke="{s}" stroke-width="12"/>',
+    "sun": '<circle cx="50" cy="50" r="20" fill="{s}"/><path d="M50 6 V20 M50 80 V94 M6 50 H20 M80 50 H94 M19 19 L29 29 M71 71 L81 81 M19 81 L29 71 M71 29 L81 19" stroke="{s}" stroke-width="9"/>',
+    "book": '<path d="M50 24 Q30 12 10 18 V82 Q30 76 50 88 Q70 76 90 82 V18 Q70 12 50 24 Z M50 24 V88" fill="none" stroke="{s}" stroke-width="9" stroke-linejoin="miter"/>',
+    "mic": '<rect x="36" y="8" width="28" height="50" rx="14" fill="{s}"/><path d="M22 46 Q22 72 50 72 Q78 72 78 46 M50 72 V90 M34 90 H66" fill="none" stroke="{s}" stroke-width="9"/>',
+    "house": '<path d="M10 48 L50 12 L90 48 M22 38 V88 H78 V38" fill="none" stroke="{s}" stroke-width="10" stroke-linejoin="miter"/><rect x="42" y="60" width="16" height="28" fill="{s}"/>',
+    "keyboard": '<rect x="8" y="24" width="84" height="52" fill="none" stroke="{s}" stroke-width="8"/><path d="M20 40 H28 M36 40 H44 M52 40 H60 M68 40 H80 M28 62 H72" stroke="{s}" stroke-width="8"/>',
+    "cloud": '<path d="M26 78 A18 18 0 0 1 26 42 A24 24 0 0 1 72 36 A20 20 0 0 1 74 78 Z" fill="{s}"/>',
+    "wind": '<path d="M8 36 H62 A12 12 0 1 0 50 24 M8 56 H78 A12 12 0 1 1 66 68 M8 76 H40" fill="none" stroke="{s}" stroke-width="9"/>',
+    "compass": '<circle cx="50" cy="50" r="38" fill="none" stroke="{s}" stroke-width="9"/><path d="M50 18 L62 50 L50 82 L38 50 Z" fill="{s}"/><circle cx="50" cy="50" r="5" fill="{f}"/>',
     "phone": '<path d="M26 10 L40 24 L32 36 Q42 56 64 68 L76 60 L90 74 L78 90 Q40 84 12 26 Z" fill="{s}"/>',
 }
 
@@ -148,15 +161,73 @@ ICONS = {
     "com.oplus.camera": ("white", "camera"),  # Camera
     "com.android.chrome": ("yellow", "ring"),  # Chrome
     "com.whatsapp": ("green", "phone"),  # WhatsApp
+    # Apps that are not on the Home page, where a drawing reads better than a letter.
+    "com.google.android.contacts": ("info", "person"),  # Contacts
+    "com.google.android.dialer": ("green", "phone"),  # Phone
+    "com.android.settings": ("white", "gear"),  # Settings
+    "net.oneplus.weather": ("yellow", "sun"),  # Weather
+    "com.windyty.android": ("info", "wind"),  # Windy
+    "com.amazon.kindle": ("info", "book"),  # Kindle
+    "com.oneplus.soundrecorder": ("red", "mic"),  # Recorder
+    "com.google.android.apps.chromecast.app": ("white", "house"),  # Home
+    "com.google.android.inputmethod.latin": ("lilac", "keyboard"),  # Gboard
+    "com.google.android.apps.cloudconsole": ("info", "cloud"),  # Google Cloud
+    "com.coloros.compass2": ("white", "compass"),  # Compass
+    "com.oneplus.note": ("yellow", "doc"),  # Notes
+    "andes.oplus.documentsreader": ("info", "doc"),  # Documents
+    "com.oneplus.filemanager": ("yellow", "folder"),  # My Files
+    "com.oneplus.gallery": ("pink", "petals"),  # Photos (OnePlus)
+    "com.coloros.video": ("red", "play"),  # Videos
+    "com.microsoft.office.excel": ("green", "grid"),  # Excel
+    "com.microsoft.office.powerpoint": ("orange", "slide"),  # PowerPoint
+    "us.zoom.videomeetings": ("info", "camera"),  # Zoom
+    "com.google.android.apps.tachyon": ("green", "camera"),  # Meet
+    "com.google.ar.lens": ("white", "lens"),  # Lens
+    "com.google.android.apps.adm": ("green", "pin"),  # Find Hub
+    "com.google.android.apps.giant": ("orange", "chart"),  # Analytics
+    "app.revanced.android.youtube": ("black", "tube"),  # YouTube (ReVanced)
+    "com.google.android.apps.youtube.music": ("red", "ring"),  # YT Music
+    "md.obsidian": ("accent", "diamond"),  # Obsidian
+    "com.chrome.beta": ("black", "ring"),  # Chrome Beta
+    "com.valvesoftware.android.steam.friendsui": ("black", "bubble"),  # Steam Chat
+    "com.okta.android.auth": ("info", "asterisk"),  # Okta Verify
+    "com.bluegate.app": ("yellow", "key"),  # PalGate
+    "org.chromium.webapk.a9b4187085fd8b450_v2": ("red", "cart"),  # Groceries web app (old install)
+    "com.google.android.apps.googleassistant": ("lilac", "spark"),  # Assistant
 }
 
+AUTO_COLOURS = ["accent", "yellow", "green", "pink", "info", "orange", "red", "white", "lilac", "black"]
 
-def load_font() -> TTFont:
-    if not FONT_CACHE.exists():
-        FONT_CACHE.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(FONT_URL, FONT_CACHE)
-    font = TTFont(FONT_CACHE)
-    return instantiateVariableFont(font, {"wght": 800, "opsz": 96, "wdth": 100})
+
+def auto_icon(package: str, label: str) -> tuple[str, tuple[str, str]]:
+    """A monogram on a colour that the package name picks, so it stays the same on every build."""
+    words = [word for word in "".join(ch for ch in label if ch.isprintable() and ch not in "\u200e\u200f").split() if word[:1].isalnum()]
+    if not words:
+        words = [package.rsplit(".", 1)[-1]]
+    # Monograms draw left to right, so a Hebrew label gets one letter.
+    hebrew = any("\u0590" <= ch <= "\u05ff" for ch in words[0])
+    if hebrew:
+        text = words[0][0]
+    elif len(words[0]) <= 3 and len(words) == 1:
+        text = words[0]
+    elif len(words) >= 2:
+        text = (words[0][0] + words[1][0]).upper()
+    else:
+        text = words[0][0].upper()
+    colour = AUTO_COLOURS[int(hashlib.sha256(package.encode()).hexdigest(), 16) % len(AUTO_COLOURS)]
+    return colour, ("text", text)
+
+
+def load_font(url: str, cache: Path, axes: dict[str, float]) -> TTFont:
+    if not cache.exists():
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        urllib.request.urlretrieve(url, cache)
+    return instantiateVariableFont(TTFont(cache), axes)
+
+
+def font_for(fonts: tuple[TTFont, TTFont], text: str) -> TTFont:
+    """Bricolage Grotesque has no Hebrew letters; Hebrew text uses Noto Sans Hebrew."""
+    return fonts[1] if any("\u0590" <= ch <= "\u05ff" for ch in text) else fonts[0]
 
 
 def monogram(font: TTFont, text: str, fill: str) -> str:
@@ -164,7 +235,7 @@ def monogram(font: TTFont, text: str, fill: str) -> str:
     cmap, glyphs, hmtx = font.getBestCmap(), font.getGlyphSet(), font["hmtx"]
     names = [cmap[ord(ch)] for ch in text]
     width = sum(hmtx[name][0] for name in names)
-    cap = font["OS/2"].sCapHeight
+    cap = font["OS/2"].sCapHeight or font["head"].unitsPerEm * 0.7
     scale = min(80 / width, 64 / cap)
     pen = SVGPathPen(glyphs)
     x = 0
@@ -175,10 +246,10 @@ def monogram(font: TTFont, text: str, fill: str) -> str:
     return f'<path d="{pen.getCommands()}" fill="{fill}"/>'
 
 
-def icon_svg(font: TTFont, colour: str, glyph: str | tuple[str, str]) -> str:
+def icon_svg(fonts: tuple[TTFont, TTFont], colour: str, glyph: str | tuple[str, str]) -> str:
     fill = COLORS[colour]
     line = "#FFFFFF" if colour in DARK else INK
-    drawing = monogram(font, glyph[1], line) if isinstance(glyph, tuple) else GLYPHS[glyph].format(s=line, f=fill)
+    drawing = monogram(font_for(fonts, glyph[1]), glyph[1], line) if isinstance(glyph, tuple) else GLYPHS[glyph].format(s=line, f=fill)
     return (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">'
         f'<rect x="22" y="22" width="156" height="156" rx="16" fill="{INK}"/>'
@@ -189,12 +260,25 @@ def icon_svg(font: TTFont, colour: str, glyph: str | tuple[str, str]) -> str:
 
 
 def main() -> None:
-    font = load_font()
-    svgs = {package: icon_svg(font, colour, glyph) for package, (colour, glyph) in ICONS.items()}
+    fonts = (
+        load_font(FONT_URL, FONT_CACHE, {"wght": 800, "opsz": 96, "wdth": 100}),
+        load_font(HEBREW_URL, HEBREW_CACHE, {"wght": 800, "wdth": 100}),
+    )
+    labels = {app["packageName"]: app["label"] for app in json.loads((HERE / "apps.json").read_text())["apps"]}
+    chosen = {package: ICONS.get(package) or auto_icon(package, label) for package, label in labels.items()}
+    chosen |= ICONS
+    svgs = {package: icon_svg(fonts, colour, glyph) for package, (colour, glyph) in sorted(chosen.items())}
     icons = {package: "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode() for package, svg in svgs.items()}
+    # Apps installed later: their own icon on a white tile, in the space of a drawing.
+    tile = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">'
+        f'<rect x="22" y="22" width="156" height="156" rx="16" fill="{INK}"/>'
+        f'<rect x="14" y="14" width="156" height="156" rx="16" fill="#FFFFFF" stroke="{INK}" stroke-width="8"/></svg>'
+    )
+    fallback = {"background": "data:image/svg+xml;base64," + base64.b64encode(tile.encode()).decode(), "scale": 0.55}
     # The phone downloads the pack again when the version changes (settings.iconPackSources), so it follows the icons.
-    digest = hashlib.sha256(json.dumps(icons, sort_keys=True).encode()).hexdigest()[:8]
-    pack = {"florbIconPack": 1, "id": "neo-minimal", "name": "Neo minimal", "version": f"1-{digest}", "icons": icons}
+    digest = hashlib.sha256(json.dumps([icons, fallback], sort_keys=True).encode()).hexdigest()[:8]
+    pack = {"florbIconPack": 1, "id": "neo-minimal", "name": "Neo minimal", "version": f"1-{digest}", "icons": icons, "fallback": fallback}
     (HERE / "pack.json").write_text(json.dumps(pack, separators=(",", ":")))
     tiles = "".join(f'<figure>{svg}<figcaption>{package}</figcaption></figure>' for package, svg in svgs.items())
     (HERE / "preview.html").write_text(
