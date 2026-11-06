@@ -56,43 +56,43 @@ function clear(): void {
 }
 
 function onMove(event: PointerEvent): void {
-  const press = active;
-  if (press === null || event.pointerId !== press.pointerId) {
+  const current = active;
+  if (current === null || event.pointerId !== current.pointerId) {
     return;
   }
   const now = { x: event.clientX, y: event.clientY };
-  press.latest = now;
-  if (press.phase === 'down') {
-    if (Math.hypot(now.x - press.start.x, now.y - press.start.y) > MOVE_PX) {
+  current.latest = now;
+  if (current.phase === 'down') {
+    if (Math.hypot(now.x - current.start.x, now.y - current.start.y) > MOVE_PX) {
       clear();
     }
     return;
   }
-  if (press.phase === 'long') {
-    if (press.canDrag && Math.hypot(now.x - press.longAt.x, now.y - press.longAt.y) > DRAG_PX) {
-      press.phase = 'drag';
-      press.element.classList.remove('pressed');
-      press.handlers.onDragStart?.(press.longAt, now);
+  if (current.phase === 'long') {
+    if (current.canDrag && Math.hypot(now.x - current.longAt.x, now.y - current.longAt.y) > DRAG_PX) {
+      current.phase = 'drag';
+      current.element.classList.remove('pressed');
+      current.handlers.onDragStart?.(current.longAt, now);
     }
     return;
   }
-  if (press.frame === 0) {
-    press.frame = requestAnimationFrame(() => {
-      press.frame = 0;
-      if (active === press) {
-        press.handlers.onDragMove?.(press.latest);
+  if (current.frame === 0) {
+    current.frame = requestAnimationFrame(() => {
+      current.frame = 0;
+      if (active === current) {
+        current.handlers.onDragMove?.(current.latest);
       }
     });
   }
 }
 
 function onUp(event: PointerEvent): void {
-  const press = active;
-  if (press === null || event.pointerId !== press.pointerId) {
+  const current = active;
+  if (current === null || event.pointerId !== current.pointerId) {
     return;
   }
   const now = { x: event.clientX, y: event.clientY };
-  const { phase, handlers } = press;
+  const { phase, handlers } = current;
   clear();
   if (phase === 'drag') {
     handlers.onDragEnd?.(now, false);
@@ -104,11 +104,11 @@ function onUp(event: PointerEvent): void {
 }
 
 function onCancel(event: PointerEvent): void {
-  const press = active;
-  if (press === null || event.pointerId !== press.pointerId) {
+  const current = active;
+  if (current === null || event.pointerId !== current.pointerId) {
     return;
   }
-  const { phase, handlers, latest } = press;
+  const { phase, handlers, latest } = current;
   clear();
   if (phase === 'drag') {
     handlers.onDragEnd?.(latest, true);

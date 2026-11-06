@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import Florb from '../specs/NativeFlorb';
 import type { LauncherApp } from './apps';
 import { isIconPackId, type FlorbPackId, type IconPackId, type Settings } from './config';
-import { downloadPack, resolveIcon, type IconSource, type LoadedPack } from './iconPack';
+import { downloadPack, resolveIcon, type LoadedPack } from './iconPack';
 import { createStore, subscribeApps, subscribeConfig, type AppsState } from './store';
 
 /**

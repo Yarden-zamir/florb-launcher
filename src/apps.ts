@@ -33,21 +33,6 @@ export function toLauncherApps(raw: ReadonlyArray<unknown>): LauncherApp[] {
   );
 }
 
-export function filterApps(
-  apps: ReadonlyArray<LauncherApp>,
-  query: string,
-): ReadonlyArray<LauncherApp> {
-  const needle = query.trim().toLocaleLowerCase();
-  if (needle === '') {
-    return apps;
-  }
-  return apps.filter(
-    app =>
-      app.label.toLocaleLowerCase().includes(needle) ||
-      app.packageName.toLocaleLowerCase().includes(needle),
-  );
-}
-
 export function toggleFavorite(
   favorites: ReadonlyArray<string>,
   packageName: string,

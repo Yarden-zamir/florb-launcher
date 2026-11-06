@@ -1,7 +1,6 @@
 import {
   CorruptFavoritesError,
   favoriteApps,
-  filterApps,
   parseFavorites,
   toLauncherApps,
   toggleFavorite,
@@ -46,20 +45,6 @@ describe('toLauncherApps', () => {
       packageName: 'no.label',
       icon: '',
     });
-  });
-});
-
-describe('filterApps', () => {
-  it('matches label or package name, ignoring case and surrounding spaces', () => {
-    expect(filterApps(apps, '  CA ').map(app => app.label)).toEqual([
-      'calendar',
-      'Camera',
-    ]);
-    expect(filterApps(apps, 'google').map(app => app.label)).toEqual(['Maps']);
-  });
-
-  it('returns every app for an empty query', () => {
-    expect(filterApps(apps, '   ')).toBe(apps);
   });
 });
 

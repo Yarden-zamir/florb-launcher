@@ -1,0 +1,208 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { addToHome, appEntries, launch, useData } from '../data';
+import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../model';
+import { press } from '../press';
+import type { AppEntry, LauncherState } from '../protocol';
+import { byLabel, searchApps } from '../search';
+import { call, onCommand, setData, useLauncher } from '../store';
+import { Icon } from '../ui/Icon';
+import { Menu, type MenuRequest } from '../ui/Menu';
+import { Notices } from '../ui/Notices';
+import { Sheet, SheetButton, Stepper } from '../ui/Sheet';
+
+export function DrawerApp() {
+  const state = useLauncher();
+  const result = useData(state.data);
+  useEffect(() => {
+    document.documentElement.classList.toggle('light-wallpaper', state.theme.lightWallpaper);
+  }, [state.theme.lightWallpaper]);
+  if (result.kind === 'broken') {
+    return <div class="message" style={{ padding: `${state.insets.top + 40}px 24px` }}>The app list data cannot be read: {result.message}.</div>;
+  }
+  return <Drawer state={state} data={result.data} />;
+}
+
+function rectOf(element: Element) {
+  const rect = element.getBoundingClientRect();
+  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+}
+
+/** All apps, A to Z, with search. Hidden apps show only while searching. New apps have a dot until they open. */
+function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
+  const [query, setQuery] = useState('');
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
+  const [sheet, setSheet] = useState(false);
+  const [width, setWidth] = useState(innerWidth);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onResize = () => setWidth(innerWidth);
+    addEventListener('resize', onResize);
+    return () => removeEventListener('resize', onResize);
+  }, []);
+
+  const sorted = useMemo(() => byLabel(state.apps), [state.apps]);
+  const shown = useMemo(() => (query.trim() === '' ? sorted.filter(app => !app.hidden) : searchApps(sorted, query)), [query, sorted]);
+  const known = useMemo(() => (data.known === null ? null : new Set(data.known)), [data.known]);
+
+  // The first run of the app list: every app that is installed now counts as known.
+  useEffect(() => {
+    if (data.known === null && state.apps.length > 0) {
+      setData({ [KEYS.known]: toJson(state.apps.map(app => app.packageName)) });
+    }
+  }, [data.known, state.apps]);
+
+  const reset = () => {
+    setQuery('');
+    setMenu(null);
+    setSheet(false);
+    input.current?.blur();
+    list.current?.scrollTo({ top: 0 });
+  };
+
+  const layer = menu !== null || sheet || query !== '';
+  useEffect(() => {
+    call({ type: 'backLayer', open: layer });
+  }, [layer]);
+
+  useEffect(
+    () =>
+      onCommand(command => {
+        if (command !== 'back') {
+          reset();
+        } else if (menu !== null) {
+          setMenu(null);
+        } else if (sheet) {
+          setSheet(false);
+        } else {
+          setQuery('');
+          input.current?.blur();
+        }
+      }),
+    [menu, sheet],
+  );
+
+  const columns = data.drawer.columns;
+  const slot = (width - 16) / columns;
+  const icon = Math.min(data.grid.iconSize, slot - 16);
+
+  const open = (app: AppEntry, element: Element | null) => {
+    launch(data, app.packageName, element);
+    setQuery('');
+    input.current?.blur();
+  };
+
+  const settingsMenu = (anchor: MenuRequest['anchor']): MenuRequest => ({
+    anchor,
+    entries: [
+      { label: 'App list settings', run: () => setSheet(true) },
+      { label: 'Launcher settings', run: () => call({ type: 'openSettings' }) },
+    ],
+  });
+
+  const pressApp = (app: AppEntry) => (event: PointerEvent) => {
+    const element = event.currentTarget as HTMLElement;
+    press(event, {
+      onTap: () => open(app, element.querySelector('.icon, .icon-letter')),
+      onLongPress: () => {
+        call({ type: 'haptic', kind: 'pick' });
+        input.current?.blur();
+        setMenu({
+          anchor: rectOf(element),
+          title: app.label,
+          shortcutsOf: app.packageName,
+          entries: [
+            { label: 'Add to Home', run: () => addToHome(state, data, app.packageName) },
+            { label: app.hidden ? 'Show in app list' : 'Hide from app list', run: () => call({ type: 'setAppHidden', packageName: app.packageName, hidden: !app.hidden }) },
+            ...appEntries(app.packageName),
+          ],
+        });
+        return false;
+      },
+    });
+  };
+
+  return (
+    <>
+      <div
+        ref={list}
+        class="drawer"
+        onScroll={() => {
+          if (document.activeElement === input.current) {
+            input.current?.blur();
+          }
+        }}
+        onPointerDown={event =>
+          press(event, {
+            onTap: () => setMenu(null),
+            onLongPress: at => {
+              call({ type: 'haptic', kind: 'pick' });
+              setMenu(settingsMenu({ x: at.x, y: at.y, width: 0, height: 0 }));
+              return false;
+            },
+          })
+        }
+      >
+        <div class="drawer-head" style={{ paddingTop: `${state.insets.top + 8}px` }} onPointerDown={event => event.stopPropagation()}>
+          <input
+            ref={input}
+            class="search"
+            type="search"
+            value={query}
+            placeholder="Search apps"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck={false}
+            enterKeyHint="go"
+            onInput={event => setQuery(event.currentTarget.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && shown[0] !== undefined) {
+                open(shown[0], null);
+              }
+            }}
+          />
+          <button
+            class="gear"
+            aria-label="Settings"
+            onPointerDown={event => press(event, { onTap: () => setMenu(settingsMenu(rectOf(event.currentTarget as Element))) })}
+          >
+            ⚙
+          </button>
+        </div>
+        <div class="drawer-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, paddingBottom: `${state.insets.bottom + state.insets.ime + 24}px` }}>
+          {shown.map(app => (
+            <div key={app.packageName} class={`drawer-slot press${app.hidden ? ' hidden-app' : ''}`} onPointerDown={pressApp(app)} aria-label={app.label}>
+              <Icon app={app} size={icon} shape={data.grid.iconShape} />
+              <div class="label">
+                {known !== null && !known.has(app.packageName) && <span class="new-dot" />}
+                {app.label}
+              </div>
+            </div>
+          ))}
+        </div>
+        {shown.length === 0 && <div class="message">{state.apps.length === 0 ? 'Loading apps…' : 'No apps match'}</div>}
+      </div>
+      {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
+      {sheet && (
+        <Sheet title="App list settings" bottom={state.insets.bottom} onClose={() => setSheet(false)}>
+          <Stepper
+            label="Columns"
+            value={columns}
+            range={GRID_LIMITS.drawerColumns}
+            onChange={value => setData({ [KEYS.drawer]: toJson({ ...data.drawer, columns: value }) })}
+          />
+          <SheetButton
+            label="Launcher settings"
+            onPress={() => {
+              setSheet(false);
+              call({ type: 'openSettings' });
+            }}
+          />
+        </Sheet>
+      )}
+      <Notices />
+    </>
+  );
+}

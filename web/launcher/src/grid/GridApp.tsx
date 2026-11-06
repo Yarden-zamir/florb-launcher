@@ -1,0 +1,682 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { appEntries, launch, lockScreen, savePane, useApps, useData } from '../data';
+import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
+import { insideGrid, itemAt, removeFromFolder, removeItem, resizeItem, updateFolder } from '../grid';
+import { FOLDER_OVERFLOWS, type FolderOverflow, type GridItem, type LauncherData } from '../model';
+import { press, type Point } from '../press';
+import type { LauncherState } from '../protocol';
+import { call, notify, onCommand, useLauncher } from '../store';
+import { Icon } from '../ui/Icon';
+import { Menu, type MenuRequest } from '../ui/Menu';
+import { Notices } from '../ui/Notices';
+import { PageDots } from '../ui/PageDots';
+import { FolderOverlay, insideOverlay, overlayGeometry, overlayIndex } from './FolderOverlay';
+import { FolderTile } from './FolderTile';
+import { GridSettingsSheet } from './GridSettingsSheet';
+import { cellAt, cellBox, dockSlotX, metrics, translate, type Box } from './metrics';
+
+/** A drop target of the grid page: the layout targets, and the two drop zones that act on the app instead. */
+type Target = DropTarget | { readonly kind: 'info' } | { readonly kind: 'uninstall' };
+
+type Drag = {
+  readonly source: DragSource;
+  /** Where the dragged tile sat when it was picked up, and where the finger held it. */
+  readonly box: Box;
+  readonly offset: Point;
+  /** The drag started in the open folder. */
+  readonly fromOverlay: boolean;
+  /** The app left the open folder: it closes when the drag ends, and the grid takes the drop. */
+  readonly leftOverlay: boolean;
+  readonly target: Target | null;
+  /** The layout after a drop on `target`; null when the drop is not possible there. */
+  readonly preview: Layout | null;
+  /** Tiles make room only after the finger rests on a place for a moment, so a passing drag moves nothing. */
+  readonly settled: boolean;
+};
+
+const EMPTY: ReadonlyArray<GridItem> = [];
+const DWELL_MS = 220;
+const DOUBLE_TAP_MS = 320;
+const OVERFLOW_LABELS: Record<FolderOverflow, string> = {
+  preview: 'Last spot opens folder',
+  horizontal: 'Scroll sideways',
+  vertical: 'Scroll down',
+};
+
+function useWindowSize(): { width: number; height: number } {
+  const [size, setSize] = useState({ width: innerWidth, height: innerHeight });
+  useEffect(() => {
+    const onResize = () => setSize({ width: innerWidth, height: innerHeight });
+    addEventListener('resize', onResize);
+    return () => removeEventListener('resize', onResize);
+  }, []);
+  return size;
+}
+
+function targetKey(target: Target | null): string {
+  return target === null ? '' : JSON.stringify(target);
+}
+
+function rectOf(element: Element): Box {
+  const rect = element.getBoundingClientRect();
+  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+}
+
+export function GridApp() {
+  const state = useLauncher();
+  const result = useData(state.data);
+  useEffect(() => {
+    document.documentElement.classList.toggle('light-wallpaper', state.theme.lightWallpaper);
+  }, [state.theme.lightWallpaper]);
+  if (result.kind === 'broken') {
+    return (
+      <div class="message" style={{ paddingTop: `${state.insets.top + 40}px`, padding: '24px' }} onPointerDown={event => press(event, { onTap: () => call({ type: 'openSettings' }) })}>
+        The grid data cannot be read: {result.message}. Restore a backup in the launcher settings, or fix the layout with the remote control.
+      </div>
+    );
+  }
+  return <Grid state={state} data={result.data} />;
+}
+
+function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
+  const size = useWindowSize();
+  const m = useMemo(() => metrics(data.grid, size.width, size.height, state.insets), [data.grid, size, state.insets]);
+  const apps = useApps(state.apps);
+  const items = data.panes[state.paneId]?.items ?? EMPTY;
+  const layout: Layout = useMemo(() => ({ items, dock: data.dock }), [items, data.dock]);
+  const gridSize = { columns: data.grid.columns, rows: data.grid.rows };
+  const locked = data.grid.lockLayout;
+  const geometry = useMemo(() => overlayGeometry(size.width, size.height, state.insets, data.grid.iconSize), [size, state.insets, data.grid.iconSize]);
+
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
+  const [openFolder, setOpenFolder] = useState<string | null>(null);
+  const [resizing, setResizing] = useState<{ id: string; w: number; h: number } | null>(null);
+  const [sheet, setSheet] = useState(false);
+  const [held, setHeld] = useState(false);
+  const [drag, setDragState] = useState<Drag | null>(null);
+  /** The tile that just landed: it shows at its new place at once, without sliding there. */
+  const [landed, setLanded] = useState<string | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
+  const ghostAt = useRef<Point>({ x: 0, y: 0 });
+  const dwellTimer = useRef(0);
+  const overlayPage = useRef(0);
+  const lastTap = useRef(0);
+
+  const setDrag = (next: Drag | null) => {
+    dragRef.current = next;
+    setDragState(next);
+  };
+
+  // Press handlers live as long as one press. They read the newest values from here, never from an old render.
+  const live = useRef({ m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId });
+  live.current = { m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId };
+
+  const layer = menu !== null || openFolder !== null || resizing !== null || sheet;
+  const hold = openFolder !== null || resizing !== null || sheet || held || drag !== null;
+  useEffect(() => {
+    call({ type: 'holdPager', hold });
+  }, [hold]);
+  useEffect(() => {
+    call({ type: 'backLayer', open: layer });
+  }, [layer]);
+
+  const closeAll = () => {
+    setMenu(null);
+    setOpenFolder(null);
+    setResizing(null);
+    setSheet(false);
+  };
+
+  useEffect(
+    () =>
+      onCommand(command => {
+        if (command !== 'back') {
+          closeAll();
+          return;
+        }
+        // Back closes the top layer only.
+        if (menu !== null) {
+          setMenu(null);
+        } else if (sheet) {
+          setSheet(false);
+        } else if (resizing !== null) {
+          setResizing(null);
+        } else {
+          setOpenFolder(null);
+        }
+      }),
+    [menu, sheet, resizing],
+  );
+
+  const dragging = drag !== null;
+  // The ghost follows the finger outside of rendering; place it once when it appears.
+  useLayoutEffect(() => {
+    if (dragging && ghostRef.current !== null) {
+      ghostRef.current.style.transform = translate(ghostAt.current.x, ghostAt.current.y);
+    }
+  }, [dragging]);
+
+  useEffect(() => {
+    if (landed === null) {
+      return;
+    }
+    const frame = requestAnimationFrame(() => setLanded(null));
+    return () => cancelAnimationFrame(frame);
+  }, [landed]);
+
+  const save = (next: Layout) => {
+    const current = live.current;
+    savePane(current.paneId, { items: next.items }, next.dock === current.layout.dock ? undefined : next.dock);
+  };
+
+  const saveWithUndo = (next: Layout, what: string) => {
+    const before = live.current.layout;
+    save(next);
+    notify(`Removed ${what}`, { label: 'Undo', run: () => save(before) }, 5000);
+  };
+
+  const labelOf = (packageName: string) => live.current.apps.get(packageName)?.label ?? packageName;
+
+  // --- Drag and drop ------------------------------------------------------------------------------------------
+
+  const findTarget = (at: Point, current: Drag): Target | null => {
+    const { m: mm, layout: lay, data: d, gridSize: grid, geometry: g } = live.current;
+    const { x, y } = at;
+    const packageName = packageOf(current.source);
+    if (current.fromOverlay && !current.leftOverlay && current.source.from === 'folder' && insideOverlay(g, x, y)) {
+      const folderId = current.source.folderId;
+      const folder = lay.items.find(item => item.id === folderId);
+      const count = folder?.tile.kind === 'folder' ? folder.tile.apps.length : 1;
+      return { kind: 'folder', index: overlayIndex(g, overlayPage.current, count, x, y) };
+    }
+    if (y < mm.zoneH) {
+      if (packageName === null) {
+        return { kind: 'remove' };
+      }
+      const third = mm.width / 3;
+      return x < third ? { kind: 'remove' } : x < third * 2 ? { kind: 'info' } : { kind: 'uninstall' };
+    }
+    if (d.grid.dockEnabled && y >= mm.dockTop - 4 && packageName !== null) {
+      const others = lay.dock.filter(name => name !== packageName);
+      const index = Math.floor((x - dockSlotX(mm, others.length + 1, 0)) / mm.cellW);
+      return { kind: 'dock', index: Math.max(0, Math.min(others.length, index)) };
+    }
+    const ignoreId = current.source.from === 'grid' ? current.source.item.id : undefined;
+    if (packageName !== null) {
+      const { col, row } = cellAt(mm, x, y);
+      if (!insideGrid({ col, row, w: 1, h: 1 }, grid)) {
+        return null;
+      }
+      const occupant = itemAt(lay.items, col, row, ignoreId);
+      if (occupant !== undefined) {
+        if (occupant.tile.kind === 'folder') {
+          return { kind: 'merge', itemId: occupant.id };
+        }
+        const box = cellBox(mm, occupant);
+        const iconCenterY = box.y + (box.height - (d.grid.showLabels ? 19 : 0)) / 2;
+        if (Math.hypot(x - (box.x + box.width / 2), y - iconCenterY) < mm.iconSize * 0.45) {
+          return { kind: 'merge', itemId: occupant.id };
+        }
+      }
+      return { kind: 'cell', col, row };
+    }
+    // A folder lands by its top-left corner, where the ghost shows it.
+    const { w, h } = sizeOf(current.source);
+    const col = Math.round((x - current.offset.x - mm.padX) / mm.cellW);
+    const row = Math.round((y - current.offset.y - mm.top) / mm.cellH);
+    return { kind: 'cell', col: Math.max(0, Math.min(grid.columns - w, col)), row: Math.max(0, Math.min(grid.rows - h, row)) };
+  };
+
+  const previewFor = (target: Target | null, current: Drag): Layout | null => {
+    if (target === null || target.kind === 'info' || target.kind === 'uninstall') {
+      return null;
+    }
+    const { layout: lay, gridSize: grid, data: d } = live.current;
+    return applyDrop(lay, current.source, target, grid, d.grid.columns);
+  };
+
+  /** True when the drop moves tiles other than the dragged one: those wait for the finger to rest. */
+  const movesOthers = (preview: Layout | null, current: Drag): boolean => {
+    if (preview === null) {
+      return false;
+    }
+    const before = new Map(live.current.layout.items.map(item => [item.id, item]));
+    const draggedId = current.source.from === 'grid' ? current.source.item.id : null;
+    return preview.items.some(item => {
+      const old = before.get(item.id);
+      return old !== undefined && item.id !== draggedId && (old.col !== item.col || old.row !== item.row);
+    });
+  };
+
+  const retarget = (at: Point, current: Drag) => {
+    let next = current;
+    if (current.fromOverlay && !current.leftOverlay && !insideOverlay(live.current.geometry, at.x, at.y)) {
+      next = { ...next, leftOverlay: true };
+    }
+    const target = findTarget(at, next);
+    if (targetKey(target) === targetKey(next.target) && next === current) {
+      return;
+    }
+    const preview = previewFor(target, next);
+    const waits = target?.kind === 'cell' && movesOthers(preview, next);
+    if (target?.kind === 'merge' || target?.kind === 'dock') {
+      call({ type: 'haptic', kind: 'tick' });
+    }
+    clearTimeout(dwellTimer.current);
+    setDrag({ ...next, target, preview, settled: !waits });
+    if (waits) {
+      dwellTimer.current = window.setTimeout(() => {
+        const latest = dragRef.current;
+        if (latest !== null && targetKey(latest.target) === targetKey(target)) {
+          setDrag({ ...latest, settled: true });
+        }
+      }, DWELL_MS);
+    }
+  };
+
+  const startDrag = (source: DragSource, element: Element, start: Point, now: Point) => {
+    const box = rectOf(element);
+    const fromOverlay = source.from === 'folder' && live.current.openFolder === source.folderId;
+    const offset = { x: start.x - box.x, y: start.y - box.y };
+    ghostAt.current = { x: now.x - offset.x, y: now.y - offset.y };
+    setMenu(null);
+    const first: Drag = { source, box, offset, fromOverlay, leftOverlay: false, target: null, preview: null, settled: true };
+    setDrag(first);
+    retarget(now, first);
+  };
+
+  const moveDrag = (now: Point) => {
+    const current = dragRef.current;
+    if (current === null) {
+      return;
+    }
+    ghostAt.current = { x: now.x - current.offset.x, y: now.y - current.offset.y };
+    if (ghostRef.current !== null) {
+      ghostRef.current.style.transform = translate(ghostAt.current.x, ghostAt.current.y);
+    }
+    retarget(now, current);
+  };
+
+  const endDrag = (now: Point, cancelled: boolean) => {
+    const current = dragRef.current;
+    clearTimeout(dwellTimer.current);
+    setDrag(null);
+    setHeld(false);
+    if (current === null) {
+      return;
+    }
+    const leftOverlay = current.leftOverlay || (current.fromOverlay && !insideOverlay(live.current.geometry, now.x, now.y));
+    if (current.fromOverlay && leftOverlay) {
+      setOpenFolder(null);
+    }
+    if (cancelled) {
+      return;
+    }
+    const target = findTarget(now, { ...current, leftOverlay });
+    const packageName = packageOf(current.source);
+    if (target === null) {
+      return;
+    }
+    if (target.kind === 'info' || target.kind === 'uninstall') {
+      if (packageName !== null) {
+        call({ type: target.kind === 'info' ? 'appInfo' : 'uninstall', packageName });
+      }
+      return;
+    }
+    const next = previewFor(target, current);
+    if (next === null) {
+      return;
+    }
+    call({ type: 'haptic', kind: 'drop' });
+    if (current.source.from === 'grid') {
+      setLanded(current.source.item.id);
+    }
+    if (next === live.current.layout) {
+      return;
+    }
+    if (target.kind === 'remove') {
+      saveWithUndo(next, packageName === null ? 'folder' : labelOf(packageName));
+    } else {
+      save(next);
+    }
+  };
+
+  // --- Presses ------------------------------------------------------------------------------------------------
+
+  /** A long press: haptic, the pager holds, and the menu shows. Returns whether the tile can drag. */
+  const longPress = (request: MenuRequest): boolean => {
+    call({ type: 'haptic', kind: 'pick' });
+    setHeld(true);
+    setMenu(request);
+    return !locked;
+  };
+
+  const dragHandlers = (source: DragSource, element: Element) => ({
+    onDragStart: (start: Point, now: Point) => startDrag(source, element, start, now),
+    onDragMove: moveDrag,
+    onDragEnd: endDrag,
+    onRelease: () => setHeld(false),
+  });
+
+  const pressItem = (item: GridItem) => (event: PointerEvent) => {
+    const element = event.currentTarget as HTMLElement;
+    const tile = item.tile;
+    press(event, {
+      onTap: () => (tile.kind === 'app' ? launch(live.current.data, tile.packageName, element.querySelector('.icon, .icon-letter')) : setOpenFolder(item.id)),
+      onLongPress: () =>
+        longPress(
+          tile.kind === 'app'
+            ? {
+                anchor: rectOf(element),
+                shortcutsOf: tile.packageName,
+                entries: [
+                  ...(locked ? [] : [{ label: 'Remove', run: () => saveWithUndo({ ...live.current.layout, items: removeItem(live.current.layout.items, item.id) }, labelOf(tile.packageName)) }]),
+                  ...appEntries(tile.packageName),
+                ],
+              }
+            : {
+                anchor: rectOf(element),
+                title: tile.name,
+                entries: [
+                  { label: 'Open', run: () => setOpenFolder(item.id) },
+                  ...(locked
+                    ? []
+                    : [
+                        { label: 'Resize', run: () => setResizing({ id: item.id, w: item.w, h: item.h }) },
+                        ...(item.w * item.h > 1
+                          ? FOLDER_OVERFLOWS.map(overflow => ({
+                              label: `${tile.overflow === overflow ? '✓ ' : ''}${OVERFLOW_LABELS[overflow]}`,
+                              run: () => save({ ...live.current.layout, items: updateFolder(live.current.layout.items, item.id, folder => ({ ...folder, overflow })) }),
+                            }))
+                          : []),
+                        {
+                          label: 'Remove folder',
+                          danger: true,
+                          run: () => saveWithUndo({ ...live.current.layout, items: removeItem(live.current.layout.items, item.id) }, `folder ${tile.name}`),
+                        },
+                      ]),
+                ],
+              },
+        ),
+      ...dragHandlers({ from: 'grid', item }, element),
+    });
+  };
+
+  const pressFolderApp = (folderId: string, packageName: string) => (event: PointerEvent) => {
+    const element = event.currentTarget as HTMLElement;
+    press(event, {
+      onTap: () => {
+        setOpenFolder(null);
+        launch(live.current.data, packageName, element.querySelector('.icon, .icon-letter'));
+      },
+      onLongPress: () =>
+        longPress({
+          anchor: rectOf(element),
+          shortcutsOf: packageName,
+          entries: [
+            ...(locked
+              ? []
+              : [{ label: 'Remove from folder', run: () => saveWithUndo({ ...live.current.layout, items: removeFromFolder(live.current.layout.items, folderId, packageName) }, labelOf(packageName)) }]),
+            ...appEntries(packageName),
+          ],
+        }),
+      ...dragHandlers({ from: 'folder', folderId, packageName }, element),
+    });
+  };
+
+  const pressDockApp = (packageName: string) => (event: PointerEvent) => {
+    const element = event.currentTarget as HTMLElement;
+    press(event, {
+      onTap: () => launch(live.current.data, packageName, element.querySelector('.icon, .icon-letter')),
+      onLongPress: () =>
+        longPress({
+          anchor: rectOf(element),
+          shortcutsOf: packageName,
+          entries: [
+            ...(locked ? [] : [{ label: 'Remove from dock', run: () => saveWithUndo({ ...live.current.layout, dock: live.current.layout.dock.filter(name => name !== packageName) }, labelOf(packageName)) }]),
+            ...appEntries(packageName),
+          ],
+        }),
+      ...dragHandlers({ from: 'dock', packageName }, element),
+    });
+  };
+
+  const pressEmpty = (event: PointerEvent) =>
+    press(event, {
+      onTap: () => {
+        if (layer) {
+          closeAll();
+          return;
+        }
+        const now = Date.now();
+        if (data.grid.doubleTapToLock && now - lastTap.current < DOUBLE_TAP_MS) {
+          lastTap.current = 0;
+          lockScreen();
+          return;
+        }
+        lastTap.current = now;
+      },
+      onLongPress: at => {
+        call({ type: 'haptic', kind: 'pick' });
+        setMenu({
+          anchor: { x: at.x, y: at.y, width: 0, height: 0 },
+          entries: [
+            { label: 'Grid settings', run: () => setSheet(true) },
+            { label: 'Launcher settings', run: () => call({ type: 'openSettings' }) },
+            { label: 'Wallpaper', run: () => call({ type: 'pickWallpaper' }) },
+          ],
+        });
+        return false;
+      },
+    });
+
+  // --- Resize -------------------------------------------------------------------------------------------------
+
+  const resizeStart = useRef<{ x: number; y: number; w: number; h: number } | null>(null);
+  const resizeHandle = {
+    onPointerDown: (event: PointerEvent) => {
+      event.stopPropagation();
+      if (resizing === null) {
+        return;
+      }
+      (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+      resizeStart.current = { x: event.clientX, y: event.clientY, w: resizing.w, h: resizing.h };
+    },
+    onPointerMove: (event: PointerEvent) => {
+      const start = resizeStart.current;
+      if (start === null || resizing === null) {
+        return;
+      }
+      const w = Math.max(1, Math.round((start.w * m.cellW + event.clientX - start.x) / m.cellW));
+      const h = Math.max(1, Math.round((start.h * m.cellH + event.clientY - start.y) / m.cellH));
+      if (w !== resizing.w || h !== resizing.h) {
+        call({ type: 'haptic', kind: 'tick' });
+        setResizing({ ...resizing, w, h });
+      }
+    },
+    onPointerUp: () => {
+      resizeStart.current = null;
+      if (resizing === null) {
+        return;
+      }
+      const resized = resizeItem(items, resizing.id, resizing.w, resizing.h, gridSize);
+      if (resized !== null) {
+        save({ ...layout, items: resized });
+        return;
+      }
+      // The new size covers another tile or leaves the grid: back to the stored size.
+      const item = items.find(candidate => candidate.id === resizing.id);
+      if (item !== undefined) {
+        setResizing({ ...resizing, w: item.w, h: item.h });
+      }
+    },
+  };
+
+  // --- Render -------------------------------------------------------------------------------------------------
+
+  const draggedId = drag?.source.from === 'grid' ? drag.source.item.id : null;
+  const draggedPackage = drag === null ? null : packageOf(drag.source);
+  const showPreview = drag !== null && drag.settled && drag.preview !== null && drag.target?.kind === 'cell';
+  const previewAt = new Map(showPreview && drag?.preview ? drag.preview.items.map(item => [item.id, item]) : []);
+  const dockShown = drag?.preview !== null && drag?.preview !== undefined ? drag.preview.dock : layout.dock;
+  const folderOpen = openFolder === null ? undefined : items.find(item => item.id === openFolder);
+  const previewFolder = drag?.target?.kind === 'folder' ? drag.preview?.items.find(item => item.id === openFolder) : undefined;
+  const folderOrder =
+    previewFolder?.tile.kind === 'folder' ? previewFolder.tile.apps : folderOpen?.tile.kind === 'folder' ? folderOpen.tile.apps : [];
+  const target = drag?.target ?? null;
+  const zoneLabel = drag?.source.from === 'folder' ? 'Remove from folder' : drag?.source.from === 'dock' ? 'Remove from dock' : 'Remove';
+
+  return (
+    <div style={{ position: 'fixed', inset: 0 }} onPointerDown={pressEmpty}>
+      {items.map(item => {
+        const at = item.id === draggedId ? item : previewAt.get(item.id) ?? item;
+        const isResizing = resizing?.id === item.id;
+        const w = isResizing ? resizing.w : item.w;
+        const h = isResizing ? resizing.h : item.h;
+        const box = cellBox(m, { ...at, w, h });
+        const tile = item.tile;
+        return (
+          <div
+            key={item.id}
+            class={`item${item.id === draggedId ? ' lifted' : ''}${item.id === landed ? ' no-anim' : ''}`}
+            style={{ transform: translate(box.x, box.y), width: `${box.width}px`, height: `${box.height}px` }}
+          >
+            {tile.kind === 'app' ? (
+              <div class="tile press" onPointerDown={pressItem(item)} aria-label={labelOf(tile.packageName)}>
+                <Icon app={apps.get(tile.packageName)} size={m.iconSize} shape={data.grid.iconShape} />
+                {data.grid.showLabels && <div class="label">{labelOf(tile.packageName)}</div>}
+              </div>
+            ) : (
+              <FolderTile
+                tile={tile}
+                w={w}
+                h={h}
+                apps={apps}
+                grid={data.grid}
+                iconSize={m.iconSize}
+                cellW={m.cellW}
+                cellH={m.cellH}
+                hidden={drag?.source.from === 'folder' && drag.source.folderId === item.id ? drag.source.packageName : null}
+                pressFolder={pressItem(item)}
+                pressApp={packageName => pressFolderApp(item.id, packageName)}
+              />
+            )}
+          </div>
+        );
+      })}
+
+      {target?.kind === 'cell' &&
+        (() => {
+          const { w, h } = drag === null ? { w: 1, h: 1 } : sizeOf(drag.source);
+          const box = cellBox(m, { col: target.col, row: target.row, w, h });
+          return (
+            <div
+              class={`drop-slot${drag?.preview === null ? ' blocked' : ''}`}
+              style={{ transform: translate(box.x + 4, box.y + 4), width: `${box.width - 8}px`, height: `${box.height - 8}px` }}
+            />
+          );
+        })()}
+      {target?.kind === 'merge' &&
+        (() => {
+          const onto = items.find(item => item.id === target.itemId);
+          if (onto === undefined) {
+            return null;
+          }
+          const box = cellBox(m, onto);
+          return <div class="drop-slot merge" style={{ transform: translate(box.x + 2, box.y + 2), width: `${box.width - 4}px`, height: `${box.height - 4}px` }} />;
+        })()}
+
+      {data.grid.pageIndicator && <PageDots panes={state.panes} current={state.paneId} top={m.dotsTop + 4} />}
+
+      {data.grid.dockEnabled && (
+        <div class="dock" style={{ top: `${m.dockTop}px`, height: `${m.dockH}px` }}>
+          {dockShown.map((packageName, index) => (
+            <div
+              key={packageName}
+              class="dock-slot"
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                height: '100%',
+                width: `${m.cellW}px`,
+                transform: translate(dockSlotX(m, dockShown.length, index), 0),
+                opacity: packageName === draggedPackage ? 0 : 1,
+              }}
+            >
+              <div class="press" onPointerDown={pressDockApp(packageName)} aria-label={labelOf(packageName)}>
+                <Icon app={apps.get(packageName)} size={m.iconSize} shape={data.grid.iconShape} />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {resizing !== null &&
+        (() => {
+          const item = items.find(candidate => candidate.id === resizing.id);
+          if (item === undefined) {
+            return null;
+          }
+          const box = cellBox(m, { ...item, w: resizing.w, h: resizing.h });
+          const handleX = Math.min(box.x + box.width - 22, m.width - 48);
+          const handleY = Math.min(box.y + box.height - 22, m.dockTop - 48);
+          return (
+            <>
+              <div class="resize-frame" style={{ transform: translate(box.x + 2, box.y + 2), width: `${box.width - 4}px`, height: `${box.height - 4}px` }} />
+              <div class="resize-handle" style={{ transform: translate(handleX, handleY) }} {...resizeHandle}>
+                ⤡
+              </div>
+              <div class="hint" style={{ top: `${state.insets.top + 8}px` }}>
+                <span>
+                  {resizing.w} × {resizing.h} · drag the handle · tap outside when done
+                </span>
+              </div>
+            </>
+          );
+        })()}
+
+      {folderOpen !== undefined && folderOpen.tile.kind === 'folder' && (
+        <FolderOverlay
+          tile={folderOpen.tile}
+          order={folderOrder}
+          apps={apps}
+          grid={data.grid}
+          geometry={geometry}
+          locked={locked}
+          hidden={drag?.source.from === 'folder' && drag.source.folderId === folderOpen.id ? drag.source.packageName : null}
+          leaving={drag?.leftOverlay === true}
+          onPage={pageIndex => {
+            overlayPage.current = pageIndex;
+          }}
+          pressApp={packageName => pressFolderApp(folderOpen.id, packageName)}
+          onClose={() => setOpenFolder(null)}
+          onRename={name => save({ ...layout, items: updateFolder(items, folderOpen.id, folder => ({ ...folder, name })) })}
+        />
+      )}
+
+      {drag !== null && !(drag.fromOverlay && !drag.leftOverlay) && (
+        <div class="zones" style={{ height: `${m.zoneH}px` }}>
+          <div class={`zone${target?.kind === 'remove' ? ' active' : ''}`}>{zoneLabel}</div>
+          {draggedPackage !== null && <div class={`zone neutral${target?.kind === 'info' ? ' active' : ''}`}>App info</div>}
+          {draggedPackage !== null && <div class={`zone${target?.kind === 'uninstall' ? ' active' : ''}`}>Uninstall</div>}
+        </div>
+      )}
+
+      {drag !== null && (
+        <div ref={ghostRef} class="ghost" style={{ width: `${drag.box.width}px`, height: `${drag.box.height}px` }}>
+          {draggedPackage !== null ? (
+            <Icon app={apps.get(draggedPackage)} size={m.iconSize * 1.08} shape={data.grid.iconShape} />
+          ) : (
+            <div class="folder-box" style={{ width: `${drag.box.width - 12}px`, height: `${drag.box.height - 12}px`, borderRadius: '24px' }} />
+          )}
+        </div>
+      )}
+
+      {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
+      {sheet && <GridSettingsSheet data={data} bottom={state.insets.bottom} onClose={() => setSheet(false)} />}
+      <Notices above={m.dockH} />
+    </div>
+  );
+}
