@@ -1,12 +1,14 @@
-import { DEFAULT_SETTINGS, type Config } from '../src/config';
+import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from '../src/config';
+import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { decideWrite, HISTORY_LIMIT, addToHistory, parseWriteRequest, InvalidMessageError, type Stored, type WriteRequest } from '../src/remote/protocol';
 import { appsKey, checkServer, chooseOnline, choosePhone, syncApps, syncConfig, type LocalSide, type RemoteCalls, type SyncState } from '../src/remote/sync';
 
 function layout(label: string): Config {
   return {
-    version: 1,
-    pages: [{ id: 'home', at: { x: 0, y: 0 }, kind: 'grid', items: [{ id: label, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: label } }] }],
+    version: CONFIG_VERSION,
+    panes: [launcherPane('grid', { x: 0, y: 0 }, 'home')],
     settings: DEFAULT_SETTINGS,
+    appData: { [LAUNCHER_ORIGIN]: { 'pane:home': { items: [{ id: label, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: label } }] } } },
   };
 }
 
@@ -59,13 +61,13 @@ describe('conflict rule', () => {
   });
 
   it('refuses a write whose configuration fails the launcher validator', () => {
-    const broken = { ...layout('a'), pages: [] };
+    const broken = { ...layout('a'), panes: [] };
     expect(() => parseWriteRequest({ baseRevision: 0, editedAt: 1, client: 'agent', config: broken })).toThrow(InvalidMessageError);
   });
 });
 
 /** A server and a phone in memory. The server uses the real conflict rule. */
-function world(server: Stored | null, phone: Config, state: SyncState) {
+function world(server: Stored | null, phone: Config | null, state: SyncState) {
   let current = server;
   let local = phone;
   let live = state;
@@ -122,6 +124,17 @@ describe('phone sync step', () => {
     expect(result.kind).toBe('pulled');
     expect(state.syncedRevision).toBe(5);
     expect(w.phone()).toEqual(layout('agent'));
+  });
+
+  it('replaces a local layout that the phone cannot read with the server layout, and pushes nothing', async () => {
+    const w = world(stored(5, 'agent', 500), null, { syncedRevision: 3, dirty: true, editedAt: 10 });
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result).toEqual({ kind: 'pulled', revision: 5 });
+    expect(state).toMatchObject({ syncedRevision: 5, dirty: false });
+    expect(w.phone()).toEqual(layout('agent'));
+    expect(w.calls).toEqual(['get']);
+    const empty = world(null, null, { syncedRevision: 0, dirty: false, editedAt: 0 });
+    expect((await syncConfig(empty.remote, empty.side)).result).toEqual({ kind: 'no-local-config' });
   });
 
   it('sends a local change from the current revision', async () => {

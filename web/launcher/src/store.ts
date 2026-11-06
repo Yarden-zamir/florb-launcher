@@ -1,0 +1,158 @@
+/**
+ * The state of a launcher page: the launcher state from the bridge, kept up to date by its events, and the stored
+ * data with writes that show at once. Problems show as a notice on the page, never only in the console.
+ */
+import { useEffect, useState } from 'preact/hooks';
+import { BridgeError, connect } from './bridge';
+import type { Json, LauncherState, Request } from './protocol';
+
+const bridge = connect();
+let state: LauncherState = bridge.initial;
+const listeners = new Set<() => void>();
+
+function set(next: LauncherState): void {
+  state = next;
+  listeners.forEach(listener => listener());
+}
+
+export type Command = 'home' | 'back' | 'hidden';
+const commandListeners = new Set<(command: Command) => void>();
+
+export type Notice = { readonly id: number; readonly text: string; readonly action?: { readonly label: string; readonly run: () => void } };
+let notices: ReadonlyArray<Notice> = [];
+const noticeListeners = new Set<() => void>();
+let nextNotice = 1;
+
+/** Shows a short message at the bottom of the page. It goes away after `ms`. */
+export function notify(text: string, action?: Notice['action'], ms = 4000): void {
+  const notice: Notice = { id: nextNotice++, text, action };
+  notices = [...notices.slice(-2), notice];
+  noticeListeners.forEach(listener => listener());
+  setTimeout(() => dismiss(notice.id), ms);
+}
+
+export function dismiss(id: number): void {
+  notices = notices.filter(notice => notice.id !== id);
+  noticeListeners.forEach(listener => listener());
+}
+
+function reportProblem(problem: unknown): void {
+  notify(problem instanceof Error ? problem.message : String(problem), undefined, 8000);
+}
+
+addEventListener('error', event => reportProblem(event.error ?? event.message));
+addEventListener('unhandledrejection', event => reportProblem(event.reason));
+
+bridge.on(event => {
+  switch (event.type) {
+    case 'reply':
+      throw new BridgeError('A reply reached the page listeners');
+    case 'apps':
+      return set({ ...state, apps: event.apps });
+    case 'panes':
+      return set({ ...state, panes: event.panes });
+    case 'data': {
+      const data = { ...state.data };
+      if (event.value === null) {
+        delete data[event.key];
+      } else {
+        data[event.key] = event.value;
+      }
+      return set({ ...state, data });
+    }
+    case 'insets':
+      return set({ ...state, insets: event.insets });
+    case 'theme':
+      return set({ ...state, theme: event.theme });
+    case 'visible':
+      set({ ...state, visible: event.visible });
+      if (!event.visible) {
+        commandListeners.forEach(listener => listener('hidden'));
+      }
+      return;
+    case 'home':
+    case 'back':
+      commandListeners.forEach(listener => listener(event.type));
+      return;
+  }
+});
+
+// Florb learns how to reach this page from its first message. The answer is the newest state.
+bridge
+  .request({ type: 'hello' })
+  .then(value => {
+    if (bridge.native) {
+      set(value as unknown as LauncherState);
+    }
+  })
+  .catch(reportProblem);
+
+export function getState(): LauncherState {
+  return state;
+}
+
+export function useLauncher(): LauncherState {
+  const [, setVersion] = useState(0);
+  useEffect(() => {
+    const listener = () => setVersion(version => version + 1);
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  }, []);
+  return state;
+}
+
+export function useNotices(): ReadonlyArray<Notice> {
+  const [, setVersion] = useState(0);
+  useEffect(() => {
+    const listener = () => setVersion(version => version + 1);
+    noticeListeners.add(listener);
+    return () => {
+      noticeListeners.delete(listener);
+    };
+  }, []);
+  return notices;
+}
+
+export function onCommand(listener: (command: Command) => void): () => void {
+  commandListeners.add(listener);
+  return () => commandListeners.delete(listener);
+}
+
+/** Sends a request. A refusal shows as a notice; the promise then gives null. */
+export function call(request: Request): Promise<Json> {
+  return bridge.request(request).catch(problem => {
+    reportProblem(problem);
+    return null;
+  });
+}
+
+/** Writes several keys of the stored data. The page shows them at once; other panes get them from the launcher. */
+export function setData(entries: Readonly<Record<string, Json>>): void {
+  const data = { ...state.data };
+  for (const [key, value] of Object.entries(entries)) {
+    if (value === null) {
+      delete data[key];
+    } else {
+      data[key] = value;
+    }
+  }
+  const before = state.data;
+  set({ ...state, data });
+  for (const [key, value] of Object.entries(entries)) {
+    bridge.request({ type: 'setData', key, value }).catch(problem => {
+      // The launcher did not store it: show the stored value again, so the page never shows what is not kept.
+      const restored = { ...state.data };
+      if (before[key] === undefined) {
+        delete restored[key];
+      } else {
+        restored[key] = before[key];
+      }
+      set({ ...state, data: restored });
+      reportProblem(problem);
+    });
+  }
+}
+
+export const isNative = bridge.native;

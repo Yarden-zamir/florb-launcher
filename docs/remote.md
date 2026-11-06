@@ -31,8 +31,10 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC8. The phone sends its app list (label and package name) only when the list changed.
 - RC9. First link (a new phone, or a new server address): an empty server gets the phone layout. If the server has another layout, the phone asks "Use this phone's layout" or "Use the online layout", and syncs nothing until the user picks one. The replaced layout goes to the history.
 - RC10. The phone holds no secret. It uses the Access cookie in the shared WebView cookie store (see "Sign-in").
+- RC11. The configuration includes the stored data of launcher panes (`appData`, by origin and key), so the grids, the dock and the grid settings sync with the layout. A launcher pane writes its keys on the phone (`LauncherBridge.kt`); that write is a local change (RC5, RC7).
+- RC12. When the phone cannot read its own configuration (for example a version 1 layout after the update to 1.8), the sync takes the server's configuration and sends nothing up.
 
-`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9 and the Access check.
+`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12 and the Access check. `__tests__/config.test.ts` checks the limits of RC11.
 
 ## Sign-in
 
@@ -57,20 +59,45 @@ $R get --out /tmp/florb.json    # {revision, config, editedAt, savedAt, by}
 $R put /tmp/florb.json          # exit 3 when an older edit loses a conflict
 $R history                      # kept versions, newest first
 $R restore <id>                 # write a kept version back
+$R convert-v1 --dry-run         # print the version 2 form of a version 1 layout (until 1.7)
+$R convert-v1                   # write it; the version 1 layout stays in the history
 ```
 
-Example: move the folder "Chat" from Home to the page at 1, 0. Pick a free cell on the new page; this example uses 0, 0.
+### The layout (version 2)
+
+```text
+{ version: 2,
+  panes:    [{id, at: {x, y}, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher}],
+  settings: {hiddenApps, appLabels, swipeDownNotifications, iconPack, iconOverrides, iconPackSources},
+  appData:  {"<origin>": {"<key>": <JSON>}} }
+```
+
+A pane is the web page in one cell of the page map. The app grids and the app list are panes of the bundled web app: `url` is `https://appassets.androidplatform.net/launcher/grid.html` or `.../drawer.html`, and `launcher` is `true`. Their data is `appData["https://appassets.androidplatform.net"]` (`web/launcher/src/model.ts`):
+
+| Key | Value |
+|---|---|
+| `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, pageIndicator, lockLayout, doubleTapToLock}` |
+| `dock` | package names, left to right |
+| `pane:<pane id>` | `{items: [{id, col, row, w, h, tile}]}`; `tile` is `{kind: "app", packageName}` or `{kind: "folder", name, apps, overflow}` |
+| `drawer` | `{columns}` |
+| `known` | package names that are not new any more |
+
+Limits: the data of one origin is at most 240 000 characters of JSON with at most 200 keys; at most 20 origins. A pane on the phone can write at most 200 000 characters.
+
+Example: move the folder "Chat" from Home to the grid pane `second`. Pick a free cell on the new grid; this example uses 0, 0.
 
 ```sh
 $R get --out /tmp/f.json
-jq '. as $root
-  | ($root.config.pages[] | select(.at == {"x":0,"y":0}) | .items[] | select(.tile.name == "Chat")) as $chat
-  | (.config.pages[] | select(.at == {"x":0,"y":0}) | .items) |= map(select(.tile.name != "Chat"))
-  | (.config.pages[] | select(.at == {"x":1,"y":0}) | .items) += [$chat | .col = 0 | .row = 0]' /tmp/f.json > /tmp/f2.json
+jq '.config.appData["https://appassets.androidplatform.net"] as $d
+  | ($d["pane:home"].items[] | select(.tile.name == "Chat")) as $chat
+  | .config.appData["https://appassets.androidplatform.net"]["pane:home"].items |= map(select(.tile.name != "Chat"))
+  | .config.appData["https://appassets.androidplatform.net"]["pane:second"].items += [$chat | .col = 0 | .row = 0]' /tmp/f.json > /tmp/f2.json
 $R put /tmp/f2.json
 ```
 
-The configuration schema is in `src/config.ts`. A write that breaks a rule fails with the first problem, for example `config: Two pages share a map position`. The phone shows the change within 60 seconds while the launcher is in front, or at once when it comes to the front.
+A grid pane without a `pane:<id>` key is empty: add `{"items": []}` first.
+
+The configuration schema is in `src/config.ts`. A write that breaks a rule fails with the first problem, for example `config: Two panes share a map position`. The server does not check the inside of `appData`; the launcher pages check their own data and show a problem. The phone shows the change within 60 seconds while the launcher is in front, or at once when it comes to the front.
 
 HTTP API, for other clients. Each call needs the Access login. Send `x-florb-client: <name>`.
 

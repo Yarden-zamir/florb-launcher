@@ -60,15 +60,11 @@ export function IconPicker({ app, pack, onClose }: { app: LauncherApp; pack: Ico
   const [query, setQuery] = useState('');
 
   useEffect(() => {
-    Florb.holdPager(true);
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       onClose();
       return true;
     });
-    return () => {
-      sub.remove();
-      Florb.holdPager(false);
-    };
+    return () => sub.remove();
   }, [onClose]);
 
   useEffect(() => {
@@ -108,9 +104,7 @@ export function IconPicker({ app, pack, onClose }: { app: LauncherApp; pack: Ico
         </Pressable>
       </View>
       {pack === null ? (
-        <Text style={styles.message} onPress={() => Florb.openSettings()}>
-          No icon pack is active. Pick one in Settings › Icons.
-        </Text>
+        <Text style={styles.message}>No icon pack is active. Pick one in Settings › Icons.</Text>
       ) : (
         <>
           <TextInput

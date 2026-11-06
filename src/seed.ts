@@ -1,17 +1,13 @@
 import type { LauncherApp } from './apps';
-import {
-  COMMON_SIGN_IN_HOSTS,
-  DEFAULT_SETTINGS,
-  newId,
-  type Config,
-  type GridItem,
-  type Tile,
-} from './config';
+import { COMMON_SIGN_IN_HOSTS, CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from './config';
+import { DEFAULT_DRAWER, DEFAULT_GRID, KEYS, newId, toJson, type GridItem, type Tile } from '../web/launcher/src/model';
+import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 
 /**
  * The first layout, copied from a screenshot of Yarden's previous launcher (2026-11-06): a 5 × 7 grid with
  * folders of 1 × 2, 2 × 1 and 2 × 2. Apps match by name, so an app that is not installed is left out, and a
- * folder with no installed app is left out too.
+ * folder with no installed app is left out too. The grids, the dock and the grid settings are the stored data of
+ * the bundled launcher panes (web/launcher/src/model.ts).
  */
 
 type SeedTile =
@@ -129,7 +125,7 @@ export function seedHome(apps: ReadonlyArray<LauncherApp>): { items: GridItem[];
       tile = packageName ? { kind: 'app', packageName } : undefined;
     } else {
       const folderApps = seed.apps.map(take).filter((name): name is string => name !== undefined);
-      tile = folderApps.length > 0 ? { kind: 'folder', name: seed.folder, apps: folderApps } : undefined;
+      tile = folderApps.length > 0 ? { kind: 'folder', name: seed.folder, apps: folderApps, overflow: 'preview' } : undefined;
     }
     if (tile) {
       items.push({ id: newId('seed'), col: seed.col, row: seed.row, w: seed.w, h: seed.h, tile });
@@ -140,46 +136,35 @@ export function seedHome(apps: ReadonlyArray<LauncherApp>): { items: GridItem[];
 
 export function seedConfig(apps: ReadonlyArray<LauncherApp>): Config {
   const home = seedHome(apps);
+  const site = (id: string, x: number, label: string, host: string) => ({
+    id,
+    at: { x, y: 0 },
+    label,
+    url: `https://${host}/`,
+    appHosts: [host],
+    signInHosts: [...COMMON_SIGN_IN_HOSTS],
+    desktopMode: false,
+    hiddenElements: [],
+    launcher: false,
+  });
   return {
-    version: 1,
-    settings: { ...DEFAULT_SETTINGS, columns: 5, rows: 7, dock: home.dock },
-    pages: [
-      { id: 'home', at: { x: 0, y: 0 }, kind: 'grid', items: home.items },
-      { id: 'second', at: { x: 1, y: 0 }, kind: 'grid', items: [] },
-      { id: 'drawer', at: { x: 0, y: -1 }, kind: 'drawer' },
-      {
-        id: 'groceries',
-        at: { x: -1, y: 0 },
-        kind: 'site',
-        label: 'Groceries',
-        url: 'https://groceries.yarden-zamir.com/',
-        appHosts: ['groceries.yarden-zamir.com'],
-        signInHosts: [...COMMON_SIGN_IN_HOSTS],
-        desktopMode: false,
-        hiddenElements: [],
-      },
-      {
-        id: 'work-digest',
-        at: { x: -2, y: 0 },
-        kind: 'site',
-        label: 'Work digest',
-        url: 'https://work.digest.yarden-zamir.com/',
-        appHosts: ['work.digest.yarden-zamir.com'],
-        signInHosts: [...COMMON_SIGN_IN_HOSTS],
-        desktopMode: false,
-        hiddenElements: [],
-      },
-      {
-        id: 'riffle',
-        at: { x: -3, y: 0 },
-        kind: 'site',
-        label: 'Riffle',
-        url: 'https://riffle.yarden-zamir.com/',
-        appHosts: ['riffle.yarden-zamir.com'],
-        signInHosts: [...COMMON_SIGN_IN_HOSTS],
-        desktopMode: false,
-        hiddenElements: [],
-      },
+    version: CONFIG_VERSION,
+    settings: DEFAULT_SETTINGS,
+    panes: [
+      { ...launcherPane('grid', { x: 0, y: 0 }, 'home'), label: 'Home' },
+      launcherPane('grid', { x: 1, y: 0 }, 'second'),
+      launcherPane('drawer', { x: 0, y: -1 }, 'drawer'),
+      site('groceries', -1, 'Groceries', 'groceries.yarden-zamir.com'),
+      site('work-digest', -2, 'Work digest', 'work.digest.yarden-zamir.com'),
+      site('riffle', -3, 'Riffle', 'riffle.yarden-zamir.com'),
     ],
+    appData: {
+      [LAUNCHER_ORIGIN]: {
+        [KEYS.grid]: toJson({ ...DEFAULT_GRID, columns: 5, rows: 7 }),
+        [KEYS.dock]: toJson(home.dock),
+        [KEYS.drawer]: toJson(DEFAULT_DRAWER),
+        [KEYS.pane('home')]: toJson({ items: home.items }),
+      },
+    },
   };
 }

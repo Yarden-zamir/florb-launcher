@@ -2,8 +2,8 @@ import { useSyncExternalStore } from 'react';
 import Florb from '../specs/NativeFlorb';
 import type { LauncherApp } from './apps';
 import { isIconPackId, type FlorbPackId, type IconPackId, type Settings } from './config';
-import { downloadPack, resolveIcon, type IconSource, type LoadedPack } from './iconPack';
-import { createStore, useApps, useConfigState, type AppsState } from './store';
+import { downloadPack, resolveIcon, type LoadedPack } from './iconPack';
+import { createStore, subscribeApps, subscribeConfig, type AppsState } from './store';
 
 /**
  * The rendered icons of the active pack and of the icons picked for single apps. They load again when the pack,
@@ -21,9 +21,21 @@ export type IconsState = {
   readonly error: string | null;
   /** Why a pack from `settings.iconPackSources` did not download, or null. */
   readonly sourceError: string | null;
+  /** The icon settings (`iconKey`) and the app list that `pack` and `picked` belong to. */
+  readonly forKey: string | null;
+  readonly forApps: AppsState | null;
 };
 
-const iconsStore = createStore<IconsState>({ pack: null, picked: {}, loading: false, error: null, sourceError: null });
+const iconsStore = createStore<IconsState>({ pack: null, picked: {}, loading: false, error: null, sourceError: null, forKey: null, forApps: null });
+
+function iconKey(settings: IconSettings): string {
+  return JSON.stringify([settings.iconPack, settings.iconOverrides]);
+}
+
+/** True when the icons are rendered for exactly these settings and apps, so a change of pack never flashes. */
+export function iconsReadyFor(icons: IconsState, settings: IconSettings, apps: AppsState): boolean {
+  return !icons.loading && icons.forKey === iconKey(settings) && icons.forApps === apps;
+}
 let requestedKey = '';
 let requestedApps: AppsState | null = null;
 
@@ -43,7 +55,7 @@ function parseLoadedPack(id: IconPackId, json: string): LoadedPack {
   return { id, icons: files(icons, 'icons'), fallback: files(fallback, 'fallback') };
 }
 
-async function load(settings: IconSettings, key: string): Promise<void> {
+async function load(settings: IconSettings, key: string, apps: AppsState): Promise<void> {
   let pack: LoadedPack | null = null;
   let error: string | null = null;
   if (settings.iconPack !== null) {
@@ -60,13 +72,13 @@ async function load(settings: IconSettings, key: string): Promise<void> {
     }
   }
   if (key === requestedKey) {
-    iconsStore.set({ ...iconsStore.get(), pack, picked, loading: false, error });
+    iconsStore.set({ ...iconsStore.get(), pack, picked, loading: false, error, forKey: key, forApps: apps });
   }
 }
 
 /** Loads the icons for these settings once per change of settings or installed apps. */
 function requestIcons(settings: IconSettings, apps: AppsState): void {
-  const key = JSON.stringify([settings.iconPack, settings.iconOverrides]);
+  const key = iconKey(settings);
   if (key === requestedKey && apps === requestedApps) {
     return;
   }
@@ -74,11 +86,13 @@ function requestIcons(settings: IconSettings, apps: AppsState): void {
   requestedApps = apps;
   if (settings.iconPack === null && Object.keys(settings.iconOverrides).length === 0) {
     // Nothing to render. Set after this render, like a native answer.
-    Promise.resolve().then(() => key === requestedKey && iconsStore.set({ ...iconsStore.get(), pack: null, picked: {}, loading: false, error: null }));
+    Promise.resolve().then(
+      () => key === requestedKey && iconsStore.set({ ...iconsStore.get(), pack: null, picked: {}, loading: false, error: null, forKey: key, forApps: apps }),
+    );
     return;
   }
   Promise.resolve().then(() => key === requestedKey && iconsStore.set({ ...iconsStore.get(), loading: true }));
-  load(settings, key).catch(() => undefined);
+  load(settings, key, apps).catch(() => undefined);
 }
 
 let requestedSources = '';
@@ -121,24 +135,50 @@ function requestSources(sources: Readonly<Record<FlorbPackId, string>>): void {
 }
 
 export function useIcons(): IconsState {
-  const config = useConfigState();
-  const apps = useApps();
-  if (config.kind === 'ready') {
-    requestIcons(config.config.settings, apps);
-    requestSources(config.config.settings.iconPackSources);
-  }
+  watchIcons();
   return useSyncExternalStore(iconsStore.subscribe, iconsStore.get);
 }
 
-/** The icon file that an app shows now, and its own icon to show when that file fails. */
-export function useAppIcon(app: LauncherApp | undefined): { readonly uri: string; readonly own: string; readonly source: IconSource } {
-  const icons = useIcons();
-  const config = useConfigState();
-  const own = app?.icon ?? '';
-  if (app === undefined || config.kind !== 'ready') {
-    return { uri: own, own, source: 'original' };
+/** The icon file that an app shows now (src/iconPack.ts `resolveIcon`). */
+export function iconOf(app: LauncherApp, settings: IconSettings, icons: IconsState): string {
+  return resolveIcon(app.packageName, app.icon, settings, icons.pack, icons.picked).uri;
+}
+
+/** Calls `listener` now and after each change of the rendered icons. */
+export function subscribeIcons(listener: (state: IconsState) => void): () => void {
+  listener(iconsStore.get());
+  return iconsStore.subscribe(() => listener(iconsStore.get()));
+}
+
+let watching = false;
+/** Requests the icons for the latest settings and apps. Set by `watchIcons`. */
+let refreshIcons: () => void = () => undefined;
+
+/**
+ * Loads the icons and downloads the packs from their addresses whenever the configuration or the installed apps
+ * change, also while no settings screen is open. Runs once per JavaScript runtime.
+ */
+export function watchIcons(): void {
+  if (watching) {
+    return;
   }
-  return { ...resolveIcon(app.packageName, own, config.config.settings, icons.pack, icons.picked), own };
+  watching = true;
+  let settings: Settings | null = null;
+  let apps: AppsState = { kind: 'loading' };
+  refreshIcons = () => {
+    if (settings !== null) {
+      requestIcons(settings, apps);
+      requestSources(settings.iconPackSources);
+    }
+  };
+  subscribeConfig(state => {
+    settings = state.kind === 'ready' ? state.config.settings : null;
+    refreshIcons();
+  });
+  subscribeApps(state => {
+    apps = state;
+    refreshIcons();
+  });
 }
 
 // --- Packs ------------------------------------------------------------------------------------------------------
@@ -174,5 +214,5 @@ export async function listPackIcons(pack: IconPackId): Promise<string[]> {
 /** Renders the icons again, for example after a pack with the same id was imported again. */
 export function reloadIcons(): void {
   requestedKey = '';
-  iconsStore.set({ ...iconsStore.get() });
+  refreshIcons();
 }

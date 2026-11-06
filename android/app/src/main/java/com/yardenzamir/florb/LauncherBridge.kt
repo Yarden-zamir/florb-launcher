@@ -1,0 +1,261 @@
+package com.yardenzamir.florb
+
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.util.Log
+import android.webkit.WebView
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.ScriptHandler
+import androidx.webkit.WebMessageCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import org.json.JSONTokener
+
+/**
+ * The launcher bridge of one launcher pane: the page side is web/launcher/src/protocol.ts and bridge.ts.
+ *
+ * - Only the pane's own origin gets it, and only in the main frame: `addWebMessageListener` with that origin as the
+ *   one allowed origin rule, and a check of the origin and the frame on every message. A frame of another site in
+ *   the page gets nothing. There is no `addJavascriptInterface` for this bridge.
+ * - Every message goes through [BridgeMessages.parse] first: known types, field types, sizes and package names.
+ * - The bridge never runs code that a page sends and never opens an address that a page names.
+ * - The first state reaches the page before its own scripts run, in a document-start script ([refreshInit]).
+ */
+class LauncherBridge(private val webView: WebView, private val pane: Pane, private val host: LauncherHost) {
+
+  private var reply: JavaScriptReplyProxy? = null
+  private var initScript: ScriptHandler? = null
+  private var initDirty = true
+
+  init {
+    check(pane.launcher) { "Pane '${pane.id}' is not a launcher" }
+    check(supported()) { "This Android System WebView is too old for launcher panes. Update it in the Play Store." }
+  }
+
+  /** Adds the listener and the first state. Call it before the first load. */
+  @SuppressLint("RequiresFeature")
+  fun attach() {
+    WebViewCompat.addWebMessageListener(webView, NAME, setOf(pane.origin)) { _, message, sourceOrigin, isMainFrame, replyProxy ->
+      onMessage(message, sourceOrigin, isMainFrame, replyProxy)
+    }
+    refreshInit()
+  }
+
+  /** The state changed: the document-start script gets the new state before the next load of the page. */
+  fun stateChanged() {
+    if (!initDirty) {
+      initDirty = true
+      webView.post { refreshInit() }
+    }
+  }
+
+  @SuppressLint("RequiresFeature")
+  fun refreshInit() {
+    if (!initDirty) return
+    initDirty = false
+    initScript?.remove()
+    val state = host.stateFor(pane).toString()
+    initScript = WebViewCompat.addDocumentStartJavaScript(webView, "window.__florbInit=JSON.parse(${JSONObject.quote(state)});", setOf(pane.origin))
+  }
+
+  /** Sends an event to the page. Before the page said hello, it has nothing to send it to: its hello gets the state. */
+  @SuppressLint("RequiresFeature")
+  fun send(event: JSONObject) {
+    reply?.postMessage(event.toString())
+  }
+
+  /** The page started again (a new load): it says hello again. */
+  fun forgetPage() {
+    reply = null
+  }
+
+  @SuppressLint("RequiresFeature")
+  private fun onMessage(message: WebMessageCompat, sourceOrigin: Uri, isMainFrame: Boolean, replyProxy: JavaScriptReplyProxy) {
+    val origin = Pane.httpsOrigin(sourceOrigin.toString())
+    if (!isMainFrame || origin != pane.origin) {
+      Log.w(TAG, "Refused a message from ${sourceOrigin.host} (main frame: $isMainFrame) in pane ${pane.id}")
+      return
+    }
+    val text = message.data
+    if (message.type != WebMessageCompat.TYPE_STRING || text == null) {
+      Log.w(TAG, "Refused a message that is not text in pane ${pane.id}")
+      return
+    }
+    val request =
+      try {
+        BridgeMessages.parse(text)
+      } catch (error: BridgeMessages.Refused) {
+        if (error.id != null) replyProxy.postMessage(BridgeMessages.failure(error.id, error.message ?: "Refused").toString())
+        else Log.w(TAG, "Refused a message without an id in pane ${pane.id}: ${error.message}")
+        return
+      }
+    if (request is BridgeMessages.Request.Hello) reply = replyProxy
+    val answer =
+      try {
+        BridgeMessages.success(request.id, host.handle(pane, request))
+      } catch (error: BridgeMessages.Refused) {
+        BridgeMessages.failure(request.id, error.message ?: "Refused")
+      }
+    replyProxy.postMessage(answer.toString())
+  }
+
+  companion object {
+    private const val TAG = "FlorbBridge"
+    /** The name of the injected object: `window.florb`. */
+    private const val NAME = "florb"
+
+    fun supported(): Boolean =
+      WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
+        WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+  }
+}
+
+/** What a launcher pane asks of the launcher. MainActivity implements it. */
+interface LauncherHost {
+  /** The whole `LauncherState` of protocol.ts for this pane. */
+  fun stateFor(pane: Pane): JSONObject
+
+  /** Does what the request asks. Returns the reply value; throws [BridgeMessages.Refused] with a reason. */
+  fun handle(pane: Pane, request: BridgeMessages.Request): Any
+}
+
+/** The messages of the bridge and their checks. No Android types, so JVM tests cover it (LauncherBridgeTest.kt). */
+object BridgeMessages {
+  const val PROTOCOL = 1
+  /** Characters of one message. A write of the largest allowed data fits. */
+  const val MESSAGE_LIMIT = 256 * 1024
+  const val KEY_LIMIT = 100
+  const val KEYS_LIMIT = 200
+  /** Characters of all data of one origin as JSON. The same as `DATA_LIMITS.write` in protocol.ts. */
+  const val DATA_WRITE_LIMIT = 200_000
+  const val ORIGINS_LIMIT = 20
+  const val SHORTCUT_ID_LIMIT = 500
+  private const val PACKAGE_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_."
+
+  val HAPTICS = setOf("pick", "drop", "tick")
+
+  class Refused(val id: Int?, message: String) : Exception(message)
+
+  data class Bounds(val x: Double, val y: Double, val width: Double, val height: Double)
+
+  sealed interface Request {
+    val id: Int
+
+    data class Hello(override val id: Int) : Request
+    data class Launch(override val id: Int, val packageName: String, val bounds: Bounds?) : Request
+    data class Shortcuts(override val id: Int, val packageName: String) : Request
+    data class StartShortcut(override val id: Int, val packageName: String, val shortcutId: String) : Request
+    data class AppInfo(override val id: Int, val packageName: String) : Request
+    data class Uninstall(override val id: Int, val packageName: String) : Request
+    data class ChangeIcon(override val id: Int, val packageName: String) : Request
+    data class SetAppHidden(override val id: Int, val packageName: String, val hidden: Boolean) : Request
+    data class OpenSettings(override val id: Int) : Request
+    data class PickWallpaper(override val id: Int) : Request
+    data class OpenAccessibilitySettings(override val id: Int) : Request
+    data class HoldPager(override val id: Int, val hold: Boolean) : Request
+    data class BackLayer(override val id: Int, val open: Boolean) : Request
+    data class Haptic(override val id: Int, val kind: String) : Request
+    data class ExpandNotifications(override val id: Int) : Request
+    data class LockScreen(override val id: Int) : Request
+    /** [value] is a JSON value (JSONObject, JSONArray, String, Number, Boolean); null removes the key. */
+    data class SetData(override val id: Int, val key: String, val value: Any?) : Request
+  }
+
+  fun isPackageName(value: String): Boolean =
+    value.length in 3..255 && value.contains('.') && value.all { it in PACKAGE_CHARS }
+
+  /** Throws [Refused] with the first problem. */
+  fun parse(text: String): Request {
+    if (text.length > MESSAGE_LIMIT) throw Refused(null, "The message is larger than $MESSAGE_LIMIT characters")
+    val message =
+      try {
+        JSONTokener(text).nextValue() as? JSONObject ?: throw Refused(null, "The message is not a JSON object")
+      } catch (_: JSONException) {
+        throw Refused(null, "The message is not valid JSON")
+      }
+    val id = message.opt("id")
+    if (id !is Int || id < 1) throw Refused(null, "The message has no id")
+    fun refuse(reason: String): Nothing = throw Refused(id, reason)
+    fun text(name: String, limit: Int): String {
+      val value = message.opt(name)
+      if (value !is String || value.isEmpty() || value.length > limit) refuse("$name is not text of 1 to $limit characters")
+      return value
+    }
+    fun bool(name: String): Boolean = message.opt(name) as? Boolean ?: refuse("$name is not true or false")
+    fun packageName(): String {
+      val value = text("packageName", 255)
+      if (!isPackageName(value)) refuse("packageName is not a package name")
+      return value
+    }
+    return when (val type = message.opt("type")) {
+      "hello" -> Request.Hello(id)
+      "launch" -> Request.Launch(id, packageName(), bounds(message.opt("bounds"), ::refuse))
+      "shortcuts" -> Request.Shortcuts(id, packageName())
+      "startShortcut" -> Request.StartShortcut(id, packageName(), text("shortcutId", SHORTCUT_ID_LIMIT))
+      "appInfo" -> Request.AppInfo(id, packageName())
+      "uninstall" -> Request.Uninstall(id, packageName())
+      "changeIcon" -> Request.ChangeIcon(id, packageName())
+      "setAppHidden" -> Request.SetAppHidden(id, packageName(), bool("hidden"))
+      "openSettings" -> Request.OpenSettings(id)
+      "pickWallpaper" -> Request.PickWallpaper(id)
+      "openAccessibilitySettings" -> Request.OpenAccessibilitySettings(id)
+      "holdPager" -> Request.HoldPager(id, bool("hold"))
+      "backLayer" -> Request.BackLayer(id, bool("open"))
+      "haptic" -> Request.Haptic(id, text("kind", 10).also { if (it !in HAPTICS) refuse("kind is not a known haptic") })
+      "expandNotifications" -> Request.ExpandNotifications(id)
+      "lockScreen" -> Request.LockScreen(id)
+      "setData" -> {
+        if (!message.has("value")) refuse("setData needs a value (null removes the key)")
+        val value = message.get("value")
+        Request.SetData(id, text("key", KEY_LIMIT), if (value == JSONObject.NULL) null else value)
+      }
+      else -> refuse("Unknown request type ${JSONObject.wrap(type).toString().take(40)}")
+    }
+  }
+
+  private fun bounds(value: Any?, refuse: (String) -> Nothing): Bounds? {
+    if (value == null) return null
+    if (value !is JSONObject) refuse("bounds is not an object")
+    fun number(name: String): Double {
+      val number = (value.opt(name) as? Number)?.toDouble() ?: refuse("bounds.$name is not a number")
+      if (!number.isFinite() || number < -100_000 || number > 100_000) refuse("bounds.$name is out of range")
+      return number
+    }
+    val bounds = Bounds(number("x"), number("y"), number("width"), number("height"))
+    if (bounds.width < 0 || bounds.height < 0) refuse("bounds has a negative size")
+    return bounds
+  }
+
+  /**
+   * The data of an origin after a write. Throws [Refused] when the result breaks a limit, so a page never stores
+   * more than `DATA_LIMITS.write` of protocol.ts.
+   */
+  fun applyWrite(current: JSONObject?, request: Request.SetData, origins: Int): JSONObject {
+    if (current == null && origins >= ORIGINS_LIMIT) throw Refused(request.id, "More than $ORIGINS_LIMIT sites store data")
+    val next = if (current == null) JSONObject() else JSONObject(current.toString())
+    if (request.value == null) next.remove(request.key) else next.put(request.key, request.value)
+    if (next.length() > KEYS_LIMIT) throw Refused(request.id, "More than $KEYS_LIMIT keys")
+    if (next.toString().length > DATA_WRITE_LIMIT) throw Refused(request.id, "The stored data would be larger than $DATA_WRITE_LIMIT characters")
+    return next
+  }
+
+  /** Keys whose value differs between two data objects of an origin, with the new value or [JSONObject.NULL]. */
+  fun changedKeys(before: JSONObject?, after: JSONObject?): Map<String, Any> {
+    val keys = (before?.keys()?.asSequence().orEmpty() + after?.keys()?.asSequence().orEmpty()).toSet()
+    return keys
+      .filter { text(before?.opt(it)) != text(after?.opt(it)) }
+      .associateWith { after?.opt(it) ?: JSONObject.NULL }
+  }
+
+  /** The JSON text of a value, for comparing. */
+  private fun text(value: Any?): String = if (value == null) "" else JSONArray().put(value).toString()
+
+  fun success(id: Int, value: Any): JSONObject = JSONObject().put("type", "reply").put("id", id).put("ok", true).put("value", value)
+
+  fun failure(id: Int, error: String): JSONObject = JSONObject().put("type", "reply").put("id", id).put("ok", false).put("error", error)
+
+  fun event(type: String): JSONObject = JSONObject().put("type", type)
+}

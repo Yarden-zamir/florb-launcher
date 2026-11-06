@@ -8,6 +8,7 @@
     "**/node_modules",
     "**/Pods",
     "server",
+    "web",
     "kitshn.config.ts",
     "__tests__/server.test.ts"
   ]

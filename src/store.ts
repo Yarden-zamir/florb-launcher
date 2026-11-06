@@ -6,7 +6,7 @@ import { InvalidConfigError, parseConfig, validateConfig, type Config } from './
 import { loadApps, watchAppChanges } from './launcher';
 
 /**
- * Shared state of the launcher. Every page surface and the settings screen run in the same JavaScript runtime, so
+ * Shared state of the launcher. Every pane surface and the settings screen run in the same JavaScript runtime, so
  * they all see one configuration and one app list.
  */
 
@@ -54,7 +54,7 @@ function readStoredConfig(): ConfigState {
 
 const configStore = createStore<ConfigState | null>(null);
 
-// The native side changed the stored configuration, for example when a site page allowed a new host.
+// The native side changed the stored configuration, for example when a site pane allowed a new host.
 DeviceEventEmitter.addListener('florbConfigChanged', () => {
   configStore.set(readStoredConfig());
   notifyLocalChange();
@@ -86,7 +86,7 @@ export function getConfigState(): ConfigState {
 }
 
 /**
- * Checks and stores a configuration. The native pager rebuilds its pages from it.
+ * Checks and stores a configuration. The native pager rebuilds its panes from it.
  * `source` is `remote` only for a configuration from the sync server, so it does not go back up as a local change.
  */
 export function saveConfig(next: Config, source: 'local' | 'remote' = 'local'): void {
@@ -98,13 +98,23 @@ export function saveConfig(next: Config, source: 'local' | 'remote' = 'local'): 
   }
 }
 
-/** Changes the stored configuration. Throws when no configuration exists yet. */
+/**
+ * Changes the stored configuration. Throws when no configuration exists yet. It reads the stored configuration
+ * first, because the native side writes the stored data of launcher panes (LauncherBridge.kt) without a round trip.
+ */
 export function updateConfig(change: (config: Config) => Config): void {
-  const state = getConfigState();
+  const state = readStoredConfig();
+  configStore.set(state);
   if (state.kind !== 'ready') {
     throw new Error('The launcher has no configuration yet');
   }
   saveConfig(change(state.config));
+}
+
+/** The configuration outside React. Calls `listener` now and after each change. */
+export function subscribeConfig(listener: (state: ConfigState) => void): () => void {
+  listener(getConfigState());
+  return configStore.subscribe(() => listener(getConfigState()));
 }
 
 export function useConfigState(): ConfigState {

@@ -1,6 +1,6 @@
 # Florb Launcher
 
-An Android home screen with app grids, resizable folders, an app list and full websites as pages, on a map of pages that you design. React Native 0.88 and TypeScript for the launcher screens, with a small native layer for paging and web pages.
+An Android home screen with app grids, resizable folders, an app list and full websites, on a map of pages that you design. Each cell of the map holds a pane: a web page. The app grids and the app list are a local web app in the APK (`web/launcher`, Preact and TypeScript). Any website that you trust can act as a launcher in the same way. A native layer pages between the panes and gives launcher panes the installed apps. React Native 0.88 runs the settings screen and the sync.
 
 It is a normal Home app: no kiosk mode, no lock task, no device admin.
 
@@ -9,49 +9,66 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | Requirement | Where |
 |---|---|
 | R1. Normal Home app, no lockdown | `android/app/src/main/AndroidManifest.xml` (HOME intent filter only) |
-| R2. A map of pages: each page sits at x, y; Home is 0, 0 | `config.ts` (`PageSpec.at`), `LauncherPager.kt` |
-| R3. Page kinds: app grid, app list, website | `config.ts` (`PageSpec`) |
-| R4. Swipe along a row or a column; pages follow the finger and never stop halfway | `LauncherPager.kt`, `PagerGestures.kt` |
-| R5. App grid with icons and folders; folders span any size up to the grid (1 × 2, 2 × 1, 3 × 3, …) and scroll their apps when they overflow | `ui/GridPage.tsx`, `grid.ts` |
-| R6. Long-press and drag: move tiles, drop an app on an app for a folder, drop on a folder to add, drag apps out of folders, the dock, remove | `ui/GridPage.tsx` |
-| R7. Resize folders with a corner handle | `ui/GridPage.tsx` (Resize in the folder menu) |
-| R8. App list with search, hide and rename | `ui/DrawerPage.tsx`, settings |
-| R9. Any website as a page, with sessions that stay, sign-in pages inside, other links outside | `SitePageView.kt`, `SitePage.kt` |
-| R10. Settings screen for everything, live | `settings/SettingsScreen.tsx` |
-| R11. Swipe down: the page above, else notifications (app pages) or refresh (websites) | `LauncherPager.kt`, `MainActivity.kt` |
-| R12. Back and Home always lead to Home | `MainActivity.kt` |
-| R13. Starting layout copied from the previous launcher, with Groceries, the work digest and Riffle as website pages | `seed.ts` |
+| R2. A map of pages: each pane sits at x, y; Home is 0, 0 | `config.ts` (`PaneSpec.at`), `LauncherPager.kt` |
+| R3. Every pane is a web page: the bundled app grid, the bundled app list, or a website | `config.ts` (`PaneSpec`, `launcherPane`), `Pane.kt` |
+| R4. Swipe along a row or a column; panes follow the finger and never stop halfway | `LauncherPager.kt`, `PagerGestures.kt` |
+| R5. App grid with icons and folders; folders span any size up to the grid (1 × 2, 2 × 1, 3 × 3, …) and scroll their apps when they overflow | `web/launcher/src/grid/`, `web/launcher/src/grid.ts` |
+| R6. Long-press and drag: move tiles, drop an app on an app for a folder, drop on a folder to add, drag apps out of folders, the dock, remove | `web/launcher/src/grid/GridApp.tsx`, `web/launcher/src/drop.ts` |
+| R7. Resize folders with a corner handle | `web/launcher/src/grid/GridApp.tsx` (Resize in the folder menu) |
+| R8. App list with search, hide and rename | `web/launcher/src/drawer/DrawerApp.tsx`, settings |
+| R9. Any website as a pane, with sessions that stay, sign-in pages inside, other links outside | `PaneView.kt`, `Pane.kt` |
+| R10. Settings screen for the panes, icons, apps, remote control and backup, live; grid settings in the grid (R25) | `settings/SettingsScreen.tsx` |
+| R11. Swipe down: the pane above, else notifications (launcher panes) or refresh (websites) | `LauncherPager.kt`, `MainActivity.kt` |
+| R12. Back closes the open folder, menu or search of a launcher pane, goes back in a website, else goes to Home. Home always leads to Home | `MainActivity.kt` |
+| R13. Starting layout copied from the previous launcher, with Groceries, the work digest and Riffle as website panes | `seed.ts` |
 | R14. Backup and restore of the whole layout as text | settings, `config.ts` (`parseConfig`) |
 | R15. Remote control: a sync server keeps the layout in step with the phone, and agents read and change it; the phone also sends its app list | [`docs/remote.md`](docs/remote.md) |
 | R16. Icon packs: Florb packs (JSON) and installed Android icon pack apps; a bad icon falls back to the app's own icon | `iconPack.ts`, `icons.ts`, `IconPacks.kt`, `settings/IconSettings.tsx` |
 | R19. A Florb pack can have an https address in the layout (`settings.iconPackSources`). The phone downloads it when it is missing or has another version, so the sync server can install a pack | `iconPack.ts` (`downloadPack`), `icons.ts` |
 | R17. Change the icon of one app: an icon from the active pack, or the original | `ui/IconPicker.tsx` |
 | R18. Share the list of installed apps (name and package name) as the input for a custom icon pack | settings > Apps, `iconPack.ts` (`appList`) |
+| R20. A pane with `launcher: true` gets the launcher bridge: the installed apps with names and final icons, launching apps and shortcuts, and its own stored data. Only the pane's origin in the main frame gets it (`addWebMessageListener` with that origin, no `addJavascriptInterface`). The launcher checks every message, never runs code from a page and never opens an address that a page names. Settings > pane > "This pane can act as a launcher" | `web/launcher/src/protocol.ts`, `LauncherBridge.kt` |
+| R21. A launcher pane keeps its data in the layout (`appData`, by origin and key), so it syncs and agents change it (`docs/remote.md`). Outside Florb, the bundled pages keep it in localStorage | `config.ts` (`AppData`), `web/launcher/src/bridge.ts`, `web/launcher/src/model.ts` |
+| R22. A launcher pane gets the bar sizes and the apps before its first paint (a document-start script), so nothing moves after the first frame. It is transparent from the start: no white flash, no tap highlight, no text selection, no callout menu, no zoom, no overscroll glow, no spinner | `PaneView.kt`, `web/launcher/src/styles.css` |
+| R23. Drags in the grid: the dragged tile follows the finger with transforms only; tiles under the drop place move to the nearest free cells after a short rest; the drop place shows; an app on the centre of an app makes a folder; drop zones Remove, App info and Uninstall; Undo after Remove; haptic on pick-up and drop; the menu of a long press goes away when the drag starts | `web/launcher/src/grid/GridApp.tsx`, `web/launcher/src/press.ts`, `web/launcher/src/grid.ts` (`makeRoom`) |
+| R24. Folders: a tap that is not on an app closes the open folder; a drag inside the open folder reorders its apps; a drag out of it closes it, and the app drops anywhere on the grid; a folder with one app left becomes that app | `web/launcher/src/grid/FolderOverlay.tsx`, `web/launcher/src/drop.ts` |
+| R25. Grid settings (columns, rows, icon size, icon shape, names, dock, page dots, lock layout, double-tap to lock) live in the grid: long-press an empty area > Grid settings. App list: new apps have a dot until they open; the best search match comes first | `web/launcher/src/grid/GridSettingsSheet.tsx`, `web/launcher/src/drawer/DrawerApp.tsx`, `web/launcher/src/search.ts` |
+| R26. Launcher panes load only the bundled pages (`/launcher/`) and the icon files (`/icons/app/`, `/icons/pack/`) from the app, through `WebViewAssetLoader`; no other file of the app | `LauncherAssets.kt` |
 
 ## Use
 
-- **Pages.** Home is the starting page. Swipe sideways or up and down to the next page on the map. The dots above the dock show the map.
+- **Pages.** Home is the starting pane. Swipe sideways or up and down to the next pane on the map. The dots above the dock show the map.
 - **Apps.** Tap to open. Long-press for shortcuts, App info, Uninstall and Remove. Keep holding and move to drag.
-- **Folders.** Drop an app on another app. A small folder opens on tap. A larger folder shows its apps and scrolls them. Long-press a folder, then Resize, and drag the corner handle. Tap the folder name to rename it.
+- **Folders.** Drop an app on the centre of another app. A small folder opens on tap. A larger folder shows its apps and scrolls them. In an open folder, drag an app to reorder it, or drag it out of the folder to drop it on the grid. Tap outside the apps to close it. Long-press a folder, then Resize, and drag the corner handle. Tap the folder name to rename it.
+- **Drag.** While a tile drags, the tiles under the drop place make room. The bar at the top has Remove, App info and Uninstall. After Remove, tap Undo.
 - **Dock.** Drag apps into the bottom row.
 - **App list.** Search, then press Enter to open the first match. Long-press for Add to Home and Hide.
 - **Icons.** Settings > Icons: pick an icon pack, or import a Florb icon pack. Long-press an app > Change icon to pick one icon.
-- **Settings.** Long-press an empty area of an app grid, or tap ⚙ in the app list.
+- **Settings.** Long-press an empty area of an app grid: Grid settings (columns, rows, icons, dock) or Launcher settings. In the app list, tap ⚙.
 - **Remote control.** Settings > Remote control. Turn it on, then Sign in. If the server has another layout, pick the layout to keep. Change the layout from a computer with `bin/florb-remote.mjs` ([`docs/remote.md`](docs/remote.md)).
-- **Websites.** In a browser, Share a page and pick "Add to Florb Launcher". Or tap an empty cell in Settings > Pages > Add website.
+- **Websites.** In a browser, Share a page and pick "Add to Florb Launcher". Or tap an empty cell in Settings > Panes > Website.
 
 ## Websites
 
-A website page is a full browser view with its own cookies and storage. Sign-ins stay after restarts.
+A website pane is a full browser view with its own cookies and storage. Sign-ins stay after restarts.
 
-- Pages on the site's own hosts load in the page. Sign-in pages (`signInHosts`, for example `github.com` and `*.cloudflareaccess.com`) load in the page with a dark address bar. Check the address before you type a password. Tap the bar to cancel.
+- Pages on the site's own hosts load in the pane. Sign-in pages (`signInHosts`, for example `github.com` and `*.cloudflareaccess.com`) load in the pane with a dark address bar. Check the address before you type a password. Tap the bar to cancel.
 - Every other link opens in the browser or the matching app.
-- The page can report only where it scrolls and its theme colour. It cannot open apps or read launcher data. The web view opens no local files.
+- Without "This pane can act as a launcher", the page can report only where it scrolls and its theme colour. It cannot open apps or read launcher data. The web view opens no local files.
+- With it, the start page's origin gets the launcher bridge (R20). Turn it on only for a site that you trust.
+
+### Make a launcher pane
+
+A launcher pane is a web page that uses the bridge of `web/launcher/src/protocol.ts`. `web/launcher/src/bridge.ts` is the page side: copy it, or read the protocol and use `window.florb` directly.
+
+1. Before the page's own scripts run, `window.__florbInit` holds the `LauncherState`: the pane id, the page map, the apps with icon addresses, the stored data, the bar sizes and the theme.
+2. Send `{"type":"hello","id":1}` with `window.florb.postMessage` first. The reply is the newest state; events follow on `window.florb.onmessage`.
+3. Every request with an `id` gets a reply with `ok` and a `value` or an `error`.
 
 Known limits, from Android and the sites, not from Florb:
 
-- Google sign-in refuses embedded browsers. A site that offers only "Sign in with Google" cannot sign in inside a page.
-- Passkeys do not work inside an embedded browser unless the site's domain lists this app in `/.well-known/assetlinks.json`. Cloudflare Access runs its passkey check on Cloudflare's own domain, so a site that needs an Access passkey cannot finish sign-in inside a page. Email codes and GitHub sign-in work.
+- Google sign-in refuses embedded browsers. A site that offers only "Sign in with Google" cannot sign in inside a pane.
+- Passkeys do not work inside an embedded browser unless the site's domain lists this app in `/.well-known/assetlinks.json`. Cloudflare Access runs its passkey check on Cloudflare's own domain, so a site that needs an Access passkey cannot finish sign-in inside a pane. Email codes and GitHub sign-in work.
 
 ## Icon packs
 
@@ -151,11 +168,14 @@ scripts/check-apk.sh
 
 `scripts/check-apk.sh` fails when the APK misses the native side of a codegen module. If it fails, delete `android/app/.cxx` and build again. A stale `.cxx` cache once shipped a build that crashed on startup.
 
+Gradle builds `web/launcher` with Vite (`npm run build:web`) into the APK assets. To work on the launcher pages in a browser, run `npm run build:web && npx vite preview web/launcher` and open `/launcher/grid.html`: without Florb, the pages keep their data in localStorage and show sample apps. To inspect the panes of a test build with `chrome://inspect`, add `-PflorbWebDebug=true` to the Gradle command. Never ship that build.
+
 How it fits together:
 
-- `MainActivity.kt` builds a `LauncherPager` from the page map of the configuration. App grids and the app list are React Native surfaces ("FlorbPage" in `src/roots.tsx`), one per page. Websites are native `SitePageView`s.
-- The configuration (`src/config.ts`) is one JSON document stored by the native side (`FlorbModule.kt`). JavaScript owns its schema; the native side reads the page map.
-- `PagerGestures.kt` decides who owns a gesture after the touch slop. Scroll views under the finger keep it (native and React Native answer at once, web pages report their scroll areas ahead of time). An icon drag holds the pager through `Florb.holdPager`.
+- `MainActivity.kt` builds a `LauncherPager` with one `PaneView` per pane of the configuration. A launcher pane gets a `LauncherBridge`; `MainActivity` answers its requests (`LauncherHost`).
+- The configuration (`src/config.ts`) is one JSON document stored by the native side (`FlorbModule.kt`). JavaScript owns its schema; the native side reads the panes and writes the stored data of launcher panes (`appData`).
+- React Native (`src/roots.tsx`) writes the starting layout, runs the sync, and sends the installed apps with their final icons to the native side (`src/launcherApps.ts`). The native side keeps the last list, so panes have it in their first paint.
+- `PagerGestures.kt` decides who owns a gesture after the touch slop. Web pages report their scroll areas ahead of time. A drag in a launcher pane holds the pager through the bridge (`holdPager`).
 
 ## Known limits
 
@@ -164,4 +184,7 @@ How it fits together:
 - No widgets, by choice.
 - Icon packs are stored on the phone, not in the backup. The backup keeps the pack choice, the picked icons and the address of each pack that came from an address. After a restore, the phone downloads those packs again. Import a pasted pack again by hand.
 - Android icon packs: Florb reads `appfilter.xml`, `drawable.xml`, `iconback`, `iconmask`, `iconupon` and `scale`. Calendar icons that change by date and themed (monochrome) icons are not supported.
-- Icons are dragged within one page; to move an app to another page, use the app list's "Add to Home" or drag it out and add it there.
+- Icons are dragged within one pane. To move an app to another grid, use the app list's "Add to Home", or remove it and add it there. Revisit if moving between grids is common.
+- The stored data of one origin is at most 200 000 characters (240 000 from the sync server), with at most 200 keys and 20 origins. The sync server takes at most 512 KiB per write, so several large launcher sites together can be too big. Revisit when a second launcher site stores much data.
+- Two panes of one origin write their own keys. Each grid writes only its `pane:<id>` key and the shared keys (`grid`, `dock`, `known`); a write that two panes make at the same moment keeps the last one.
+- On the emulator, about one frame in six misses its deadline during a drag (a native page swipe: one in forty). The page itself keeps up; the time goes to drawing the WebView. Check on a phone.

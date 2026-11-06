@@ -13,36 +13,34 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Florb from '../../specs/NativeFlorb';
 import {
   COMMON_SIGN_IN_HOSTS,
-  ICON_SHAPES,
   InvalidConfigError,
-  LIMITS,
+  launcherPane,
+  launcherPaneKind,
   newId,
-  newSitePage,
-  pageAt,
-  reachablePages,
+  newSitePane,
+  paneAt,
+  reachablePanes,
   parseConfig,
   type Config,
   type MapCell,
-  type PageSpec,
+  type PaneSpec,
   type Settings,
-  type SitePageSpec,
 } from '../config';
-import { fitToSize } from '../grid';
 import { isDefaultHome, openHomeSettings, requestDefaultHome } from '../launcher';
 import { seedConfig } from '../seed';
 import { saveConfig, updateConfig, useApps } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
-import { Button, Choice, Row, Section, Stepper, Toggle, palette } from './controls';
-import { SiteEditor } from './SiteEditor';
+import { Button, Row, Section, Toggle, palette } from './controls';
+import { PaneEditor } from './PaneEditor';
 import { RemoteSection } from './RemoteSection';
 import { IconSettings } from './IconSettings';
 import { appList } from '../iconPack';
 
-type Editing = { site: SitePageSpec; isNew: boolean } | null;
+type Editing = { pane: PaneSpec; isNew: boolean } | null;
 
 const CELL = 58;
 
-/** The launcher settings. Every change saves at once, and the launcher pages follow it live. */
+/** The launcher settings. Every change saves at once, and the launcher panes follow it live. */
 export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSiteUrl?: string }) {
   const insets = useSafeAreaInsets();
   const appsState = useApps();
@@ -58,15 +56,15 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
     isDefaultHome().then(setIsHome).catch(() => setIsHome(null));
   }, []);
 
-  // A web address shared from a browser opens the form to add it, left of the leftmost page in Home's row.
+  // A web address shared from a browser opens the form to add it, left of the leftmost pane in Home's row.
   useEffect(() => {
     if (addSiteUrl === undefined || addSiteUrl === '') {
       return;
     }
-    const minX = Math.min(...config.pages.filter(page => page.at.y === 0).map(page => page.at.x));
-    const site = newSitePage(addSiteUrl, { x: minX - 1, y: 0 }, newId('site'));
-    if (site) {
-      setEditing({ site, isNew: true });
+    const minX = Math.min(...config.panes.filter(pane => pane.at.y === 0).map(pane => pane.at.x));
+    const pane = newSitePane(addSiteUrl, { x: minX - 1, y: 0 }, newId('site'));
+    if (pane) {
+      setEditing({ pane, isNew: true });
     }
     // Only for the address that opened the screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,61 +86,51 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
     updateConfig(current => ({ ...current, settings: { ...current.settings, [key]: value } }));
   }, []);
 
-  const setGridSize = useCallback((columns: number, rows: number) => {
+  const putPane = useCallback((pane: PaneSpec) => {
     updateConfig(current => ({
       ...current,
-      settings: { ...current.settings, columns, rows, dock: current.settings.dock.slice(0, columns) },
-      pages: current.pages.map(page =>
-        page.kind === 'grid' ? { ...page, items: fitToSize(page.items, { columns, rows }) } : page,
-      ),
+      panes: current.panes.some(candidate => candidate.id === pane.id)
+        ? current.panes.map(candidate => (candidate.id === pane.id ? pane : candidate))
+        : [...current.panes, pane],
     }));
   }, []);
 
-  const putPage = useCallback((page: PageSpec) => {
-    updateConfig(current => ({
-      ...current,
-      pages: current.pages.some(candidate => candidate.id === page.id)
-        ? current.pages.map(candidate => (candidate.id === page.id ? page : candidate))
-        : [...current.pages, page],
-    }));
-  }, []);
-
-  const removePage = useCallback((id: string) => {
-    updateConfig(current => ({ ...current, pages: current.pages.filter(page => page.id !== id) }));
+  const removePane = useCallback((id: string) => {
+    updateConfig(current => ({ ...current, panes: current.panes.filter(pane => pane.id !== id) }));
   }, []);
 
   const openCell = useCallback(
     (at: MapCell, anchor: MenuRequest['anchor']) => {
-      const page = pageAt(config, at);
+      const pane = paneAt(config, at);
       const isHomeCell = at.x === 0 && at.y === 0;
       const move = (dx: number, dy: number, name: string) => {
         const to = { x: at.x + dx, y: at.y + dy };
-        return page !== undefined && !isHomeCell && pageAt(config, to) === undefined
-          ? [{ label: `Move ${name}`, onPress: () => putPage({ ...page, at: to }) }]
+        return pane !== undefined && !isHomeCell && paneAt(config, to) === undefined
+          ? [{ label: `Move ${name}`, onPress: () => putPane({ ...pane, at: to }) }]
           : [];
       };
-      if (page === undefined) {
+      if (pane === undefined) {
         setMenu({
           anchor,
-          title: `Empty place ${at.x}, ${at.y}`,
+          title: `Add pane at ${at.x}, ${at.y}`,
           entries: [
-            { label: 'Add app grid', onPress: () => putPage({ id: newId('grid'), at, kind: 'grid', items: [] }) },
-            { label: 'Add app list', onPress: () => putPage({ id: newId('drawer'), at, kind: 'drawer' }) },
+            { label: 'App grid', onPress: () => putPane(launcherPane('grid', at, newId('grid'))) },
+            { label: 'App list', onPress: () => putPane(launcherPane('drawer', at, newId('drawer'))) },
             {
-              label: 'Add website…',
+              label: 'Website…',
               onPress: () =>
                 setEditing({
                   isNew: true,
-                  site: {
+                  pane: {
                     id: newId('site'),
                     at,
-                    kind: 'site',
                     label: '',
                     url: 'https://',
                     appHosts: [],
                     signInHosts: [...COMMON_SIGN_IN_HOSTS],
                     desktopMode: false,
                     hiddenElements: [],
+                    launcher: false,
                   },
                 }),
             },
@@ -152,19 +140,19 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
       }
       setMenu({
         anchor,
-        title: `${describe(page)} · ${at.x}, ${at.y}${reachablePages(config).has(page.id) ? '' : ' · not reachable by swiping: move it next to a page'}`,
+        title: `${describe(pane)} · ${at.x}, ${at.y}${reachablePanes(config).has(pane.id) ? '' : ' · not reachable by swiping: move it next to a pane'}`,
         entries: [
-          { label: 'Show this page', onPress: () => Florb.showPage(at.x, at.y) },
-          ...(page.kind === 'site' ? [{ label: 'Edit website…', onPress: () => setEditing({ site: page, isNew: false }) }] : []),
+          { label: 'Show this pane', onPress: () => Florb.showPage(at.x, at.y) },
+          ...(launcherPaneKind(pane) === null ? [{ label: 'Edit pane…', onPress: () => setEditing({ pane, isNew: false }) }] : []),
           ...move(-1, 0, 'left'),
           ...move(1, 0, 'right'),
           ...move(0, 1, 'up'),
           ...move(0, -1, 'down'),
-          ...(isHomeCell ? [] : [{ label: 'Remove page', onPress: () => removePage(page.id), danger: true }]),
+          ...(isHomeCell ? [] : [{ label: 'Remove pane', onPress: () => removePane(pane.id), danger: true }]),
         ],
       });
     },
-    [config, putPage, removePage],
+    [config, putPane, removePane],
   );
 
   const apps = useMemo(() => (appsState.kind === 'ready' ? appsState.apps : []), [appsState]);
@@ -176,19 +164,19 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
   if (editing !== null) {
     return (
       <View style={[styles.root, { paddingTop: insets.top }]}>
-        <SiteEditor
-          site={editing.site}
+        <PaneEditor
+          pane={editing.pane}
           onCancel={() => setEditing(null)}
           onDelete={editing.isNew ? null : () => {
-            removePage(editing.site.id);
+            removePane(editing.pane.id);
             setEditing(null);
           }}
-          onSave={site => {
-            putPage(site);
+          onSave={pane => {
+            putPane(pane);
             setEditing(null);
-            Florb.showPage(site.at.x, site.at.y);
+            Florb.showPage(pane.at.x, pane.at.y);
             if (addSiteUrl !== undefined && addSiteUrl !== '') {
-              // Opened from the share sheet: go straight to the new page.
+              // Opened from the share sheet: go straight to the new pane.
               BackHandler.exitApp();
             }
           }}
@@ -197,15 +185,15 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
     );
   }
 
-  const reachable = reachablePages(config);
-  /** An empty cell next to a reachable page: a new page there can be reached by swiping. */
+  const reachable = reachablePanes(config);
+  /** An empty cell next to a reachable pane: a new pane there can be reached by swiping. */
   const addable = (x: number, y: number) =>
     [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
-      const next = pageAt(config, { x: x + dx, y: y + dy });
+      const next = paneAt(config, { x: x + dx, y: y + dy });
       return next !== undefined && reachable.has(next.id);
     });
-  const xs = config.pages.map(page => page.at.x);
-  const ys = config.pages.map(page => page.at.y);
+  const xs = config.panes.map(pane => pane.at.x);
+  const ys = config.panes.map(pane => pane.at.y);
   const minX = Math.min(...xs) - 1;
   const maxX = Math.max(...xs) + 1;
   const minY = Math.min(...ys) - 1;
@@ -229,8 +217,8 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
         </Section>
 
         <Section
-          title="Pages"
-          hint="The map of your pages. Home is the bordered cell. Swipe sideways along a row and up or down along a column. Tap a cell to add, edit, move or remove a page."
+          title="Panes"
+          hint="The map of your panes. Home is the bordered cell. Swipe sideways along a row and up or down along a column. Tap a cell to add, edit, move or remove a pane."
         >
           <ScrollView horizontal contentContainerStyle={styles.mapScroll}>
             <View>
@@ -240,23 +228,23 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
                   <View key={y} style={styles.mapRow}>
                     {Array.from({ length: maxX - minX + 1 }, (__, colIndex) => {
                       const x = minX + colIndex;
-                      const page = pageAt(config, { x, y });
-                      if (page === undefined && !addable(x, y)) {
-                        // No swipe could reach a page here.
+                      const pane = paneAt(config, { x, y });
+                      if (pane === undefined && !addable(x, y)) {
+                        // No swipe could reach a pane here.
                         return <View key={x} style={styles.cell} />;
                       }
-                      const lost = page !== undefined && !reachable.has(page.id);
+                      const lost = pane !== undefined && !reachable.has(pane.id);
                       return (
                         <Pressable
                           key={x}
-                          style={[styles.cell, page ? styles.cellFull : styles.cellEmpty, x === 0 && y === 0 && styles.cellHome, lost && styles.cellLost]}
+                          style={[styles.cell, pane ? styles.cellFull : styles.cellEmpty, x === 0 && y === 0 && styles.cellHome, lost && styles.cellLost]}
                           onPress={event => {
                             const { pageX, pageY } = event.nativeEvent;
                             openCell({ x, y }, { x: pageX - CELL / 2, y: pageY - CELL / 2, width: CELL, height: CELL });
                           }}
                         >
-                          <Text style={[styles.cellText, !page && styles.cellPlus]} numberOfLines={2}>
-                            {page ? describe(page) : '+'}
+                          <Text style={[styles.cellText, !pane && styles.cellPlus]} numberOfLines={2}>
+                            {pane ? describe(pane) : '+'}
                           </Text>
                           {lost && <Text style={styles.lostText}>not reachable</Text>}
                         </Pressable>
@@ -269,35 +257,14 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
           </ScrollView>
         </Section>
 
-        <Section title="App grid">
-          <Stepper label="Columns" value={settings.columns} min={LIMITS.columns[0]} max={LIMITS.columns[1]} onChange={columns => setGridSize(columns, settings.rows)} />
-          <Stepper label="Rows" value={settings.rows} min={LIMITS.rows[0]} max={LIMITS.rows[1]} onChange={rows => setGridSize(settings.columns, rows)} />
-          <Stepper label="Icon size" value={settings.iconSize} min={LIMITS.iconSize[0]} max={LIMITS.iconSize[1]} step={2} onChange={value => setSetting('iconSize', value)} />
-          <Choice label="Icon shape" options={ICON_SHAPES} value={settings.iconShape} onChange={value => setSetting('iconShape', value)} />
-          <Toggle label="App names under icons" value={settings.showLabels} onChange={value => setSetting('showLabels', value)} />
-          <Toggle label="Dock" detail="A row of apps at the bottom of every app grid. Long-press an app and drag it there." value={settings.dockEnabled} onChange={value => setSetting('dockEnabled', value)} />
-          <Toggle label="Page map dots" value={settings.pageIndicator} onChange={value => setSetting('pageIndicator', value)} />
-          <Toggle label="Lock layout" detail="No moving, resizing or removing on the app grids." value={settings.lockLayout} onChange={value => setSetting('lockLayout', value)} />
-        </Section>
-
         <Section title="Gestures">
           <Toggle
             label="Swipe down for notifications"
-            detail="On a page with no page above it. On a website, the same pull refreshes the page."
+            detail="On an app grid or app list with no pane above it. On a website pane, the same pull refreshes the page."
             value={settings.swipeDownNotifications}
             onChange={value => setSetting('swipeDownNotifications', value)}
           />
-          <Toggle
-            label="Double-tap to lock"
-            detail="Double-tap an empty area of an app grid. Needs the accessibility service “Florb Launcher double-tap to lock”."
-            value={settings.doubleTapToLock}
-            onChange={value => setSetting('doubleTapToLock', value)}
-          />
-          {settings.doubleTapToLock && <Button label="Open accessibility settings" onPress={() => Florb.openAccessibilitySettings()} />}
-        </Section>
-
-        <Section title="App list">
-          <Stepper label="Columns" value={settings.drawerColumns} min={LIMITS.drawerColumns[0]} max={LIMITS.drawerColumns[1]} onChange={value => setSetting('drawerColumns', value)} />
+          <Row label="App grid and app list settings" detail="Long-press an empty area of an app grid or the app list, then pick Grid settings." />
         </Section>
 
         <IconSettings settings={settings} apps={apps} />
@@ -333,7 +300,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
 
         <RemoteSection />
 
-        <Section title="Backup" hint="The backup is your whole layout as text: pages, grids, folders and settings.">
+        <Section title="Backup" hint="The backup is your whole layout as text: panes, grids, folders and settings.">
           <Button label="Share backup" onPress={() => Share.share({ message: JSON.stringify(config, null, 2) }).catch(() => undefined)} />
           <TextInput
             style={styles.importBox}
@@ -384,14 +351,14 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
   );
 }
 
-function describe(page: PageSpec): string {
-  switch (page.kind) {
+function describe(pane: PaneSpec): string {
+  switch (launcherPaneKind(pane)) {
     case 'grid':
-      return page.at.x === 0 && page.at.y === 0 ? 'Home' : 'Apps';
+      return pane.at.x === 0 && pane.at.y === 0 ? 'Home' : 'Apps';
     case 'drawer':
       return 'App list';
-    case 'site':
-      return page.label;
+    case null:
+      return pane.label;
   }
 }
 

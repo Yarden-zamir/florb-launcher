@@ -1,82 +1,42 @@
 /**
- * The whole launcher configuration: the page map, the app grids and the settings. It is the one source of truth;
- * the native side reads the page map from it (LauncherConfig.kt). It is stored as JSON through `Florb.setConfig`.
+ * The whole launcher configuration: the panes on the page map, the host settings and the stored data of launcher
+ * panes. It is the one source of truth; the native side reads the panes and the stored data from it (LauncherConfig.kt). It is
+ * stored as JSON through `Florb.setConfig`, and the sync server keeps the same document (docs/remote.md).
+ *
+ * A pane is a web page in one cell of the page map: a website, the bundled app grid or the bundled app list. The app grids and the app list are the bundled launcher web app (web/launcher), on
+ * `LAUNCHER_ORIGIN`. A pane with `launcher: true` gets the launcher bridge (web/launcher/src/protocol.ts).
  */
+import { DATA_LIMITS, DRAWER_URL, GRID_URL, LAUNCHER_ORIGIN, isDataKey, type Json } from '../web/launcher/src/protocol';
 
 /** A position on the page map. Home is 0, 0; x grows to the right, y grows up. */
 export type MapCell = { readonly x: number; readonly y: number };
 
-export type Tile =
-  | { readonly kind: 'app'; readonly packageName: string }
-  | {
-      readonly kind: 'folder';
-      readonly name: string;
-      readonly apps: ReadonlyArray<string>;
-      /** What a folder larger than 1 × 1 does with apps that do not fit. Default `preview`. */
-      readonly overflow?: FolderOverflow;
-    };
-
-export const FOLDER_OVERFLOWS = ['preview', 'horizontal', 'vertical'] as const;
-/**
- * `preview`: the last spot shows a 2 × 2 grid of the next apps and opens the folder.
- * `horizontal` / `vertical`: the folder scrolls its apps sideways or up and down.
- */
-export type FolderOverflow = (typeof FOLDER_OVERFLOWS)[number];
-
-/** A tile on an app grid. A folder can span several cells; an app always spans one. */
-export type GridItem = {
+export type PaneSpec = {
   readonly id: string;
-  readonly col: number;
-  readonly row: number;
-  readonly w: number;
-  readonly h: number;
-  readonly tile: Tile;
-};
-
-type PageBase = { readonly id: string; readonly at: MapCell };
-
-export type GridPageSpec = PageBase & {
-  readonly kind: 'grid';
-  readonly items: ReadonlyArray<GridItem>;
-};
-export type DrawerPageSpec = PageBase & { readonly kind: 'drawer' };
-export type SitePageSpec = PageBase & {
-  readonly kind: 'site';
+  readonly at: MapCell;
   readonly label: string;
   /** Start page: https, on one of `appHosts`. */
   readonly url: string;
-  /** Host names or `*.domain` patterns whose pages load in the page. */
+  /** Host names or `*.domain` patterns whose pages load in the pane. */
   readonly appHosts: ReadonlyArray<string>;
-  /** Host names or `*.domain` patterns of sign-in pages, which load in the page with an address bar. */
+  /** Host names or `*.domain` patterns of sign-in pages, which load in the pane with an address bar. */
   readonly signInHosts: ReadonlyArray<string>;
   readonly desktopMode: boolean;
-  /** CSS selectors of parts of the site to hide, picked in the page (Settings > website > Hide parts). */
+  /** CSS selectors of parts of the site to hide, picked in the pane (Settings > pane > Hide parts). */
   readonly hiddenElements: ReadonlyArray<string>;
+  /**
+   * The pane acts as a launcher: the origin of its start page gets the launcher bridge (the app list, launching apps and
+   * stored data). Always true for panes on `LAUNCHER_ORIGIN`.
+   */
+  readonly launcher: boolean;
 };
-export type PageSpec = GridPageSpec | DrawerPageSpec | SitePageSpec;
-
-export const ICON_SHAPES = ['circle', 'squircle', 'rounded', 'square'] as const;
-export type IconShape = (typeof ICON_SHAPES)[number];
 
 export type Settings = {
-  readonly columns: number;
-  readonly rows: number;
-  /** Icon size in dp. */
-  readonly iconSize: number;
-  readonly showLabels: boolean;
-  readonly iconShape: IconShape;
-  readonly dockEnabled: boolean;
-  /** Package names in the dock, left to right. */
-  readonly dock: ReadonlyArray<string>;
-  readonly drawerColumns: number;
   readonly hiddenApps: ReadonlyArray<string>;
   /** Custom app names by package name. */
   readonly appLabels: Readonly<Record<string, string>>;
+  /** Swipe down on a launcher pane with no pane above opens the notifications. */
   readonly swipeDownNotifications: boolean;
-  readonly doubleTapToLock: boolean;
-  /** No moving, resizing or removing on the app grids. */
-  readonly lockLayout: boolean;
-  readonly pageIndicator: boolean;
   /** The icon pack in use, or null for the apps' own icons. */
   readonly iconPack: IconPackId | null;
   /** Icons that the user picked for single apps, by package name. */
@@ -85,34 +45,25 @@ export type Settings = {
   readonly iconPackSources: Readonly<Record<FlorbPackId, string>>;
 };
 
+/** Stored data of launcher panes: by origin (`https://host`), then by key. Each origin is one shared store. */
+export type AppData = Readonly<Record<string, Readonly<Record<string, Json>>>>;
+
+export const CONFIG_VERSION = 2;
+
 export type Config = {
-  readonly version: 1;
-  readonly pages: ReadonlyArray<PageSpec>;
+  readonly version: typeof CONFIG_VERSION;
+  readonly panes: ReadonlyArray<PaneSpec>;
   readonly settings: Settings;
+  readonly appData: AppData;
 };
 
-export const LIMITS = {
-  columns: [3, 8],
-  rows: [4, 10],
-  iconSize: [36, 80],
-  drawerColumns: [3, 7],
-} as const;
+/** Origins with stored data. The limit only stops a broken writer from filling the storage. */
+export const APP_DATA_ORIGINS_LIMIT = 20;
 
 export const DEFAULT_SETTINGS: Settings = {
-  columns: 5,
-  rows: 7,
-  iconSize: 54,
-  showLabels: true,
-  iconShape: 'rounded',
-  dockEnabled: true,
-  dock: [],
-  drawerColumns: 5,
   hiddenApps: [],
   appLabels: {},
   swipeDownNotifications: true,
-  doubleTapToLock: false,
-  lockLayout: false,
-  pageIndicator: true,
   iconPack: null,
   iconOverrides: {},
   iconPackSources: {},
@@ -156,103 +107,29 @@ function bool(value: unknown, what: string): boolean {
   return value;
 }
 
-function inRange(
-  value: number,
-  [low, high]: readonly [number, number],
-  what: string,
-): number {
-  if (value < low || value > high) {
-    fail(`${what} must be between ${low} and ${high}`);
-  }
-  return value;
-}
-
-function parseTile(value: unknown, what: string): Tile {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
-  if (value.kind === 'app') {
-    return { kind: 'app', packageName: str(value.packageName, `${what}.packageName`) };
-  }
-  if (value.kind === 'folder') {
-    const overflow = value.overflow === undefined ? undefined : str(value.overflow, `${what}.overflow`);
-    if (overflow !== undefined && !(FOLDER_OVERFLOWS as ReadonlyArray<string>).includes(overflow)) {
-      fail(`${what}.overflow is unknown`);
-    }
-    return {
-      kind: 'folder',
-      name: str(value.name, `${what}.name`),
-      apps: strings(value.apps, `${what}.apps`),
-      ...(overflow === undefined ? {} : { overflow: overflow as FolderOverflow }),
-    };
-  }
-  fail(`${what}.kind is unknown`);
-}
-
-function parseItem(value: unknown, what: string): GridItem {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
-  const tile = parseTile(value.tile, `${what}.tile`);
-  const item: GridItem = {
-    id: str(value.id, `${what}.id`),
-    col: int(value.col, `${what}.col`),
-    row: int(value.row, `${what}.row`),
-    w: int(value.w, `${what}.w`),
-    h: int(value.h, `${what}.h`),
-    tile,
-  };
-  if (item.w < 1 || item.h < 1 || item.col < 0 || item.row < 0) {
-    fail(`${what} has a negative position or an empty size`);
-  }
-  if (tile.kind === 'app' && (item.w !== 1 || item.h !== 1)) {
-    fail(`${what} is an app larger than one cell`);
-  }
-  return item;
-}
-
-function parsePage(value: unknown, what: string): PageSpec {
+function parsePane(value: unknown, what: string): PaneSpec {
   if (!isObject(value) || !isObject(value.at)) {
-    fail(`${what} is not a page`);
+    fail(`${what} is not a pane`);
   }
-  const base = {
+  const pane: PaneSpec = {
     id: str(value.id, `${what}.id`),
     at: { x: int(value.at.x, `${what}.at.x`), y: int(value.at.y, `${what}.at.y`) },
+    label: str(value.label, `${what}.label`),
+    url: str(value.url, `${what}.url`),
+    appHosts: strings(value.appHosts, `${what}.appHosts`),
+    signInHosts: strings(value.signInHosts, `${what}.signInHosts`),
+    desktopMode: bool(value.desktopMode, `${what}.desktopMode`),
+    hiddenElements: strings(value.hiddenElements, `${what}.hiddenElements`),
+    launcher: bool(value.launcher, `${what}.launcher`),
   };
-  switch (value.kind) {
-    case 'grid': {
-      if (!Array.isArray(value.items)) {
-        fail(`${what}.items is not a list`);
-      }
-      return {
-        ...base,
-        kind: 'grid',
-        items: value.items.map((item, index) => parseItem(item, `${what}.items[${index}]`)),
-      };
-    }
-    case 'drawer':
-      return { ...base, kind: 'drawer' };
-    case 'site': {
-      const page: SitePageSpec = {
-        ...base,
-        kind: 'site',
-        label: str(value.label, `${what}.label`),
-        url: str(value.url, `${what}.url`),
-        appHosts: strings(value.appHosts, `${what}.appHosts`),
-        signInHosts: strings(value.signInHosts, `${what}.signInHosts`),
-        desktopMode: bool(value.desktopMode, `${what}.desktopMode`),
-        // Added in 1.3; a layout from before has none.
-        hiddenElements: value.hiddenElements === undefined ? [] : strings(value.hiddenElements, `${what}.hiddenElements`),
-      };
-      const host = httpsHost(page.url);
-      if (host === null || !page.appHosts.some(pattern => hostMatches(host, pattern))) {
-        fail(`${what}.url must be an https address on one of its app hosts`);
-      }
-      return page;
-    }
-    default:
-      fail(`${what}.kind is unknown`);
+  const host = httpsHost(pane.url);
+  if (host === null || !pane.appHosts.some(pattern => hostMatches(host, pattern))) {
+    fail(`${what}.url must be an https address on one of its app hosts`);
   }
+  if (httpsOrigin(pane.url) === LAUNCHER_ORIGIN && !pane.launcher) {
+    fail(`${what} is a bundled launcher pane, so launcher must be true`);
+  }
+  return pane;
 }
 
 function parseSettings(value: unknown): Settings {
@@ -263,33 +140,53 @@ function parseSettings(value: unknown): Settings {
   if (!isObject(labels)) {
     fail('settings.appLabels is not an object');
   }
-  const shape = str(value.iconShape, 'settings.iconShape');
-  if (!(ICON_SHAPES as ReadonlyArray<string>).includes(shape)) {
-    fail('settings.iconShape is unknown');
-  }
   return {
-    columns: inRange(int(value.columns, 'settings.columns'), LIMITS.columns, 'settings.columns'),
-    rows: inRange(int(value.rows, 'settings.rows'), LIMITS.rows, 'settings.rows'),
-    iconSize: inRange(int(value.iconSize, 'settings.iconSize'), LIMITS.iconSize, 'settings.iconSize'),
-    showLabels: bool(value.showLabels, 'settings.showLabels'),
-    iconShape: shape as IconShape,
-    dockEnabled: bool(value.dockEnabled, 'settings.dockEnabled'),
-    dock: strings(value.dock, 'settings.dock'),
-    drawerColumns: inRange(
-      int(value.drawerColumns, 'settings.drawerColumns'),
-      LIMITS.drawerColumns,
-      'settings.drawerColumns',
-    ),
     hiddenApps: strings(value.hiddenApps, 'settings.hiddenApps'),
     appLabels: Object.fromEntries(
       Object.entries(labels).map(([key, label]) => [key, str(label, `settings.appLabels.${key}`)]),
     ),
     swipeDownNotifications: bool(value.swipeDownNotifications, 'settings.swipeDownNotifications'),
-    doubleTapToLock: bool(value.doubleTapToLock, 'settings.doubleTapToLock'),
-    lockLayout: bool(value.lockLayout, 'settings.lockLayout'),
-    pageIndicator: bool(value.pageIndicator, 'settings.pageIndicator'),
     ...parseIconSettings(value),
   };
+}
+
+/** The JSON text length of the data of one origin, the measure of `DATA_LIMITS`. */
+export function appDataSize(data: Readonly<Record<string, Json>>): number {
+  return JSON.stringify(data).length;
+}
+
+function parseAppData(value: unknown): AppData {
+  if (!isObject(value)) {
+    fail('appData is not an object');
+  }
+  const origins = Object.entries(value);
+  if (origins.length > APP_DATA_ORIGINS_LIMIT) {
+    fail(`appData has more than ${APP_DATA_ORIGINS_LIMIT} origins`);
+  }
+  const result: Record<string, Record<string, Json>> = {};
+  for (const [origin, data] of origins) {
+    const what = `appData["${origin.slice(0, 80)}"]`;
+    if (httpsOrigin(origin) !== origin) {
+      fail(`${what}: the key must be an origin like https://example.com`);
+    }
+    if (!isObject(data)) {
+      fail(`${what} is not an object`);
+    }
+    const keys = Object.keys(data);
+    if (keys.length > DATA_LIMITS.keys) {
+      fail(`${what} has more than ${DATA_LIMITS.keys} keys`);
+    }
+    const bad = keys.find(key => !isDataKey(key));
+    if (bad !== undefined) {
+      fail(`${what} has a key that is empty or longer than ${DATA_LIMITS.key} characters`);
+    }
+    const checked = data as Record<string, Json>;
+    if (appDataSize(checked) > DATA_LIMITS.stored) {
+      fail(`${what} is larger than ${DATA_LIMITS.stored} characters`);
+    }
+    result[origin] = checked;
+  }
+  return result;
 }
 
 // --- Icons --------------------------------------------------------------------------------------------------------
@@ -349,15 +246,13 @@ function parsePackSources(value: unknown): Record<FlorbPackId, string> {
 }
 
 function parseIconSettings(value: Record<string, unknown>): Pick<Settings, 'iconPack' | 'iconOverrides' | 'iconPackSources'> {
-  // Added with icon packs; a layout from before has neither.
-  const overrides = value.iconOverrides ?? {};
+  const overrides = value.iconOverrides;
   if (!isObject(overrides)) {
     fail('settings.iconOverrides is not an object');
   }
   return {
-    // Added in 1.7; a layout from before has none.
-    iconPackSources: parsePackSources(value.iconPackSources ?? {}),
-    iconPack: value.iconPack === undefined || value.iconPack === null ? null : iconPackId(value.iconPack, 'settings.iconPack'),
+    iconPackSources: parsePackSources(value.iconPackSources),
+    iconPack: value.iconPack === null ? null : iconPackId(value.iconPack, 'settings.iconPack'),
     iconOverrides: Object.fromEntries(
       Object.entries(overrides).map(([key, item]) => [key, parseIconOverride(item, `settings.iconOverrides.${key}`)]),
     ),
@@ -376,22 +271,22 @@ export function parseConfig(json: string): Config {
 }
 
 export function validateConfig(value: unknown): Config {
-  if (!isObject(value) || value.version !== 1 || !Array.isArray(value.pages)) {
-    fail('The configuration is not a Florb Launcher configuration (version 1)');
+  if (!isObject(value) || value.version !== CONFIG_VERSION || !Array.isArray(value.panes)) {
+    fail(`The configuration is not a Florb Launcher configuration (version ${CONFIG_VERSION})`);
   }
-  const pages = value.pages.map((page, index) => parsePage(page, `pages[${index}]`));
-  const positions = new Set(pages.map(page => `${page.at.x},${page.at.y}`));
-  if (positions.size !== pages.length) {
-    fail('Two pages share a map position');
+  const panes = value.panes.map((pane, index) => parsePane(pane, `panes[${index}]`));
+  const positions = new Set(panes.map(pane => `${pane.at.x},${pane.at.y}`));
+  if (positions.size !== panes.length) {
+    fail('Two panes share a map position');
   }
-  if (new Set(pages.map(page => page.id)).size !== pages.length) {
-    fail('Two pages share an id');
+  if (new Set(panes.map(pane => pane.id)).size !== panes.length) {
+    fail('Two panes share an id');
   }
-  const home = pages.find(page => page.at.x === 0 && page.at.y === 0);
+  const home = panes.find(pane => pane.at.x === 0 && pane.at.y === 0);
   if (home === undefined) {
-    fail('The configuration has no Home page at 0, 0');
+    fail('The configuration has no Home pane at 0, 0');
   }
-  return { version: 1, pages, settings: parseSettings(value.settings) };
+  return { version: CONFIG_VERSION, panes, settings: parseSettings(value.settings), appData: parseAppData(value.appData) };
 }
 
 /** Lower-case host of an https address, or null. Plain string parsing: React Native's `URL` is a loose polyfill. */
@@ -411,12 +306,37 @@ export function httpsHost(url: string): string | null {
   return host === '' ? null : host.toLowerCase();
 }
 
+/**
+ * The origin of an https address: `https://host`, with `:port` when the address names a port other than 443.
+ * Null when the address is not https. Same rule as `SitePage.httpsOrigin`.
+ */
+export function httpsOrigin(url: string): string | null {
+  const host = httpsHost(url);
+  if (host === null) {
+    return null;
+  }
+  let authority = url.trim().slice('https://'.length);
+  for (const end of ['/', '?', '#', '\\']) {
+    const at = authority.indexOf(end);
+    if (at !== -1) {
+      authority = authority.slice(0, at);
+    }
+  }
+  const hostPort = authority.slice(authority.lastIndexOf('@') + 1);
+  const colon = hostPort.indexOf(':');
+  const port = colon === -1 ? '' : hostPort.slice(colon + 1);
+  if (port !== '' && ![...port].every(char => char >= '0' && char <= '9')) {
+    return null;
+  }
+  return port === '' || port === '443' ? `https://${host}` : `https://${host}:${port}`;
+}
+
 /** `pattern` is a host name, or `*.domain` for every subdomain of that domain. Same rule as SitePage.kt. */
 export function hostMatches(host: string, pattern: string): boolean {
   return pattern.startsWith('*.') ? host.endsWith(pattern.slice(1)) : host === pattern;
 }
 
-/** Sign-in pages that many sites use. They open in the site page with an address bar. */
+/** Sign-in pages that many sites use. They open in the pane with an address bar. */
 export const COMMON_SIGN_IN_HOSTS: ReadonlyArray<string> = [
   'github.com',
   'login.microsoftonline.com',
@@ -444,7 +364,7 @@ export function siteDomain(host: string): string {
   return labels.slice(-take).join('.');
 }
 
-/** The hosts that load in a new site page for `host`: the host, its `www.` form and its whole domain. */
+/** The hosts that load in a new website pane for `host`: the host, its `www.` form and its whole domain. */
 export function defaultAppHosts(host: string): string[] {
   const domain = siteDomain(host);
   const bare = host.startsWith('www.') ? host.slice(4) : host;
@@ -452,8 +372,8 @@ export function defaultAppHosts(host: string): string[] {
   return [...new Set([host, bare, domain, `*.${domain}`])];
 }
 
-/** A new site page for `url`. Its whole domain loads in the page. Null when `url` is not https. */
-export function newSitePage(url: string, at: MapCell, id: string): SitePageSpec | null {
+/** A new website pane for `url`. Its whole domain loads in the pane. Null when `url` is not https. */
+export function newSitePane(url: string, at: MapCell, id: string): PaneSpec | null {
   const host = httpsHost(url);
   if (host === null) {
     return null;
@@ -462,38 +382,61 @@ export function newSitePage(url: string, at: MapCell, id: string): SitePageSpec 
   return {
     id,
     at,
-    kind: 'site',
     label: name.charAt(0).toUpperCase() + name.slice(1),
     url: url.trim(),
     appHosts: defaultAppHosts(host),
     signInHosts: [...COMMON_SIGN_IN_HOSTS],
     desktopMode: false,
     hiddenElements: [],
+    launcher: false,
   };
 }
 
+export type LauncherPaneKind = 'grid' | 'drawer';
+
+/** A pane of the bundled launcher web app: an app grid or the app list. */
+export function launcherPane(kind: LauncherPaneKind, at: MapCell, id: string): PaneSpec {
+  return {
+    id,
+    at,
+    label: kind === 'grid' ? 'Apps' : 'App list',
+    url: kind === 'grid' ? GRID_URL : DRAWER_URL,
+    appHosts: [LAUNCHER_ORIGIN.slice('https://'.length)],
+    signInHosts: [],
+    desktopMode: false,
+    hiddenElements: [],
+    launcher: true,
+  };
+}
+
+/** Which bundled launcher pane this is, or null for any other website. */
+export function launcherPaneKind(pane: PaneSpec): LauncherPaneKind | null {
+  const address = pane.url.split('#')[0].split('?')[0];
+  return address === GRID_URL ? 'grid' : address === DRAWER_URL ? 'drawer' : null;
+}
+
 /**
- * Pages that a swipe can reach from Home, along rows and columns. A page outside this set shows only through
+ * Panes that a swipe can reach from Home, along rows and columns. A pane outside this set shows only through
  * `Florb.showPage`, and no swipe leaves it.
  */
-export function reachablePages(config: Config): Set<string> {
-  const byCell = new Map(config.pages.map(page => [`${page.at.x},${page.at.y}`, page]));
+export function reachablePanes(config: Config): Set<string> {
+  const byCell = new Map(config.panes.map(pane => [`${pane.at.x},${pane.at.y}`, pane]));
   const seen = new Set<string>();
   const queue: MapCell[] = [{ x: 0, y: 0 }];
   while (queue.length > 0) {
     const cell = queue.shift() as MapCell;
-    const page = byCell.get(`${cell.x},${cell.y}`);
-    if (page === undefined || seen.has(page.id)) {
+    const pane = byCell.get(`${cell.x},${cell.y}`);
+    if (pane === undefined || seen.has(pane.id)) {
       continue;
     }
-    seen.add(page.id);
+    seen.add(pane.id);
     queue.push({ x: cell.x + 1, y: cell.y }, { x: cell.x - 1, y: cell.y }, { x: cell.x, y: cell.y + 1 }, { x: cell.x, y: cell.y - 1 });
   }
   return seen;
 }
 
-export function pageAt(config: Config, at: MapCell): PageSpec | undefined {
-  return config.pages.find(page => page.at.x === at.x && page.at.y === at.y);
+export function paneAt(config: Config, at: MapCell): PaneSpec | undefined {
+  return config.panes.find(pane => pane.at.x === at.x && pane.at.y === at.y);
 }
 
 export function newId(prefix: string): string {

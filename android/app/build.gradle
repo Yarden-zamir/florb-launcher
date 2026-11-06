@@ -78,12 +78,17 @@ android {
     compileSdk rootProject.ext.compileSdkVersion
 
     namespace "com.yardenzamir.florb"
+    buildFeatures {
+        buildConfig true
+    }
     defaultConfig {
         applicationId "com.yardenzamir.florb"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 8
-        versionName "1.7"
+        versionCode 9
+        versionName "1.8"
+        // Test builds only: -PflorbWebDebug=true lets chrome://inspect read the panes. Release APKs keep it false.
+        buildConfigField "boolean", "WEB_DEBUG", (project.findProperty("florbWebDebug") ?: "false").toString()
     }
     signingConfigs {
         debug {
@@ -120,7 +125,11 @@ dependencies {
     implementation("com.facebook.react:react-android")
     // Draws SVG icons of Florb icon packs (IconPacks.kt).
     implementation("com.caverock:androidsvg-aar:1.4")
+    // The launcher bridge (WebMessageListener, document-start scripts) and WebViewAssetLoader (LauncherBridge.kt).
+    implementation("androidx.webkit:webkit:1.18.0")
     testImplementation("junit:junit:4.13.2")
+    // Android's org.json is a stub in JVM tests; LauncherBridgeTest.kt needs the real one.
+    testImplementation("org.json:json:20260814")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
@@ -128,3 +137,27 @@ dependencies {
         implementation jscFlavor
     }
 }
+
+// --- The bundled launcher web app (web/launcher) -----------------------------------------------------------------
+// Vite builds it to web/launcher/dist; the APK serves it from the assets folder launcher/ (LauncherAssets.kt).
+def webRoot = file("../../web/launcher")
+def webAssets = layout.buildDirectory.dir("generated/florb-web").get().asFile
+
+def buildLauncherWeb = tasks.register("buildLauncherWeb", Exec) {
+    workingDir = file("../..")
+    commandLine "npm", "run", "-s", "build:web"
+    inputs.dir(file("${webRoot}/src"))
+    inputs.files(file("${webRoot}/grid.html"), file("${webRoot}/drawer.html"), file("${webRoot}/vite.config.mts"), file("../../package-lock.json"))
+    outputs.dir(file("${webRoot}/dist"))
+}
+
+def copyLauncherWeb = tasks.register("copyLauncherWeb", Sync) {
+    dependsOn buildLauncherWeb
+    from file("${webRoot}/dist")
+    into new File(webAssets, "launcher")
+}
+
+android.sourceSets.main.assets.srcDir(webAssets)
+tasks.named("preBuild") { dependsOn copyLauncherWeb }
+// The React Native bundle task reads the whole project folder, web/launcher/dist too.
+tasks.matching { it.name.startsWith("createBundle") && it.name.endsWith("JsAndAssets") }.configureEach { dependsOn buildLauncherWeb }

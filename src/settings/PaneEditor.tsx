@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { defaultAppHosts, httpsHost, hostMatches, type SitePageSpec } from '../config';
+import { defaultAppHosts, httpsHost, hostMatches, type PaneSpec } from '../config';
 import Florb from '../../specs/NativeFlorb';
 import { Button, palette } from './controls';
 
@@ -11,56 +11,58 @@ function hostsFromText(value: string): string[] {
     .filter(host => host !== '');
 }
 
-/** Edits one website page. Saving checks that the start address is https and on one of the app hosts. */
-export function SiteEditor({
-  site,
+/** Edits one website pane. Saving checks that the start address is https and on one of the app hosts. */
+export function PaneEditor({
+  pane,
   onSave,
   onDelete,
   onCancel,
 }: {
-  site: SitePageSpec;
-  onSave: (site: SitePageSpec) => void;
+  pane: PaneSpec;
+  onSave: (pane: PaneSpec) => void;
   onDelete: (() => void) | null;
   onCancel: () => void;
 }) {
-  const [label, setLabel] = useState(site.label);
-  const [url, setUrl] = useState(site.url);
-  const [appHosts, setAppHosts] = useState(site.appHosts.join(', '));
-  const [hostsEdited, setHostsEdited] = useState(site.appHosts.length > 0);
-  const [signInHosts, setSignInHosts] = useState(site.signInHosts.join(', '));
-  const [desktopMode, setDesktopMode] = useState(site.desktopMode);
-  const [hiddenElements, setHiddenElements] = useState(site.hiddenElements);
+  const [label, setLabel] = useState(pane.label);
+  const [url, setUrl] = useState(pane.url);
+  const [appHosts, setAppHosts] = useState(pane.appHosts.join(', '));
+  const [hostsEdited, setHostsEdited] = useState(pane.appHosts.length > 0);
+  const [signInHosts, setSignInHosts] = useState(pane.signInHosts.join(', '));
+  const [desktopMode, setDesktopMode] = useState(pane.desktopMode);
+  const [launcher, setLauncher] = useState(pane.launcher);
+  const [hiddenElements, setHiddenElements] = useState(pane.hiddenElements);
   const [error, setError] = useState<string | null>(null);
 
   const save = () => {
     const host = httpsHost(url);
     const hosts = hostsFromText(appHosts);
     if (label.trim() === '') {
-      setError('Give the page a name.');
+      setError('Give the pane a name.');
       return;
     }
     if (host === null) {
       setError('The address must start with https://');
       return;
     }
-    // A start address outside the listed hosts would leave a blank page: add the site's whole domain.
+    // A start address outside the listed hosts would leave a blank pane: add the site's whole domain.
     const allHosts = hosts.some(pattern => hostMatches(host, pattern))
       ? hosts
       : [...new Set([...defaultAppHosts(host), ...hosts])];
     onSave({
-      ...site,
+      ...pane,
       label: label.trim(),
       url: url.trim(),
       appHosts: allHosts,
       signInHosts: hostsFromText(signInHosts),
       desktopMode,
       hiddenElements,
+      launcher,
     });
   };
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Text style={styles.heading}>Website page</Text>
+      <Text style={styles.heading}>Website pane</Text>
       <Field label="Name" value={label} onChange={setLabel} />
       <Field
         label="Address"
@@ -76,7 +78,7 @@ export function SiteEditor({
         keyboard="url"
       />
       <Field
-        label="Pages that open in the launcher"
+        label="Pages that open in this pane"
         hint="Host names, comma separated. *.example.com covers every subdomain. Other links open in the browser."
         value={appHosts}
         onChange={value => {
@@ -86,7 +88,7 @@ export function SiteEditor({
       />
       <Field
         label="Sign-in pages"
-        hint="These open in the page with an address bar, so you can check the site before typing a password."
+        hint="These open in the pane with an address bar, so you can check the site before typing a password."
         value={signInHosts}
         onChange={setSignInHosts}
       />
@@ -97,6 +99,17 @@ export function SiteEditor({
         </View>
         <Switch value={desktopMode} onValueChange={setDesktopMode} />
       </View>
+      <View style={styles.switchRow}>
+        <View style={styles.switchText}>
+          <Text style={styles.label}>This pane can act as a launcher</Text>
+          <Text style={styles.hint}>
+            Only for a site that you trust. Its start page then gets your list of installed apps with their names and icons, can open apps and
+            their shortcuts, and can keep its own data in your layout, which syncs with the remote control. Other sites in the pane and frames
+            inside it get nothing.
+          </Text>
+        </View>
+        <Switch value={launcher} onValueChange={setLauncher} />
+      </View>
       {error !== null && <Text style={styles.error}>{error}</Text>}
       {onDelete !== null && (
         <View style={styles.hidden}>
@@ -104,11 +117,11 @@ export function SiteEditor({
           <Text style={styles.hint}>Parts of the site you chose not to see. They stay hidden on every visit.</Text>
           <View style={styles.buttons}>
             <Button
-              label="Hide parts of this page…"
+              label="Hide parts of this pane…"
               onPress={() => {
-                // Saves first, then opens the page in picker mode on the launcher.
+                // Saves first, then opens the pane in picker mode on the launcher.
                 save();
-                Florb.pickElements(site.id);
+                Florb.pickElements(pane.id);
                 BackHandler.exitApp();
               }}
             />
@@ -128,7 +141,7 @@ export function SiteEditor({
       <View style={styles.buttons}>
         <Button label="Save" onPress={save} primary />
         <Button label="Cancel" onPress={onCancel} />
-        {onDelete !== null && <Button label="Remove this page" onPress={onDelete} danger />}
+        {onDelete !== null && <Button label="Remove this pane" onPress={onDelete} danger />}
       </View>
     </ScrollView>
   );

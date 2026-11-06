@@ -48,11 +48,10 @@ describe('icon settings in the configuration', () => {
     expect(parseConfig(JSON.stringify({ ...config, settings })).settings).toEqual(settings);
   });
 
-  it('reads a layout from before icon packs with no pack', () => {
-    const older: Record<string, unknown> = { ...config.settings };
-    delete older.iconPack;
-    delete older.iconOverrides;
-    expect(parseConfig(JSON.stringify({ ...config, settings: older })).settings).toMatchObject({ iconPack: null, iconOverrides: {} });
+  it('needs every icon setting: version 2 has no defaults for layouts from before', () => {
+    const missing: Record<string, unknown> = { ...config.settings };
+    delete missing.iconPackSources;
+    expect(() => parseConfig(JSON.stringify({ ...config, settings: missing }))).toThrow('iconPackSources');
   });
 
   it('rejects unknown pack ids and override kinds', () => {

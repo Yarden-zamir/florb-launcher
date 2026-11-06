@@ -1,11 +1,11 @@
-import { newId, type GridItem, type Tile } from './config';
+import { newId, type FolderTile, type GridItem, type Tile } from './model';
 
-/** Pure rules of an app grid: where tiles fit, moving, folders and resizing. No React here, so tests cover it. */
+/** Pure rules of an app grid: where tiles fit, moving, folders, resizing and making room. No DOM here, so tests cover it. */
 
 export type Rect = { readonly col: number; readonly row: number; readonly w: number; readonly h: number };
 export type GridSize = { readonly columns: number; readonly rows: number };
 
-function overlaps(a: Rect, b: Rect): boolean {
+export function overlaps(a: Rect, b: Rect): boolean {
   return a.col < b.col + b.w && b.col < a.col + a.w && a.row < b.row + b.h && b.row < a.row + a.h;
 }
 
@@ -120,7 +120,7 @@ export function dropAppOnItem(
       return {
         ...item,
         id: newId('folder'),
-        tile: { kind: 'folder', name: 'Folder', apps: [item.tile.packageName, packageName] },
+        tile: { kind: 'folder', name: 'Folder', apps: [item.tile.packageName, packageName], overflow: 'preview' },
       };
     }
     return item.tile.apps.includes(packageName)
@@ -157,7 +157,7 @@ export function removeItem(items: ReadonlyArray<GridItem>, id: string): GridItem
 export function updateFolder(
   items: ReadonlyArray<GridItem>,
   folderId: string,
-  change: (tile: Extract<Tile, { kind: 'folder' }>) => Extract<Tile, { kind: 'folder' }>,
+  change: (tile: FolderTile) => FolderTile,
 ): GridItem[] {
   return items.map(item =>
     item.id === folderId && item.tile.kind === 'folder' ? { ...item, tile: change(item.tile) } : item,
@@ -186,6 +186,65 @@ export function fitToSize(items: ReadonlyArray<GridItem>, size: GridSize): GridI
     }
   }
   return kept;
+}
+
+/** The free top-left cell for a w × h tile that is nearest to `from` (steps along rows and columns). */
+function nearestFree(items: ReadonlyArray<GridItem>, from: Rect, size: GridSize): { col: number; row: number } | null {
+  let best: { col: number; row: number; distance: number } | null = null;
+  for (let row = 0; row + from.h <= size.rows; row++) {
+    for (let col = 0; col + from.w <= size.columns; col++) {
+      const distance = Math.abs(col - from.col) + Math.abs(row - from.row);
+      if ((best === null || distance < best.distance) && fits(items, { col, row, w: from.w, h: from.h }, size)) {
+        best = { col, row, distance };
+      }
+    }
+  }
+  return best === null ? null : { col: best.col, row: best.row };
+}
+
+/**
+ * Makes `rect` free for a dropped tile: every other tile under it moves to the nearest free place. The tile that
+ * moves (`movingId`, when it comes from this grid) does not count, so its old place is free. Returns the items with
+ * the moved tiles (the moving tile unchanged), or null when a tile finds no place or `rect` leaves the grid.
+ */
+export function makeRoom(
+  items: ReadonlyArray<GridItem>,
+  rect: Rect,
+  size: GridSize,
+  movingId?: string,
+): GridItem[] | null {
+  if (!insideGrid(rect, size)) {
+    return null;
+  }
+  const others = items.filter(item => item.id !== movingId);
+  const displaced = others.filter(item => overlaps(item, rect));
+  if (displaced.length === 0) {
+    return [...items];
+  }
+  const reserved: GridItem = { id: '', ...rect, tile: { kind: 'app', packageName: '' } };
+  const placed: GridItem[] = [reserved, ...others.filter(item => !overlaps(item, rect))];
+  const moved = new Map<string, GridItem>();
+  for (const item of displaced) {
+    const spot = nearestFree(placed, item, size);
+    if (spot === null) {
+      return null;
+    }
+    const next = { ...item, ...spot };
+    placed.push(next);
+    moved.set(item.id, next);
+  }
+  return items.map(item => moved.get(item.id) ?? item);
+}
+
+/** Moves the entry at `from` to `to` in a list. Out-of-range indexes clamp to the list. */
+export function moveInList<T>(list: ReadonlyArray<T>, from: number, to: number): T[] {
+  if (from < 0 || from >= list.length) {
+    throw new RangeError(`No entry at ${from}`);
+  }
+  const next = [...list];
+  const [entry] = next.splice(from, 1);
+  next.splice(Math.max(0, Math.min(to, next.length)), 0, entry);
+  return next;
 }
 
 export type FolderLayout = {

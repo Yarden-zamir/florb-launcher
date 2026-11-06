@@ -1,0 +1,70 @@
+/**
+ * Sends the installed apps to the launcher panes: each app with its name from the settings, its final icon (through
+ * the active icon pack, src/iconPack.ts `resolveIcon`) and whether it is hidden. The native side turns the icon files
+ * into addresses that the panes can load (LauncherBridge.kt) and sends the list to every launcher pane.
+ */
+import Florb from '../specs/NativeFlorb';
+import type { Config } from './config';
+import { iconOf, iconsReadyFor, subscribeIcons, watchIcons, type IconsState } from './icons';
+import { subscribeApps, subscribeConfig, type AppsState } from './store';
+
+/** One app as `Florb.setLauncherApps` takes it. `icon` and `ownIcon` are `file://` addresses or ''. */
+export type NativeApp = {
+  readonly packageName: string;
+  readonly label: string;
+  readonly icon: string;
+  readonly ownIcon: string;
+  readonly hidden: boolean;
+};
+
+export function launcherApps(apps: AppsState, config: Config, icons: IconsState): NativeApp[] {
+  if (apps.kind !== 'ready') {
+    return [];
+  }
+  const hidden = new Set(config.settings.hiddenApps);
+  return apps.apps.map(app => ({
+    packageName: app.packageName,
+    label: config.settings.appLabels[app.packageName] ?? app.label,
+    icon: iconOf(app, config.settings, icons),
+    ownIcon: app.icon,
+    hidden: hidden.has(app.packageName),
+  }));
+}
+
+let started = false;
+
+/** Starts once per JavaScript runtime. Sends the list again only when it changed. */
+export function startLauncherApps(): void {
+  if (started) {
+    return;
+  }
+  started = true;
+  watchIcons();
+  let apps: AppsState = { kind: 'loading' };
+  let config: Config | null = null;
+  let icons: IconsState | null = null;
+  let sent = '';
+  const send = () => {
+    // While the icons of a new pack render, keep the old list: no flash of the apps' own icons.
+    if (config === null || icons === null || apps.kind !== 'ready' || !iconsReadyFor(icons, config.settings, apps)) {
+      return;
+    }
+    const json = JSON.stringify(launcherApps(apps, config, icons));
+    if (json !== sent) {
+      sent = json;
+      Florb.setLauncherApps(json);
+    }
+  };
+  subscribeConfig(state => {
+    config = state.kind === 'ready' ? state.config : null;
+    send();
+  });
+  subscribeApps(state => {
+    apps = state;
+    send();
+  });
+  subscribeIcons(state => {
+    icons = state;
+    send();
+  });
+}
