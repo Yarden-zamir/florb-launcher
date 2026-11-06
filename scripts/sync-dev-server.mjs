@@ -1,0 +1,91 @@
+#!/usr/bin/env node
+// A local sync server for tests (docs/remote.md). It bundles server/worker.ts with the esbuild that kitshn uses,
+// keeps the storage in memory, and stands in for Cloudflare Access:
+// - a request with the header `cf-access-token: <token>` or the cookie `CF_Authorization=<token>` gets in, with a
+//   signed `Cf-Access-Jwt-Assertion` like Access sends;
+// - any other request goes to a login page that sets the cookie, like the Access login.
+// Usage: node scripts/sync-dev-server.mjs [port]. It prints the token for FLORB_REMOTE_TOKEN.
+import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const port = Number(process.argv[2] ?? '8787');
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const work = mkdtempSync(join(tmpdir(), 'florb-sync-'));
+const outfile = join(work, 'worker.mjs');
+execFileSync(
+  'npx',
+  ['--yes', 'esbuild@0.28.2', join(root, 'server/worker.ts'), '--bundle', '--format=esm', '--platform=neutral', '--conditions=workerd,worker,browser', `--outfile=${outfile}`, '--log-level=warning'],
+  { cwd: work, stdio: 'inherit' },
+);
+const { default: worker, FlorbStore } = await import(pathToFileURL(outfile).href);
+
+const TEAM = 'dev-team.local';
+const AUDIENCE = 'dev-audience';
+const TOKEN = randomBytes(16).toString('hex');
+const keys = await crypto.subtle.generateKey({ name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
+const jwk = { ...(await crypto.subtle.exportKey('jwk', keys.publicKey)), kid: 'dev' };
+
+const realFetch = globalThis.fetch;
+globalThis.fetch = (input, init) =>
+  String(input) === `https://${TEAM}/cdn-cgi/access/certs` ? Promise.resolve(Response.json({ keys: [jwk] })) : realFetch(input, init);
+
+const b64 = value => Buffer.from(typeof value === 'string' ? value : new Uint8Array(value)).toString('base64url');
+async function accessJwt() {
+  const head = `${b64(JSON.stringify({ alg: 'RS256', kid: 'dev' }))}.${b64(JSON.stringify({ iss: `https://${TEAM}`, aud: [AUDIENCE], exp: Math.floor(Date.now() / 1000) + 300, email: 'dev@localhost' }))}`;
+  return `${head}.${b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(head)))}`;
+}
+
+const data = new Map();
+const store = new FlorbStore({
+  storage: {
+    get: async key => structuredClone(data.get(key)),
+    put: async (key, value) => void data.set(key, structuredClone(value)),
+    delete: async key => data.delete(key),
+  },
+});
+const env = { STORE: { idFromName: () => 'launcher', get: () => ({ fetch: request => store.fetch(request) }) }, KITSHN_ACCESS_TEAM_DOMAIN: TEAM, KITSHN_ACCESS_AUDIENCES: AUDIENCE };
+
+const LOGIN = next => `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:18px system-ui;padding:32px">
+<h1>Dev Access login</h1><form method="post" action="/dev-access/login?next=${encodeURIComponent(next)}"><button style="font-size:20px;padding:12px 24px">Sign in</button></form>`;
+
+createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const url = new URL(req.url ?? '/', `http://localhost:${port}`);
+  const cookie = (req.headers.cookie ?? '').split(';').map(part => part.trim()).find(part => part.startsWith('CF_Authorization='))?.slice('CF_Authorization='.length);
+  const send = (status, headers, body) => {
+    res.writeHead(status, headers);
+    res.end(body);
+  };
+  console.log(`${req.method} ${url.pathname} ${req.headers['x-florb-client'] ?? ''}`);
+  if (url.pathname === '/dev-access/login') {
+    if (req.method === 'POST') {
+      return send(302, { 'set-cookie': `CF_Authorization=${TOKEN}; Path=/; HttpOnly`, location: url.searchParams.get('next') ?? '/' }, '');
+    }
+    return send(200, { 'content-type': 'text/html' }, LOGIN(url.searchParams.get('next') ?? '/'));
+  }
+  if (url.pathname === '/cdn-cgi/access/logout') {
+    return send(200, { 'set-cookie': 'CF_Authorization=; Path=/; Max-Age=0', 'content-type': 'text/html' }, 'Signed out');
+  }
+  if (req.headers['cf-access-token'] !== TOKEN && cookie !== TOKEN) {
+    return send(302, { location: `/dev-access/login?next=${encodeURIComponent(url.pathname)}` }, '');
+  }
+  const headers = new Headers(Object.entries(req.headers).flatMap(([name, value]) => (typeof value === 'string' ? [[name, value]] : [])));
+  headers.set('cf-access-jwt-assertion', await accessJwt());
+  const body = chunks.length > 0 && req.method !== 'GET' ? Buffer.concat(chunks) : undefined;
+  try {
+    const response = await worker.fetch(new Request(url, { method: req.method, headers, body }), env);
+    send(response.status, Object.fromEntries(response.headers), Buffer.from(await response.arrayBuffer()));
+  } catch (error) {
+    console.error(error);
+    send(500, { 'content-type': 'text/plain' }, String(error));
+  }
+}).listen(port, () => {
+  console.log(`Florb sync dev server on http://localhost:${port}`);
+  console.log(`FLORB_REMOTE_TOKEN=${TOKEN}`);
+});

@@ -7,7 +7,9 @@
     "ios": "react-native run-ios",
     "lint": "eslint .",
     "start": "react-native start",
-    "test": "jest"
+    "test": "jest",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server",
+    "sync-dev": "node scripts/sync-dev-server.mjs"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "3.1.1",

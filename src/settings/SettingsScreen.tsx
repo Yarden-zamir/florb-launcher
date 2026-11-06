@@ -34,6 +34,7 @@ import { saveConfig, updateConfig, useApps } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
 import { Button, Choice, Row, Section, Stepper, Toggle, palette } from './controls';
 import { SiteEditor } from './SiteEditor';
+import { RemoteSection } from './RemoteSection';
 
 type Editing = { site: SitePageSpec; isNew: boolean } | null;
 
@@ -324,6 +325,8 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
           ))}
           {appFilter.trim() === '' && apps.length > 12 && <Row label={`Type to find the other ${apps.length - 12} apps`} />}
         </Section>
+
+        <RemoteSection />
 
         <Section title="Backup" hint="The backup is your whole layout as text: pages, grids, folders and settings.">
           <Button label="Share backup" onPress={() => Share.share({ message: JSON.stringify(config, null, 2) }).catch(() => undefined)} />

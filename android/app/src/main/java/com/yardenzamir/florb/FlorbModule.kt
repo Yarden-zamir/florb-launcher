@@ -131,6 +131,14 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     UiThreadUtil.runOnUiThread { launcher?.pickElements(pageId) }
   }
 
+  override fun openSignIn(url: String) {
+    reactApplicationContext.startActivity(
+      Intent(reactApplicationContext, SignInActivity::class.java)
+        .putExtra(SignInActivity.EXTRA_URL, url)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+  }
+
   companion object {
     const val NAME = "Florb"
   }

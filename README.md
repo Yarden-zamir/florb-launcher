@@ -22,6 +22,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R12. Back and Home always lead to Home | `MainActivity.kt` |
 | R13. Starting layout copied from the previous launcher, with Groceries, the work digest and Riffle as website pages | `seed.ts` |
 | R14. Backup and restore of the whole layout as text | settings, `config.ts` (`parseConfig`) |
+| R15. Remote control: a sync server keeps the layout in step with the phone, and agents read and change it; the phone also sends its app list | [`docs/remote.md`](docs/remote.md) |
 
 ## Use
 
@@ -31,6 +32,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 - **Dock.** Drag apps into the bottom row.
 - **App list.** Search, then press Enter to open the first match. Long-press for Add to Home and Hide.
 - **Settings.** Long-press an empty area of an app grid, or tap ⚙ in the app list.
+- **Remote control.** Settings > Remote control. Turn it on, then Sign in. Change the layout from a computer with `bin/florb-remote.mjs` ([`docs/remote.md`](docs/remote.md)).
 - **Websites.** In a browser, Share a page and pick "Add to Florb Launcher". Or tap an empty cell in Settings > Pages > Add website.
 
 ## Websites
@@ -58,7 +60,7 @@ Requires Node 22.11 or later, JDK 17 or later, and the Android SDK (platform 37,
 
 ```sh
 npm ci
-npx tsc --noEmit && npx eslint . && npx jest
+npm run typecheck && npx eslint . && npx jest
 cd android && ANDROID_HOME=~/Library/Android/sdk ./gradlew :app:testDebugUnitTest :app:assembleRelease -PreactNativeArchitectures=arm64-v8a && cd ..
 scripts/check-apk.sh
 ```

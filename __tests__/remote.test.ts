@@ -1,0 +1,206 @@
+import { DEFAULT_SETTINGS, type Config } from '../src/config';
+import { decideWrite, HISTORY_LIMIT, addToHistory, parseWriteRequest, InvalidMessageError, type Stored, type WriteRequest } from '../src/remote/protocol';
+import { appsKey, checkServer, syncApps, syncConfig, type LocalSide, type RemoteCalls, type SyncState } from '../src/remote/sync';
+
+function layout(label: string): Config {
+  return {
+    version: 1,
+    pages: [{ id: 'home', at: { x: 0, y: 0 }, kind: 'grid', items: [{ id: label, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: label } }] }],
+    settings: DEFAULT_SETTINGS,
+  };
+}
+
+function stored(revision: number, label: string, editedAt: number): Stored {
+  return { revision, config: layout(label), editedAt, savedAt: editedAt, by: 'test' };
+}
+
+const context = { now: 10_000, identity: 'dev@example.com', keptId: 'k1' };
+
+function write(baseRevision: number, label: string, editedAt: number): WriteRequest {
+  return { baseRevision, editedAt, client: 'phone', config: layout(label) };
+}
+
+describe('conflict rule', () => {
+  it('accepts the first write as revision 1', () => {
+    const outcome = decideWrite(null, write(0, 'a', 5), context);
+    expect(outcome.kind).toBe('accepted');
+    expect(outcome.current.revision).toBe(1);
+  });
+
+  it('accepts a write from the current revision and keeps the replaced version', () => {
+    const outcome = decideWrite(stored(3, 'a', 1), write(3, 'b', 2), context);
+    expect(outcome).toMatchObject({ kind: 'accepted', current: { revision: 4 }, kept: { revision: 3, reason: 'replaced' } });
+  });
+
+  it('lets the later edit win a conflict and keeps the other version', () => {
+    const newer = decideWrite(stored(3, 'a', 100), write(2, 'b', 200), context);
+    expect(newer).toMatchObject({ kind: 'accepted', current: { revision: 4 }, kept: { revision: 3, reason: 'conflict-replaced' } });
+
+    const older = decideWrite(stored(3, 'a', 100), write(2, 'b', 50), context);
+    expect(older.kind).toBe('rejected');
+    expect(older.current.revision).toBe(3);
+    expect(older).toMatchObject({ kept: { reason: 'conflict-lost', revision: 2 } });
+    expect(older.kind === 'rejected' && older.kept.config).toEqual(layout('b'));
+  });
+
+  it('counts an edit time in the future as now', () => {
+    const outcome = decideWrite(stored(3, 'a', context.now), write(2, 'b', context.now + 1_000_000), context);
+    expect(outcome.current.editedAt).toBe(context.now);
+  });
+
+  it('changes nothing for the same configuration, also from an old revision', () => {
+    expect(decideWrite(stored(3, 'a', 100), write(1, 'a', 1), context)).toMatchObject({ kind: 'unchanged', current: { revision: 3 } });
+  });
+
+  it('keeps at most HISTORY_LIMIT versions, newest first', () => {
+    const history = Array.from({ length: HISTORY_LIMIT + 5 }, (_, index) => index).reduce<number[]>((list, item) => addToHistory(list, item), []);
+    expect(history).toHaveLength(HISTORY_LIMIT);
+    expect(history[0]).toBe(HISTORY_LIMIT + 4);
+  });
+
+  it('refuses a write whose configuration fails the launcher validator', () => {
+    const broken = { ...layout('a'), pages: [] };
+    expect(() => parseWriteRequest({ baseRevision: 0, editedAt: 1, client: 'agent', config: broken })).toThrow(InvalidMessageError);
+  });
+});
+
+/** A server and a phone in memory. The server uses the real conflict rule. */
+function world(server: Stored | null, phone: Config, state: SyncState) {
+  let current = server;
+  let local = phone;
+  let live = state;
+  const calls: string[] = [];
+  const remote: RemoteCalls = {
+    async getConfig() {
+      calls.push('get');
+      return current;
+    },
+    async putConfig(request) {
+      calls.push('put');
+      const outcome = decideWrite(current, request, { ...context, now: 1_000 });
+      if (outcome.kind === 'accepted') {
+        current = outcome.current;
+      }
+      return { outcome: outcome.kind, current: outcome.current };
+    },
+    async putApps() {
+      calls.push('apps');
+    },
+  };
+  const side: LocalSide = {
+    config: () => local,
+    apply: config => {
+      local = config;
+    },
+    state: () => live,
+  };
+  return {
+    remote,
+    side,
+    calls,
+    server: () => current,
+    phone: () => local,
+    edit: (config: Config, at: number) => {
+      local = config;
+      live = { ...live, dirty: true, editedAt: at };
+    },
+  };
+}
+
+describe('phone sync step', () => {
+  it('uploads the layout to an empty server', async () => {
+    const w = world(null, layout('phone'), { syncedRevision: 0, dirty: false, editedAt: 0 });
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result).toEqual({ kind: 'pushed', revision: 1 });
+    expect(state).toMatchObject({ syncedRevision: 1, dirty: false });
+    expect(w.server()?.config).toEqual(layout('phone'));
+  });
+
+  it('takes a newer server revision when the phone has no changes', async () => {
+    const w = world(stored(5, 'agent', 500), layout('phone'), { syncedRevision: 4, dirty: false, editedAt: 10 });
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result.kind).toBe('pulled');
+    expect(state.syncedRevision).toBe(5);
+    expect(w.phone()).toEqual(layout('agent'));
+  });
+
+  it('sends a local change from the current revision', async () => {
+    const w = world(stored(5, 'old', 500), layout('phone'), { syncedRevision: 5, dirty: true, editedAt: 600 });
+    const { state } = await syncConfig(w.remote, w.side);
+    expect(state).toMatchObject({ syncedRevision: 6, dirty: false });
+    expect(w.server()?.config).toEqual(layout('phone'));
+  });
+
+  it('applies the server version when the phone loses a conflict', async () => {
+    const w = world(stored(6, 'agent', 900), layout('phone'), { syncedRevision: 5, dirty: true, editedAt: 800 });
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result).toEqual({ kind: 'lost-conflict', revision: 6 });
+    expect(state).toMatchObject({ syncedRevision: 6, dirty: false });
+    expect(w.phone()).toEqual(layout('agent'));
+  });
+
+  it('wins a conflict with a later local edit', async () => {
+    const w = world(stored(6, 'agent', 700), layout('phone'), { syncedRevision: 5, dirty: true, editedAt: 800 });
+    await syncConfig(w.remote, w.side);
+    expect(w.server()).toMatchObject({ revision: 7, config: layout('phone') });
+  });
+
+  it('keeps a change that the user makes during the call dirty', async () => {
+    const w = world(stored(5, 'old', 500), layout('phone'), { syncedRevision: 5, dirty: true, editedAt: 600 });
+    const put = w.remote.putConfig;
+    w.remote.putConfig = async request => {
+      const reply = await put(request);
+      w.edit(layout('newer'), 650);
+      return reply;
+    };
+    const { state } = await syncConfig(w.remote, w.side);
+    expect(state).toMatchObject({ syncedRevision: 6, dirty: true, editedAt: 650 });
+  });
+
+  it('does not pull over a change that the user makes during the call', async () => {
+    const w = world(stored(6, 'agent', 500), layout('phone'), { syncedRevision: 5, dirty: false, editedAt: 10 });
+    const get = w.remote.getConfig;
+    w.remote.getConfig = async () => {
+      const reply = await get();
+      w.edit(layout('newer'), 20);
+      return reply;
+    };
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result.kind).toBe('up-to-date');
+    expect(state.dirty).toBe(true);
+    expect(w.phone()).toEqual(layout('newer'));
+  });
+
+  it('leaves the layout as it is when the launcher refuses the server version', async () => {
+    const w = world(stored(6, 'agent', 500), layout('phone'), { syncedRevision: 5, dirty: false, editedAt: 10 });
+    w.side.apply = () => {
+      throw new Error('refused');
+    };
+    await expect(syncConfig(w.remote, w.side)).rejects.toThrow('refused');
+    expect(w.phone()).toEqual(layout('phone'));
+  });
+});
+
+describe('app list', () => {
+  it('uploads only after the list changes', async () => {
+    const w = world(null, layout('a'), { syncedRevision: 0, dirty: false, editedAt: 0 });
+    const apps = [
+      { label: 'Chat', packageName: 'com.chat' },
+      { label: 'Abc', packageName: 'com.abc' },
+    ];
+    const key = await syncApps(w.remote, apps, '');
+    expect(w.calls).toEqual(['apps']);
+    await syncApps(w.remote, [...apps].reverse(), key);
+    expect(w.calls).toEqual(['apps']);
+    expect(appsKey([{ label: 'Chat 2', packageName: 'com.chat' }])).not.toBe(appsKey([{ label: 'Chat', packageName: 'com.chat' }]));
+  });
+});
+
+describe('server address', () => {
+  it('accepts https and a local test server only', () => {
+    expect(checkServer(' https://florb-sync.example.com/ ')).toBe('https://florb-sync.example.com');
+    expect(checkServer('http://localhost:8787')).toBe('http://localhost:8787');
+    expect(checkServer('http://example.com')).toBeNull();
+    expect(checkServer('https://')).toBeNull();
+  });
+});

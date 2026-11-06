@@ -1,0 +1,229 @@
+/**
+ * Runs the remote control on the phone: it syncs the configuration and the app list with the sync server
+ * (docs/remote.md) when the launcher comes to the front, every minute while it is in front, and a few seconds after
+ * a local change.
+ *
+ * Sign-in: Cloudflare Access guards the server. "Sign in" opens the server in a WebView (SignInActivity.kt). The
+ * Access cookie lands in the WebView cookie store, and React Native's fetch on Android uses that same store
+ * (ForwardingCookieHandler) when `credentials` is `include`. So the phone holds no secret of its own.
+ */
+import { useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import Florb from '../../specs/NativeFlorb';
+import { createStore, getConfigState, onLocalConfigChange, saveConfig, subscribeApps } from '../store';
+import { parseStored, type InstalledApp, type Stored, type WriteRequest } from './protocol';
+import { checkServer, syncApps, syncConfig, type RemoteCalls, type SyncState, type WriteReply } from './sync';
+
+export const DEFAULT_SERVER = 'https://florb-sync.yarden-zamir.com';
+
+/**
+ * Known limit: the phone asks the server every minute while the launcher is in front; the server cannot push.
+ * Revisit if a change from an agent must show faster, with a WebSocket on the Durable Object.
+ */
+const POLL_MS = 60_000;
+const AFTER_CHANGE_MS = 3_000;
+const STORAGE_KEY = 'florb.remote.v1';
+
+export type RemoteSettings = SyncState & {
+  readonly enabled: boolean;
+  readonly server: string;
+  /** The app list that the server has (src/remote/sync.ts `appsKey`). */
+  readonly appsKey: string;
+};
+
+export type RemoteStatus =
+  | { readonly kind: 'off' }
+  | { readonly kind: 'working' }
+  | { readonly kind: 'signed-out' }
+  | { readonly kind: 'synced'; readonly revision: number; readonly at: number; readonly note: string }
+  | { readonly kind: 'error'; readonly message: string; readonly at: number };
+
+const DEFAULTS: RemoteSettings = { enabled: false, server: DEFAULT_SERVER, syncedRevision: 0, dirty: false, editedAt: 0, appsKey: '' };
+
+const settingsStore = createStore<RemoteSettings>(DEFAULTS);
+const statusStore = createStore<RemoteStatus>({ kind: 'off' });
+
+class SignedOutError extends Error {}
+
+function update(patch: Partial<RemoteSettings>): void {
+  settingsStore.set({ ...settingsStore.get(), ...patch });
+  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(settingsStore.get())).catch(() => undefined);
+}
+
+function parseSaved(raw: string | null): RemoteSettings {
+  if (raw === null) {
+    return DEFAULTS;
+  }
+  const value: unknown = JSON.parse(raw);
+  if (typeof value !== 'object' || value === null) {
+    return DEFAULTS;
+  }
+  const saved = value as Partial<Record<keyof RemoteSettings, unknown>>;
+  const server = typeof saved.server === 'string' ? checkServer(saved.server) : null;
+  return {
+    enabled: saved.enabled === true,
+    server: server ?? DEFAULT_SERVER,
+    syncedRevision: typeof saved.syncedRevision === 'number' ? saved.syncedRevision : 0,
+    dirty: saved.dirty === true,
+    editedAt: typeof saved.editedAt === 'number' ? saved.editedAt : 0,
+    appsKey: typeof saved.appsKey === 'string' ? saved.appsKey : '',
+  };
+}
+
+async function call(method: 'GET' | 'PUT', path: string, body?: unknown): Promise<{ status: number; value: Record<string, unknown> }> {
+  const response = await fetch(`${settingsStore.get().server}${path}`, {
+    method,
+    credentials: 'include',
+    headers: { accept: 'application/json', 'content-type': 'application/json', 'x-florb-client': 'phone' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  // Without a valid Access session, Access answers with its login page (HTML), never with JSON.
+  const type = response.headers.get('content-type') ?? '';
+  if (response.status === 401 || response.status === 403 || !type.includes('application/json')) {
+    throw new SignedOutError();
+  }
+  const value = (await response.json()) as Record<string, unknown>;
+  if (!response.ok && response.status !== 409) {
+    throw new Error(typeof value.error === 'string' ? value.error : `HTTP ${response.status}`);
+  }
+  return { status: response.status, value };
+}
+
+const http: RemoteCalls = {
+  async getConfig(): Promise<Stored | null> {
+    const { value } = await call('GET', '/api/config');
+    return value.current === null ? null : parseStored(value.current);
+  },
+  async putConfig(write: WriteRequest): Promise<WriteReply> {
+    const { value } = await call('PUT', '/api/config', write);
+    const outcome = value.outcome;
+    if (outcome !== 'accepted' && outcome !== 'unchanged' && outcome !== 'rejected') {
+      throw new Error('The server sent an unknown outcome');
+    }
+    return { outcome, current: parseStored(value.current) };
+  },
+  async putApps(apps: ReadonlyArray<InstalledApp>): Promise<void> {
+    await call('PUT', '/api/apps', { apps });
+  },
+};
+
+let apps: ReadonlyArray<InstalledApp> | null = null;
+let running: Promise<void> | null = null;
+let changeTimer: ReturnType<typeof setTimeout> | null = null;
+
+const NOTES = { pushed: 'Sent the layout', pulled: 'Took the layout from the server', 'lost-conflict': 'A newer change on the server won; your version is in its history', 'up-to-date': 'Up to date', 'no-local-config': 'No layout yet' } as const;
+
+async function runOnce(): Promise<void> {
+  if (!settingsStore.get().enabled) {
+    statusStore.set({ kind: 'off' });
+    return;
+  }
+  statusStore.set({ kind: 'working' });
+  try {
+    const { state, result } = await syncConfig(http, {
+      config: () => {
+        const configState = getConfigState();
+        return configState.kind === 'ready' ? configState.config : null;
+      },
+      apply: config => saveConfig(config, 'remote'),
+      state: () => settingsStore.get(),
+    });
+    update(state);
+    if (apps !== null) {
+      update({ appsKey: await syncApps(http, apps, settingsStore.get().appsKey) });
+    }
+    statusStore.set({ kind: 'synced', revision: state.syncedRevision, at: Date.now(), note: NOTES[result.kind] });
+  } catch (error) {
+    if (error instanceof SignedOutError) {
+      statusStore.set({ kind: 'signed-out' });
+      return;
+    }
+    statusStore.set({ kind: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() });
+  }
+}
+
+/** Runs one sync now. A sync that already runs is not started twice. */
+export function syncNow(): Promise<void> {
+  if (running === null) {
+    running = runOnce().finally(() => {
+      running = null;
+    });
+  }
+  return running;
+}
+
+let started = false;
+
+/** Starts the remote control once per JavaScript runtime. Every launcher surface may call it. */
+export function startRemote(): void {
+  if (started) {
+    return;
+  }
+  started = true;
+  AsyncStorage.getItem(STORAGE_KEY)
+    .then(raw => {
+      settingsStore.set(parseSaved(raw));
+      syncNow();
+    })
+    .catch(error => statusStore.set({ kind: 'error', message: `The sync settings did not load: ${String(error)}`, at: Date.now() }));
+  onLocalConfigChange(() => {
+    update({ dirty: true, editedAt: Date.now() });
+    if (changeTimer !== null) {
+      clearTimeout(changeTimer);
+    }
+    changeTimer = setTimeout(() => {
+      changeTimer = null;
+      syncNow();
+    }, AFTER_CHANGE_MS);
+  });
+  subscribeApps(state => {
+    if (state.kind === 'ready') {
+      apps = state.apps;
+    }
+  });
+  AppState.addEventListener('change', next => {
+    if (next === 'active') {
+      syncNow();
+    }
+  });
+  setInterval(() => {
+    if (AppState.currentState === 'active') {
+      syncNow();
+    }
+  }, POLL_MS);
+}
+
+/** Turns the remote control on or off. Turning it on sends the phone layout: it wins over the server's (kept there). */
+export function setRemoteEnabled(enabled: boolean): void {
+  update(enabled ? { enabled, dirty: true, editedAt: Date.now() } : { enabled });
+  syncNow();
+}
+
+/** Returns false when the address is not https (or http on the phone itself). */
+export function setRemoteServer(url: string): boolean {
+  const server = checkServer(url);
+  if (server === null) {
+    return false;
+  }
+  update({ server, syncedRevision: 0, dirty: true, editedAt: Date.now(), appsKey: '' });
+  syncNow();
+  return true;
+}
+
+/** Opens the Access sign-in in a WebView. The sync runs again when the launcher comes back to the front. */
+export function signIn(): void {
+  Florb.openSignIn(`${settingsStore.get().server}/signed-in`);
+}
+
+/** Ends the Access session of the server on this phone. */
+export async function signOut(): Promise<void> {
+  await fetch(`${settingsStore.get().server}/cdn-cgi/access/logout`, { credentials: 'include' }).catch(() => undefined);
+  statusStore.set({ kind: 'signed-out' });
+}
+
+export function useRemote(): { settings: RemoteSettings; status: RemoteStatus } {
+  const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.get);
+  const status = useSyncExternalStore(statusStore.subscribe, statusStore.get);
+  return { settings, status };
+}
