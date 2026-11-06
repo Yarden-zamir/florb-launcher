@@ -1,28 +1,56 @@
 /** Edits one pane: its name, address, hosts and flags. The server checks the result with `validateConfig` (RC2). */
-import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, launcherPaneKind, withCode, type Config, type PaneSpec } from '../../../src/config';
+import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, isWidgetPane, launcherPaneKind, withCode, type Config, type PaneSpec, type SitePaneSpec } from '../../../src/config';
 import { putPane, removePane } from './layout';
 import { Button, CodeField, Field, SectionLabel, Switch } from './ui';
+import { WidgetFields } from './WidgetFields';
 
 function hostList(text: string): string[] {
   return [...new Set(text.split(',').map(host => host.trim().toLowerCase()).filter(host => host !== ''))];
 }
 
 /** A new start address keeps its pages in the pane: like the phone's pane editor, add the site's whole domain when no listed host matches. */
-function withAddress(pane: PaneSpec, url: string): PaneSpec {
+function withAddress(pane: SitePaneSpec, url: string): SitePaneSpec {
   const host = httpsHost(url);
   const appHosts = host === null || pane.appHosts.some(pattern => hostMatches(host, pattern)) ? pane.appHosts : [...new Set([...defaultAppHosts(host), ...pane.appHosts])];
   return { ...pane, url: url.trim(), appHosts };
 }
 
-export function PaneForm({ pane, edit, onRemoved }: { pane: PaneSpec; edit: (change: (config: Config) => Config | null) => void; onRemoved: () => void }) {
-  const bundled = launcherPaneKind(pane) !== null;
+type FormProps = { pane: PaneSpec; edit: (change: (config: Config) => Config | null) => void; onRemoved: () => void };
+
+export function PaneForm({ pane, edit, onRemoved }: FormProps) {
   const home = pane.at.x === 0 && pane.at.y === 0;
   const set = (next: PaneSpec) => edit(config => putPane(config, next));
-
   return (
     <div class="panel-body">
       <SectionLabel>Pane at {pane.at.x}, {pane.at.y}</SectionLabel>
       <Field label="Name" tip="The name in the settings and the page map." value={pane.label} onCommit={label => set({ ...pane, label: label.trim() })} />
+      {isWidgetPane(pane) ? (
+        <WidgetFields widget={pane.widget} onChange={widget => set({ ...pane, widget })} />
+      ) : (
+        <SiteFields pane={pane} set={set} />
+      )}
+      <div class="row-end">
+        <Button
+          danger
+          disabled={home}
+          tip={home ? 'Home (0, 0) always needs a pane. Move another pane here first.' : 'Remove this pane from the map. A grid pane also loses its tiles. Undo brings it back.'}
+          onClick={() => {
+            edit(config => removePane(config, pane.id));
+            onRemoved();
+          }}
+        >
+          Remove pane
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** The fields of a website or a bundled launcher pane. */
+function SiteFields({ pane, set }: { pane: SitePaneSpec; set: (pane: PaneSpec) => void }) {
+  const bundled = launcherPaneKind(pane) !== null;
+  return (
+    <>
       {bundled ? (
         <p class="muted">
           A bundled launcher pane: <code>{pane.url.split('/').at(-1)}</code>. Its address and hosts are fixed.
@@ -96,19 +124,6 @@ export function PaneForm({ pane, edit, onRemoved }: { pane: PaneSpec; edit: (cha
           : 'The script runs inside this site with your rights there: it can read what the site shows, act as you and send it anywhere. It gets no launcher bridge.'}{' '}
         Paste only a script that you understand. The phone applies both when the pane loads again.
       </p>
-      <div class="row-end">
-        <Button
-          danger
-          disabled={home}
-          tip={home ? 'Home (0, 0) always needs a pane. Move another pane here first.' : 'Remove this pane from the map. A grid pane also loses its tiles. Undo brings it back.'}
-          onClick={() => {
-            edit(config => removePane(config, pane.id));
-            onRemoved();
-          }}
-        >
-          Remove pane
-        </Button>
-      </div>
-    </div>
+    </>
   );
 }

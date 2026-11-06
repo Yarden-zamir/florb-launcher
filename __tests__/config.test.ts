@@ -1,4 +1,4 @@
-import { InvalidConfigError, DEFAULT_PAGE_DOTS, PANE_CODE_LIMIT, withCode, defaultAppHosts, pageDotsBand, hostMatches, httpsHost, httpsOrigin, launcherPane, launcherPaneKind, newSitePane, parseConfig, reachablePanes, siteDomain } from '../src/config';
+import { InvalidConfigError, DEFAULT_PAGE_DOTS, isWidgetPane, type SitePaneSpec, PANE_CODE_LIMIT, withCode, defaultAppHosts, pageDotsBand, hostMatches, httpsHost, httpsOrigin, launcherPane, launcherPaneKind, newSitePane, parseConfig, reachablePanes, siteDomain } from '../src/config';
 import { seedConfig } from '../src/seed';
 import type { LauncherApp } from '../src/apps';
 import { fits } from '../web/launcher/src/grid';
@@ -61,8 +61,8 @@ describe('configuration', () => {
 
   it('keeps own CSS and scripts of a pane within the limit, and stores none when they are empty', () => {
     const config = seedConfig(apps);
-    const withCss = { ...config, panes: config.panes.map(pane => (pane.id === 'groceries' ? withCode(pane, 'body{margin:0}', 'console.log(1)') : pane)) };
-    const groceries = parseConfig(JSON.stringify(withCss)).panes.find(pane => pane.id === 'groceries');
+    const withCss = { ...config, panes: config.panes.map(pane => (pane.id === 'groceries' && !isWidgetPane(pane) ? withCode(pane, 'body{margin:0}', 'console.log(1)') : pane)) };
+    const groceries = parseConfig(JSON.stringify(withCss)).panes.find((pane): pane is SitePaneSpec => pane.id === 'groceries' && !isWidgetPane(pane));
     expect(groceries?.css).toBe('body{margin:0}');
     expect(groceries?.script).toBe('console.log(1)');
     expect(groceries && Object.keys(withCode(groceries, '', ''))).not.toContain('css');

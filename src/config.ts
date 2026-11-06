@@ -3,18 +3,27 @@
  * panes. It is the one source of truth; the native side reads the panes and the stored data from it (LauncherConfig.kt). It is
  * stored as JSON through `Florb.setConfig`, and the sync server keeps the same document (docs/remote.md).
  *
- * A pane is a web page in one cell of the page map: a website, the bundled app grid or the bundled app list. The app grids and the app list are the bundled launcher web app (web/launcher), on
+ * A pane is a web page in one cell of the page map: a website, a widget, the bundled app grid or the bundled app list. The app grids and the app list are the bundled launcher web app (web/launcher), on
  * `LAUNCHER_ORIGIN`. A pane with `launcher: true` gets the launcher bridge (web/launcher/src/protocol.ts).
  */
 import { DATA_LIMITS, DRAWER_URL, GRID_URL, LAUNCHER_ORIGIN, SEARCH_URL, isDataKey, type Json } from '../web/launcher/src/protocol';
+import { WIDGET_DOMAIN, parseWidget, type Widget } from '../web/launcher/src/widget';
 
 /** A position on the page map. Home is 0, 0; x grows to the right, y grows up. */
 export type MapCell = { readonly x: number; readonly y: number };
 
-export type PaneSpec = {
+type PaneBase = {
   readonly id: string;
   readonly at: MapCell;
   readonly label: string;
+};
+
+/** A pane that shows a widget: HTML from the layout, with no bridge and no network outside `widget.hosts` (README R38). */
+export type WidgetPaneSpec = PaneBase & { readonly widget: Widget };
+
+/** A pane that shows a website, or a bundled launcher page. */
+export type SitePaneSpec = PaneBase & {
+  readonly widget?: undefined;
   /** Start page: https, on one of `appHosts`. */
   readonly url: string;
   /** Host names or `*.domain` patterns whose pages load in the pane. */
@@ -41,12 +50,23 @@ export type PaneSpec = {
   readonly script?: string;
 };
 
+export type PaneSpec = SitePaneSpec | WidgetPaneSpec;
+
+export function isWidgetPane(pane: PaneSpec): pane is WidgetPaneSpec {
+  return pane.widget !== undefined;
+}
+
+/** True for a pane that gets the launcher bridge. */
+export function isLauncherPane(pane: PaneSpec): boolean {
+  return !isWidgetPane(pane) && pane.launcher;
+}
+
 /** Characters of `PaneSpec.css` and of `PaneSpec.script`. The same as `Pane.CODE_LIMIT` in Pane.kt. */
 export const PANE_CODE_LIMIT = 50_000;
 
 /** The pane with new CSS and script. Empty text removes the key, so a stored pane never holds an empty one. */
-export function withCode(pane: PaneSpec, css: string, script: string): PaneSpec {
-  const next: { -readonly [K in keyof PaneSpec]: PaneSpec[K] } = { ...pane, css, script };
+export function withCode(pane: SitePaneSpec, css: string, script: string): SitePaneSpec {
+  const next: { -readonly [K in keyof SitePaneSpec]: SitePaneSpec[K] } = { ...pane, css, script };
   if (css === '') {
     delete next.css;
   }
@@ -169,7 +189,19 @@ function parsePane(value: unknown, what: string): PaneSpec {
   if (!isObject(value) || !isObject(value.at)) {
     fail(`${what} is not a pane`);
   }
-  const pane: PaneSpec = withCode(
+  if (value.widget !== undefined) {
+    const extra = Object.keys(value).find(key => !['id', 'at', 'label', 'widget'].includes(key));
+    if (extra !== undefined) {
+      fail(`${what} is a widget pane, so it has no ${extra}`);
+    }
+    return {
+      id: str(value.id, `${what}.id`),
+      at: { x: int(value.at.x, `${what}.at.x`), y: int(value.at.y, `${what}.at.y`) },
+      label: str(value.label, `${what}.label`),
+      widget: parseWidget(value.widget, `${what}.widget`, fail),
+    };
+  }
+  const pane: SitePaneSpec = withCode(
     {
       id: str(value.id, `${what}.id`),
       at: { x: int(value.at.x, `${what}.at.x`), y: int(value.at.y, `${what}.at.y`) },
@@ -187,6 +219,9 @@ function parsePane(value: unknown, what: string): PaneSpec {
   const host = httpsHost(pane.url);
   if (host === null || !pane.appHosts.some(pattern => hostMatches(host, pattern))) {
     fail(`${what}.url must be an https address on one of its app hosts`);
+  }
+  if (host.endsWith(`.${WIDGET_DOMAIN}`)) {
+    fail(`${what}.url is a widget address: a widget pane has a widget and no url`);
   }
   if (httpsOrigin(pane.url) === LAUNCHER_ORIGIN && !pane.launcher) {
     fail(`${what} is a bundled launcher pane, so launcher must be true`);
@@ -446,7 +481,7 @@ export function defaultAppHosts(host: string): string[] {
 }
 
 /** A new website pane for `url`. Its whole domain loads in the pane. Null when `url` is not https. */
-export function newSitePane(url: string, at: MapCell, id: string): PaneSpec | null {
+export function newSitePane(url: string, at: MapCell, id: string): SitePaneSpec | null {
   const host = httpsHost(url);
   if (host === null) {
     return null;
@@ -474,7 +509,7 @@ const LAUNCHER_PANES: Readonly<Record<LauncherPaneKind, { readonly label: string
 };
 
 /** A pane of the bundled launcher web app: an app grid, the app list or search. */
-export function launcherPane(kind: LauncherPaneKind, at: MapCell, id: string): PaneSpec {
+export function launcherPane(kind: LauncherPaneKind, at: MapCell, id: string): SitePaneSpec {
   return {
     id,
     at,
@@ -490,6 +525,9 @@ export function launcherPane(kind: LauncherPaneKind, at: MapCell, id: string): P
 
 /** Which bundled launcher pane this is, or null for any other website. */
 export function launcherPaneKind(pane: PaneSpec): LauncherPaneKind | null {
+  if (isWidgetPane(pane)) {
+    return null;
+  }
   const address = pane.url.split('#')[0].split('?')[0];
   const kinds = Object.keys(LAUNCHER_PANES) as LauncherPaneKind[];
   return kinds.find(kind => LAUNCHER_PANES[kind].url === address) ?? null;
@@ -517,6 +555,11 @@ export function reachablePanes(config: Config): Set<string> {
 
 export function paneAt(config: Config, at: MapCell): PaneSpec | undefined {
   return config.panes.find(pane => pane.at.x === at.x && pane.at.y === at.y);
+}
+
+/** A new widget pane with `widget`. */
+export function newWidgetPane(widget: Widget, at: MapCell, id: string): WidgetPaneSpec {
+  return { id, at, label: 'Widget', widget };
 }
 
 export function newId(prefix: string): string {

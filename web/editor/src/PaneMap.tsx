@@ -1,13 +1,14 @@
 /** The page map: every pane at its position. Drag a pane to move it; a pane in the target cell takes its old place. */
 import { useState } from 'preact/hooks';
-import { launcherPane, launcherPaneKind, newId, newSitePane, paneAt, reachablePanes, type Config, type MapCell, type PaneSpec } from '../../../src/config';
+import { isWidgetPane, launcherPane, launcherPaneKind, newId, newSitePane, newWidgetPane, paneAt, reachablePanes, type Config, type MapCell, type PaneSpec } from '../../../src/config';
+import { EXAMPLE_WIDGET } from '../../launcher/src/widget';
 import { movePane, putPane } from './layout';
 import { Sticker } from './ui';
 
-const KIND_TEXT = { grid: 'Grid', drawer: 'App list', search: 'Search', site: 'Website' } as const;
+const KIND_TEXT = { grid: 'Grid', drawer: 'App list', search: 'Search', site: 'Website', widget: 'Widget' } as const;
 
 export function paneKind(pane: PaneSpec): keyof typeof KIND_TEXT {
-  return launcherPaneKind(pane) ?? 'site';
+  return isWidgetPane(pane) ? 'widget' : launcherPaneKind(pane) ?? 'site';
 }
 
 export function PaneMap({
@@ -106,6 +107,9 @@ export function PaneMap({
                       }}
                     >
                       Website…
+                    </button>
+                    <button type="button" class="menu-item" role="menuitem" onClick={() => add(newWidgetPane(EXAMPLE_WIDGET, at, newId('widget')))}>
+                      Widget
                     </button>
                   </div>
                 )}

@@ -1,4 +1,5 @@
 import { KEYS, newId, toJson, type FolderTile, type GridItem, type GridSettings, type LauncherData, type Tile } from './model';
+import type { Widget } from './widget';
 import type { AppEntry, Json, Recents } from './protocol';
 
 /** Pure rules of an app grid: where tiles fit, moving, folders, resizing and making room. No DOM here, so tests cover it. */
@@ -66,7 +67,7 @@ export function moveItem(
   return items.map(candidate => (candidate.id === id ? { ...candidate, col, row } : candidate));
 }
 
-/** Resizes a folder or the recent apps from the top-left cell. Returns null when the size does not fit or the item is an app. */
+/** Resizes a folder, the recent apps or a widget from the top-left cell. Returns null when the size does not fit or the item is an app. */
 export function resizeItem(
   items: ReadonlyArray<GridItem>,
   id: string,
@@ -128,8 +129,8 @@ export function dropAppOnItem(
         tile: { kind: 'folder', name: 'Folder', apps: [item.tile.packageName, packageName], overflow: 'preview' },
       };
     }
-    if (item.tile.kind === 'recents') {
-      throw new TypeError('An app cannot drop on the recent apps (applyDrop refuses it)');
+    if (item.tile.kind !== 'folder') {
+      throw new TypeError(`An app cannot drop on a ${item.tile.kind} tile (applyDrop refuses it)`);
     }
     return item.tile.apps.includes(packageName)
       ? item
@@ -180,19 +181,30 @@ export function tileApps(tile: Tile): ReadonlyArray<string> {
     case 'folder':
       return tile.apps;
     case 'recents':
+    case 'widget':
       return [];
   }
 }
 
-/** A full-width row of recent apps at the first free row, or null when no row is free. */
-export function addRecents(items: ReadonlyArray<GridItem>, size: GridSize): GridItem[] | null {
+/** `tile` at the first free place `h` rows high, as wide as fits up to the full width, or null when none is free. */
+function addWide(items: ReadonlyArray<GridItem>, size: GridSize, tile: Tile, h: number): GridItem[] | null {
   for (let w = size.columns; w >= 1; w--) {
-    const cell = firstFree(items, w, 1, size);
+    const cell = firstFree(items, w, h, size);
     if (cell !== null) {
-      return [...items, { id: newId('recents'), ...cell, w, h: 1, tile: { kind: 'recents' } }];
+      return [...items, { id: newId(tile.kind), ...cell, w, h, tile }];
     }
   }
   return null;
+}
+
+/** A full-width row of recent apps at the first free row, or null when no row is free. */
+export function addRecents(items: ReadonlyArray<GridItem>, size: GridSize): GridItem[] | null {
+  return addWide(items, size, { kind: 'recents' }, 1);
+}
+
+/** A widget tile two rows high at the first free place, else one row high, or null when no row is free. */
+export function addWidget(items: ReadonlyArray<GridItem>, size: GridSize, widget: Widget): GridItem[] | null {
+  return addWide(items, size, { kind: 'widget', widget }, 2) ?? addWide(items, size, { kind: 'widget', widget }, 1);
 }
 
 /** Every package name on a grid, in folders too. */

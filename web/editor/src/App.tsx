@@ -1,10 +1,12 @@
 /** The layout editor page: the page map, the selected pane, its panels, and the save and sync controls (RC13 to RC17). */
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-import { InvalidConfigError, PAGE_DOTS_HOLD_MS, launcherPaneKind, validateConfig, type Config, type PaneSpec, type PageDots } from '../../../src/config';
+import { InvalidConfigError, PAGE_DOTS_HOLD_MS, isWidgetPane, launcherPaneKind, validateConfig, type Config, type PaneSpec, type PageDots } from '../../../src/config';
 import { packagesOn, removeItem } from '../../launcher/src/grid';
 import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
+import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
+import { widgetFrameSrc } from '../../launcher/src/widget';
 import { GridEditor, type Selection } from './GridEditor';
 import { GridSettingsPanel, TilePanel } from './GridPanels';
 import { HistoryPanel } from './HistoryPanel';
@@ -338,6 +340,17 @@ function PaneSummary({ pane, data, apps, installed }: { pane: PaneSpec; data: La
   }
   if (launcherPaneKind(pane) === 'grid') {
     return <div class="card summary">The launcher data is broken, so this grid cannot open. See the message above.</div>;
+  }
+  if (isWidgetPane(pane)) {
+    return (
+      <div class="card summary">
+        <div class="section-label">Widget pane · {pane.label}</div>
+        <div class="widget-phone">
+          <WidgetFrame src={widgetFrameSrc(pane.widget)} title={pane.label} />
+        </div>
+        <p class="muted small">The phone shows it on the wallpaper, between the bars, with the same limits: no bridge, no data, no network outside its hosts.</p>
+      </div>
+    );
   }
   if (launcherPaneKind(pane) === 'search') {
     return (

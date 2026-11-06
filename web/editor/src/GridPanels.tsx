@@ -1,13 +1,15 @@
 /** The side panels of a grid pane: the selected tile or dock app, and the grid settings (R25). */
 import type { Config } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
-import { addRecents, firstFree, moveInList, removeItem, resizeItem, updateFolder } from '../../launcher/src/grid';
+import { addRecents, addWidget, firstFree, moveInList, removeItem, resizeItem, updateFolder } from '../../launcher/src/grid';
 import { COLOR_SOURCES, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
 import type { Selection } from './GridEditor';
 import { setGridPane, setGridSettings } from './layout';
 import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
+import { WidgetFields } from './WidgetFields';
+import { EXAMPLE_WIDGET } from '../../launcher/src/widget';
 
 type Edit = (change: (config: Config) => Config | null) => void;
 
@@ -57,6 +59,7 @@ export function TilePanel({
 
   if (selection === null) {
     const withRecents = addRecents(layout.items, size);
+    const withWidget = addWidget(layout.items, size, EXAMPLE_WIDGET);
     return (
       <div class="panel-body">
         <p class="muted">Click a tile or a dock app to edit it. Drag tiles to move them, and drag apps from the list to add them.</p>
@@ -67,6 +70,13 @@ export function TilePanel({
             onClick={() => withRecents !== null && save({ ...layout, items: withRecents })}
           >
             Add recent apps
+          </Button>
+          <Button
+            tip={withWidget === null ? 'The grid has no free row.' : 'Add a widget (R38) with an example clock at the first free place. Edit its HTML after.'}
+            disabled={withWidget === null}
+            onClick={() => withWidget !== null && save({ ...layout, items: withWidget })}
+          >
+            Add widget
           </Button>
         </div>
       </div>
@@ -141,6 +151,24 @@ export function TilePanel({
     </>
   );
 
+  if (item.tile.kind === 'widget') {
+    const tile = item.tile;
+    return (
+      <div class="panel-body">
+        <SectionLabel>
+          Widget at column {item.col + 1}, row {item.row + 1}
+        </SectionLabel>
+        <p class="muted">It only shows: a tap, a long press and a drag act on the tile. Set its gestures on the phone. For a widget that takes touches, use a widget pane.</p>
+        {sizeSteppers}
+        <WidgetFields widget={tile.widget} onChange={widget => save({ ...layout, items: layout.items.map(other => (other.id === item.id ? { ...other, tile: { kind: 'widget', widget } } : other)) })} />
+        <div class="button-row">
+          <Button danger tip="Remove the widget from the grid." onClick={remove}>
+            Remove
+          </Button>
+        </div>
+      </div>
+    );
+  }
   if (item.tile.kind === 'recents') {
     return (
       <div class="panel-body">

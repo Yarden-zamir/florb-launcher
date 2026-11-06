@@ -82,7 +82,7 @@ export type LiveIcon =
       readonly defaultMinute: number;
     };
 
-export const PANE_KINDS = ['grid', 'drawer', 'search', 'site'] as const;
+export const PANE_KINDS = ['grid', 'drawer', 'search', 'site', 'widget'] as const;
 /** `grid`, `drawer` and `search`: the bundled app grid, app list and search. `site`: any other web page. */
 export type PaneKind = (typeof PANE_KINDS)[number];
 

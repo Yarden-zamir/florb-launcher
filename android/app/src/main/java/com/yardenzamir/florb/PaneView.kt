@@ -42,6 +42,9 @@ import org.json.JSONObject
  * One [Pane] on the page map. Android's WebView keeps cookies and site storage on disk, so a sign-in survives
  * restarts.
  *
+ * A widget pane ([Pane.widget], README R38) gets its page from [Widget.respond] on its own origin, with no bridge, and
+ * draws on the wallpaper between the bars. A navigation away from it opens outside only after a tap.
+ *
  * A launcher pane ([Pane.launcher]) also gets the launcher bridge ([LauncherBridge]), loads the bundled pages and the
  * icons through [LauncherAssets], and draws edge to edge on the wallpaper: no padding, a transparent background, and
  * the bar sizes in its state before the first load, so nothing moves after the first paint. It has no progress bar,
@@ -68,6 +71,8 @@ class PaneView(
 ) :
   LinearLayout(context), LauncherPager.SwipeContent {
 
+  /** Read on the WebView's network thread too ([PageClient.shouldInterceptRequest]). */
+  @Volatile
   var pane: Pane = pane
     private set
 
@@ -131,8 +136,8 @@ class PaneView(
 
   init {
     orientation = VERTICAL
-    // Transparent before anything loads: a launcher pane never flashes white over the wallpaper.
-    if (pane.launcher) {
+    // Transparent before anything loads: a launcher pane or a widget never flashes white over the wallpaper.
+    if (pane.onWallpaper) {
       themeColor = Color.TRANSPARENT
       webView.setBackgroundColor(Color.TRANSPARENT)
     }
@@ -265,7 +270,8 @@ class PaneView(
       allowFileAccess = false
       allowContentAccess = false
       setSupportMultipleWindows(true)
-      javaScriptCanOpenWindowsAutomatically = true
+      // A widget opens a window only from a tap (onCreateWindow).
+      javaScriptCanOpenWindowsAutomatically = pane.widget == null
     }
     webView.overScrollMode = OVER_SCROLL_NEVER
     if (pane.launcher) {
@@ -320,7 +326,7 @@ class PaneView(
   /** Applies new pane settings. Loads the start page again only when it changed. */
   fun update(newPane: Pane) {
     require(newPane.launcher == pane.launcher && newPane.origin == pane.origin) { "Pane '${pane.id}' changed its origin or launcher flag: make a new view" }
-    val reload = newPane.url != pane.url || newPane.desktopMode != pane.desktopMode
+    val reload = newPane.url != pane.url || newPane.desktopMode != pane.desktopMode || newPane.widget != pane.widget
     val rehide = newPane.hiddenElements != pane.hiddenElements
     val recode = newPane.css != pane.css || newPane.script != pane.script
     pane = newPane
@@ -410,7 +416,7 @@ class PaneView(
 
   /** Pull to refresh works only when no launcher page is above this one, because pulling down would show it. */
   fun setRefreshEnabled(enabled: Boolean) {
-    refresh.isEnabled = enabled && !pane.launcher
+    refresh.isEnabled = enabled && !pane.onWallpaper
   }
 
   /** Goes back in the page history. Returns false at the start of the history. */
@@ -516,8 +522,8 @@ class PaneView(
     /** [color]: the CSS colour of `<meta name="theme-color">`, or ''. */
     @JavascriptInterface
     fun themeColor(color: String) {
-      // A launcher pane stays transparent; the bars follow the wallpaper.
-      if (pane.launcher) return
+      // A launcher pane or a widget stays transparent; the bars follow the wallpaper.
+      if (pane.onWallpaper) return
       val parsed = parseCssColor(color) ?: Color.WHITE
       post {
         if (parsed != themeColor) {
@@ -530,12 +536,29 @@ class PaneView(
   }
 
   private inner class PageClient : WebViewClient() {
-    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-      assets?.shouldInterceptRequest(request.url)
+    override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+      val current = pane
+      val url = request.url.toString()
+      current.widget?.let { return it.respond(current.origin, url) }
+      if (current.bundled && Pane.httpsOrigin(url) == Widget.TILE_ORIGIN) return widgetTile(request.url)
+      return assets?.shouldInterceptRequest(request.url)
+    }
+
+    /** `TILE_ORIGIN/<pane id>/<item id>`: the page of a widget tile of the bundled grid, else nothing. */
+    private fun widgetTile(uri: Uri): WebResourceResponse? {
+      val segments = uri.pathSegments
+      val widget = if (segments.size == 2) launcherHost.widgetTile(segments[0], segments[1]) else null
+      return widget?.page() ?: Widget.notFound()
+    }
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
       if (!request.isForMainFrame) return false
       if (pane.destination(request.url.toString()) != Pane.Destination.OUTSIDE) return false
+      if (pane.widget != null) {
+        // A widget never leaves its page, and opens a link outside only from a tap.
+        if (request.hasGesture()) openOutside(request.url)
+        return true
+      }
       refresh.isRefreshing = false
       if (!shownPage && Pane.httpsHost(request.url.toString()) != null) {
         showBlocked(request.url)
@@ -590,7 +613,7 @@ class PaneView(
   private inner class PageChromeClient : WebChromeClient() {
     override fun onProgressChanged(view: WebView, newProgress: Int) {
       progress.progress = newProgress
-      progress.visibility = if (newProgress < 100 && !refresh.isRefreshing && !pane.launcher) VISIBLE else GONE
+      progress.visibility = if (newProgress < 100 && !refresh.isRefreshing && !pane.onWallpaper) VISIBLE else GONE
     }
 
     /**
@@ -598,6 +621,7 @@ class PaneView(
      * in some flows (Groceries' pay button sets it after the cart sync), so a hidden WebView waits for it.
      */
     override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+      if (pane.widget != null && !isUserGesture) return false
       val popup = WebView(context)
       popup.webViewClient =
         object : WebViewClient() {

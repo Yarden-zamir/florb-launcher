@@ -6,12 +6,14 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { pageDotsBand, type Config, type PageDots, type PaneSpec } from '../../../src/config';
+import { isLauncherPane, pageDotsBand, type Config, type PageDots, type PaneSpec } from '../../../src/config';
 import { coverApp } from '../../launcher/src/actions';
 import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
 import { packagesOn, resizeItem } from '../../launcher/src/grid';
 import { FolderTile } from '../../launcher/src/grid/FolderTile';
 import { RecentsTile } from '../../launcher/src/grid/RecentsTile';
+import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
+import { widgetFrameSrc } from '../../launcher/src/widget';
 import { cellBox, dockSlotX, metrics, type Metrics } from '../../launcher/src/grid/metrics';
 import { gridTarget } from '../../launcher/src/grid/target';
 import type { GridItem, LauncherData } from '../../launcher/src/model';
@@ -286,6 +288,10 @@ export function GridEditor({
                       pressApp={() => press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
                       pressAllow={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
                     />
+                  ) : tile.kind === 'widget' ? (
+                    <div class="tile widget" data-tip="Widget. Click to edit its HTML on the right." onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
+                      <WidgetFrame src={widgetFrameSrc(tile.widget)} title="Widget" />
+                    </div>
                   ) : (
                     <FolderTile
                       tile={tile}
@@ -398,7 +404,7 @@ function PageDotsPreview({ panes, currentId, bottom }: { panes: ReadonlyArray<Pa
       {panes.map(pane => (
         <span
           key={pane.id}
-          class={`${pane.launcher ? 'round' : ''}${pane.id === currentId ? ' current' : ''}`}
+          class={`${isLauncherPane(pane) ? 'round' : ''}${pane.id === currentId ? ' current' : ''}`}
           style={{ left: `${(pane.at.x - minX) * step}px`, top: `${(maxY - pane.at.y) * step}px` }}
         />
       ))}

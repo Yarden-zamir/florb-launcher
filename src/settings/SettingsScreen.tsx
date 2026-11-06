@@ -17,6 +17,7 @@ import {
   PAGE_DOTS_HOLD_MS,
   launcherPane,
   launcherPaneKind,
+  newWidgetPane,
   newId,
   newSitePane,
   paneAt,
@@ -33,6 +34,7 @@ import { saveConfig, updateConfig, useApps } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
 import { Button, Row, Section, Stepper, Toggle, palette } from './controls';
 import { PaneEditor } from './PaneEditor';
+import { EXAMPLE_WIDGET } from '../../web/launcher/src/widget';
 import { RemoteSection } from './RemoteSection';
 import { IconSettings } from './IconSettings';
 import { appList } from '../iconPack';
@@ -118,6 +120,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
             { label: 'App grid', onPress: () => putPane(launcherPane('grid', at, newId('grid'))) },
             { label: 'App list', onPress: () => putPane(launcherPane('drawer', at, newId('drawer'))) },
             { label: 'Search', onPress: () => putPane(launcherPane('search', at, newId('search'))) },
+            { label: 'Widget…', onPress: () => setEditing({ isNew: true, pane: newWidgetPane(EXAMPLE_WIDGET, at, newId('widget')) }) },
             {
               label: 'Website…',
               onPress: () =>

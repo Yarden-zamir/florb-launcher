@@ -1,5 +1,5 @@
 import { convertV1 } from '../bin/convert-v1.mjs';
-import { launcherPaneKind, validateConfig } from '../src/config';
+import { isLauncherPane, launcherPaneKind, validateConfig } from '../src/config';
 import { parseLauncherData } from '../web/launcher/src/model';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 
@@ -31,7 +31,7 @@ const v1 = {
 describe('version 1 to 2', () => {
   it('makes a valid version 2 layout with the grids as stored data of the launcher panes', () => {
     const v2 = validateConfig(convertV1(v1));
-    expect(v2.panes.map(pane => [pane.id, launcherPaneKind(pane), pane.launcher])).toEqual([
+    expect(v2.panes.map(pane => [pane.id, launcherPaneKind(pane), isLauncherPane(pane)])).toEqual([
       ['home', 'grid', true],
       ['second', 'grid', true],
       ['drawer', 'drawer', true],
