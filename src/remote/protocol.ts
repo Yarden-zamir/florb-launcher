@@ -88,9 +88,21 @@ export function addToHistory<T>(history: ReadonlyArray<T>, kept: T): T[] {
   return [kept, ...history].slice(0, HISTORY_LIMIT);
 }
 
-/** Compares two configurations by content. `validateConfig` output has a fixed key order, so JSON text compares. */
-export function sameConfig(a: Config, b: Config): boolean {
-  return JSON.stringify(validateConfig(a)) === JSON.stringify(validateConfig(b));
+/**
+ * Compares two configurations by content. `validateConfig` output has a fixed key order, so JSON text compares.
+ * `stored` can come from older rules (a version 1 layout before `convert-v1`): then it is never the same as `incoming`.
+ */
+export function sameConfig(stored: Config, incoming: Config): boolean {
+  let checked: Config;
+  try {
+    checked = validateConfig(stored);
+  } catch (error) {
+    if (error instanceof InvalidConfigError) {
+      return false;
+    }
+    throw error;
+  }
+  return JSON.stringify(checked) === JSON.stringify(validateConfig(incoming));
 }
 
 // --- Installed apps ---------------------------------------------------------------------------------------------

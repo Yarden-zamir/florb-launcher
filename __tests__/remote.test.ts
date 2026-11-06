@@ -54,6 +54,11 @@ describe('conflict rule', () => {
     expect(decideWrite(stored(3, 'a', 100), write(1, 'a', 1), context)).toMatchObject({ kind: 'unchanged', current: { revision: 3 } });
   });
 
+  it('replaces a stored layout from older rules (version 1) instead of failing', () => {
+    const old = { ...stored(10, 'a', 100), config: { version: 1, pages: [], settings: {} } as unknown as Config };
+    expect(decideWrite(old, write(10, 'a', 200), context)).toMatchObject({ kind: 'accepted', current: { revision: 11 }, kept: { reason: 'replaced' } });
+  });
+
   it('keeps at most HISTORY_LIMIT versions, newest first', () => {
     const history = Array.from({ length: HISTORY_LIMIT + 5 }, (_, index) => index).reduce<number[]>((list, item) => addToHistory(list, item), []);
     expect(history).toHaveLength(HISTORY_LIMIT);
