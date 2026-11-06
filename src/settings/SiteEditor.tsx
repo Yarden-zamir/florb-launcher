@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
+import { BackHandler, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { defaultAppHosts, httpsHost, hostMatches, type SitePageSpec } from '../config';
+import Florb from '../../specs/NativeFlorb';
 import { Button, palette } from './controls';
 
 function hostsFromText(value: string): string[] {
@@ -28,6 +29,7 @@ export function SiteEditor({
   const [hostsEdited, setHostsEdited] = useState(site.appHosts.length > 0);
   const [signInHosts, setSignInHosts] = useState(site.signInHosts.join(', '));
   const [desktopMode, setDesktopMode] = useState(site.desktopMode);
+  const [hiddenElements, setHiddenElements] = useState(site.hiddenElements);
   const [error, setError] = useState<string | null>(null);
 
   const save = () => {
@@ -52,6 +54,7 @@ export function SiteEditor({
       appHosts: allHosts,
       signInHosts: hostsFromText(signInHosts),
       desktopMode,
+      hiddenElements,
     });
   };
 
@@ -95,6 +98,33 @@ export function SiteEditor({
         <Switch value={desktopMode} onValueChange={setDesktopMode} />
       </View>
       {error !== null && <Text style={styles.error}>{error}</Text>}
+      {onDelete !== null && (
+        <View style={styles.hidden}>
+          <Text style={styles.label}>Hidden parts</Text>
+          <Text style={styles.hint}>Parts of the site you chose not to see. They stay hidden on every visit.</Text>
+          <View style={styles.buttons}>
+            <Button
+              label="Hide parts of this page…"
+              onPress={() => {
+                // Saves first, then opens the page in picker mode on the launcher.
+                save();
+                Florb.pickElements(site.id);
+                BackHandler.exitApp();
+              }}
+            />
+            {hiddenElements.map(selector => (
+              <View key={selector} style={styles.hiddenRow}>
+                <Text style={styles.selector} numberOfLines={2}>
+                  {selector}
+                </Text>
+                <Text style={styles.showAgain} onPress={() => setHiddenElements(current => current.filter(item => item !== selector))}>
+                  Show again
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      )}
       <View style={styles.buttons}>
         <Button label="Save" onPress={save} primary />
         <Button label="Cancel" onPress={onCancel} />
@@ -145,4 +175,8 @@ const styles = StyleSheet.create({
   switchText: { flex: 1 },
   error: { color: palette.danger, marginBottom: 12, fontSize: 14 },
   buttons: { backgroundColor: palette.card, borderRadius: 16, overflow: 'hidden' },
+  hidden: { marginBottom: 16 },
+  hiddenRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: palette.border },
+  selector: { flex: 1, fontSize: 12, color: palette.muted, fontFamily: 'monospace' },
+  showAgain: { color: palette.accent, fontSize: 14, marginLeft: 12 },
 });

@@ -73,6 +73,7 @@ data class LauncherConfig(val pages: List<PageEntry>, val swipeDownNotifications
             appHosts = page.getJSONArray("appHosts").strings().map { it.lowercase() }.toSet(),
             signInHosts = page.getJSONArray("signInHosts").strings().map { it.lowercase() }.toSet(),
             desktopMode = page.optBoolean("desktopMode", false),
+            hiddenElements = page.optJSONArray("hiddenElements")?.strings().orEmpty(),
           )
         } else null
       return PageEntry(id, at.getInt("x"), at.getInt("y"), kind, site)

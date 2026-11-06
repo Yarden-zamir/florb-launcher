@@ -41,6 +41,8 @@ export type SitePageSpec = PageBase & {
   /** Host names or `*.domain` patterns of sign-in pages, which load in the page with an address bar. */
   readonly signInHosts: ReadonlyArray<string>;
   readonly desktopMode: boolean;
+  /** CSS selectors of parts of the site to hide, picked in the page (Settings > website > Hide parts). */
+  readonly hiddenElements: ReadonlyArray<string>;
 };
 export type PageSpec = GridPageSpec | DrawerPageSpec | SitePageSpec;
 
@@ -216,6 +218,8 @@ function parsePage(value: unknown, what: string): PageSpec {
         appHosts: strings(value.appHosts, `${what}.appHosts`),
         signInHosts: strings(value.signInHosts, `${what}.signInHosts`),
         desktopMode: bool(value.desktopMode, `${what}.desktopMode`),
+        // Added in 1.3; a layout from before has none.
+        hiddenElements: value.hiddenElements === undefined ? [] : strings(value.hiddenElements, `${what}.hiddenElements`),
       };
       const host = httpsHost(page.url);
       if (host === null || !page.appHosts.some(pattern => hostMatches(host, pattern))) {
@@ -368,6 +372,7 @@ export function newSitePage(url: string, at: MapCell, id: string): SitePageSpec 
     appHosts: defaultAppHosts(host),
     signInHosts: [...COMMON_SIGN_IN_HOSTS],
     desktopMode: false,
+    hiddenElements: [],
   };
 }
 

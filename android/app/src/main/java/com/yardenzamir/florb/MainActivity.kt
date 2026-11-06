@@ -40,6 +40,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener {
         val current = pager ?: return
         val entry = config.pageAt(current.currentX, current.currentY)
         val site = entry?.let { sites[it.id] }
+        if (site != null && site.picking) {
+          site.stopPicker()
+          return
+        }
         if (site == null || !site.goBack()) current.showPage(0, 0, animate = true)
       }
     }
@@ -108,7 +112,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener {
           when (entry.kind) {
             LauncherConfig.PageEntry.Kind.SITE -> {
               val sitePage = requireNotNull(entry.site)
-              val site = sites[entry.id]?.also { it.update(sitePage) } ?: SitePageView(this, sitePage, ::onThemeColor, ::onAllowHost)
+              val site = sites[entry.id]?.also { it.update(sitePage) } ?: SitePageView(this, sitePage, ::onThemeColor, ::onAllowHost, ::onHideElement, ::onPickerDone)
               sites[entry.id] = site
               site.setRefreshEnabled(newConfig.pageAt(entry.x, entry.y + 1) == null)
               site
@@ -162,6 +166,17 @@ class MainActivity : ReactActivity(), LauncherPager.Listener {
 
   /** Adds [host] to the app hosts of [site] in the stored configuration, tells JavaScript, and loads the site again. */
   private fun onAllowHost(site: SitePageView, host: String) {
+    addToSiteList(site, "appHosts", host)
+    site.loadStart()
+  }
+
+  /** Adds [selector] to the hidden elements of [site]; the site hides it at once. */
+  private fun onHideElement(site: SitePageView, selector: String) {
+    addToSiteList(site, "hiddenElements", selector)
+  }
+
+  /** Adds [value] to the list [field] of the site's page in the stored configuration, and tells JavaScript. */
+  private fun addToSiteList(site: SitePageView, field: String, value: String) {
     val json = LauncherConfig.readJson(this)
     if (json.isEmpty()) return
     val root = org.json.JSONObject(json)
@@ -169,14 +184,26 @@ class MainActivity : ReactActivity(), LauncherPager.Listener {
     for (index in 0 until pages.length()) {
       val page = pages.getJSONObject(index)
       if (page.getString("id") != site.page.id) continue
-      val hosts = page.getJSONArray("appHosts")
-      if ((0 until hosts.length()).none { hosts.getString(it) == host }) hosts.put(host)
+      val list = page.optJSONArray(field) ?: org.json.JSONArray().also { page.put(field, it) }
+      if ((0 until list.length()).none { list.getString(it) == value }) list.put(value)
     }
     val updated = root.toString()
     LauncherConfig.writeJson(this, updated)
     applyConfig(LauncherConfig.parse(updated))
     emit("florbConfigChanged", null)
-    site.loadStart()
+  }
+
+  /** Shows a site page in picker mode. The pager holds still until the person taps Done. */
+  fun pickElements(pageId: String) {
+    val entry = config.pages.firstOrNull { it.id == pageId } ?: return
+    val site = sites[pageId] ?: return
+    pager?.showPage(entry.x, entry.y, animate = false)
+    pager?.hold = true
+    site.startPicker()
+  }
+
+  private fun onPickerDone(site: SitePageView) {
+    pager?.hold = false
   }
 
   private fun onThemeColor(site: SitePageView, color: Int) {
@@ -228,6 +255,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener {
   }
 
   override fun onPause() {
+    sites.values.filter { it.picking }.forEach { it.stopPicker() }
     // A drag that an app switch or the screen turning off interrupts must not stay between two pages.
     pager?.settleNow()
     sites.values.forEach { it.flushCookies() }

@@ -26,6 +26,8 @@ export interface Spec extends TurboModule {
   openAppInfo(packageName: string): void;
   uninstallApp(packageName: string): void;
   pickWallpaper(): void;
+  /** Shows the site page in picker mode: tap parts of the page to hide them. */
+  pickElements(pageId: string): void;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('Florb');

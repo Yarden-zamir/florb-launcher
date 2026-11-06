@@ -127,6 +127,10 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     )
   }
 
+  override fun pickElements(pageId: String) {
+    UiThreadUtil.runOnUiThread { launcher?.pickElements(pageId) }
+  }
+
   companion object {
     const val NAME = "Florb"
   }

@@ -139,6 +139,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
                     appHosts: [],
                     signInHosts: [...COMMON_SIGN_IN_HOSTS],
                     desktopMode: false,
+                    hiddenElements: [],
                   },
                 }),
             },

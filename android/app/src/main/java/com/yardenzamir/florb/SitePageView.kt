@@ -46,6 +46,10 @@ class SitePageView(
   private val onThemeColor: (SitePageView, Int) -> Unit,
   /** The person allowed a host that the start page sent them to: add it to this page's app hosts. */
   private val onAllowHost: (SitePageView, String) -> Unit,
+  /** The person picked a part of the page to hide: add the CSS selector to this page's hidden elements. */
+  private val onHideElement: (SitePageView, String) -> Unit,
+  /** Picker mode ended. */
+  private val onPickerDone: (SitePageView) -> Unit,
 ) :
   LinearLayout(context), LauncherPager.SwipeContent {
 
@@ -64,6 +68,11 @@ class SitePageView(
   /** True once a page of this site showed. Before that, a jump outside means the start page itself went elsewhere. */
   private var shownPage = false
   private var blockedUri: Uri? = null
+  private val pickerBar = LinearLayout(context)
+  private val pickerLabel = TextView(context)
+  private var pickedSelector: String? = null
+  var picking = false
+    private set
   private val popups = mutableListOf<WebView>()
   /** True after a sign-in page. The next app page clears history, so Back does not return to the sign-in form. */
   private var signingIn = false
@@ -158,9 +167,41 @@ class SitePageView(
         addView(errorView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         addView(blockedView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
       }
+    pickerBar.apply {
+      orientation = VERTICAL
+      setBackgroundColor(Color.parseColor("#1f1e1c"))
+      setPadding(dp(16), dp(10), dp(16), dp(10))
+      visibility = GONE
+      pickerLabel.setTextColor(Color.WHITE)
+      pickerLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+      addView(pickerLabel, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+      val buttons = LinearLayout(context).apply { orientation = HORIZONTAL }
+      fun button(label: Int, primary: Boolean, action: () -> Unit) =
+        TextView(context).apply {
+          text = context.getString(label)
+          gravity = Gravity.CENTER
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+          setPadding(dp(8), dp(12), dp(8), dp(12))
+          setTextColor(if (primary) Color.parseColor("#10223f") else Color.WHITE)
+          setBackgroundColor(if (primary) Color.parseColor("#8fb8ff") else Color.parseColor("#3a3a3c"))
+          setOnClickListener { action() }
+          buttons.addView(this, LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(4), dp(8), dp(4), 0) })
+        }
+      button(R.string.picker_bigger, false) { webView.evaluateJavascript("window.__florbPicker && window.__florbPicker.parent()", null) }
+      button(R.string.picker_hide, true) {
+        val selector = pickedSelector ?: return@button
+        pickedSelector = null
+        onHideElement(this@SitePageView, selector)
+        webView.evaluateJavascript("window.__florbPicker && window.__florbPicker.clear()", null)
+        showPickerHint()
+      }
+      button(R.string.picker_done, false) { stopPicker() }
+      addView(buttons, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+    }
     addView(signInBar, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     addView(progress, LayoutParams(MATCH_PARENT, dp(3)))
     addView(content, LayoutParams(MATCH_PARENT, 0, 1f))
+    addView(pickerBar, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
     // Android draws the launcher edge to edge. Keep the page clear of the bars and the keyboard.
     ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
@@ -193,9 +234,42 @@ class SitePageView(
   /** Applies new site settings. Loads the start page again only when it changed. */
   fun update(newPage: SitePage) {
     val reload = newPage.url != page.url || newPage.desktopMode != page.desktopMode
+    val rehide = newPage.hiddenElements != page.hiddenElements
     page = newPage
     applyPageSettings()
-    if (reload) loadStart()
+    if (reload) loadStart() else if (rehide) applyHiding()
+  }
+
+  /** Hides the picked parts of the page with a style sheet. An invalid selector skips only its own rule. */
+  private fun applyHiding() {
+    val selectors = org.json.JSONArray(page.hiddenElements).toString()
+    webView.evaluateJavascript(
+      "(function(s){var o=document.getElementById('florb-hidden');if(o)o.remove();if(!s.length)return;" +
+        "var e=document.createElement('style');e.id='florb-hidden';(document.head||document.documentElement).appendChild(e);" +
+        "s.forEach(function(x){try{e.sheet.insertRule(x+'{display:none !important}',e.sheet.cssRules.length)}catch(_){}})})($selectors)",
+      null,
+    )
+  }
+
+  /** Picker mode: taps select parts of the page instead of acting on them. */
+  fun startPicker() {
+    picking = true
+    pickedSelector = null
+    showPickerHint()
+    pickerBar.visibility = VISIBLE
+    webView.evaluateJavascript(PICKER, null)
+  }
+
+  fun stopPicker() {
+    if (!picking) return
+    picking = false
+    pickerBar.visibility = GONE
+    webView.evaluateJavascript("window.__florbPicker && window.__florbPicker.stop()", null)
+    onPickerDone(this)
+  }
+
+  private fun showPickerHint() {
+    pickerLabel.text = context.getString(R.string.picker_hint)
   }
 
   /** Loads the start page again, for example after the person allowed a host. */
@@ -292,6 +366,16 @@ class SitePageView(
         }
     }
 
+    /** Picker mode selected an element: its CSS selector, a short description and its size. */
+    @JavascriptInterface
+    fun picked(selector: String, label: String, size: String) {
+      post {
+        if (!picking) return@post
+        pickedSelector = selector.take(500)
+        pickerLabel.text = context.getString(R.string.picker_selected, label.take(80), size)
+      }
+    }
+
     /** [color]: the CSS colour of `<meta name="theme-color">`, or ''. */
     @JavascriptInterface
     fun themeColor(color: String) {
@@ -327,11 +411,14 @@ class SitePageView(
 
     override fun onPageCommitVisible(view: WebView, url: String) {
       view.evaluateJavascript(SCROLL_REPORTER, null)
+      applyHiding()
     }
 
     override fun onPageFinished(view: WebView, url: String) {
       refresh.isRefreshing = false
       view.evaluateJavascript(SCROLL_REPORTER, null)
+      applyHiding()
+      if (picking) view.evaluateJavascript(PICKER, null)
     }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -468,6 +555,89 @@ class SitePageView(
       }
       return null
     }
+
+    /**
+     * Picker mode in the page. A tap selects the element under the finger and outlines it; scrolling still works.
+     * `parent()` selects the enclosing element. The selector prefers a unique id, else a short path of tag names,
+     * up to two classes and `:nth-of-type`, as short as stays unique.
+     */
+    private const val PICKER = """(function () {
+  if (window.__florbPicker) { window.__florbPicker.start(); return; }
+  var box = null, shield = null, current = null, active = false;
+  function esc(s) { return window.CSS && CSS.escape ? CSS.escape(s) : s; }
+  function draw() {
+    if (!box) {
+      box = document.createElement('div');
+      box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:3px solid #3a63d6;background:rgba(58,99,214,0.2);border-radius:4px;display:none';
+      document.documentElement.appendChild(box);
+    }
+    if (!current || !active) { box.style.display = 'none'; return; }
+    var r = current.getBoundingClientRect();
+    box.style.display = 'block';
+    box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
+    box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
+  }
+  function stable(c) { var digits = 0; for (var i = 0; i < c.length; i++) if (c[i] >= '0' && c[i] <= '9') digits++; return digits < 3; }
+  function selectorFor(el) {
+    if (el.id && document.querySelectorAll('#' + esc(el.id)).length === 1) return '#' + esc(el.id);
+    var parts = [], node = el;
+    while (node && node.nodeType === 1 && node !== document.documentElement && parts.length < 7) {
+      if (node.id && document.querySelectorAll('#' + esc(node.id)).length === 1) { parts.unshift('#' + esc(node.id)); break; }
+      var part = node.tagName.toLowerCase();
+      var classes = Array.prototype.filter.call(node.classList, stable).slice(0, 2);
+      if (classes.length) part += '.' + classes.map(esc).join('.');
+      var parent = node.parentElement;
+      if (parent) {
+        var same = Array.prototype.filter.call(parent.children, function (c) { return c.tagName === node.tagName; });
+        if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')';
+      }
+      parts.unshift(part);
+      var selector = parts.join(' > ');
+      if (document.querySelectorAll(selector).length === 1) return selector;
+      node = parent;
+    }
+    return parts.join(' > ');
+  }
+  function report() {
+    draw();
+    if (!current) return;
+    var r = current.getBoundingClientRect();
+    var name = current.tagName.toLowerCase() + (current.id ? '#' + current.id : '');
+    var text = (current.innerText || '').trim().split('\n')[0].slice(0, 40);
+    window.FlorbPage.picked(selectorFor(current), text ? name + ' “' + text + '”' : name, Math.round(r.width) + ' × ' + Math.round(r.height));
+  }
+  // A clear layer over the page takes the taps, so no link, button or form control reacts. The page still scrolls.
+  function onTap(e) {
+    e.preventDefault(); e.stopPropagation();
+    var under = document.elementsFromPoint(e.clientX, e.clientY);
+    for (var i = 0; i < under.length; i++) {
+      var el = under[i];
+      if (el === shield || el === box || el === document.documentElement || el === document.body) continue;
+      current = el; report(); return;
+    }
+  }
+  function showShield(on) {
+    if (!shield) {
+      shield = document.createElement('div');
+      shield.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:transparent;touch-action:pan-x pan-y';
+      shield.addEventListener('click', onTap, true);
+    }
+    if (on && !shield.isConnected) document.documentElement.appendChild(shield);
+    if (!on && shield.isConnected) shield.remove();
+  }
+  window.__florbPicker = {
+    start: function () { active = true; current = null; showShield(true); draw(); },
+    stop: function () { active = false; current = null; showShield(false); draw(); },
+    clear: function () { current = null; draw(); },
+    parent: function () {
+      if (current && current.parentElement && current.parentElement !== document.body && current.parentElement !== document.documentElement) {
+        current = current.parentElement; report();
+      }
+    }
+  };
+  addEventListener('scroll', draw, true);
+  window.__florbPicker.start();
+})();"""
 
     /**
      * Reports the areas of the page that scroll, or that handle their own drags (`touch-action: none`), with the

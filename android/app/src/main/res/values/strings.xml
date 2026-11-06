@@ -11,4 +11,9 @@
     <string name="site_page_blocked">%1$s sent you to %2$s, which is not part of this page. Links outside a page open in the browser.</string>
     <string name="site_page_allow_host">Allow %1$s in this page</string>
     <string name="site_page_open_outside">Open in the browser</string>
+    <string name="picker_hint">Tap a part of the page to hide it. Scroll as usual.</string>
+    <string name="picker_selected">%1$s · %2$s</string>
+    <string name="picker_bigger">Bigger</string>
+    <string name="picker_hide">Hide</string>
+    <string name="picker_done">Done</string>
 </resources>

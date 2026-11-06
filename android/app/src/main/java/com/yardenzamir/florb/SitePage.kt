@@ -17,6 +17,8 @@ data class SitePage(
   val signInHosts: Set<String>,
   /** Asks sites for their desktop layout. */
   val desktopMode: Boolean = false,
+  /** CSS selectors of parts of the site to hide. */
+  val hiddenElements: List<String> = emptyList(),
 ) {
   init {
     require(destination(url) == Destination.PAGE) { "Site page '$id' must start on an https page of its app hosts" }

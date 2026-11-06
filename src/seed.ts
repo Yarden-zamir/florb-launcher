@@ -158,6 +158,7 @@ export function seedConfig(apps: ReadonlyArray<LauncherApp>): Config {
         appHosts: ['grocries.yarden-zamir.com', 'groceries.yarden-zamir.com'],
         signInHosts: [...COMMON_SIGN_IN_HOSTS],
         desktopMode: false,
+        hiddenElements: [],
       },
       {
         id: 'work-digest',
@@ -168,6 +169,7 @@ export function seedConfig(apps: ReadonlyArray<LauncherApp>): Config {
         appHosts: ['work.digest.yarden-zamir.com'],
         signInHosts: [...COMMON_SIGN_IN_HOSTS],
         desktopMode: false,
+        hiddenElements: [],
       },
       {
         id: 'riffle',
@@ -178,6 +180,7 @@ export function seedConfig(apps: ReadonlyArray<LauncherApp>): Config {
         appHosts: ['riffle.yarden-zamir.com'],
         signInHosts: [...COMMON_SIGN_IN_HOSTS],
         desktopMode: false,
+        hiddenElements: [],
       },
     ],
   };
