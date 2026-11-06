@@ -12,6 +12,7 @@ GLYPHS, or a monogram ("text", "Ab"). Apps that are not in apps.json get the pac
 
 import base64
 import hashlib
+import html
 import json
 import urllib.request
 from pathlib import Path
@@ -96,6 +97,100 @@ GLYPHS = {
     "wind": '<path d="M8 36 H62 A12 12 0 1 0 50 24 M8 56 H78 A12 12 0 1 1 66 68 M8 76 H40" fill="none" stroke="{s}" stroke-width="9"/>',
     "compass": '<circle cx="50" cy="50" r="38" fill="none" stroke="{s}" stroke-width="9"/><path d="M50 18 L62 50 L50 82 L38 50 Z" fill="{s}"/><circle cx="50" cy="50" r="5" fill="{f}"/>',
     "phone": '<path d="M26 10 L40 24 L32 36 Q42 56 64 68 L76 60 L90 74 L78 90 Q40 84 12 26 Z" fill="{s}"/>',
+    # Glyphs for the apps that had a monogram before.
+    "map": '<path d="M12 22 L36 12 L64 22 L88 12 V78 L64 88 L36 78 L12 88 Z M36 12 V78 M64 22 V88" fill="none" stroke="{s}" stroke-width="9" stroke-linejoin="round"/>',
+    "leaf": '<path d="M16 84 Q12 18 86 14 Q88 86 16 84 Z" fill="{s}"/><path d="M22 78 L62 38" stroke="{f}" stroke-width="7"/>',
+    "puzzle": '<path d="M8 28 H32 A12 12 0 1 1 56 28 H78 V48 A12 12 0 1 1 78 72 V92 H8 Z" fill="{s}"/>',
+    "wrench": '<path d="M20 80 L56 44" stroke="{s}" stroke-width="15" stroke-linecap="round"/><circle cx="62" cy="38" r="22" fill="{s}"/><circle cx="75" cy="25" r="12" fill="{f}"/>',
+    "wand": '<path d="M16 84 L54 46" stroke="{s}" stroke-width="11" stroke-linecap="round"/><path d="M68 10 L74 26 L90 32 L74 38 L68 54 L62 38 L46 32 L62 26 Z" fill="{s}"/>',
+    "cloche": '<path d="M14 72 A36 36 0 0 1 86 72 Z" fill="{s}"/><path d="M8 82 H92" stroke="{s}" stroke-width="9"/><circle cx="50" cy="28" r="7" fill="{s}"/>',
+    "candles": '<path d="M24 12 V88 M50 22 V80 M76 10 V70" stroke="{s}" stroke-width="6"/><rect x="14" y="34" width="20" height="38" fill="{s}"/><rect x="40" y="36" width="20" height="28" fill="{f}" stroke="{s}" stroke-width="7"/><rect x="66" y="20" width="20" height="36" fill="{s}"/>',
+    "halves": '<path d="M45 14 A36 36 0 0 0 45 86 Z" fill="{s}"/><path d="M55 14 A36 36 0 0 1 55 86 Z" fill="{s}"/>',
+    "box": '<rect x="14" y="20" width="72" height="66" fill="none" stroke="{s}" stroke-width="9"/><path d="M14 40 H86" stroke="{s}" stroke-width="9"/><rect x="40" y="20" width="20" height="34" fill="{s}"/>',
+    "signpost": '<path d="M46 10 V92" stroke="{s}" stroke-width="10"/><path d="M14 18 H72 L86 31 L72 44 H14 Z" fill="{s}"/><path d="M86 52 H30 L16 65 L30 78 H86 Z" fill="{s}"/>',
+    "sim": '<path d="M22 10 H60 L78 28 V90 H22 Z" fill="none" stroke="{s}" stroke-width="9" stroke-linejoin="miter"/><rect x="34" y="44" width="32" height="32" fill="{s}"/><path d="M34 60 H66 M50 44 V76" stroke="{f}" stroke-width="4"/>',
+    "bank": '<path d="M50 10 L90 34 H10 Z" fill="{s}"/><path d="M22 42 V74 M41 42 V74 M59 42 V74 M78 42 V74" stroke="{s}" stroke-width="9"/><path d="M10 85 H90" stroke="{s}" stroke-width="10"/>',
+    "coins": '<rect x="8" y="74" width="50" height="14" rx="7" fill="{s}"/><rect x="14" y="56" width="50" height="14" rx="7" fill="{s}"/><circle cx="66" cy="36" r="24" fill="{s}"/><circle cx="66" cy="36" r="12" fill="none" stroke="{f}" stroke-width="6"/>',
+    "bed": '<path d="M14 18 V88 M86 70 V88" stroke="{s}" stroke-width="10"/><rect x="14" y="50" width="72" height="22" fill="{s}"/><rect x="24" y="32" width="24" height="14" rx="4" fill="{s}"/>',
+    "topo": '<path d="M28 90 L58 64 L34 40 L58 18" fill="none" stroke="{s}" stroke-width="8"/><circle cx="58" cy="64" r="9" fill="{s}"/><circle cx="34" cy="40" r="9" fill="{s}"/><circle cx="62" cy="16" r="10" fill="{f}" stroke="{s}" stroke-width="8"/>',
+    "snowflake": '<path d="M50 90 L50 10 M50 26 L39 15 M50 26 L61 15 M15 70 L85 30 M71 38 L75 23 M71 38 L86 42 M15 30 L85 70 M71 62 L86 58 M71 62 L75 77 M50 74 L61 85 M50 74 L39 85 M29 62 L25 77 M29 62 L14 58 M29 38 L14 42 M29 38 L25 23" fill="none" stroke="{s}" stroke-width="9"/>',
+    "magnet": '<path d="M24 12 V50 A26 26 0 0 0 76 50 V12" fill="none" stroke="{s}" stroke-width="18"/><path d="M14 28 H34 M66 28 H86" stroke="{f}" stroke-width="6"/>',
+    "vacuum": '<circle cx="50" cy="50" r="40" fill="{s}"/><path d="M14 44 H86" stroke="{f}" stroke-width="6"/><circle cx="50" cy="26" r="8" fill="{f}"/><circle cx="50" cy="68" r="10" fill="none" stroke="{f}" stroke-width="5"/>',
+    "swipe": '<rect x="26" y="8" width="48" height="84" rx="8" fill="none" stroke="{s}" stroke-width="9"/><path d="M38 78 H62" stroke="{s}" stroke-width="7"/><path d="M50 64 V28 M36 42 L50 28 L64 42" fill="none" stroke="{s}" stroke-width="9"/>',
+    "ticket": '<path d="M10 26 H90 V42 A8 8 0 0 0 90 58 V74 H10 V58 A8 8 0 0 0 10 42 Z" fill="{s}"/><path d="M64 32 V40 M64 46 V54 M64 60 V68" stroke="{f}" stroke-width="5"/>',
+    "jet": '<path d="M50 6 Q58 6 58 20 V40 L92 60 V68 L58 58 V78 L70 88 V94 L50 88 L30 94 V88 L42 78 V58 L8 68 V60 L42 40 V20 Q42 6 50 6 Z" fill="{s}" transform="rotate(45 50 50)"/>',
+    "gauge": '<path d="M14 66 A36 36 0 0 1 86 66" fill="none" stroke="{s}" stroke-width="10"/><path d="M50 66 L72 38" stroke="{s}" stroke-width="9"/><circle cx="50" cy="66" r="10" fill="{s}"/><path d="M10 82 H90" stroke="{s}" stroke-width="8"/>',
+    "search": '<circle cx="42" cy="42" r="26" fill="none" stroke="{s}" stroke-width="11"/><path d="M61 61 L86 86" stroke="{s}" stroke-width="14"/>',
+    "bubbles": '<path d="M10 12 H58 V48 H30 L18 60 V48 H10 Z" fill="{s}"/><path d="M42 40 H90 V76 H82 V90 L68 76 H42 Z" fill="{f}" stroke="{s}" stroke-width="8" stroke-linejoin="miter"/>',
+    "hourglass": '<path d="M20 10 H80 M20 90 H80" stroke="{s}" stroke-width="9"/><path d="M28 14 H72 Q72 40 50 50 Q72 60 72 86 H28 Q28 60 50 50 Q28 40 28 14 Z" fill="none" stroke="{s}" stroke-width="8"/><path d="M36 84 H64 Q60 68 50 64 Q40 68 36 84 Z" fill="{s}"/>',
+    "actioncam": '<rect x="62" y="16" width="18" height="12" fill="{s}"/><rect x="10" y="26" width="80" height="58" rx="6" fill="{s}"/><circle cx="36" cy="55" r="17" fill="{f}"/><circle cx="36" cy="55" r="8" fill="{s}"/><rect x="62" y="36" width="18" height="12" fill="{f}"/>',
+    "suitcase": '<path d="M36 30 V16 H64 V30" fill="none" stroke="{s}" stroke-width="8"/><rect x="12" y="30" width="76" height="56" rx="6" fill="{s}"/><path d="M34 30 V86 M66 30 V86" stroke="{f}" stroke-width="6"/>',
+    "sword": '<g transform="rotate(45 50 50)"><path d="M50 2 L61 16 V60 H39 V16 Z" fill="{s}"/><rect x="24" y="60" width="52" height="10" fill="{s}"/><rect x="44" y="70" width="12" height="16" fill="{s}"/><circle cx="50" cy="91" r="8" fill="{s}"/></g>',
+    "bars": '<rect x="12" y="58" width="20" height="30" fill="{s}"/><rect x="40" y="38" width="20" height="50" fill="{s}"/><rect x="68" y="14" width="20" height="74" fill="{s}"/>',
+    "stopwatch": '<circle cx="50" cy="56" r="30" fill="none" stroke="{s}" stroke-width="10"/><path d="M38 10 H62 M50 10 V26 M50 56 L64 40 M76 22 L84 30" stroke="{s}" stroke-width="9"/>',
+    "tag": '<path d="M12 12 H50 L90 52 L52 90 L12 50 Z" fill="{s}"/><circle cx="32" cy="32" r="8" fill="{f}"/>',
+    "umbrella": '<path d="M8 52 A42 42 0 0 1 92 52 Z" fill="{s}"/><path d="M50 52 V78 A10 10 0 0 1 30 78" fill="none" stroke="{s}" stroke-width="9"/>',
+    "badge": '<path d="M36 6 L50 28 L64 6" fill="none" stroke="{s}" stroke-width="8"/><rect x="20" y="28" width="60" height="64" rx="4" fill="{s}"/><circle cx="50" cy="52" r="11" fill="{f}"/><path d="M34 78 H66" stroke="{f}" stroke-width="7"/>',
+    "phones": '<rect x="10" y="18" width="30" height="56" rx="5" fill="none" stroke="{s}" stroke-width="8"/><rect x="60" y="26" width="30" height="56" rx="5" fill="{s}"/><path d="M44 50 H56 M49 43 L56 50 L49 57" fill="none" stroke="{s}" stroke-width="6"/>',
+    "bookmark": '<path d="M24 10 H76 V90 L50 70 L24 90 Z" fill="{s}"/><path d="M50 24 L55 37 L68 42 L55 47 L50 60 L45 47 L32 42 L45 37 Z" fill="{f}"/>',
+    "door": '<path d="M16 90 H84 M26 90 V10 H74 V90" fill="none" stroke="{s}" stroke-width="9"/><path d="M26 12 L60 22 V84 L26 90 Z" fill="{s}"/><circle cx="51" cy="54" r="5" fill="{f}"/>',
+    "remote": '<rect x="16" y="52" width="28" height="40" rx="6" fill="{s}"/><circle cx="30" cy="64" r="5" fill="{f}"/><path d="M23 76 H37 M23 84 H37" stroke="{f}" stroke-width="4"/><path d="M34 37 A16 16 0 0 1 45 48 M38 23 A30 30 0 0 1 59 44 M41 9 A44 44 0 0 1 73 41" fill="none" stroke="{s}" stroke-width="8"/>',
+    "joystick": '<path d="M50 70 L38 38" stroke="{s}" stroke-width="10"/><circle cx="36" cy="28" r="16" fill="{s}"/><rect x="64" y="58" width="16" height="10" fill="{s}"/><rect x="12" y="68" width="76" height="22" rx="6" fill="{s}"/>',
+    "phone-check": '<rect x="24" y="8" width="52" height="84" rx="8" fill="none" stroke="{s}" stroke-width="9"/><path d="M36 50 L46 60 L66 38" fill="none" stroke="{s}" stroke-width="9"/>',
+    "peak": '<path d="M50 32 V8" stroke="{s}" stroke-width="6"/><path d="M50 8 H74 L67 15 L74 22 H50 Z" fill="{s}"/><path d="M6 88 L50 30 L94 88 Z" fill="{s}"/>',
+    "newspaper": '<rect x="10" y="18" width="80" height="66" fill="none" stroke="{s}" stroke-width="9"/><rect x="22" y="30" width="26" height="22" fill="{s}"/><path d="M56 33 H78 M56 49 H78 M22 66 H78" stroke="{s}" stroke-width="7"/>',
+    "brackets": '<path d="M32 24 L10 50 L32 76 M68 24 L90 50 L68 76 M58 16 L42 84" fill="none" stroke="{s}" stroke-width="10"/>',
+    "terminal": '<rect x="8" y="16" width="84" height="68" rx="4" fill="{s}"/><path d="M24 36 L38 50 L24 64 M46 66 H72" fill="none" stroke="{f}" stroke-width="8"/>',
+    "card": '<rect x="8" y="20" width="84" height="60" rx="8" fill="{s}"/><path d="M8 38 H92" stroke="{f}" stroke-width="9"/><path d="M20 64 H44" stroke="{f}" stroke-width="7"/>',
+    "sine": '<path d="M8 50 H92" stroke="{s}" stroke-width="5"/><path d="M10 50 Q20 10 30 50 Q40 90 50 50 Q60 10 70 50 Q80 90 90 50" fill="none" stroke="{s}" stroke-width="9"/>',
+    "wave": '<path d="M15 40 V60 M29 28 V72 M43 12 V88 M57 26 V74 M71 18 V82 M85 38 V62" stroke="{s}" stroke-width="9" stroke-linecap="round"/>',
+    "note": '<path d="M37 76 V20 L83 12 V68 M37 32 L83 24" fill="none" stroke="{s}" stroke-width="9"/><ellipse cx="27" cy="76" rx="14" ry="11" fill="{s}"/><ellipse cx="73" cy="68" rx="14" ry="11" fill="{s}"/>',
+    "synth": '<rect x="8" y="20" width="84" height="60" fill="none" stroke="{s}" stroke-width="8"/><circle cx="28" cy="38" r="7" fill="{s}"/><circle cx="50" cy="38" r="7" fill="{s}"/><path d="M66 38 H80 M8 54 H92 M29 54 V80 M50 54 V80 M71 54 V80" stroke="{s}" stroke-width="7"/>',
+    "nespad": '<rect x="6" y="28" width="88" height="46" rx="6" fill="{s}"/><path d="M18 51 H44 M31 38 V64" stroke="{f}" stroke-width="8"/><circle cx="62" cy="56" r="7" fill="{f}"/><circle cx="80" cy="56" r="7" fill="{f}"/>',
+    "star": '<path d="M50 11 L61 38 L90 40 L67 59 L75 87 L50 71 L25 87 L33 59 L10 40 L39 38 Z" fill="{s}"/>',
+    "apps": '<rect x="14" y="14" width="30" height="30" rx="6" fill="{s}"/><rect x="56" y="14" width="30" height="30" rx="6" fill="{s}"/><rect x="14" y="56" width="30" height="30" rx="6" fill="{s}"/><rect x="60" y="60" width="22" height="22" rx="4" fill="none" stroke="{s}" stroke-width="8"/>',
+    "bolt": '<path d="M58 6 L18 56 H46 L38 94 L82 40 H54 Z" fill="{s}"/>',
+    "battery": '<rect x="10" y="26" width="70" height="48" rx="6" fill="none" stroke="{s}" stroke-width="9"/><rect x="82" y="40" width="9" height="20" fill="{s}"/><rect x="22" y="38" width="30" height="24" fill="{s}"/>',
+    "moon": '<circle cx="46" cy="54" r="36" fill="{s}"/><circle cx="66" cy="36" r="30" fill="{f}"/>',
+    "nfc": '<rect x="10" y="10" width="80" height="80" rx="16" fill="none" stroke="{s}" stroke-width="9"/><circle cx="30" cy="50" r="6" fill="{s}"/><path d="M38 38 A16 16 0 0 1 38 62 M46 30 A28 28 0 0 1 46 70 M55 22 A40 40 0 0 1 55 78" fill="none" stroke="{s}" stroke-width="7"/>',
+    "tram": '<path d="M36 4 L50 16 L64 4" fill="none" stroke="{s}" stroke-width="6"/><rect x="22" y="18" width="56" height="62" rx="12" fill="none" stroke="{s}" stroke-width="9"/><rect x="32" y="28" width="36" height="22" fill="{s}"/><circle cx="37" cy="65" r="5" fill="{s}"/><circle cx="63" cy="65" r="5" fill="{s}"/><path d="M14 92 H86" stroke="{s}" stroke-width="7"/>',
+    "check": '<path d="M12 52 L38 78 L90 22" fill="none" stroke="{s}" stroke-width="15"/>',
+    "pie": '<path d="M46 54 V20 A34 34 0 1 0 80 54 Z" fill="{s}"/><path d="M54 46 V12 A34 34 0 0 1 88 46 Z" fill="{s}"/>',
+    "ladder": '<path d="M30 8 V92 M70 8 V92 M30 24 H70 M30 44 H70 M30 64 H70 M30 84 H70" stroke="{s}" stroke-width="9"/>',
+    "swap": '<path d="M14 34 H80 M64 18 L80 34 L64 50 M86 66 H20 M36 50 L20 66 L36 82" fill="none" stroke="{s}" stroke-width="10"/>',
+    "link": '<g transform="rotate(-45 50 50)"><rect x="6" y="36" width="50" height="28" rx="14" fill="none" stroke="{s}" stroke-width="9"/><rect x="44" y="36" width="50" height="28" rx="14" fill="none" stroke="{s}" stroke-width="9"/></g>',
+    "passport": '<rect x="20" y="8" width="60" height="84" rx="4" fill="{s}"/><circle cx="50" cy="42" r="17" fill="none" stroke="{f}" stroke-width="6"/><path d="M33 42 H67 M34 74 H66" stroke="{f}" stroke-width="6"/>',
+    "gift": '<path d="M50 34 Q30 8 24 24 Q22 34 50 34 Q78 34 76 24 Q70 8 50 34 Z" fill="none" stroke="{s}" stroke-width="7"/><rect x="12" y="34" width="76" height="18" fill="{s}"/><rect x="18" y="56" width="64" height="34" fill="{s}"/><path d="M50 34 V90" stroke="{f}" stroke-width="8"/>',
+    "dumbbell": '<path d="M24 50 H76" stroke="{s}" stroke-width="10"/><rect x="18" y="22" width="14" height="56" rx="3" fill="{s}"/><rect x="68" y="22" width="14" height="56" rx="3" fill="{s}"/><rect x="6" y="34" width="10" height="32" rx="3" fill="{s}"/><rect x="84" y="34" width="10" height="32" rx="3" fill="{s}"/>',
+    "bike": '<circle cx="25" cy="64" r="17" fill="none" stroke="{s}" stroke-width="8"/><circle cx="75" cy="64" r="17" fill="none" stroke="{s}" stroke-width="8"/><path d="M25 64 H50 L38 36 H68 L50 64 M68 36 L75 64 M30 28 H46 M68 36 L64 24 H76" fill="none" stroke="{s}" stroke-width="7" stroke-linejoin="round"/>',
+    "factory": '<path d="M8 90 V48 L30 62 V48 L52 62 V48 L72 62 V16 H88 V90 Z" fill="{s}"/><rect x="18" y="72" width="12" height="10" fill="{f}"/><rect x="40" y="72" width="12" height="10" fill="{f}"/>',
+    "car": '<path d="M8 70 V56 L22 52 L34 32 H66 L80 52 L92 56 V70 Z" fill="{s}"/><path d="M39 38 H48 V52 H29 Z M54 38 H63 L72 52 H54 Z" fill="{f}"/><circle cx="28" cy="72" r="12" fill="{s}" stroke="{f}" stroke-width="5"/><circle cx="72" cy="72" r="12" fill="{s}" stroke="{f}" stroke-width="5"/>',
+    "shield": '<path d="M50 8 L86 20 V48 Q86 78 50 92 Q14 78 14 48 V20 Z" fill="{s}"/><path d="M34 50 L46 62 L68 38" fill="none" stroke="{f}" stroke-width="9"/>',
+    "crosshair": '<circle cx="50" cy="50" r="30" fill="none" stroke="{s}" stroke-width="9"/><path d="M50 6 V30 M50 70 V94 M6 50 H30 M70 50 H94" stroke="{s}" stroke-width="9"/><circle cx="50" cy="50" r="8" fill="{s}"/>',
+    "people": '<circle cx="66" cy="32" r="12" fill="{s}"/><path d="M44 80 Q44 54 66 54 Q90 54 90 80 Z" fill="{s}"/><circle cx="36" cy="38" r="15" fill="{s}" stroke="{f}" stroke-width="6"/><path d="M8 90 Q8 60 36 60 Q64 60 64 90 Z" fill="{s}" stroke="{f}" stroke-width="6"/>',
+    "chip": '<path d="M36 10 V26 M50 10 V26 M64 10 V26 M36 74 V90 M50 74 V90 M64 74 V90 M10 36 H26 M10 50 H26 M10 64 H26 M74 36 H90 M74 50 H90 M74 64 H90" stroke="{s}" stroke-width="7"/><rect x="24" y="24" width="52" height="52" fill="{s}"/><rect x="38" y="38" width="24" height="24" fill="{f}"/>',
+    "upvote": '<path d="M50 8 L88 50 H66 V90 H34 V50 H12 Z" fill="{s}"/>',
+    "checklist": '<path d="M10 20 L18 28 L30 14 M10 50 L18 58 L30 44" fill="none" stroke="{s}" stroke-width="7"/><rect x="12" y="74" width="16" height="16" fill="none" stroke="{s}" stroke-width="6"/><path d="M42 22 H90 M42 52 H90 M42 82 H90" stroke="{s}" stroke-width="10"/>',
+    "stack": '<path d="M50 12 L90 32 L50 52 L10 32 Z" fill="{s}"/><path d="M10 50 L50 70 L90 50 M10 68 L50 88 L90 68" fill="none" stroke="{s}" stroke-width="9"/>',
+    "pot": '<path d="M42 30 Q42 20 50 20 Q58 20 58 30" fill="none" stroke="{s}" stroke-width="7"/><path d="M14 36 H86" stroke="{s}" stroke-width="8"/><path d="M18 46 H82 V78 Q82 88 72 88 H28 Q18 88 18 78 Z" fill="{s}"/><path d="M6 54 H18 M82 54 H94" stroke="{s}" stroke-width="8"/>',
+    "server": '<rect x="12" y="12" width="76" height="22" fill="{s}"/><rect x="12" y="39" width="76" height="22" fill="{s}"/><rect x="12" y="66" width="76" height="22" fill="{s}"/><path d="M22 23 H30 M22 50 H30 M22 77 H30 M60 23 H78 M60 50 H78 M60 77 H78" stroke="{f}" stroke-width="5"/>',
+    "carabiner": '<g transform="rotate(30 50 50)"><rect x="26" y="8" width="48" height="84" rx="24" fill="none" stroke="{s}" stroke-width="10"/><rect x="66" y="32" width="16" height="30" fill="{f}"/><path d="M64 30 L70 64" stroke="{s}" stroke-width="6"/></g>',
+    "shelf": '<rect x="12" y="20" width="14" height="66" fill="{s}"/><rect x="30" y="12" width="16" height="74" fill="{s}"/><rect x="50" y="26" width="14" height="60" fill="{s}"/><path d="M68 30 L80 26 L92 84 L80 86 Z" fill="{s}"/><path d="M6 91 H94" stroke="{s}" stroke-width="6"/>',
+    "tent": '<path d="M8 86 L50 14 L92 86 Z" fill="{s}"/><path d="M50 42 L64 86 H36 Z" fill="{f}"/><path d="M4 89 H96" stroke="{s}" stroke-width="6"/>',
+    "fox": '<path d="M12 12 L36 30 H64 L88 12 L84 56 L50 90 L16 56 Z" fill="{s}"/><path d="M16 56 L50 64 L84 56 L50 90 Z" fill="{f}"/><circle cx="36" cy="46" r="5" fill="{f}"/><circle cx="64" cy="46" r="5" fill="{f}"/><circle cx="50" cy="82" r="6" fill="{s}"/>',
+    "film": '<rect x="22" y="8" width="56" height="84" fill="{s}"/><rect x="36" y="18" width="28" height="28" fill="{f}"/><rect x="36" y="54" width="28" height="28" fill="{f}"/><path d="M29 14 V20 M29 28 V34 M29 42 V48 M29 56 V62 M29 70 V76 M29 82 V88 M71 14 V20 M71 28 V34 M71 42 V48 M71 56 V62 M71 70 V76 M71 82 V88" stroke="{f}" stroke-width="5"/>',
+    "popcorn": '<circle cx="26" cy="40" r="13" fill="{s}"/><circle cx="42" cy="26" r="15" fill="{s}"/><circle cx="60" cy="24" r="15" fill="{s}"/><circle cx="75" cy="40" r="13" fill="{s}"/><circle cx="50" cy="40" r="14" fill="{s}"/><path d="M18 50 H82 L73 94 H27 Z" fill="{f}" stroke="{s}" stroke-width="7" stroke-linejoin="miter"/><path d="M38 52 L41 92 M62 52 L59 92" stroke="{s}" stroke-width="7"/>',
+    "clapper": '<path d="M10 22 L82 8 L85 22 L13 36 Z" fill="{s}"/><path d="M28 19 L36 31 M50 15 L58 27 M72 11 L78 21" stroke="{f}" stroke-width="6"/><rect x="10" y="40" width="80" height="50" fill="{s}"/><path d="M10 54 H90" stroke="{f}" stroke-width="5"/>',
+    "bat": '<path d="M50 36 L42 20 L40 38 Q22 24 4 32 Q16 44 14 64 Q26 54 34 66 Q40 54 50 78 Q60 54 66 66 Q74 54 86 64 Q84 44 96 32 Q78 24 60 38 L58 20 Z" fill="{s}"/>',
+    "tower": '<path d="M24 10 H36 V20 H44 V10 H56 V20 H64 V10 H76 V36 L68 44 V90 H32 V44 L24 36 Z" fill="{s}"/><rect x="45" y="52" width="10" height="18" fill="{f}"/>',
+    "globe": '<circle cx="50" cy="50" r="38" fill="none" stroke="{s}" stroke-width="9"/><path d="M12 50 H88 M50 12 Q24 50 50 88 Q76 50 50 12" fill="none" stroke="{s}" stroke-width="7"/>',
+    "broadcast": '<circle cx="50" cy="50" r="9" fill="{s}"/><path d="M34 34 Q26 50 34 66 M66 34 Q74 50 66 66 M22 22 Q6 50 22 78 M78 22 Q94 50 78 78" fill="none" stroke="{s}" stroke-width="9"/>',
+    "hold": '<path d="M14 64 Q6 40 24 30 Q30 12 52 16 Q70 8 82 26 Q96 44 86 66 Q78 88 54 86 Q36 92 24 80 Q16 76 14 64 Z" fill="{s}"/><circle cx="52" cy="50" r="9" fill="{f}"/>',
+    "contour": '<path d="M14 54 Q12 20 46 16 Q86 12 88 46 Q90 82 54 86 Q16 88 14 54 Z M30 54 Q28 30 50 30 Q74 30 74 52 Q74 72 52 72 Q32 72 30 54 Z" fill="none" stroke="{s}" stroke-width="8"/><circle cx="52" cy="51" r="8" fill="{s}"/>',
+    "trail": '<path d="M16 88 Q16 60 42 60 Q66 60 66 38 Q66 26 70 22" fill="none" stroke="{s}" stroke-width="9" stroke-dasharray="11 8"/><path d="M70 6 V40" stroke="{s}" stroke-width="6"/><path d="M70 6 H92 L86 14 L92 22 H70 Z" fill="{s}"/><circle cx="16" cy="88" r="7" fill="{s}"/>',
+    "sprout": '<path d="M50 88 V44" stroke="{s}" stroke-width="9"/><path d="M50 54 Q18 54 12 24 Q44 22 50 54 Z" fill="{s}"/><path d="M50 46 Q56 14 88 10 Q86 44 50 46 Z" fill="{s}"/><path d="M24 89 H76" stroke="{s}" stroke-width="9"/>',
+    "chefhat": '<path d="M28 62 Q8 58 12 38 Q16 20 36 24 Q42 8 58 10 Q72 12 72 26 Q92 24 90 44 Q88 60 72 62 Z" fill="{s}"/><rect x="28" y="68" width="44" height="18" fill="{s}"/>',
+    "tray-down": '<path d="M50 10 V58 M30 38 L50 58 L70 38" fill="none" stroke="{s}" stroke-width="10"/><path d="M12 60 V86 H88 V60" fill="none" stroke="{s}" stroke-width="10"/>',
 }
 
 # package name: (tile colour, glyph or ("text", monogram)). Labels are in comments.
@@ -194,6 +289,109 @@ ICONS = {
     "com.bluegate.app": ("yellow", "key"),  # PalGate
     "org.chromium.webapk.a9b4187085fd8b450_v2": ("red", "cart"),  # Groceries web app (old install)
     "com.google.android.apps.googleassistant": ("lilac", "spark"),  # Assistant
+    # Apps that had a monogram before: a symbol of what the app does.
+    "app.comaps.google": ("yellow", "map"),  # CoMaps
+    "app.organicmaps": ("green", "leaf"),  # Organic Maps
+    "app.morphe.manager": ("accent", "wand"),  # Morphe
+    "app.revanced.android.gms": ("lilac", "puzzle"),  # microG Settings
+    "app.revanced.manager.flutter": ("pink", "wrench"),  # ReVanced Manager
+    "app.tabit.il_prd": ("orange", "cloche"),  # Tabit
+    "atws.app": ("red", "candles"),  # IBKR Mobile
+    "com.Splitwise.SplitwiseMobile": ("green", "halves"),  # Splitwise
+    "com.aefyr.sai": ("orange", "box"),  # SAI
+    "com.airbnb.android": ("pink", "house"),  # Airbnb
+    "com.amudanan.amudanan": ("yellow", "signpost"),  # Amudanan
+    "com.android.stk": ("white", "sim"),  # SIM services
+    "com.bnhp.openapp": ("yellow", "coins"),  # Poalim open
+    "com.booking": ("info", "bed"),  # Booking.com
+    "com.crags27.crags27": ("orange", "topo"),  # The Topo
+    "com.daikineurope.control.assistant": ("info", "snowflake"),  # Madoka Assistant
+    "com.delphicoder.flud": ("red", "magnet"),  # Flud
+    "com.eco.global.app": ("white", "vacuum"),  # ECOVACS HOME
+    "com.fb.fluid": ("lilac", "swipe"),  # FNG
+    "com.futo.platformplayer": ("black", "play"),  # Grayjay
+    "com.goeuro.rosie": ("pink", "ticket"),  # Omio
+    "com.google.android.apps.playconsole": ("green", "gauge"),  # Play Console
+    "com.google.android.apps.subscriptions.red": ("info", ("text", "1")),  # Google One
+    "com.google.android.apps.translate": ("info", "bubbles"),  # Translate
+    "com.google.android.apps.wellbeing": ("green", "hourglass"),  # Digital Wellbeing
+    "com.google.android.apps.youtube.creator": ("red", "clapper"),  # YT Studio
+    "com.google.android.googlequicksearchbox": ("white", "search"),  # Google
+    "com.gopro.smarty": ("black", "actioncam"),  # GoPro Quik
+    "com.harel360rn": ("info", "suitcase"),  # Harel travel insurance
+    "com.humble.SlayTheSpire": ("red", "sword"),  # Slay the Spire
+    "com.ibidev.ibitrade": ("accent", "bars"),  # IBI Smart
+    "com.ideomobile.hapoalim": ("red", "bank"),  # Bank Hapoalim
+    "com.kfir.Meckano": ("green", "stopwatch"),  # Meckano
+    "com.levinew.app": ("yellow", "tag"),  # Levi Yitzhak price list
+    "com.libra.chik": ("pink", "umbrella"),  # CHIK car insurance
+    "com.mapeak": ("info", "peak"),  # Mapeak
+    "com.mobiquityinc.awsevents": ("orange", "badge"),  # AWS Events
+    "com.qlikconnect.qlikevents": ("green", "badge"),  # Qlik Events
+    "com.oneplus.backuprestore": ("red", "phones"),  # Clone Phone
+    "com.onoapps.cal4u": ("info", "card"),  # Cal
+    "com.oplus.aimemory": ("accent", "bookmark"),  # Mind Space
+    "com.oplus.consumerIRApp": ("red", "remote"),  # IR Remote
+    "com.oplus.games": ("black", "joystick"),  # Game Assistant
+    "com.oplus.phonemanager": ("green", "phone-check"),  # Phone Manager
+    "com.pepper.invest": ("pink", "sprout"),  # Pepper Invest
+    "com.pinkbike.trailforks": ("orange", "bike"),  # Trailforks
+    "com.poncle.vampiresurvivors": ("accent", "bat"),  # Vampire Survivors
+    "com.prineside.tdi2": ("info", "tower"),  # Infinitode 2
+    "com.project9a.redpoint": ("yellow", "hold"),  # KAYA
+    "com.recaipy.recaipy": ("white", "chefhat"),  # recaipy
+    "com.replit.app": ("orange", "brackets"),  # Replit
+    "com.saily.android": ("lilac", "broadcast"),  # Saily
+    "com.shazam.android": ("info", "wave"),  # Shazam
+    "com.simon.harmonichackernews": ("orange", "newspaper"),  # Harmonic
+    "com.stremio.one": ("accent", "popcorn"),  # Stremio
+    "com.suno.android": ("black", "note"),  # Suno
+    "com.superultra.superwhisper": ("orange", "mic"),  # Superwhisper
+    "com.teslacoilsw.launcher": ("red", "star"),  # Nova Launcher
+    "com.unicell.pangoandroid": ("info", ("text", "P")),  # Pango (the parking sign)
+    "com.urbandroid.dontkillmyapp": ("green", "battery"),  # DontKillMyApp
+    "com.urbandroid.lux": ("accent", "moon"),  # Twilight
+    "com.voyeglobal.voyesim": ("yellow", "globe"),  # Voye Global
+    "com.wakdev.wdnfc": ("info", "nfc"),  # NFC Tools
+    "com.yardenzamir.quietlauncher": ("lilac", "apps"),  # Quiet Launcher
+    "com.yardenzamir.tick3d": ("yellow", "check"),  # tick3d
+    "com.youneedabudget.evergreen.app": ("info", "pie"),  # YNAB
+    "cz.alpskyvudce.alpskyvudce": ("orange", "ladder"),  # FerrataGuide
+    "dev.imranr.obtainium.fdroid": ("accent", "tray-down"),  # Obtainium
+    "dev.vigov5.wisp": ("pink", "swap"),  # Wisp
+    "ee.mtakso.client": ("green", "bolt"),  # Bolt
+    "eu.mobeepass.nfcniceticket": ("yellow", "tram"),  # Lignes d'Azur Tickets
+    "fe.linksheet": ("lilac", "link"),  # LinkSheet
+    "gov.dhs.cbp.esta": ("accent", "passport"),  # ESTA
+    "guidebook.apk": ("yellow", "book"),  # ILCA Guidebook
+    "il.co.elal.mobile": ("white", "jet"),  # EL AL
+    "il.co.inmanage.htzone": ("pink", "gift"),  # Htzone
+    "il.co.offline.fizikalapp": ("orange", "dumbbell"),  # Fizikal App
+    "il.gov.police.civilbicycle": ("info", "bike"),  # Police bicycles
+    "il.org.osm.israelhiking": ("green", "trail"),  # Israel Hiking Map
+    "io.anuke.mindustry": ("yellow", "factory"),  # Mindustry
+    "it.sicilybycar.mysbc": ("info", "car"),  # MySBC
+    "mdmt.sabp": ("red", "shield"),  # Simple ABP
+    "me.mindspace.android": ("yellow", "door"),  # Mindspace
+    "menion.android.locus": ("green", "crosshair"),  # Locus Map
+    "mobi.drupe.app": ("pink", "phone"),  # drupe
+    "moe.shizuku.privileged.api": ("info", "chip"),  # Shizuku
+    "net.oneplus.forums": ("red", "people"),  # Community
+    "net.osmand": ("orange", "contour"),  # OsmAnd
+    "nightradio.sunvox": ("black", "synth"),  # SunVox
+    "o.o.joey": ("orange", "upvote"),  # Joey
+    "org.chromium.webapk.a1fe443ea69d93bd1_v2": ("yellow", "checklist"),  # Digest web app
+    "org.chromium.webapk.a21905707e642158c_v2": ("black", "stack"),  # Graphite web app
+    "org.chromium.webapk.a4327b56421ccc702_v2": ("pink", "pot"),  # kit web app
+    "org.chromium.webapk.a83e179fa4a996981_v2": ("accent", "server"),  # T3 machines web app
+    "org.chromium.webapk.a8de3cfc524fa05c3_v2": ("green", "carabiner"),  # Climbing web app
+    "org.chromium.webapk.ab64a433f966a479d_v2": ("info", "shelf"),  # Z-Library web app
+    "org.chromium.webapk.ac0eb8c960b5352a1_v2": ("red", "tent"),  # GR52 web app
+    "org.connectbot": ("black", "terminal"),  # ConnectBot
+    "org.famistudio": ("pink", "nespad"),  # FamiStudio
+    "org.intoorbit.spectrum": ("black", "sine"),  # Spectroid
+    "org.jellyfin.mobile": ("accent", "film"),  # Jellyfin
+    "org.mozilla.firefox": ("orange", "fox"),  # Firefox
 }
 
 AUTO_COLOURS = ["accent", "yellow", "green", "pink", "info", "orange", "red", "white", "lilac", "black"]
@@ -280,7 +478,8 @@ def main() -> None:
     digest = hashlib.sha256(json.dumps([icons, fallback], sort_keys=True).encode()).hexdigest()[:8]
     pack = {"florbIconPack": 1, "id": "neo-minimal", "name": "Neo minimal", "version": f"1-{digest}", "icons": icons, "fallback": fallback}
     (HERE / "pack.json").write_text(json.dumps(pack, separators=(",", ":")))
-    tiles = "".join(f'<figure>{svg}<figcaption>{package}</figcaption></figure>' for package, svg in svgs.items())
+    tiles = "".join(f'<figure>{svg}<figcaption title="{package}">{html.escape(labels.get(package, package))}</figcaption></figure>'
+        for package, svg in svgs.items())
     (HERE / "preview.html").write_text(
         "<!doctype html><meta charset=utf-8><title>Neo minimal</title><style>"
         "body{margin:0;padding:16px;background:#E4E7FF radial-gradient(#00000026 1.2px,transparent 1.2px) 0 0/16px 16px;"
