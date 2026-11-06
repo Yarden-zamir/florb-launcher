@@ -3,6 +3,7 @@
 // No dependencies: Node 22 or later, and cloudflared for the Cloudflare Access login.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { convertV1 } from './convert-v1.mjs';
 
 let SERVER = process.env.FLORB_REMOTE_URL ?? 'https://florb-sync.yarden-zamir.com';
 while (SERVER.endsWith('/')) {
@@ -18,6 +19,8 @@ const USAGE = `florb-remote <command>
   history                the kept versions, newest first
   kept <id>              one kept version with its configuration
   restore <id>           write a kept version back as the newest configuration
+  convert-v1 [--dry-run] convert the version 1 layout on the server (until 1.7) to version 2 (1.8) and write it.
+                         --dry-run prints the result and writes nothing. The old version stays in the history
 
 Server: ${SERVER} (set FLORB_REMOTE_URL to change it).`;
 
@@ -117,6 +120,20 @@ async function main() {
     }
     case 'history':
       return print((await call('GET', '/api/history')).body.history);
+    case 'convert-v1': {
+      const { current } = (await call('GET', '/api/config')).body;
+      if (current === null) {
+        fail('the server has no configuration');
+      }
+      if (current.config.version !== 1) {
+        fail(`the configuration on the server is version ${current.config.version}, not 1: nothing to convert`);
+      }
+      const converted = convertV1(current.config);
+      if (args.includes('--dry-run')) {
+        return print(converted);
+      }
+      return write(converted, current.revision);
+    }
     case 'kept':
     case 'restore': {
       const id = args[0] ?? fail(`${command} needs an id from "history"`);
