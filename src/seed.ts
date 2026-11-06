@@ -152,10 +152,8 @@ export function seedConfig(apps: ReadonlyArray<LauncherApp>): Config {
         at: { x: -1, y: 0 },
         kind: 'site',
         label: 'Groceries',
-        // The live address still has the old spelling. The renamed app moves to groceries.yarden-zamir.com and sends
-        // visits from the old address there, so both are app hosts.
-        url: 'https://grocries.yarden-zamir.com/',
-        appHosts: ['grocries.yarden-zamir.com', 'groceries.yarden-zamir.com'],
+        url: 'https://groceries.yarden-zamir.com/',
+        appHosts: ['groceries.yarden-zamir.com'],
         signInHosts: [...COMMON_SIGN_IN_HOSTS],
         desktopMode: false,
         hiddenElements: [],
