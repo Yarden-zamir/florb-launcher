@@ -5,6 +5,7 @@ import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from '../
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { AccessError, verifyAccessToken, type AccessSettings } from '../server/access';
 import { handleApi, type Storage } from '../server/api';
+import worker, { type Env } from '../server/worker';
 
 function layout(label: string): Config {
   return {
@@ -148,5 +149,66 @@ describe('Access token check', () => {
     const [head, , signature] = (await token(good)).split('.');
     const forged = `${head}.${encode({ ...good, email: 'someone@example.com' })}.${signature}`;
     await expect(verifyAccessToken(forged, settings, now, fetchKeys)).rejects.toThrow('signature');
+  });
+});
+
+describe('Worker routes', () => {
+  const team = 'team.cloudflareaccess.com';
+  let keys: CryptoKeyPair;
+  let fetchSpy: jest.SpyInstance;
+  const assets = jest.fn(async (request: Request) => new Response(`asset ${new URL(request.url).pathname}`));
+  const env = (): Env => ({
+    STORE: { idFromName: () => 'launcher', get: () => ({ fetch: async () => new Response('store') }) },
+    ASSETS: { fetch: assets },
+    KITSHN_ACCESS_TEAM_DOMAIN: team,
+    KITSHN_ACCESS_AUDIENCES: 'aud-1',
+  });
+
+  const encode = (value: object | Uint8Array) => {
+    const bytes = value instanceof Uint8Array ? value : new TextEncoder().encode(JSON.stringify(value));
+    return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  };
+
+  async function accessToken(): Promise<string> {
+    const claims = { iss: `https://${team}`, aud: ['aud-1'], exp: Math.floor(Date.now() / 1000) + 60, email: 'dev@example.com' };
+    const head = `${encode({ alg: 'RS256', kid: 'worker-key' })}.${encode(claims)}`;
+    const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(head));
+    return `${head}.${encode(new Uint8Array(signature))}`;
+  }
+
+  beforeAll(async () => {
+    keys = (await crypto.subtle.generateKey(
+      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true,
+      ['sign', 'verify'],
+    )) as CryptoKeyPair;
+    const jwk = { ...(await crypto.subtle.exportKey('jwk', keys.publicKey)), kid: 'worker-key' };
+    fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ keys: [jwk] }));
+  });
+
+  afterAll(() => fetchSpy.mockRestore());
+  beforeEach(() => assets.mockClear());
+
+  const get = async (path: string, token: string | null) =>
+    worker.fetch(new Request(`https://florb-sync.example.com${path}`, { headers: token === null ? {} : { 'cf-access-jwt-assertion': token } }), env());
+
+  it('serves the editor files to a signed-in identity', async () => {
+    const response = await get('/editor/assets/main.js', await accessToken());
+    expect(await response.text()).toBe('asset /editor/assets/main.js');
+  });
+
+  it('refuses the editor files without a valid Access token', async () => {
+    expect((await get('/editor/', null)).status).toBe(401);
+    expect((await get('/editor/', 'not.a.token')).status).toBe(401);
+    expect(assets).not.toHaveBeenCalled();
+  });
+
+  it('sends /editor to /editor/ and keeps other paths away from the assets', async () => {
+    const token = await accessToken();
+    const redirect = await get('/editor', token);
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.get('location')).toBe('https://florb-sync.example.com/editor/');
+    expect(await (await get('/editorial', token)).text()).toBe('store');
+    expect(assets).not.toHaveBeenCalled();
   });
 });

@@ -25,6 +25,16 @@ export type Storage = {
 /** One line of `GET /api/history`. The full version is at `GET /api/history/<id>`. */
 export type KeptSummary = Omit<Kept, 'config'>;
 
+/** The answer of `GET /api/status`. `lastSeen` holds the time of the last call of each client, for example `phone`. */
+export type Status = {
+  readonly identity: string;
+  readonly revision: number;
+  readonly savedAt: number | null;
+  readonly by: string | null;
+  readonly appsUploadedAt: number | null;
+  readonly lastSeen: Readonly<Record<string, number>>;
+};
+
 /** Requests above this size are refused. A layout is a few tens of KB. */
 export const BODY_LIMIT = 512 * 1024;
 
@@ -121,14 +131,15 @@ export async function handleApi(storage: Storage, request: Request, context: Con
       case 'GET /api/status': {
         const current = (await storage.get<Stored>(KEYS.current)) ?? null;
         const apps = (await storage.get<AppsReport>(KEYS.apps)) ?? null;
-        return json({
+        const status: Status = {
           identity: context.identity.name,
           revision: current?.revision ?? 0,
           savedAt: current?.savedAt ?? null,
           by: current?.by ?? null,
           appsUploadedAt: apps?.uploadedAt ?? null,
           lastSeen: isClientName(client) ? { ...seen, [client]: context.now } : seen,
-        });
+        };
+        return json(status);
       }
     }
     if (request.method === 'GET' && path.startsWith('/api/history/')) {

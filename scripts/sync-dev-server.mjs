@@ -4,13 +4,14 @@
 // - a request with the header `cf-access-token: <token>` or the cookie `CF_Authorization=<token>` gets in, with a
 //   signed `Cf-Access-Jwt-Assertion` like Access sends;
 // - any other request goes to a login page that sets the cookie, like the Access login.
+// It also stands in for the assets folder of kitshn.config.ts: it serves web/editor/dist (`npm run build:editor`).
 // Usage: node scripts/sync-dev-server.mjs [port]. It prints the token for FLORB_REMOTE_TOKEN.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const port = Number(process.argv[2] ?? '8787');
@@ -48,7 +49,20 @@ const store = new FlorbStore({
     delete: async key => data.delete(key),
   },
 });
-const env = { STORE: { idFromName: () => 'launcher', get: () => ({ fetch: request => store.fetch(request) }) }, KITSHN_ACCESS_TEAM_DOMAIN: TEAM, KITSHN_ACCESS_AUDIENCES: AUDIENCE };
+// Like Workers static assets with the default html handling: a path that ends in / serves its index.html.
+const assetsRoot = join(root, 'web/editor/dist');
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const ASSETS = {
+  fetch: async request => {
+    const path = normalize(decodeURIComponent(new URL(request.url).pathname));
+    const file = join(assetsRoot, path.endsWith('/') ? `${path}index.html` : path);
+    if (!file.startsWith(assetsRoot) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+      return new Response('Not found. Run npm run build:editor first.', { status: 404 });
+    }
+    return new Response(readFileSync(file), { headers: { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' } });
+  },
+};
+const env = { STORE: { idFromName: () => 'launcher', get: () => ({ fetch: request => store.fetch(request) }) }, ASSETS, KITSHN_ACCESS_TEAM_DOMAIN: TEAM, KITSHN_ACCESS_AUDIENCES: AUDIENCE };
 
 const LOGIN = next => `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:18px system-ui;padding:32px">
 <h1>Dev Access login</h1><form method="post" action="/dev-access/login?next=${encodeURIComponent(next)}"><button style="font-size:20px;padding:12px 24px">Sign in</button></form>`;
