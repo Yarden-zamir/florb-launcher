@@ -23,6 +23,7 @@ export const SIMPLE_ACTIONS = {
   settings: 'Launcher settings',
   gridMenu: 'Grid menu',
   recents: 'Show recent apps',
+  search: 'Search',
 } as const;
 export type SimpleActionKind = keyof typeof SIMPLE_ACTIONS;
 
@@ -64,15 +65,18 @@ export const TRIGGER_LABELS: Readonly<Record<ItemTrigger | GlobalTrigger, string
 
 const NONE: Action = { kind: 'none' };
 
-/** Today's behaviour: a swipe down where no pane is above expands the notifications; nothing else. */
+/**
+ * A layout without `gestures`: a swipe down where no pane is above expands the notifications; search opens with a
+ * swipe up where no pane is below, and with Home while Home is on screen; nothing else.
+ */
 export const DEFAULT_GLOBAL_GESTURES: GlobalGestures = {
   tap: NONE,
   doubleTap: NONE,
-  swipeUp: NONE,
+  swipeUp: { kind: 'search' },
   swipeDown: { kind: 'notifications' },
   swipeLeft: NONE,
   swipeRight: NONE,
-  home: NONE,
+  home: { kind: 'search' },
 };
 
 /** The global trigger of a `swipe` event of the launcher (protocol.ts). */

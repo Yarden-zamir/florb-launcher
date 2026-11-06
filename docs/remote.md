@@ -80,20 +80,20 @@ $R convert-1.9                  # write it
   appData:  {"<origin>": {"<key>": <JSON>}} }
 ```
 
-A pane is the web page in one cell of the page map. The app grids and the app list are panes of the bundled web app: `url` is `https://appassets.androidplatform.net/launcher/grid.html` or `.../drawer.html`, and `launcher` is `true`. Their data is `appData["https://appassets.androidplatform.net"]` (`web/launcher/src/model.ts`):
+A pane is the web page in one cell of the page map. The app grids and the app list are panes of the bundled web app: `url` is `https://appassets.androidplatform.net/launcher/grid.html`, `.../drawer.html` or `.../search.html` (search, README R34), and `launcher` is `true`. Their data is `appData["https://appassets.androidplatform.net"]` (`web/launcher/src/model.ts`):
 
 | Key | Value |
 |---|---|
 | `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, lockLayout, notificationDots?, colors?}`; `notificationDots` is `off`, `dot` (when missing) or `count`; `colors` is `fixed` (when missing) or `wallpaper` |
 | `dock` | package names, left to right |
 | `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?}]}`; `tile` is `{kind: "app", packageName}`, `{kind: "folder", name, apps, overflow}` or `{kind: "recents"}` (the recent apps, any size; the phone fills it, the layout never holds the list) |
-| `gestures` | `{tap, doubleTap, swipeUp, swipeDown, swipeLeft, swipeRight, home}`: one action each. Missing key: only a swipe down acts (notifications) |
+| `gestures` | `{tap, doubleTap, swipeUp, swipeDown, swipeLeft, swipeRight, home}`: one action each. Missing key: a swipe down expands the notifications, a swipe up and Home on Home open search |
 | `dockGestures` | `{"<package name>": <item gestures>}` |
 
 Item gestures (`gestures` of an item, and the values of `dockGestures`) are `{tap?, longPress?, swipeUp?, swipeDown?}`. A missing trigger keeps the item's own behaviour. An action is one of (`web/launcher/src/actions.ts`):
 
 ```text
-{kind: "none" | "drawer" | "notifications" | "lock" | "settings" | "gridMenu" | "recents"}
+{kind: "none" | "drawer" | "notifications" | "lock" | "settings" | "gridMenu" | "recents" | "search"}
 {kind: "app", packageName}
 {kind: "shortcut", packageName, shortcutId, label}
 {kind: "folder", itemId}          a folder on the same grid pane

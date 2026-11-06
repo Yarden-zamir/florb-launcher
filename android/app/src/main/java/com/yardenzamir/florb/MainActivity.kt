@@ -1,10 +1,12 @@
 package com.yardenzamir.florb
 
+import android.Manifest
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
@@ -13,6 +15,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -60,6 +63,14 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   private val wallpaperColorsChanged = WallpaperManager.OnColorsChangedListener { _, which -> if (which and WallpaperManager.FLAG_SYSTEM != 0) refreshTheme() }
   /** `Recents` of protocol.ts: the last [RecentApps.read], for launcher panes only. */
   private var recents: JSONObject = RecentApps.NO_ACCESS
+  /** Search providers ([Request.SearchProvider]): their names by pane id, until the page says hello again. */
+  private val providers = mutableMapOf<String, String>()
+  /** Open searches ([Request.AskProviders]): the pane that asked, by query id. Only the newest [OPEN_SEARCHES] stay. */
+  private val searches =
+    object : LinkedHashMap<Int, String>() {
+      override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, String>?): Boolean = size > OPEN_SEARCHES
+    }
+  private var nextQueryId = 1
   /** Reads the recent apps off the UI thread, one read at a time. */
   private val background = Executors.newSingleThreadExecutor()
 
@@ -150,6 +161,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
         views.remove(id)
         holds.remove(id)
         layers.remove(id)
+        providers.remove(id)
       }
     }
     val pages =
@@ -249,6 +261,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       .put("theme", theme)
       .put("recents", recents)
       .put("notifications", Notifications.state(this))
+      .put("contactsAccess", contactsAccess())
 
   /** JavaScript sent a new app list ([LauncherAppList]). */
   fun appsChanged() {
@@ -293,8 +306,13 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     fun installed(packageName: String) {
       if (packageName !in LauncherAppList.packages) throw Refused(request.id, "$packageName is not an installed app")
     }
+    if (BridgeMessages.bundledOnly(request) && !pane.bundled) throw Refused(request.id, "Only the bundled launcher pages may search contacts, shortcuts and providers")
     when (request) {
-      is Request.Hello -> return stateFor(pane)
+      is Request.Hello -> {
+        // A page that loads again registers its search again.
+        providers.remove(pane.id)
+        return stateFor(pane)
+      }
       is Request.Launch -> {
         installed(request.packageName)
         launch(pane, request)
@@ -362,8 +380,137 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
         showPage(request.x, request.y)
       }
       is Request.SetData -> writeData(pane, request)
+      is Request.ShowKeyboard -> if (currentPane()?.id == pane.id) views[pane.id]?.showKeyboard()
+      is Request.WebSearch -> start(Intent(Intent.ACTION_VIEW, Uri.parse(WEB_SEARCH + Uri.encode(request.query))).addCategory(Intent.CATEGORY_BROWSABLE))
+      is Request.AllShortcuts -> return allShortcuts()
+      is Request.SearchContacts -> return searchContacts(request)
+      is Request.OpenContact -> {
+        if (!contactsAccess()) throw Refused(request.id, "Contacts access is off")
+        start(Intent(Intent.ACTION_VIEW, Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, Uri.encode(request.key))))
+      }
+      is Request.RequestContacts -> requestContacts()
+      is Request.AskProviders -> return askProviders(pane, request)
+      is Request.SearchProvider -> providers[pane.id] = request.name
+      is Request.SearchResults -> {
+        val name = providers[pane.id] ?: throw Refused(request.id, "This pane is not a search provider: send searchProvider first")
+        val asker = searches[request.queryId] ?: throw Refused(request.id, "That search is over")
+        views[asker]?.bridge?.send(
+          BridgeMessages.event("providerResults")
+            .put("queryId", request.queryId)
+            .put("paneId", pane.id)
+            .put("name", name)
+            .put("items", JSONArray(request.items.map { it.toJson() }))
+        )
+      }
+      is Request.OpenProviderItem -> {
+        if (request.paneId !in providers) throw Refused(request.id, "That pane is not a search provider")
+        val entry = config.panes.firstOrNull { it.id == request.paneId } ?: throw Refused(request.id, "That pane is gone")
+        showPage(entry.x, entry.y)
+        views[entry.id]?.bridge?.send(BridgeMessages.event("searchOpen").put("itemId", request.itemId))
+      }
     }
     return JSONObject.NULL
+  }
+
+  // --- Search -------------------------------------------------------------------------------------------------
+
+  /** Sends the query to every search provider; their answers go to [pane] as `providerResults` events. */
+  private fun askProviders(pane: Pane, request: Request.AskProviders): JSONObject {
+    val queryId = nextQueryId++
+    searches[queryId] = pane.id
+    for (paneId in providers.keys) {
+      views[paneId]?.bridge?.send(BridgeMessages.event("searchQuery").put("queryId", queryId).put("query", request.query))
+    }
+    return JSONObject().put("queryId", queryId)
+  }
+
+  private fun contactsAccess(): Boolean = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+  /**
+   * Contacts whose name matches, at most [CONTACTS_SHOWN], in the order of the contacts provider. Runs on the UI
+   * thread: the bridge answers there, and the query reads a local database. Revisit if search stutters with a large
+   * address book.
+   */
+  private fun searchContacts(request: Request.SearchContacts): JSONArray {
+    if (!contactsAccess()) throw Refused(request.id, "Contacts access is off")
+    val result = JSONArray()
+    val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_FILTER_URI, Uri.encode(request.query))
+    val columns = arrayOf(ContactsContract.Contacts.LOOKUP_KEY, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
+    contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+      while (result.length() < CONTACTS_SHOWN && cursor.moveToNext()) {
+        val key = cursor.getString(0)
+        val name = cursor.getString(1)
+        if (key != null && name != null && key.length <= BridgeMessages.CONTACT_KEY_LIMIT) result.put(JSONObject().put("key", key).put("name", name))
+      }
+    }
+    return result
+  }
+
+  /**
+   * Android's permission dialog. After a second refusal Android shows no dialog any more: then Florb's app settings
+   * open, where the person can allow Contacts.
+   */
+  private fun requestContacts() {
+    if (contactsAccess()) return
+    val prefs = getSharedPreferences(PERMISSION_PREFS, Context.MODE_PRIVATE)
+    if (prefs.getBoolean(CONTACTS_ASKED, false) && !shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS)) {
+      start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+      return
+    }
+    prefs.edit().putBoolean(CONTACTS_ASKED, true).apply()
+    requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), CONTACTS_REQUEST)
+  }
+
+  override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    if (requestCode == CONTACTS_REQUEST) contactsChanged()
+  }
+
+  private var sentContacts: Boolean? = null
+
+  /** The Contacts permission changed (the dialog, or Android's settings): launcher panes get it. */
+  private fun contactsChanged() {
+    val access = contactsAccess()
+    if (access == sentContacts) return
+    sentContacts = access
+    for (view in launcherViews()) {
+      view.bridge?.send(BridgeMessages.event("contacts").put("access", access))
+      view.bridge?.stateChanged()
+    }
+  }
+
+  /** The shortcuts of every installed app, `[{packageName, id, label}]`, at most [SHORTCUTS_SHOWN]. Empty unless Florb is the default Home app. */
+  private fun allShortcuts(): JSONArray {
+    val result = JSONArray()
+    val installed = LauncherAppList.packages
+    try {
+      val apps = launcherApps()
+      if (!apps.hasShortcutHostPermission()) return result
+      val query =
+        LauncherApps.ShortcutQuery()
+          .setQueryFlags(
+            LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+              LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+              LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
+          )
+      apps.getShortcuts(query, Process.myUserHandle())
+        ?.filter { it.`package` in installed && it.isEnabled }
+        ?.sortedWith(compareBy({ it.`package` }, { it.rank }))
+        ?.take(SHORTCUTS_SHOWN)
+        ?.forEach { shortcut ->
+          result.put(
+            JSONObject()
+              .put("packageName", shortcut.`package`)
+              .put("id", shortcut.id)
+              .put("label", (shortcut.shortLabel ?: shortcut.longLabel ?: shortcut.id).toString())
+          )
+        }
+    } catch (_: SecurityException) {
+      // Only the default Home app may read shortcuts: none.
+    } catch (_: IllegalStateException) {
+      // The user is locked: none.
+    }
+    return result
   }
 
   /** Florb's own switch in Usage access where Android offers it (Android 10 and later), else the list of apps. */
@@ -598,6 +745,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     updateBars()
     refreshRecents()
     notificationsChanged()
+    contactsChanged()
   }
 
   override fun onPause() {
@@ -621,6 +769,14 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
 
   companion object {
     private var instance: WeakReference<MainActivity>? = null
+    /** Web search in the browser. The launcher makes the address; a page gives only the words. */
+    private const val WEB_SEARCH = "https://www.google.com/search?q="
+    private const val OPEN_SEARCHES = 20
+    private const val CONTACTS_SHOWN = 8
+    private const val SHORTCUTS_SHOWN = 500
+    private const val CONTACTS_REQUEST = 41
+    private const val PERMISSION_PREFS = "florb-permissions"
+    private const val CONTACTS_ASKED = "contactsAsked"
 
     /** The launcher on screen, for [FlorbModule]. */
     val current: MainActivity?

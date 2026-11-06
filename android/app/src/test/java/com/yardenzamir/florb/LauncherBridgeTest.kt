@@ -56,6 +56,28 @@ class LauncherBridgeTest {
   }
 
   @Test
+  fun `reads the search messages and refuses bad provider items`() {
+    assertEquals(Request.WebSearch(1, "pizza near me"), BridgeMessages.parse("""{"id":1,"type":"webSearch","query":"pizza near me"}"""))
+    assertEquals(Request.SearchProvider(2, "Groceries"), BridgeMessages.parse("""{"id":2,"type":"searchProvider","name":"Groceries"}"""))
+    assertEquals(Request.OpenProviderItem(3, "groceries", "milk"), BridgeMessages.parse("""{"id":3,"type":"openProviderItem","paneId":"groceries","itemId":"milk"}"""))
+    assertEquals(
+      Request.SearchResults(4, 7, listOf(BridgeMessages.ProviderItem("milk", "Milk", "2 left"), BridgeMessages.ProviderItem("eggs", "Eggs", null))),
+      BridgeMessages.parse("""{"id":4,"type":"searchResults","queryId":7,"items":[{"id":"milk","title":"Milk","subtitle":"2 left"},{"id":"eggs","title":"Eggs"}]}"""),
+    )
+    refusal("""{"id":1,"type":"webSearch","query":""}""")
+    refusal("""{"id":1,"type":"webSearch","query":"${"q".repeat(BridgeMessages.QUERY_LIMIT + 1)}"}""")
+    refusal("""{"id":1,"type":"searchProvider","name":"${"n".repeat(BridgeMessages.PROVIDER_NAME_LIMIT + 1)}"}""")
+    refusal("""{"id":1,"type":"searchResults","queryId":"7","items":[]}""")
+    refusal("""{"id":1,"type":"searchResults","queryId":7,"items":[{"id":"a","title":""}]}""")
+    refusal("""{"id":1,"type":"searchResults","queryId":7,"items":[{"id":"a","title":"A"},{"id":"a","title":"B"}]}""")
+    refusal("""{"id":1,"type":"searchResults","queryId":7,"items":[${List(BridgeMessages.PROVIDER_ITEMS + 1) { i -> """{"id":"$i","title":"T"}""" }.joinToString(",")}]}""")
+    // Contacts, all shortcuts and provider searches are for the bundled pages only.
+    assertTrue(BridgeMessages.bundledOnly(BridgeMessages.parse("""{"id":1,"type":"searchContacts","query":"da"}""")))
+    assertTrue(BridgeMessages.bundledOnly(BridgeMessages.parse("""{"id":1,"type":"allShortcuts"}""")))
+    assertTrue(!BridgeMessages.bundledOnly(BridgeMessages.parse("""{"id":1,"type":"searchProvider","name":"G"}""")))
+  }
+
+  @Test
   fun `keeps the stored data of an origin within its limits`() {
     val write = { key: String, value: Any? -> Request.SetData(1, key, value) }
     val first = BridgeMessages.applyWrite(null, write("dock", "a.b"), origins = 0)

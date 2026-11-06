@@ -24,6 +24,7 @@ import { call, notify, onCommand, setData, useLauncher } from '../store';
 import { GesturesSheet, type PickerSources } from '../ui/GesturesSheet';
 import { Icon } from '../ui/Icon';
 import { Menu, type MenuRequest } from '../ui/Menu';
+import { SearchPanel } from '../ui/SearchPanel';
 import { Notices } from '../ui/Notices';
 import { FolderOverlay } from './FolderOverlay';
 import { insideOverlay, overlayGeometry, overlayIndex, overlayRows } from './overlayGeometry';
@@ -135,6 +136,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const [sheet, setSheet] = useState(false);
   const [gesturesFor, setGesturesFor] = useState<GestureTarget | null>(null);
   const [recentsOpen, setRecentsOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [held, setHeld] = useState(false);
   const [drag, setDragState] = useState<Drag | null>(null);
   /** The tile that just landed: it shows at its new place at once, without sliding there. */
@@ -156,8 +158,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const live = useRef({ m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId });
   live.current = { m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId };
 
-  const layer = menu !== null || openFolder !== null || resizing !== null || sheet || gesturesFor !== null || recentsOpen;
-  const hold = openFolder !== null || resizing !== null || sheet || gesturesFor !== null || recentsOpen || held || drag !== null;
+  const layer = menu !== null || openFolder !== null || resizing !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen;
+  const hold = openFolder !== null || resizing !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen || held || drag !== null;
   useEffect(() => {
     call({ type: 'holdPager', hold });
   }, [hold]);
@@ -172,6 +174,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     setSheet(false);
     setGesturesFor(null);
     setRecentsOpen(false);
+    setSearchOpen(false);
   };
 
   // --- Actions (actions.ts) -----------------------------------------------------------------------------------
@@ -201,6 +204,10 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     openRecents: () => {
       setMenu(null);
       setRecentsOpen(true);
+    },
+    openSearch: () => {
+      closeAll();
+      setSearchOpen(true);
     },
   };
 
@@ -257,6 +264,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         // Back closes the top layer only.
         if (menu !== null) {
           setMenu(null);
+        } else if (searchOpen) {
+          setSearchOpen(false);
         } else if (recentsOpen) {
           setRecentsOpen(false);
         } else if (gesturesFor !== null) {
@@ -269,7 +278,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           setOpenFolder(null);
         }
       }),
-    [menu, sheet, resizing, gesturesFor, recentsOpen, state.panes, state.paneId],
+    [menu, sheet, resizing, gesturesFor, recentsOpen, searchOpen, state.panes, state.paneId],
   );
 
   const dragging = drag !== null;
@@ -1011,6 +1020,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           badgeOf={badgeOf}
         />
       )}
+      {searchOpen && <SearchPanel state={state} data={data} overlay onDone={() => setSearchOpen(false)} />}
       <Notices above={m.dockH} />
     </div>
   );

@@ -147,7 +147,7 @@ def buildLauncherWeb = tasks.register("buildLauncherWeb", Exec) {
     workingDir = file("../..")
     commandLine "npm", "run", "-s", "build:web"
     inputs.dir(file("${webRoot}/src"))
-    inputs.files(file("${webRoot}/grid.html"), file("${webRoot}/drawer.html"), file("${webRoot}/vite.config.mts"), file("../../package-lock.json"))
+    inputs.files(file("${webRoot}/grid.html"), file("${webRoot}/drawer.html"), file("${webRoot}/search.html"), file("${webRoot}/vite.config.mts"), file("../../package-lock.json"))
     outputs.dir(file("${webRoot}/dist"))
 }
 

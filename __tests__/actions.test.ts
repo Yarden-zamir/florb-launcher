@@ -116,7 +116,7 @@ describe('convert-1.9', () => {
     expect(converted.settings).not.toHaveProperty('swipeDownNotifications');
     expect(converted.settings.pageDots).toEqual({ shown: false, holdMs: 400 });
     expect(data.grid).toEqual({ columns: 5 });
-    expect(parseGlobalGestures(data.gestures)).toEqual({ ...DEFAULT_GLOBAL_GESTURES, doubleTap: { kind: 'lock' }, swipeDown: { kind: 'none' } });
+    expect(parseGlobalGestures(data.gestures)).toEqual({ ...DEFAULT_GLOBAL_GESTURES, doubleTap: { kind: 'lock' }, swipeUp: { kind: 'none' }, swipeDown: { kind: 'none' }, home: { kind: 'none' } });
   });
 
   it('leaves a converted layout alone', () => {

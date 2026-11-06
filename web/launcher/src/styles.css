@@ -862,6 +862,116 @@ button {
   font-size: 15px;
 }
 
+/* --- Search (ui/SearchPanel.tsx) ------------------------------------------------------------------------------ */
+
+/* Every row has one fixed height, so a row that comes or goes never changes the height of another. */
+.search-panel {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.search-panel.floating {
+  z-index: 65;
+  background: #101116;
+  animation: fade-in 120ms var(--ease);
+}
+
+.search-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 16px 8px;
+}
+
+.search-results {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: none;
+  scrollbar-width: none;
+  padding: 0 8px;
+}
+
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  height: 56px;
+  padding: 0 12px;
+  border-radius: 16px;
+  color: #fff;
+}
+
+.search-row.top {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.search-row.pressed {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.search-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-title,
+.search-subtitle {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-title {
+  font-size: 15px;
+}
+
+.search-subtitle {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.search-glyph {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--search);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+}
+
+.search-glyph.round {
+  border-radius: 18px;
+  background: var(--accent);
+  color: #10131a;
+  font-weight: 600;
+}
+
+.search-hint {
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 14px;
+  line-height: 1.45;
+  padding: 8px 12px;
+}
+
+.search-allow {
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 20px;
+  background: var(--accent);
+  color: #10131a;
+  font-size: 15px;
+  font-weight: 600;
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
