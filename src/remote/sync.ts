@@ -3,7 +3,7 @@
  * configuration. src/remote/runtime.ts runs it; __tests__/remote.test.ts checks it.
  */
 import type { Config } from '../config';
-import type { InstalledApp, Stored, WriteRequest } from './protocol';
+import { sameConfig, type InstalledApp, type Stored, type WriteRequest } from './protocol';
 
 export type SyncState = {
   /** The server revision that the local configuration matches. 0 before the first sync. */
@@ -36,6 +36,8 @@ export type SyncResult =
   | { readonly kind: 'pulled'; readonly revision: number }
   | { readonly kind: 'lost-conflict'; readonly revision: number }
   | { readonly kind: 'up-to-date'; readonly revision: number }
+  /** First link: the server has another layout. The user picks one (`choosePhone` or `chooseOnline`); nothing changed. */
+  | { readonly kind: 'choose'; readonly online: Stored }
   | { readonly kind: 'no-local-config' };
 
 /**
@@ -44,6 +46,8 @@ export type SyncResult =
  *   loses, it applies the server version, and the server keeps the phone version in its history.
  * - Without local changes, a newer server revision replaces the local configuration.
  * - A change that the user makes while a call is open stays dirty and goes up on the next step.
+ * - First link (syncedRevision 0): an empty server gets the phone layout. A server with another layout returns
+ *   `choose`, and the step changes nothing until the user picks a side.
  */
 export async function syncConfig(remote: RemoteCalls, local: LocalSide): Promise<{ state: SyncState; result: SyncResult }> {
   const config = local.config();
@@ -52,6 +56,19 @@ export async function syncConfig(remote: RemoteCalls, local: LocalSide): Promise
     return { state: start, result: { kind: 'no-local-config' } };
   }
   const changedSinceStart = () => local.state().editedAt !== start.editedAt;
+
+  if (start.syncedRevision === 0) {
+    const online = await remote.getConfig();
+    if (online === null) {
+      // The server is empty: the first sync uploads the phone layout.
+      const reply = await remote.putConfig({ baseRevision: 0, editedAt: start.editedAt, client: 'phone', config });
+      return { state: { ...local.state(), syncedRevision: reply.current.revision, dirty: changedSinceStart() }, result: { kind: 'pushed', revision: reply.current.revision } };
+    }
+    if (!sameConfig(online.config, config)) {
+      return { state: start, result: { kind: 'choose', online } };
+    }
+    return { state: { ...local.state(), syncedRevision: online.revision, dirty: changedSinceStart() }, result: { kind: 'up-to-date', revision: online.revision } };
+  }
 
   if (start.dirty) {
     const reply = await remote.putConfig({ baseRevision: start.syncedRevision, editedAt: start.editedAt, client: 'phone', config });
@@ -69,7 +86,7 @@ export async function syncConfig(remote: RemoteCalls, local: LocalSide): Promise
 
   const current = await remote.getConfig();
   if (current === null) {
-    // The server is empty: the first sync uploads the phone layout.
+    // The server lost its data after a link: the phone layout fills it again.
     const reply = await remote.putConfig({ baseRevision: 0, editedAt: start.editedAt, client: 'phone', config });
     return { state: { ...local.state(), syncedRevision: reply.current.revision, dirty: changedSinceStart() }, result: { kind: 'pushed', revision: reply.current.revision } };
   }
@@ -78,6 +95,17 @@ export async function syncConfig(remote: RemoteCalls, local: LocalSide): Promise
   }
   local.apply(current.config);
   return { state: { ...start, syncedRevision: current.revision }, result: { kind: 'pulled', revision: current.revision } };
+}
+
+/** First link, "Use this phone's layout": a new edit on top of the online revision, so it replaces that one. */
+export function choosePhone(state: SyncState, online: Stored, now: number): SyncState {
+  return { ...state, syncedRevision: online.revision, dirty: true, editedAt: now };
+}
+
+/** First link, "Use the online layout": stores the online layout. Throws when the launcher refuses it. */
+export function chooseOnline(local: LocalSide, online: Stored): SyncState {
+  local.apply(online.config);
+  return { ...local.state(), syncedRevision: online.revision, dirty: false };
 }
 
 /** A stable key of the app list, so the phone uploads it only after it changes. */

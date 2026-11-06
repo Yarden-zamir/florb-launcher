@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, type Config } from '../src/config';
 import { decideWrite, HISTORY_LIMIT, addToHistory, parseWriteRequest, InvalidMessageError, type Stored, type WriteRequest } from '../src/remote/protocol';
-import { appsKey, checkServer, syncApps, syncConfig, type LocalSide, type RemoteCalls, type SyncState } from '../src/remote/sync';
+import { appsKey, checkServer, chooseOnline, choosePhone, syncApps, syncConfig, type LocalSide, type RemoteCalls, type SyncState } from '../src/remote/sync';
 
 function layout(label: string): Config {
   return {
@@ -178,6 +178,40 @@ describe('phone sync step', () => {
     };
     await expect(syncConfig(w.remote, w.side)).rejects.toThrow('refused');
     expect(w.phone()).toEqual(layout('phone'));
+  });
+});
+
+describe('first link', () => {
+  it('asks the user when the server has another layout, and changes nothing', async () => {
+    const w = world(stored(4, 'online', 400), layout('phone'), { syncedRevision: 0, dirty: true, editedAt: 900 });
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result).toMatchObject({ kind: 'choose', online: { revision: 4 } });
+    expect(state).toEqual({ syncedRevision: 0, dirty: true, editedAt: 900 });
+    expect(w.calls).toEqual(['get']);
+    expect(w.phone()).toEqual(layout('phone'));
+  });
+
+  it('links without a question when both layouts are the same', async () => {
+    const w = world(stored(4, 'same', 400), layout('same'), { syncedRevision: 0, dirty: true, editedAt: 900 });
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result).toEqual({ kind: 'up-to-date', revision: 4 });
+    expect(state).toMatchObject({ syncedRevision: 4, dirty: false });
+  });
+
+  it('"this phone" replaces the online layout, also when that layout has a later edit time', async () => {
+    const online = stored(4, 'online', 5_000);
+    const w = world(online, layout('phone'), { syncedRevision: 0, dirty: false, editedAt: 0 });
+    const chosen = choosePhone(w.side.state(), online, 100);
+    const { state } = await syncConfig(w.remote, { ...w.side, state: () => chosen });
+    expect(state).toMatchObject({ syncedRevision: 5, dirty: false });
+    expect(w.server()?.config).toEqual(layout('phone'));
+  });
+
+  it('"online" stores the online layout and links to its revision', async () => {
+    const online = stored(4, 'online', 400);
+    const w = world(online, layout('phone'), { syncedRevision: 0, dirty: true, editedAt: 900 });
+    expect(chooseOnline(w.side, online)).toMatchObject({ syncedRevision: 4, dirty: false });
+    expect(w.phone()).toEqual(layout('online'));
   });
 });
 

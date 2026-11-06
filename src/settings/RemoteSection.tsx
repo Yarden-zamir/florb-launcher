@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput } from 'react-native';
-import { setRemoteEnabled, setRemoteServer, signIn, signOut, syncNow, useRemote, type RemoteStatus } from '../remote/runtime';
+import { chooseLayout, setRemoteEnabled, setRemoteServer, signIn, signOut, syncNow, useRemote, type RemoteStatus } from '../remote/runtime';
 import { Button, Row, Section, Toggle, palette } from './controls';
 
 function describeStatus(status: RemoteStatus): string {
@@ -11,6 +11,8 @@ function describeStatus(status: RemoteStatus): string {
       return 'Syncing…';
     case 'signed-out':
       return 'Not signed in. Tap "Sign in".';
+    case 'choose':
+      return `The server has another layout (revision ${status.online.revision}, by ${status.online.by}). Pick the layout to keep.`;
     case 'synced':
       return `${status.note}. Revision ${status.revision}, ${new Date(status.at).toLocaleTimeString()}.`;
     case 'error':
@@ -26,7 +28,7 @@ export function RemoteSection() {
   return (
     <Section
       title="Remote control"
-      hint="Sync the layout and the app list with your sync server, so you or an agent can change the launcher from a computer. Turning it on sends this layout; the server keeps the version it replaces."
+      hint="Sync the layout and the app list with your sync server, so you or an agent can change the launcher from a computer. On the first sync with a server that has another layout, you pick which layout to keep. The server keeps the version it replaces."
     >
       <Toggle label="Remote control" detail={describeStatus(status)} value={settings.enabled} onChange={setRemoteEnabled} />
       {settings.enabled && (
@@ -51,6 +53,12 @@ export function RemoteSection() {
           </Row>
           {serverError && <Text style={styles.errorText}>Use an https address.</Text>}
           {status.kind === 'signed-out' && <Button label="Sign in" primary onPress={signIn} />}
+          {status.kind === 'choose' && (
+            <>
+              <Button label="Use this phone's layout" primary onPress={() => chooseLayout('phone')} />
+              <Button label="Use the online layout" primary onPress={() => chooseLayout('online')} />
+            </>
+          )}
           <Button label="Sync now" onPress={() => syncNow()} />
           {status.kind !== 'signed-out' && <Button label="Sign out" danger onPress={() => signOut()} />}
         </>

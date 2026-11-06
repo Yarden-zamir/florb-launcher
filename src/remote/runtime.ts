@@ -13,7 +13,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Florb from '../../specs/NativeFlorb';
 import { createStore, getConfigState, onLocalConfigChange, saveConfig, subscribeApps } from '../store';
 import { parseStored, type InstalledApp, type Stored, type WriteRequest } from './protocol';
-import { checkServer, syncApps, syncConfig, type RemoteCalls, type SyncState, type WriteReply } from './sync';
+import { checkServer, chooseOnline, choosePhone, syncApps, syncConfig, type LocalSide, type RemoteCalls, type SyncResult, type SyncState, type WriteReply } from './sync';
 
 export const DEFAULT_SERVER = 'https://florb-sync.yarden-zamir.com';
 
@@ -36,6 +36,8 @@ export type RemoteStatus =
   | { readonly kind: 'off' }
   | { readonly kind: 'working' }
   | { readonly kind: 'signed-out' }
+  /** First link: the server has another layout. The phone waits until the user picks one. */
+  | { readonly kind: 'choose'; readonly online: Stored }
   | { readonly kind: 'synced'; readonly revision: number; readonly at: number; readonly note: string }
   | { readonly kind: 'error'; readonly message: string; readonly at: number };
 
@@ -112,7 +114,16 @@ let apps: ReadonlyArray<InstalledApp> | null = null;
 let running: Promise<void> | null = null;
 let changeTimer: ReturnType<typeof setTimeout> | null = null;
 
-const NOTES = { pushed: 'Sent the layout', pulled: 'Took the layout from the server', 'lost-conflict': 'A newer change on the server won; your version is in its history', 'up-to-date': 'Up to date', 'no-local-config': 'No layout yet' } as const;
+const NOTES: Record<Exclude<SyncResult['kind'], 'choose'>, string> = { pushed: 'Sent the layout', pulled: 'Took the layout from the server', 'lost-conflict': 'A newer change on the server won; your version is in its history', 'up-to-date': 'Up to date', 'no-local-config': 'No layout yet' };
+
+const localSide: LocalSide = {
+  config: () => {
+    const configState = getConfigState();
+    return configState.kind === 'ready' ? configState.config : null;
+  },
+  apply: config => saveConfig(config, 'remote'),
+  state: () => settingsStore.get(),
+};
 
 async function runOnce(): Promise<void> {
   if (!settingsStore.get().enabled) {
@@ -121,15 +132,12 @@ async function runOnce(): Promise<void> {
   }
   statusStore.set({ kind: 'working' });
   try {
-    const { state, result } = await syncConfig(http, {
-      config: () => {
-        const configState = getConfigState();
-        return configState.kind === 'ready' ? configState.config : null;
-      },
-      apply: config => saveConfig(config, 'remote'),
-      state: () => settingsStore.get(),
-    });
+    const { state, result } = await syncConfig(http, localSide);
     update(state);
+    if (result.kind === 'choose') {
+      statusStore.set({ kind: 'choose', online: result.online });
+      return;
+    }
     if (apps !== null) {
       update({ appsKey: await syncApps(http, apps, settingsStore.get().appsKey) });
     }
@@ -194,9 +202,24 @@ export function startRemote(): void {
   }, POLL_MS);
 }
 
-/** Turns the remote control on or off. Turning it on sends the phone layout: it wins over the server's (kept there). */
+/** Turns the remote control on or off. On a first link to a server with another layout, the user then picks one. */
 export function setRemoteEnabled(enabled: boolean): void {
-  update(enabled ? { enabled, dirty: true, editedAt: Date.now() } : { enabled });
+  update({ enabled });
+  syncNow();
+}
+
+/** First link: the user picked a layout. "phone" replaces the online one (the server keeps it in its history). */
+export function chooseLayout(side: 'phone' | 'online'): void {
+  const status = statusStore.get();
+  if (status.kind !== 'choose') {
+    throw new Error('No layout choice is open');
+  }
+  try {
+    update(side === 'phone' ? choosePhone(settingsStore.get(), status.online, Date.now()) : chooseOnline(localSide, status.online));
+  } catch (error) {
+    statusStore.set({ kind: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() });
+    return;
+  }
   syncNow();
 }
 
@@ -206,7 +229,7 @@ export function setRemoteServer(url: string): boolean {
   if (server === null) {
     return false;
   }
-  update({ server, syncedRevision: 0, dirty: true, editedAt: Date.now(), appsKey: '' });
+  update({ server, syncedRevision: 0, appsKey: '' });
   syncNow();
   return true;
 }

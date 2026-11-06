@@ -29,10 +29,10 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC6. A configuration from the server is not a local change, so it never goes back up.
 - RC7. A local change that happens while a sync call is open stays marked and goes up on the next sync.
 - RC8. The phone sends its app list (label and package name) only when the list changed.
-- RC9. Turning on Remote control sends the phone layout. It wins over the server layout, which goes to the history.
+- RC9. First link (a new phone, or a new server address): an empty server gets the phone layout. If the server has another layout, the phone asks "Use this phone's layout" or "Use the online layout", and syncs nothing until the user picks one. The replaced layout goes to the history.
 - RC10. The phone holds no secret. It uses the Access cookie in the shared WebView cookie store (see "Sign-in").
 
-`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC8 and the Access check.
+`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9 and the Access check.
 
 ## Sign-in
 

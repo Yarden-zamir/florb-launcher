@@ -36,7 +36,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 - **App list.** Search, then press Enter to open the first match. Long-press for Add to Home and Hide.
 - **Icons.** Settings > Icons: pick an icon pack, or import a Florb icon pack. Long-press an app > Change icon to pick one icon.
 - **Settings.** Long-press an empty area of an app grid, or tap ⚙ in the app list.
-- **Remote control.** Settings > Remote control. Turn it on, then Sign in. Change the layout from a computer with `bin/florb-remote.mjs` ([`docs/remote.md`](docs/remote.md)).
+- **Remote control.** Settings > Remote control. Turn it on, then Sign in. If the server has another layout, pick the layout to keep. Change the layout from a computer with `bin/florb-remote.mjs` ([`docs/remote.md`](docs/remote.md)).
 - **Websites.** In a browser, Share a page and pick "Add to Florb Launcher". Or tap an empty cell in Settings > Pages > Add website.
 
 ## Websites
