@@ -36,6 +36,7 @@ import { Button, Row, Section, Stepper, Toggle, palette } from './controls';
 import { PaneEditor } from './PaneEditor';
 import { EXAMPLE_WIDGET } from '../../web/launcher/src/widget';
 import { RemoteSection } from './RemoteSection';
+import { BundleSection } from './BundleSection';
 import { IconSettings } from './IconSettings';
 import { appList } from '../iconPack';
 
@@ -319,6 +320,8 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
         </Section>
 
         <RemoteSection />
+
+        <BundleSection address={settings.launcherBundle} />
 
         <Section title="Backup" hint="The backup is your whole layout as text: panes, grids, folders and settings.">
           <Button label="Share backup" onPress={() => Share.share({ message: JSON.stringify(config, null, 2) }).catch(() => undefined)} />

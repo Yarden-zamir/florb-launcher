@@ -1,0 +1,198 @@
+package com.yardenzamir.florb
+
+import android.content.Context
+import java.io.File
+import java.security.MessageDigest
+import org.json.JSONException
+import org.json.JSONObject
+
+/**
+ * Signed web bundles (README R39): new launcher pages (grid, app list, search) without a new APK. A bundle is one JSON
+ * file that bin/florb-bundle.mjs makes:
+ *
+ * `{"florbBundle": 1, "payload": "<JSON text>", "signature": "<128 hex digits>"}`, with the payload
+ * `{"florbBundle": 1, "version": "<text>", "minAppVersionCode": <int>, "files": {"grid.html": "<file text>", …}}`.
+ *
+ * The signature is Ed25519 over the UTF-8 bytes of the payload text, by the key whose public half is [PUBLIC_KEY].
+ * [Bundle.check] refuses a bundle with another signature, or for a newer app; the launcher then keeps what it loads now
+ * and Settings shows why. A checked bundle goes to `filesDir/launcher-bundle/<hash>/`, and [LauncherAssets] serves
+ * `/launcher/` from it instead of the APK. A new bundle takes over when the launcher leaves the screen ([takeSwap]), so
+ * a page never changes while the person looks at it.
+ *
+ * Known limit: the files are UTF-8 text (HTML, JavaScript, CSS). Revisit when the pages need images or fonts.
+ */
+object LauncherBundles {
+  /**
+   * The raw public key of the bundle signing key, in hex: the last 32 bytes of its SubjectPublicKeyInfo
+   * `MCowBQYDK2VwAyEAMadx8gq2AeTdRZyChHp8YYA7CXzQ7jLc8H/uZuPpHrY=`. The same key as `PUBLIC_KEY` in bin/florb-bundle.mjs.
+   */
+  const val PUBLIC_KEY = "31a771f20ab601e4dd459c82847a7c61803b097cd0ee32dcf07fee66e3e91eb6"
+  /** Characters of a bundle file. The same as `SIZE_LIMIT` in src/launcherBundle.ts. */
+  const val SIZE_LIMIT = 8_000_000
+  const val FILES_LIMIT = 300
+  /** The pages that a bundle must have: the bundled launcher panes. */
+  val REQUIRED = setOf("grid.html", "drawer.html", "search.html")
+  private const val DIR = "launcher-bundle"
+  private const val ACTIVE = "active.json"
+  private const val PREFS = "florb"
+  private const val REFUSED = "bundleRefused"
+
+  /** A bundle that passed every check. [hash] is the SHA-256 of the payload, in hex. */
+  class Bundle(val version: String, val minAppVersionCode: Int, val files: Map<String, String>, val hash: String) {
+    companion object {
+      /**
+       * Checks the bundle file [text] against the raw Ed25519 key [publicKey] and the app's [appVersionCode]. Throws
+       * [Refused] with the reason in words.
+       */
+      fun check(text: String, publicKey: ByteArray, appVersionCode: Int): Bundle {
+        if (text.length > SIZE_LIMIT) throw Refused("The bundle is larger than $SIZE_LIMIT characters")
+        try {
+          val envelope = JSONObject(text)
+          if (envelope.optInt("florbBundle") != 1) throw Refused("This is not a Florb bundle of format 1")
+          val payload = envelope.getString("payload")
+          val signature = hex(envelope.getString("signature")) ?: throw Refused("The signature is not 128 hex digits")
+          if (signature.size != 64 || !Ed25519.verify(publicKey, payload.toByteArray(Charsets.UTF_8), signature)) {
+            throw Refused("The signature does not match Florb's key")
+          }
+          val body = JSONObject(payload)
+          if (body.optInt("florbBundle") != 1) throw Refused("The signed part is not of format 1")
+          val version = body.getString("version")
+          if (version.length !in 1..40) throw Refused("The version is not 1 to 40 characters")
+          val minimum = body.getInt("minAppVersionCode")
+          if (minimum > appVersionCode) throw Refused("Bundle $version needs app version code $minimum; this app is $appVersionCode")
+          val list = body.getJSONObject("files")
+          if (list.length() > FILES_LIMIT) throw Refused("The bundle has more than $FILES_LIMIT files")
+          val files =
+            list.keys().asSequence().associateWith { path ->
+              if (!isPath(path)) throw Refused("The bundle has a bad file path")
+              list.getString(path)
+            }
+          val missing = REQUIRED - files.keys
+          if (missing.isNotEmpty()) throw Refused("The bundle has no ${missing.sorted().joinToString()}")
+          return Bundle(version, minimum, files, toHex(MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8))))
+        } catch (error: JSONException) {
+          throw Refused("The bundle is not valid: ${error.message}")
+        }
+      }
+    }
+  }
+
+  class Refused(message: String) : Exception(message)
+
+  /** Path segments of ASCII letters, digits, `.`, `_` and `-`, with no `.` or `..` segment. */
+  fun isPath(path: String): Boolean =
+    path.length in 1..200 &&
+      path.split('/').all { segment ->
+        segment.isNotEmpty() && segment != "." && segment != ".." && segment.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "._-" }
+      }
+
+  /** Bytes of lower-case or upper-case hex text, or null. */
+  fun hex(text: String): ByteArray? {
+    if (text.length % 2 != 0) return null
+    return ByteArray(text.length / 2) { index ->
+      val high = Character.digit(text[index * 2], 16)
+      val low = Character.digit(text[index * 2 + 1], 16)
+      if (high < 0 || low < 0) return null
+      (high * 16 + low).toByte()
+    }
+  }
+
+  private fun toHex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it) }
+
+  /** The folder that `/launcher/` comes from, or null for the pages in the APK. Read on WebView network threads. */
+  @Volatile
+  var serving: File? = null
+    private set
+
+  /** The folder that takes over at the next [takeSwap]: a new bundle, or null for the APK's pages. */
+  @Volatile private var next: File? = null
+  @Volatile private var swapPending = false
+
+  /** At start: serves the active bundle when it is still for this app version. Removes the folders of other bundles. */
+  @Synchronized
+  fun load(context: Context) {
+    val active = readActive(context)
+    val dir = active?.let { File(root(context), it.getString("dir")) }
+    serving = dir?.takeIf { it.isDirectory && active.getInt("minAppVersionCode") <= BuildConfig.VERSION_CODE }
+    next = serving
+    swapPending = false
+    root(context).listFiles()?.filter { it.isDirectory && it != dir }?.forEach { it.deleteRecursively() }
+  }
+
+  /**
+   * Checks and stores the bundle file [text] from [address], and returns the new [status]. A refused bundle changes
+   * nothing that loads; the status keeps the reason.
+   */
+  @Synchronized
+  fun install(context: Context, address: String, text: String): JSONObject {
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    try {
+      val bundle = Bundle.check(text, requireNotNull(hex(PUBLIC_KEY)), BuildConfig.VERSION_CODE)
+      val dir = File(root(context), bundle.hash)
+      if (!dir.isDirectory) {
+        val temporary = File(root(context), "${bundle.hash}.tmp").apply { deleteRecursively() }
+        for ((path, content) in bundle.files) {
+          File(temporary, path).apply { parentFile?.mkdirs() }.writeText(content, Charsets.UTF_8)
+        }
+        check(temporary.renameTo(dir)) { "Cannot store the bundle" }
+      }
+      writeActive(context, JSONObject().put("dir", dir.name).put("version", bundle.version).put("minAppVersionCode", bundle.minAppVersionCode).put("address", address))
+      prefs.edit().remove(REFUSED).apply()
+      if (next != dir) setNext(dir)
+    } catch (refused: Refused) {
+      prefs.edit().putString(REFUSED, JSONObject().put("address", address).put("reason", refused.message).toString()).apply()
+    }
+    return status(context)
+  }
+
+  /** No bundle address in the layout: the APK's pages take over at the next [takeSwap]. */
+  @Synchronized
+  fun clear(context: Context): JSONObject {
+    File(root(context), ACTIVE).delete()
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(REFUSED).apply()
+    if (next != null) setNext(null)
+    return status(context)
+  }
+
+  /**
+   * For Settings: `{active: {version, address} or null, serving: "bundle" or "apk", pending: true when a change waits
+   * for the launcher to leave the screen, refused: {address, reason} or null}`.
+   */
+  @Synchronized
+  fun status(context: Context): JSONObject {
+    val active = readActive(context)
+    val refused = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(REFUSED, null)
+    return JSONObject()
+      .put("active", active?.let { JSONObject().put("version", it.getString("version")).put("address", it.getString("address")) } ?: JSONObject.NULL)
+      .put("serving", if (serving == null) "apk" else "bundle")
+      .put("pending", swapPending)
+      .put("refused", refused?.let(::JSONObject) ?: JSONObject.NULL)
+  }
+
+  /** True once when a new bundle (or the APK's pages) waits to take over. The caller then loads the launcher pages again. */
+  @Synchronized
+  fun takeSwap(): Boolean {
+    if (!swapPending) return false
+    swapPending = false
+    serving = next
+    return true
+  }
+
+  private fun setNext(dir: File?) {
+    next = dir
+    swapPending = dir != serving
+  }
+
+  private fun root(context: Context) = File(context.filesDir, DIR).apply { mkdirs() }
+
+  private fun readActive(context: Context): JSONObject? {
+    val file = File(root(context), ACTIVE)
+    return if (file.isFile) JSONObject(file.readText()) else null
+  }
+
+  private fun writeActive(context: Context, value: JSONObject) {
+    val temporary = File(root(context), "$ACTIVE.tmp")
+    temporary.writeText(value.toString())
+    check(temporary.renameTo(File(root(context), ACTIVE))) { "Cannot store the bundle state" }
+  }
+}

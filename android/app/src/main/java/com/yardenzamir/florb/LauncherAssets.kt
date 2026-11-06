@@ -9,7 +9,8 @@ import org.json.JSONObject
 
 /**
  * What launcher panes load from the launcher itself, on [Pane.LAUNCHER_ORIGIN] (WebViewAssetLoader):
- * - `/launcher/…`: the bundled web app, from the APK assets `launcher/` (web/launcher, built by Gradle);
+ * - `/launcher/…`: the bundled web app, from a signed bundle ([LauncherBundles.serving], README R39), else from the
+ *   APK assets `launcher/` (web/launcher, built by Gradle);
  * - `/icons/app/…`: the apps' own icons, rendered by react-native-launcher-kit to `cacheDir/icons`;
  * - `/icons/pack/…`: icon pack icons, rendered by [IconPacks] to `filesDir/icon-cache`.
  * Nothing else of the app's files: no other path of `filesDir` or `cacheDir` has a handler.
@@ -20,13 +21,23 @@ object LauncherAssets {
 
   fun appIconDir(context: Context) = File(context.cacheDir, "icons")
 
+  @Volatile private var bundleHandler: Pair<File, WebViewAssetLoader.InternalStoragePathHandler>? = null
+
+  private fun bundleHandler(context: Context, dir: File): WebViewAssetLoader.InternalStoragePathHandler =
+    bundleHandler?.takeIf { it.first == dir }?.second
+      ?: WebViewAssetLoader.InternalStoragePathHandler(context, dir).also { bundleHandler = dir to it }
+
   fun packIconDir(context: Context) = File(context.filesDir, "icon-cache")
 
   fun loader(context: Context): WebViewAssetLoader {
     val assets = WebViewAssetLoader.AssetsPathHandler(context)
     return WebViewAssetLoader.Builder()
       .setDomain(Pane.LAUNCHER_HOST)
-      .addPathHandler("/launcher/") { path -> assets.handle("launcher/$path") }
+      .addPathHandler("/launcher/") { path ->
+        // Never a mix: with a bundle, a file that it lacks is missing, not taken from the APK.
+        val bundle = LauncherBundles.serving
+        if (bundle == null) assets.handle("launcher/$path") else bundleHandler(context, bundle).handle(path)
+      }
       .addPathHandler(APP_ICONS, WebViewAssetLoader.InternalStoragePathHandler(context, appIconDir(context).apply { mkdirs() }))
       .addPathHandler(PACK_ICONS, WebViewAssetLoader.InternalStoragePathHandler(context, packIconDir(context).apply { mkdirs() }))
       .build()
