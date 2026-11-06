@@ -6,7 +6,7 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { Config } from '../../../src/config';
+import { pageDotsBand, type Config, type PageDots, type PaneSpec } from '../../../src/config';
 import { coverApp } from '../../launcher/src/actions';
 import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
 import { packagesOn, resizeItem } from '../../launcher/src/grid';
@@ -37,8 +37,8 @@ type Drag = {
 
 type Resize = { readonly id: string; readonly w: number; readonly h: number; readonly ok: boolean };
 
-/** The phone screen in CSS pixels: the bars of a common phone. */
-const INSETS = { top: 24, bottom: 16, left: 0, right: 0, ime: 0 } as const;
+/** The bars of a common phone with gesture navigation, in CSS pixels. The phone adds the page dots bar to the bottom. */
+const BARS = { top: 24, bottom: 16 } as const;
 const DRAG_START_PX = 5;
 
 /** The phone fills the window height below the top bar, between a small and a large phone. */
@@ -49,6 +49,8 @@ function phoneSize(): { width: number; height: number } {
 
 export function GridEditor({
   side,
+  panes,
+  pageDots,
   paneId,
   data,
   apps,
@@ -59,6 +61,9 @@ export function GridEditor({
 }: {
   /** Drawn above the app list in the left column: the page map. */
   side: ComponentChildren;
+  /** The page map and the dots settings: the phone draws the dots in a bar that it adds to `insets.bottom` (R30). */
+  panes: ReadonlyArray<PaneSpec>;
+  pageDots: PageDots;
   paneId: string;
   data: LauncherData;
   apps: ReadonlyMap<string, AppEntry>;
@@ -83,7 +88,8 @@ export function GridEditor({
 
   const grid = data.grid;
   const gridSize = { columns: grid.columns, rows: grid.rows };
-  const m: Metrics = metrics(grid, size.width, size.height, INSETS);
+  const dotsBand = pageDotsBand(panes, pageDots);
+  const m: Metrics = metrics(grid, size.width, size.height, { top: BARS.top, bottom: BARS.bottom + dotsBand, left: 0, right: 0, ime: 0 });
   const layout: Layout = { items: data.panes[paneId]?.items ?? [], dock: data.dock };
   const labelOf = (packageName: string) => apps.get(packageName)?.label ?? packageName;
   const save = (next: Layout) => edit(current => setGridPane(current, paneId, { items: next.items }, next.dock === layout.dock ? undefined : next.dock));
@@ -313,6 +319,7 @@ export function GridEditor({
               })()
             )}
 
+            {dotsBand > 0 && <PageDotsPreview panes={panes} currentId={paneId} bottom={BARS.bottom} />}
 
             {grid.dockEnabled && (
               <div class="dock" style={{ top: `${m.dockTop}px`, height: `${m.dockH}px` }}>
@@ -361,6 +368,26 @@ export function GridEditor({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The page dots as the phone draws them (PageDotsView.kt): launcher panes round, websites square, the shown pane bright. */
+function PageDotsPreview({ panes, currentId, bottom }: { panes: ReadonlyArray<PaneSpec>; currentId: string; bottom: number }) {
+  const xs = panes.map(pane => pane.at.x);
+  const ys = panes.map(pane => pane.at.y);
+  const minX = Math.min(...xs);
+  const maxY = Math.max(...ys);
+  const step = 6 + 5;
+  return (
+    <div class="page-dots" style={{ bottom: `${bottom + 6}px`, width: `${(Math.max(...xs) - minX) * step + 6}px`, height: `${(maxY - Math.min(...ys)) * step + 6}px` }}>
+      {panes.map(pane => (
+        <span
+          key={pane.id}
+          class={`${pane.launcher ? 'round' : ''}${pane.id === currentId ? ' current' : ''}`}
+          style={{ left: `${(pane.at.x - minX) * step}px`, top: `${(maxY - pane.at.y) * step}px` }}
+        />
+      ))}
     </div>
   );
 }

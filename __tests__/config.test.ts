@@ -1,4 +1,4 @@
-import { InvalidConfigError, defaultAppHosts, hostMatches, httpsHost, httpsOrigin, launcherPane, launcherPaneKind, newSitePane, parseConfig, reachablePanes, siteDomain } from '../src/config';
+import { InvalidConfigError, DEFAULT_PAGE_DOTS, defaultAppHosts, pageDotsBand, hostMatches, httpsHost, httpsOrigin, launcherPane, launcherPaneKind, newSitePane, parseConfig, reachablePanes, siteDomain } from '../src/config';
 import { seedConfig } from '../src/seed';
 import type { LauncherApp } from '../src/apps';
 import { fits } from '../web/launcher/src/grid';
@@ -16,6 +16,14 @@ describe('configuration', () => {
     delete settings.pageDots;
     expect(parseConfig(JSON.stringify({ ...config, settings })).settings.pageDots).toEqual({ shown: true, holdMs: 400 });
     expect(() => parseConfig(JSON.stringify({ ...config, settings: { ...settings, pageDots: { shown: true, holdMs: 50 } } }))).toThrow('holdMs');
+  });
+
+  it('reserves the page dots bar of PageDotsView.bandHeight: one more row of dots per map row, none without dots', () => {
+    const at = (x: number, y: number) => ({ at: { x, y } });
+    expect(pageDotsBand([at(0, 0), at(1, 0), at(-1, 0)], DEFAULT_PAGE_DOTS)).toBe(18);
+    expect(pageDotsBand([at(0, 0), at(0, 1), at(0, -1)], DEFAULT_PAGE_DOTS)).toBe(40);
+    expect(pageDotsBand([at(0, 0)], DEFAULT_PAGE_DOTS)).toBe(0);
+    expect(pageDotsBand([at(0, 0), at(1, 0)], { ...DEFAULT_PAGE_DOTS, shown: false })).toBe(0);
   });
 
   it('accepts the starting layout and round-trips it', () => {

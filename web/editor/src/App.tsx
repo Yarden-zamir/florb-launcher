@@ -1,6 +1,6 @@
 /** The layout editor page: the page map, the selected pane, its panels, and the save and sync controls (RC13 to RC17). */
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-import { InvalidConfigError, launcherPaneKind, validateConfig, type Config, type PaneSpec } from '../../../src/config';
+import { InvalidConfigError, PAGE_DOTS_HOLD_MS, launcherPaneKind, validateConfig, type Config, type PaneSpec, type PageDots } from '../../../src/config';
 import { packagesOn, removeItem } from '../../launcher/src/grid';
 import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
@@ -13,7 +13,7 @@ import { launcherData, setGridPane, setLauncherKeys } from './layout';
 import { PaneForm } from './PaneForm';
 import { PaneMap, paneKind } from './PaneMap';
 import { POLL_MS, useSession, type Draft } from './session';
-import { ago, Button, Sticker, Stepper, TooltipLayer } from './ui';
+import { ago, Button, Sticker, Stepper, Switch, TooltipLayer } from './ui';
 
 type Tab = 'tile' | 'grid' | 'pane';
 
@@ -170,6 +170,7 @@ function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, 
       <div class="section-label">Page map</div>
       <PaneMap config={config} selectedId={pane.id} onSelect={selectPane} edit={edit} notify={notify} />
       <p class="muted small">Swipe along a row or a column on the phone. Drag a pane to move it; drop it on a pane to swap the two.</p>
+      <PageDotsSettings dots={config.settings.pageDots} edit={edit} />
     </section>
   );
 
@@ -231,7 +232,7 @@ function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, 
 
       <main class="workspace">
         {kind === 'grid' && data.kind === 'ok' ? (
-          <GridEditor side={map} paneId={pane.id} data={data.data} apps={apps} installed={installed} selection={selection} onSelect={selectTile} edit={edit} />
+          <GridEditor side={map} panes={config.panes} pageDots={config.settings.pageDots} paneId={pane.id} data={data.data} apps={apps} installed={installed} selection={selection} onSelect={selectTile} edit={edit} />
         ) : (
           <div class="pane-view">
             <div class="side-column">{map}</div>
@@ -273,6 +274,30 @@ function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, 
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** `settings.pageDots`, as in phone Settings > Page dots (R30). */
+function PageDotsSettings({ dots, edit }: { dots: PageDots; edit: (change: (config: Config) => Config | null) => void }) {
+  const set = (next: PageDots) => edit(config => ({ ...config, settings: { ...config.settings, pageDots: next } }));
+  return (
+    <div class="panel-body">
+      <Switch
+        label="Page dots"
+        tip="A small map of the panes at the bottom of every pane. Without dots, the panes also get the space of the dots bar."
+        checked={dots.shown}
+        onChange={shown => set({ ...dots, shown })}
+      />
+      <Stepper
+        label="Hold for the map (ms)"
+        tip="How long a finger holds the dots before they grow into the quick map."
+        value={dots.holdMs}
+        min={PAGE_DOTS_HOLD_MS[0]}
+        max={PAGE_DOTS_HOLD_MS[1]}
+        step={100}
+        onChange={holdMs => set({ ...dots, holdMs })}
+      />
     </div>
   );
 }
