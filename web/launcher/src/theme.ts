@@ -7,7 +7,7 @@ import type { ColorSource } from './model';
 import type { Theme } from './protocol';
 
 /** The CSS custom properties of styles.css that the palette sets. */
-const THEMED = ['--folder', '--folder-border', '--panel', '--accent', '--search', '--scrim'] as const;
+export const THEMED = ['--folder', '--folder-border', '--panel', '--accent', '--search', '--scrim'] as const;
 export type ThemeVars = Readonly<Record<(typeof THEMED)[number], string>>;
 
 /** The CSS values for the palette, or null for Florb's own colours. */
@@ -27,16 +27,3 @@ export function themeVars(theme: Theme, source: ColorSource): ThemeVars | null {
   };
 }
 
-/** Sets the theme on the page: the light-wallpaper class, and the palette's values (or removes them). */
-export function applyTheme(theme: Theme, source: ColorSource): void {
-  const root = document.documentElement;
-  root.classList.toggle('light-wallpaper', theme.lightWallpaper);
-  const vars = themeVars(theme, source);
-  for (const name of THEMED) {
-    if (vars === null) {
-      root.style.removeProperty(name);
-    } else {
-      root.style.setProperty(name, vars[name]);
-    }
-  }
-}

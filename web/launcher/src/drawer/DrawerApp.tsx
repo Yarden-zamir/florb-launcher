@@ -1,4 +1,4 @@
-import { applyTheme } from '../theme';
+import { applyTheme } from '../applyTheme';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SWIPE_TRIGGERS } from '../actions';
 import { addToHome, appEntries, launch, useData } from '../data';
