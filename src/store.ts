@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { DeviceEventEmitter } from 'react-native';
 import Florb from '../specs/NativeFlorb';
 import type { LauncherApp } from './apps';
 import { InvalidConfigError, parseConfig, validateConfig, type Config } from './config';
@@ -52,6 +53,9 @@ function readStoredConfig(): ConfigState {
 }
 
 const configStore = createStore<ConfigState | null>(null);
+
+// The native side changed the stored configuration, for example when a site page allowed a new host.
+DeviceEventEmitter.addListener('florbConfigChanged', () => configStore.set(readStoredConfig()));
 
 export function getConfigState(): ConfigState {
   let state = configStore.get();

@@ -108,7 +108,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener {
           when (entry.kind) {
             LauncherConfig.PageEntry.Kind.SITE -> {
               val sitePage = requireNotNull(entry.site)
-              val site = sites[entry.id]?.also { it.update(sitePage) } ?: SitePageView(this, sitePage, ::onThemeColor)
+              val site = sites[entry.id]?.also { it.update(sitePage) } ?: SitePageView(this, sitePage, ::onThemeColor, ::onAllowHost)
               sites[entry.id] = site
               site.setRefreshEnabled(newConfig.pageAt(entry.x, entry.y + 1) == null)
               site
@@ -158,6 +158,25 @@ class MainActivity : ReactActivity(), LauncherPager.Listener {
     if (entry.kind == LauncherConfig.PageEntry.Kind.SITE || !config.swipeDownNotifications) return false
     expandNotifications(this)
     return true
+  }
+
+  /** Adds [host] to the app hosts of [site] in the stored configuration, tells JavaScript, and loads the site again. */
+  private fun onAllowHost(site: SitePageView, host: String) {
+    val json = LauncherConfig.readJson(this)
+    if (json.isEmpty()) return
+    val root = org.json.JSONObject(json)
+    val pages = root.getJSONArray("pages")
+    for (index in 0 until pages.length()) {
+      val page = pages.getJSONObject(index)
+      if (page.getString("id") != site.page.id) continue
+      val hosts = page.getJSONArray("appHosts")
+      if ((0 until hosts.length()).none { hosts.getString(it) == host }) hosts.put(host)
+    }
+    val updated = root.toString()
+    LauncherConfig.writeJson(this, updated)
+    applyConfig(LauncherConfig.parse(updated))
+    emit("florbConfigChanged", null)
+    site.loadStart()
   }
 
   private fun onThemeColor(site: SitePageView, color: Int) {

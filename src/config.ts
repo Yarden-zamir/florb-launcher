@@ -327,24 +327,68 @@ export const COMMON_SIGN_IN_HOSTS: ReadonlyArray<string> = [
   '*.okta.com',
 ];
 
-/** A new site page for `url`, with its host and `www.` variant as app hosts. Null when `url` is not https. */
+/** Second-level labels that sit under a country code, like co.il or com.au. */
+const SHARED_SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'edu', 'or', 'ne', 'go']);
+
+/**
+ * The domain that a site owns: the last two labels, or three under a shared second level (example.co.il).
+ * Known limit: a plain rule, not the public suffix list. Revisit if a site on a rare suffix gets a too-wide wildcard.
+ */
+export function siteDomain(host: string): string {
+  const labels = host.split('.');
+  if (labels.length <= 2) {
+    return host;
+  }
+  const second = labels[labels.length - 2];
+  const take = SHARED_SECOND_LEVEL.has(second) && labels[labels.length - 1].length === 2 ? 3 : 2;
+  return labels.slice(-take).join('.');
+}
+
+/** The hosts that load in a new site page for `host`: the host, its `www.` form and its whole domain. */
+export function defaultAppHosts(host: string): string[] {
+  const domain = siteDomain(host);
+  const bare = host.startsWith('www.') ? host.slice(4) : host;
+  // Sites often send the start page to a subdomain: www.google.com, consent.google.com, m.example.com.
+  return [...new Set([host, bare, domain, `*.${domain}`])];
+}
+
+/** A new site page for `url`. Its whole domain loads in the page. Null when `url` is not https. */
 export function newSitePage(url: string, at: MapCell, id: string): SitePageSpec | null {
   const host = httpsHost(url);
   if (host === null) {
     return null;
   }
-  const bare = host.startsWith('www.') ? host.slice(4) : host;
-  const name = bare.split('.')[0];
+  const name = siteDomain(host).split('.')[0];
   return {
     id,
     at,
     kind: 'site',
     label: name.charAt(0).toUpperCase() + name.slice(1),
     url: url.trim(),
-    appHosts: [...new Set([host, bare, `www.${bare}`])],
+    appHosts: defaultAppHosts(host),
     signInHosts: [...COMMON_SIGN_IN_HOSTS],
     desktopMode: false,
   };
+}
+
+/**
+ * Pages that a swipe can reach from Home, along rows and columns. A page outside this set shows only through
+ * `Florb.showPage`, and no swipe leaves it.
+ */
+export function reachablePages(config: Config): Set<string> {
+  const byCell = new Map(config.pages.map(page => [`${page.at.x},${page.at.y}`, page]));
+  const seen = new Set<string>();
+  const queue: MapCell[] = [{ x: 0, y: 0 }];
+  while (queue.length > 0) {
+    const cell = queue.shift() as MapCell;
+    const page = byCell.get(`${cell.x},${cell.y}`);
+    if (page === undefined || seen.has(page.id)) {
+      continue;
+    }
+    seen.add(page.id);
+    queue.push({ x: cell.x + 1, y: cell.y }, { x: cell.x - 1, y: cell.y }, { x: cell.x, y: cell.y + 1 }, { x: cell.x, y: cell.y - 1 });
+  }
+  return seen;
 }
 
 export function pageAt(config: Config, at: MapCell): PageSpec | undefined {

@@ -40,7 +40,13 @@ import org.json.JSONException
  * interface is that report and the theme colour: the page cannot call anything else in the launcher.
  */
 @SuppressLint("ViewConstructor", "SetJavaScriptEnabled")
-class SitePageView(context: Context, page: SitePage, private val onThemeColor: (SitePageView, Int) -> Unit) :
+class SitePageView(
+  context: Context,
+  page: SitePage,
+  private val onThemeColor: (SitePageView, Int) -> Unit,
+  /** The person allowed a host that the start page sent them to: add it to this page's app hosts. */
+  private val onAllowHost: (SitePageView, String) -> Unit,
+) :
   LinearLayout(context), LauncherPager.SwipeContent {
 
   var page: SitePage = page
@@ -51,6 +57,13 @@ class SitePageView(context: Context, page: SitePage, private val onThemeColor: (
   private val refresh = SwipeRefreshLayout(context)
   private val webView = WebView(context)
   private val errorView = TextView(context)
+  private val blockedView = LinearLayout(context)
+  private val blockedText = TextView(context)
+  private val allowButton = TextView(context)
+  private val outsideButton = TextView(context)
+  /** True once a page of this site showed. Before that, a jump outside means the start page itself went elsewhere. */
+  private var shownPage = false
+  private var blockedUri: Uri? = null
   private val popups = mutableListOf<WebView>()
   /** True after a sign-in page. The next app page clears history, so Back does not return to the sign-in form. */
   private var signingIn = false
@@ -102,6 +115,36 @@ class SitePageView(context: Context, page: SitePage, private val onThemeColor: (
         webView.reload()
       }
     }
+    blockedView.apply {
+      orientation = VERTICAL
+      gravity = Gravity.CENTER
+      setBackgroundColor(Color.WHITE)
+      setPadding(dp(32), dp(32), dp(32), dp(32))
+      visibility = GONE
+      blockedText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+      blockedText.setTextColor(Color.parseColor("#1f1e1c"))
+      blockedText.gravity = Gravity.CENTER
+      addView(blockedText, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+      for (button in listOf(allowButton, outsideButton)) {
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        button.gravity = Gravity.CENTER
+        button.setPadding(dp(16), dp(14), dp(16), dp(14))
+        addView(button, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+      }
+      allowButton.setTextColor(Color.WHITE)
+      allowButton.setBackgroundColor(Color.parseColor("#3a63d6"))
+      outsideButton.setTextColor(Color.parseColor("#3a63d6"))
+      outsideButton.setBackgroundColor(Color.parseColor("#eef1fb"))
+      outsideButton.text = context.getString(R.string.site_page_open_outside)
+      allowButton.setOnClickListener {
+        val host = blockedUri?.let { SitePage.httpsHost(it.toString()) } ?: return@setOnClickListener
+        visibility = GONE
+        onAllowHost(this@SitePageView, host)
+      }
+      outsideButton.setOnClickListener {
+        blockedUri?.let(::openOutside)
+      }
+    }
     refresh.apply {
       addView(webView, LayoutParams(MATCH_PARENT, MATCH_PARENT))
       setOnRefreshListener { webView.reload() }
@@ -113,6 +156,7 @@ class SitePageView(context: Context, page: SitePage, private val onThemeColor: (
       FrameLayout(context).apply {
         addView(refresh, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         addView(errorView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        addView(blockedView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
       }
     addView(signInBar, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     addView(progress, LayoutParams(MATCH_PARENT, dp(3)))
@@ -151,7 +195,26 @@ class SitePageView(context: Context, page: SitePage, private val onThemeColor: (
     val reload = newPage.url != page.url || newPage.desktopMode != page.desktopMode
     page = newPage
     applyPageSettings()
-    if (reload) webView.loadUrl(page.url)
+    if (reload) loadStart()
+  }
+
+  /** Loads the start page again, for example after the person allowed a host. */
+  fun loadStart() {
+    shownPage = false
+    blockedView.visibility = GONE
+    webView.loadUrl(page.url)
+  }
+
+  /**
+   * The start page sent the person to [uri], outside this page's hosts, before anything showed. Opening it outside
+   * would leave a blank page, so ask instead: allow the host here, or open it in the browser.
+   */
+  private fun showBlocked(uri: Uri) {
+    val host = SitePage.httpsHost(uri.toString()) ?: return
+    blockedUri = uri
+    blockedText.text = context.getString(R.string.site_page_blocked, page.label, host)
+    allowButton.text = context.getString(R.string.site_page_allow_host, host)
+    blockedView.visibility = VISIBLE
   }
 
   private fun applyPageSettings() {
@@ -247,7 +310,12 @@ class SitePageView(context: Context, page: SitePage, private val onThemeColor: (
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
       if (!request.isForMainFrame) return false
       if (page.destination(request.url.toString()) != SitePage.Destination.OUTSIDE) return false
-      openOutside(request.url)
+      refresh.isRefreshing = false
+      if (!shownPage && SitePage.httpsHost(request.url.toString()) != null) {
+        showBlocked(request.url)
+      } else {
+        openOutside(request.url)
+      }
       return true
     }
 
@@ -267,6 +335,7 @@ class SitePageView(context: Context, page: SitePage, private val onThemeColor: (
     }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+      if (page.destination(url) != SitePage.Destination.OUTSIDE) shownPage = true
       when (page.destination(url)) {
         SitePage.Destination.SIGN_IN -> signingIn = true
         SitePage.Destination.PAGE ->

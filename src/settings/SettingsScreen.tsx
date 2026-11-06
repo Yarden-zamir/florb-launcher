@@ -19,6 +19,7 @@ import {
   newId,
   newSitePage,
   pageAt,
+  reachablePages,
   parseConfig,
   type Config,
   type MapCell,
@@ -147,7 +148,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
       }
       setMenu({
         anchor,
-        title: `${describe(page)} · ${at.x}, ${at.y}`,
+        title: `${describe(page)} · ${at.x}, ${at.y}${reachablePages(config).has(page.id) ? '' : ' · not reachable by swiping: move it next to a page'}`,
         entries: [
           { label: 'Show this page', onPress: () => Florb.showPage(at.x, at.y) },
           ...(page.kind === 'site' ? [{ label: 'Edit website…', onPress: () => setEditing({ site: page, isNew: false }) }] : []),
@@ -192,6 +193,13 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
     );
   }
 
+  const reachable = reachablePages(config);
+  /** An empty cell next to a reachable page: a new page there can be reached by swiping. */
+  const addable = (x: number, y: number) =>
+    [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+      const next = pageAt(config, { x: x + dx, y: y + dy });
+      return next !== undefined && reachable.has(next.id);
+    });
   const xs = config.pages.map(page => page.at.x);
   const ys = config.pages.map(page => page.at.y);
   const minX = Math.min(...xs) - 1;
@@ -229,10 +237,15 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
                     {Array.from({ length: maxX - minX + 1 }, (__, colIndex) => {
                       const x = minX + colIndex;
                       const page = pageAt(config, { x, y });
+                      if (page === undefined && !addable(x, y)) {
+                        // No swipe could reach a page here.
+                        return <View key={x} style={styles.cell} />;
+                      }
+                      const lost = page !== undefined && !reachable.has(page.id);
                       return (
                         <Pressable
                           key={x}
-                          style={[styles.cell, page ? styles.cellFull : styles.cellEmpty, x === 0 && y === 0 && styles.cellHome]}
+                          style={[styles.cell, page ? styles.cellFull : styles.cellEmpty, x === 0 && y === 0 && styles.cellHome, lost && styles.cellLost]}
                           onPress={event => {
                             const { pageX, pageY } = event.nativeEvent;
                             openCell({ x, y }, { x: pageX - CELL / 2, y: pageY - CELL / 2, width: CELL, height: CELL });
@@ -241,6 +254,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
                           <Text style={[styles.cellText, !page && styles.cellPlus]} numberOfLines={2}>
                             {page ? describe(page) : '+'}
                           </Text>
+                          {lost && <Text style={styles.lostText}>not reachable</Text>}
                         </Pressable>
                       );
                     })}
@@ -411,6 +425,8 @@ const styles = StyleSheet.create({
   cell: { width: CELL, height: CELL, margin: 3, borderRadius: 12, alignItems: 'center', justifyContent: 'center', padding: 4 },
   cellFull: { backgroundColor: '#dfe6fb' },
   cellEmpty: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#c9c9d1' },
+  cellLost: { backgroundColor: '#fde3e1', borderWidth: 1, borderColor: palette.danger },
+  lostText: { fontSize: 9, color: palette.danger },
   cellHome: { borderWidth: 2, borderColor: palette.accent },
   cellText: { fontSize: 11, color: palette.text, textAlign: 'center' },
   cellPlus: { fontSize: 20, color: '#b0b0b8' },

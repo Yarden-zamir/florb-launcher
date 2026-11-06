@@ -1,4 +1,4 @@
-import { DEFAULT_SETTINGS, InvalidConfigError, hostMatches, httpsHost, newSitePage, parseConfig } from '../src/config';
+import { DEFAULT_SETTINGS, InvalidConfigError, defaultAppHosts, hostMatches, httpsHost, newSitePage, parseConfig, reachablePages, siteDomain } from '../src/config';
 import { seedConfig } from '../src/seed';
 import type { LauncherApp } from '../src/apps';
 import { fits } from '../src/grid';
@@ -48,8 +48,27 @@ describe('configuration', () => {
     expect(hostMatches('cloudflareaccess.com.evil.test', '*.cloudflareaccess.com')).toBe(false);
     expect(newSitePage('https://www.news.example/x', { x: -3, y: 0 }, 's')).toMatchObject({
       label: 'News',
-      appHosts: ['www.news.example', 'news.example'],
+      appHosts: ['www.news.example', 'news.example', '*.news.example'],
     });
     expect(newSitePage('ftp://x', { x: -3, y: 0 }, 's')).toBeNull();
+  });
+});
+
+describe('site hosts and reachability', () => {
+  it('lets a new site load its whole domain, so a start page that moves to www or consent still shows', () => {
+    expect(siteDomain('www.google.com')).toBe('google.com');
+    expect(siteDomain('mail.example.co.il')).toBe('example.co.il');
+    expect(siteDomain('localhost')).toBe('localhost');
+    const hosts = defaultAppHosts('google.com');
+    expect(['www.google.com', 'consent.google.com', 'google.com'].every(host => hosts.some(pattern => hostMatches(host, pattern)))).toBe(true);
+    expect(hosts.some(pattern => hostMatches('google.co.il', pattern))).toBe(false);
+  });
+
+  it('finds the pages that a swipe reaches from Home along rows and columns', () => {
+    const config = seedConfig(apps);
+    const island = { id: 'island', at: { x: 2, y: 2 }, kind: 'drawer' as const };
+    const withIsland = { ...config, pages: [...config.pages, island] };
+    expect(reachablePages(config).size).toBe(config.pages.length);
+    expect(reachablePages(withIsland).has('island')).toBe(false);
   });
 });

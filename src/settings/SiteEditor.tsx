@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { httpsHost, hostMatches, type SitePageSpec } from '../config';
+import { defaultAppHosts, httpsHost, hostMatches, type SitePageSpec } from '../config';
 import { Button, palette } from './controls';
 
 function hostsFromText(value: string): string[] {
@@ -25,6 +25,7 @@ export function SiteEditor({
   const [label, setLabel] = useState(site.label);
   const [url, setUrl] = useState(site.url);
   const [appHosts, setAppHosts] = useState(site.appHosts.join(', '));
+  const [hostsEdited, setHostsEdited] = useState(site.appHosts.length > 0);
   const [signInHosts, setSignInHosts] = useState(site.signInHosts.join(', '));
   const [desktopMode, setDesktopMode] = useState(site.desktopMode);
   const [error, setError] = useState<string | null>(null);
@@ -40,7 +41,10 @@ export function SiteEditor({
       setError('The address must start with https://');
       return;
     }
-    const allHosts = hosts.some(pattern => hostMatches(host, pattern)) ? hosts : [host, ...hosts];
+    // A start address outside the listed hosts would leave a blank page: add the site's whole domain.
+    const allHosts = hosts.some(pattern => hostMatches(host, pattern))
+      ? hosts
+      : [...new Set([...defaultAppHosts(host), ...hosts])];
     onSave({
       ...site,
       label: label.trim(),
@@ -55,12 +59,27 @@ export function SiteEditor({
     <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.heading}>Website page</Text>
       <Field label="Name" value={label} onChange={setLabel} />
-      <Field label="Address" value={url} onChange={setUrl} keyboard="url" />
+      <Field
+        label="Address"
+        value={url}
+        onChange={value => {
+          setUrl(value);
+          // Until the person edits the hosts, they follow the address.
+          const host = httpsHost(value);
+          if (host !== null && !hostsEdited) {
+            setAppHosts(defaultAppHosts(host).join(', '));
+          }
+        }}
+        keyboard="url"
+      />
       <Field
         label="Pages that open in the launcher"
         hint="Host names, comma separated. *.example.com covers every subdomain. Other links open in the browser."
         value={appHosts}
-        onChange={setAppHosts}
+        onChange={value => {
+          setHostsEdited(true);
+          setAppHosts(value);
+        }}
       />
       <Field
         label="Sign-in pages"
