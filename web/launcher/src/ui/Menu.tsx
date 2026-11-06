@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { press } from '../press';
 import { parseNotifications, type NotificationEntry, type Shortcut } from '../protocol';
 import { call, getState } from '../store';
@@ -27,10 +27,18 @@ export type MenuRequest = {
 };
 
 const WIDTH = 232;
-const ROW = 46;
-const NOTE_ROW = 62;
 /** Notifications that the menu shows; the newest first. */
 const NOTES_SHOWN = 3;
+/**
+ * How long a menu waits for its shortcuts and notifications before it shows. An answer that comes later stays out, so
+ * the menu never changes its size or place on the screen. The bridge answers in a few milliseconds; revisit if
+ * menus open without shortcuts on a slow phone.
+ */
+export const MENU_WAIT_MS = 250;
+
+/** What a menu of an app shows above its entries. */
+type AppRows = { readonly shortcuts: ReadonlyArray<Shortcut>; readonly notes: ReadonlyArray<NotificationEntry> };
+const NO_ROWS: AppRows = { shortcuts: [], notes: [] };
 
 export function parseShortcuts(value: unknown): Shortcut[] {
   if (!Array.isArray(value)) {
@@ -49,7 +57,72 @@ export function parseShortcuts(value: unknown): Shortcut[] {
   });
 }
 
-/** A menu next to its anchor, below it when there is room, else above. A tap outside closes it. */
+/**
+ * The shortcuts and notifications of an app, all at once: null until both came, or until `MENU_WAIT_MS` passed. Then
+ * the value never changes.
+ */
+function useAppRows(packageName: string | undefined): AppRows | null {
+  // The rows remember their app, so a menu that changes its app never shows the rows of the one before.
+  const [loaded, setLoaded] = useState<{ readonly packageName: string; readonly rows: AppRows } | null>(null);
+  useEffect(() => {
+    if (packageName === undefined) {
+      return;
+    }
+    let shortcuts: ReadonlyArray<Shortcut> = [];
+    let notes: ReadonlyArray<NotificationEntry> = [];
+    let done = false;
+    const finish = () => {
+      if (!done) {
+        done = true;
+        setLoaded({ packageName, rows: { shortcuts, notes } });
+      }
+    };
+    const shortcutsCall = call({ type: 'shortcuts', packageName }).then(value => {
+      if (value !== null) {
+        shortcuts = parseShortcuts(value).slice(0, 4);
+      }
+    });
+    // The dot count tells if there is anything to ask for.
+    const notesCall =
+      (getState().notifications.counts[packageName] ?? 0) === 0
+        ? Promise.resolve()
+        : call({ type: 'notifications', packageName }).then(value => {
+            if (value !== null) {
+              notes = parseNotifications(value).slice(0, NOTES_SHOWN);
+            }
+          });
+    Promise.all([shortcutsCall, notesCall]).then(finish);
+    const timer = setTimeout(finish, MENU_WAIT_MS);
+    return () => {
+      done = true;
+      clearTimeout(timer);
+    };
+  }, [packageName]);
+  if (packageName === undefined) {
+    return NO_ROWS;
+  }
+  return loaded?.packageName === packageName ? loaded.rows : null;
+}
+
+/** Where a menu of `height` goes: below its anchor when there is room, else above. */
+function placeMenu(
+  anchor: MenuRequest['anchor'],
+  height: number,
+  screen: { readonly width: number; readonly height: number },
+): { readonly top: number; readonly left: number; readonly below: boolean } {
+  const belowTop = anchor.y + anchor.height + 6;
+  const below = belowTop + height < screen.height - 24;
+  return {
+    top: below ? belowTop : Math.max(24, anchor.y - height - 6),
+    left: Math.min(Math.max(12, anchor.x + anchor.width / 2 - WIDTH / 2), screen.width - WIDTH - 12),
+    below,
+  };
+}
+
+/**
+ * A menu next to its anchor. A tap outside closes it. It shows once its rows are known (`useAppRows`), at its measured
+ * height, and from then on it never moves or changes its size: a dismissed notification keeps its row.
+ */
 export function Menu({
   request,
   onClose,
@@ -57,58 +130,22 @@ export function Menu({
   request: MenuRequest;
   onClose: () => void;
 }) {
-  const [shortcuts, setShortcuts] = useState<Shortcut[]>([]);
-  // The dot count says how many notifications come, so the menu has its height before they arrive.
-  const expected = request.shortcutsOf === undefined ? 0 : Math.min(NOTES_SHOWN, getState().notifications.counts[request.shortcutsOf] ?? 0);
-  const [notes, setNotes] = useState<NotificationEntry[] | null>(null);
-  useEffect(() => {
-    const packageName = request.shortcutsOf;
-    if (packageName === undefined || expected === 0) {
+  const rows = useAppRows(request.shortcutsOf);
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (rows === null || element === null) {
       return;
     }
-    let live = true;
-    call({ type: 'notifications', packageName }).then(value => {
-      if (live && value !== null) {
-        setNotes(parseNotifications(value).slice(0, NOTES_SHOWN));
-      }
-    });
-    return () => {
-      live = false;
-    };
-  }, [request.shortcutsOf, expected]);
-  const noteRows = notes === null ? expected : notes.length;
+    // Before the first paint of the menu: measure, place, then show.
+    const place = placeMenu(request.anchor, element.offsetHeight, { width: innerWidth, height: innerHeight });
+    element.style.top = `${place.top}px`;
+    element.style.left = `${place.left}px`;
+    element.style.transformOrigin = place.below ? 'top center' : 'bottom center';
+    element.style.visibility = 'visible';
+  }, [rows, request.anchor]);
 
-  useEffect(() => {
-    const packageName = request.shortcutsOf;
-    if (packageName === undefined) {
-      return;
-    }
-    let live = true;
-    call({ type: 'shortcuts', packageName }).then(value => {
-      if (live && value !== null) {
-        setShortcuts(parseShortcuts(value).slice(0, 4));
-      }
-    });
-    return () => {
-      live = false;
-    };
-  }, [request.shortcutsOf]);
-
-  const rows =
-    shortcuts.length +
-    request.entries.length +
-    (request.title === undefined ? 0 : 1);
-  const height = rows * ROW + noteRows * NOTE_ROW + 12 + (shortcuts.length > 0 ? 9 : 0) + (noteRows > 0 ? 9 : 0);
-  const { anchor } = request;
-  const below = anchor.y + anchor.height + 6;
-  const top =
-    below + height < innerHeight - 24
-      ? below
-      : Math.max(24, anchor.y - height - 6);
-  const left = Math.min(
-    Math.max(12, anchor.x + anchor.width / 2 - WIDTH / 2),
-    innerWidth - WIDTH - 12,
-  );
   const choose = (run: () => void) => (event: PointerEvent) =>
     press(event, {
       onTap: () => {
@@ -116,6 +153,8 @@ export function Menu({
         run();
       },
     });
+  const shortcuts = rows?.shortcuts ?? [];
+  const notes = rows?.notes ?? [];
 
   return (
     <div
@@ -130,68 +169,69 @@ export function Menu({
         })
       }
     >
-      <div
-        class="menu"
-        style={{ top: `${top}px`, left: `${left}px` }}
-        onPointerDown={event => event.stopPropagation()}
-      >
-        {request.title !== undefined && (
-          <div class="menu-title">{request.title}</div>
-        )}
-        {(notes ?? []).map(note => (
-          <div key={note.key} class="menu-note" onPointerDown={choose(() => call({ type: 'openNotification', key: note.key }))}>
-            <div class="menu-note-words">
-              <div class="menu-note-title">{note.title}</div>
-              <div class="menu-note-text">{note.text}</div>
-            </div>
-            {note.clearable && (
-              <button
-                class="menu-note-dismiss"
-                aria-label={`Dismiss ${note.title}`}
-                onPointerDown={event =>
-                  press(event, {
-                    onTap: () => {
-                      setNotes(current => (current ?? []).filter(other => other.key !== note.key));
-                      call({ type: 'dismissNotification', key: note.key });
-                    },
-                  })
+      {rows !== null && (
+        <div ref={box} class="menu" onPointerDown={event => event.stopPropagation()}>
+          {request.title !== undefined && <div class="menu-title">{request.title}</div>}
+          {notes.map(note =>
+            dismissed.has(note.key) ? (
+              <div key={note.key} class="menu-note dismissed">
+                Dismissed
+              </div>
+            ) : (
+              <div key={note.key} class="menu-note" onPointerDown={choose(() => call({ type: 'openNotification', key: note.key }))}>
+                <div class="menu-note-words">
+                  <div class="menu-note-title">{note.title}</div>
+                  <div class="menu-note-text">{note.text}</div>
+                </div>
+                {note.clearable && (
+                  <button
+                    class="menu-note-dismiss"
+                    aria-label={`Dismiss ${note.title}`}
+                    onPointerDown={event =>
+                      press(event, {
+                        onTap: () => {
+                          setDismissed(current => new Set(current).add(note.key));
+                          call({ type: 'dismissNotification', key: note.key });
+                        },
+                      })
+                    }
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            ),
+          )}
+          {notes.length > 0 && <div class="menu-divider" />}
+          {shortcuts.map(shortcut => (
+            <button
+              key={shortcut.id}
+              class="menu-entry shortcut"
+              onPointerDown={choose(() => {
+                if (request.shortcutsOf !== undefined) {
+                  call({
+                    type: 'startShortcut',
+                    packageName: request.shortcutsOf,
+                    shortcutId: shortcut.id,
+                  });
                 }
-              >
-                ✕
-              </button>
-            )}
-          </div>
-        ))}
-        {notes === null && expected > 0 && Array.from({ length: expected }, (_, index) => <div key={index} class="menu-note placeholder" />)}
-        {noteRows > 0 && <div class="menu-divider" />}
-        {shortcuts.map(shortcut => (
-          <button
-            key={shortcut.id}
-            class="menu-entry shortcut"
-            onPointerDown={choose(() => {
-              if (request.shortcutsOf !== undefined) {
-                call({
-                  type: 'startShortcut',
-                  packageName: request.shortcutsOf,
-                  shortcutId: shortcut.id,
-                });
-              }
-            })}
-          >
-            {shortcut.label}
-          </button>
-        ))}
-        {shortcuts.length > 0 && <div class="menu-divider" />}
-        {request.entries.map(entry => (
-          <button
-            key={entry.label}
-            class={`menu-entry${entry.danger === true ? ' danger' : ''}`}
-            onPointerDown={choose(entry.run)}
-          >
-            {entry.label}
-          </button>
-        ))}
-      </div>
+              })}
+            >
+              {shortcut.label}
+            </button>
+          ))}
+          {shortcuts.length > 0 && <div class="menu-divider" />}
+          {request.entries.map(entry => (
+            <button
+              key={entry.label}
+              class={`menu-entry${entry.danger === true ? ' danger' : ''}`}
+              onPointerDown={choose(entry.run)}
+            >
+              {entry.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
