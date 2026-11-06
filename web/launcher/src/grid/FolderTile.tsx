@@ -1,0 +1,121 @@
+import { folderLayout } from '../grid';
+import type { FolderTile as Folder, GridSettings } from '../model';
+import type { AppEntry } from '../protocol';
+import { Icon } from '../ui/Icon';
+
+type PressHandler = (event: PointerEvent) => void;
+
+/**
+ * A folder on the grid. At 1 × 1 it shows a preview and opens on tap. Larger, it shows its apps in a dense grid. Apps
+ * that do not fit go by the folder's overflow choice: a 2 × 2 preview in the last spot that opens the folder, or
+ * scrolling sideways or up and down.
+ */
+export function FolderTile({
+  tile,
+  w,
+  h,
+  apps,
+  grid,
+  iconSize,
+  cellW,
+  cellH,
+  hidden,
+  pressFolder,
+  pressApp,
+}: {
+  tile: Folder;
+  w: number;
+  h: number;
+  apps: ReadonlyMap<string, AppEntry>;
+  grid: GridSettings;
+  iconSize: number;
+  cellW: number;
+  cellH: number;
+  /** The app of this folder that drags now: it leaves a gap. */
+  hidden: string | null;
+  pressFolder: PressHandler;
+  pressApp: (packageName: string) => PressHandler;
+}) {
+  const shape = grid.iconShape;
+  if (w === 1 && h === 1) {
+    const mini = (iconSize - 16) / 2;
+    return (
+      <div class="tile press" onPointerDown={pressFolder} aria-label={`Folder ${tile.name}`}>
+        <div class="folder-box mini-grid" style={{ width: `${iconSize}px`, height: `${iconSize}px`, borderRadius: `${iconSize * 0.28}px` }}>
+          {tile.apps.slice(0, 4).map(packageName => (
+            <Icon key={packageName} app={apps.get(packageName)} size={mini} shape={shape} />
+          ))}
+        </div>
+        {grid.showLabels && <div class="label">{tile.name}</div>}
+      </div>
+    );
+  }
+  const labelH = grid.showLabels ? 18 : 0;
+  const innerW = w * cellW - 12;
+  const innerH = h * cellH - labelH - 10;
+  // Inside the padding (4 on each side) and the border, with a pixel to spare.
+  const layout = folderLayout(innerW - 12, innerH - 12, iconSize, tile.apps.length, tile.overflow);
+  const slot = (packageName: string) => (
+    <div
+      key={packageName}
+      class="folder-slot press"
+      style={{ width: `${layout.slotW}px`, height: `${layout.slotH}px`, opacity: packageName === hidden ? 0 : 1 }}
+      onPointerDown={pressApp(packageName)}
+      aria-label={apps.get(packageName)?.label ?? packageName}
+    >
+      <Icon app={apps.get(packageName)} size={layout.icon} shape={shape} />
+    </div>
+  );
+  let body;
+  if (tile.overflow === 'preview') {
+    const previewApps = tile.apps.slice(layout.shown, layout.shown + 4);
+    body = (
+      <div class="folder-grid">
+        {tile.apps.slice(0, layout.shown).map(slot)}
+        {layout.preview && (
+          <div
+            class="folder-slot press"
+            style={{ width: `${layout.slotW}px`, height: `${layout.slotH}px` }}
+            onPointerDown={pressFolder}
+            aria-label={`Open folder ${tile.name}, ${tile.apps.length - layout.shown} more apps`}
+          >
+            <div class="preview-grid" style={{ width: `${layout.icon}px`, height: `${layout.icon}px` }}>
+              {previewApps.map(packageName => (
+                <Icon key={packageName} app={apps.get(packageName)} size={(layout.icon - 4) / 2} shape={shape} />
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  } else if (tile.overflow === 'horizontal') {
+    // Sideways scrolling fills each column top to bottom, so the folder pages along like a short app list.
+    const columns: string[][] = [];
+    for (let index = 0; index < tile.apps.length; index += layout.rows) {
+      columns.push(tile.apps.slice(index, index + layout.rows) as string[]);
+    }
+    body = (
+      <div class="folder-scroll-h">
+        {columns.map(column => (
+          <div key={column[0]} style={{ width: `${layout.slotW}px`, flex: 'none' }}>
+            {column.map(slot)}
+          </div>
+        ))}
+      </div>
+    );
+  } else {
+    body = (
+      <div class="folder-scroll-v">
+        <div class="folder-grid">{tile.apps.map(slot)}</div>
+      </div>
+    );
+  }
+  return (
+    <div class="folder-wrap" onPointerDown={pressFolder}>
+      <div class="folder-box" style={{ width: `${innerW}px`, height: `${innerH}px`, borderRadius: '24px' }}>
+        {body}
+      </div>
+      {grid.showLabels && <div class="label">{tile.name}</div>}
+    </div>
+  );
+}

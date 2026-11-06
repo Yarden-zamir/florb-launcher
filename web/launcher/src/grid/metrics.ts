@@ -1,0 +1,63 @@
+import type { GridItem, GridSettings } from '../model';
+import type { Insets } from '../protocol';
+
+/** Where the parts of a grid page sit, in CSS pixels. */
+export type Metrics = {
+  readonly width: number;
+  readonly height: number;
+  readonly padX: number;
+  readonly top: number;
+  readonly cellW: number;
+  readonly cellH: number;
+  readonly dockTop: number;
+  readonly dockH: number;
+  readonly dotsTop: number;
+  /** Height of the drop zones (Remove, App info, Uninstall) at the top while a tile drags. */
+  readonly zoneH: number;
+  readonly iconSize: number;
+};
+
+export function metrics(grid: GridSettings, width: number, height: number, insets: Insets): Metrics {
+  const padX = 8;
+  const top = insets.top + 8;
+  const dotsH = grid.pageIndicator ? 18 : 0;
+  const dockH = grid.dockEnabled ? grid.iconSize + 28 : 0;
+  const bottom = insets.bottom + 6;
+  const gridH = Math.max(1, height - top - dotsH - dockH - bottom);
+  const cellW = (width - padX * 2) / grid.columns;
+  const cellH = gridH / grid.rows;
+  const dockTop = height - bottom - dockH;
+  return {
+    width,
+    height,
+    padX,
+    top,
+    cellW,
+    cellH,
+    dockTop,
+    dockH,
+    dotsTop: dockTop - dotsH,
+    zoneH: insets.top + 52,
+    iconSize: Math.max(20, Math.min(grid.iconSize, cellW - 12, cellH - (grid.showLabels ? 24 : 8))),
+  };
+}
+
+export type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+
+export function cellBox(m: Metrics, item: Pick<GridItem, 'col' | 'row' | 'w' | 'h'>): Box {
+  return { x: m.padX + item.col * m.cellW, y: m.top + item.row * m.cellH, width: item.w * m.cellW, height: item.h * m.cellH };
+}
+
+/** The cell under a point, which may lie outside the grid. */
+export function cellAt(m: Metrics, x: number, y: number): { col: number; row: number } {
+  return { col: Math.floor((x - m.padX) / m.cellW), row: Math.floor((y - m.top) / m.cellH) };
+}
+
+/** Left edge of dock place `index` when the dock shows `count` apps, centred like the dock row. */
+export function dockSlotX(m: Metrics, count: number, index: number): number {
+  return (m.width - count * m.cellW) / 2 + index * m.cellW;
+}
+
+export function translate(x: number, y: number): string {
+  return `translate3d(${x}px, ${y}px, 0)`;
+}

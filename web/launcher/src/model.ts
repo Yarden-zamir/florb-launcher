@@ -1,13 +1,13 @@
 /**
- * The stored data of the bundled launcher pages: the app grids, the dock, the grid settings and the app list
+ * The stored data of the bundled launcher panes: the app grids, the dock, the grid settings and the app list
  * settings. It is the data of the origin `LAUNCHER_ORIGIN` (`config.appData` in src/config.ts), one JSON value per
- * key. The grid pages and the app list share it. Agents change it through the sync server (docs/remote.md).
+ * key. The grid panes and the app list share it. Agents change it through the sync server (docs/remote.md).
  *
  * | Key | Value |
  * |---|---|
  * | `grid` | `GridSettings` |
  * | `dock` | package names, left to right |
- * | `page:<page id>` | `GridPageData`, one per grid page |
+ * | `pane:<pane id>` | `GridPaneData`, one per grid pane |
  * | `drawer` | `DrawerSettings` |
  * | `known` | package names that are not new any more |
  *
@@ -41,7 +41,7 @@ export type GridItem = {
   readonly tile: Tile;
 };
 
-export type GridPageData = { readonly items: ReadonlyArray<GridItem> };
+export type GridPaneData = { readonly items: ReadonlyArray<GridItem> };
 
 export const ICON_SHAPES = ['circle', 'squircle', 'rounded', 'square'] as const;
 export type IconShape = (typeof ICON_SHAPES)[number];
@@ -88,10 +88,10 @@ export const KEYS = {
   dock: 'dock',
   drawer: 'drawer',
   known: 'known',
-  page: (pageId: string) => `page:${pageId}`,
+  pane: (paneId: string) => `pane:${paneId}`,
 } as const;
 
-export const PAGE_KEY_PREFIX = 'page:';
+export const PANE_KEY_PREFIX = 'pane:';
 
 // --- Parsing ------------------------------------------------------------------------------------------------------
 
@@ -189,7 +189,7 @@ export function parseItem(value: unknown, what: string): GridItem {
   return item;
 }
 
-export function parseGridPage(value: unknown, what = 'page'): GridPageData {
+export function parseGridPane(value: unknown, what = 'pane'): GridPaneData {
   if (!isObject(value) || !Array.isArray(value.items)) {
     fail(`${what}.items is not a list`);
   }
@@ -235,15 +235,15 @@ export type LauncherData = {
   readonly drawer: DrawerSettings;
   /** `null` until the app list ran once: then every installed app counts as known. */
   readonly known: ReadonlyArray<string> | null;
-  /** Grid pages by page id. A page without stored data is empty. */
-  readonly pages: Readonly<Record<string, GridPageData>>;
+  /** Grid panes by pane id. A pane without stored data is empty. */
+  readonly panes: Readonly<Record<string, GridPaneData>>;
 };
 
 export function parseLauncherData(data: Readonly<Record<string, Json>>): LauncherData {
-  const pages: Record<string, GridPageData> = {};
+  const panes: Record<string, GridPaneData> = {};
   for (const [key, value] of Object.entries(data)) {
-    if (key.startsWith(PAGE_KEY_PREFIX)) {
-      pages[key.slice(PAGE_KEY_PREFIX.length)] = parseGridPage(value, key);
+    if (key.startsWith(PANE_KEY_PREFIX)) {
+      panes[key.slice(PANE_KEY_PREFIX.length)] = parseGridPane(value, key);
     }
   }
   return {
@@ -251,12 +251,12 @@ export function parseLauncherData(data: Readonly<Record<string, Json>>): Launche
     dock: data[KEYS.dock] === undefined ? [] : parsePackageList(data[KEYS.dock], KEYS.dock),
     drawer: data[KEYS.drawer] === undefined ? DEFAULT_DRAWER : parseDrawerSettings(data[KEYS.drawer]),
     known: data[KEYS.known] === undefined ? null : parsePackageList(data[KEYS.known], KEYS.known),
-    pages,
+    panes,
   };
 }
 
 /** Plain JSON for storage. The types are JSON already; this only tells TypeScript. */
-export function toJson(value: GridSettings | DrawerSettings | GridPageData | ReadonlyArray<string>): Json {
+export function toJson(value: GridSettings | DrawerSettings | GridPaneData | ReadonlyArray<string>): Json {
   return value as unknown as Json;
 }
 

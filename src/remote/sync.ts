@@ -46,6 +46,7 @@ export type SyncResult =
  *   loses, it applies the server version, and the server keeps the phone version in its history.
  * - Without local changes, a newer server revision replaces the local configuration.
  * - A change that the user makes while a call is open stays dirty and goes up on the next step.
+ * - Without a local configuration that the phone can read, the server's configuration replaces it.
  * - First link (syncedRevision 0): an empty server gets the phone layout. A server with another layout returns
  *   `choose`, and the step changes nothing until the user picks a side.
  */
@@ -53,7 +54,13 @@ export async function syncConfig(remote: RemoteCalls, local: LocalSide): Promise
   const config = local.config();
   const start = local.state();
   if (config === null) {
-    return { state: start, result: { kind: 'no-local-config' } };
+    // The phone has no layout that it can read, for example one of an older version: take the server's layout.
+    const online = await remote.getConfig();
+    if (online === null) {
+      return { state: start, result: { kind: 'no-local-config' } };
+    }
+    local.apply(online.config);
+    return { state: { ...local.state(), syncedRevision: online.revision, dirty: false }, result: { kind: 'pulled', revision: online.revision } };
   }
   const changedSinceStart = () => local.state().editedAt !== start.editedAt;
 

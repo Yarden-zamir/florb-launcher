@@ -1,7 +1,7 @@
 /**
- * Sends the installed apps to the launcher pages: each app with its name from the settings, its final icon (through
+ * Sends the installed apps to the launcher panes: each app with its name from the settings, its final icon (through
  * the active icon pack, src/iconPack.ts `resolveIcon`) and whether it is hidden. The native side turns the icon files
- * into addresses that the pages can load (LauncherBridge.kt) and sends the list to every launcher page.
+ * into addresses that the panes can load (LauncherBridge.kt) and sends the list to every launcher pane.
  */
 import Florb from '../specs/NativeFlorb';
 import type { Config } from './config';

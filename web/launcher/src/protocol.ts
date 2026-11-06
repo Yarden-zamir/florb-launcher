@@ -1,6 +1,7 @@
 /**
- * The launcher bridge: the messages between Florb (LauncherBridge.kt) and a web page that acts as a launcher.
- * The bundled grid and app list pages use it, and so does any site page with `launcher: true`. The Kotlin side checks
+ * The launcher bridge: the messages between Florb (LauncherBridge.kt) and a pane that acts as a launcher.
+ * A pane is a web page in one cell of the page map. The bundled grid and app list panes use the bridge, and so does any
+ * pane with `launcher: true`. The Kotlin side checks
  * every message again; `__tests__/protocol.test.ts` and `LauncherBridgeTest.kt` check the same examples.
  *
  * Transport: `WebViewCompat.addWebMessageListener` injects `window.florb` only into the page's own origin, in the
@@ -8,10 +9,10 @@
  * The first state comes before any page script runs, in `window.__florbInit` (a document-start script).
  */
 
-/** Any JSON value. Stored data of a launcher page is JSON. */
+/** Any JSON value. Stored data of a launcher pane is JSON. */
 export type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json };
 
-/** The origin of the bundled launcher pages (WebViewAssetLoader). */
+/** The origin of the bundled launcher panes (WebViewAssetLoader). */
 export const LAUNCHER_ORIGIN = 'https://appassets.androidplatform.net';
 export const GRID_URL = `${LAUNCHER_ORIGIN}/launcher/grid.html`;
 export const DRAWER_URL = `${LAUNCHER_ORIGIN}/launcher/drawer.html`;
@@ -52,19 +53,19 @@ export type AppEntry = {
   readonly hidden: boolean;
 };
 
-/** A page of the map. `sameOrigin` is true for pages that share this page's stored data. */
-export type MapPage = { readonly id: string; readonly x: number; readonly y: number; readonly sameOrigin: boolean };
+/** A pane on the page map. `sameOrigin` is true for panes that share this pane's stored data. */
+export type MapPane = { readonly id: string; readonly x: number; readonly y: number; readonly sameOrigin: boolean };
 
 export type LauncherState = {
   readonly protocol: typeof PROTOCOL_VERSION;
-  /** The id of this page in the page map. */
-  readonly pageId: string;
-  readonly pages: ReadonlyArray<MapPage>;
+  /** The id of this pane. */
+  readonly paneId: string;
+  readonly panes: ReadonlyArray<MapPane>;
   readonly apps: ReadonlyArray<AppEntry>;
-  /** The stored data of this page's origin, by key. */
+  /** The stored data of this pane's origin, by key. */
   readonly data: Readonly<Record<string, Json>>;
   readonly insets: Insets;
-  /** True while this page is the page on screen. */
+  /** True while this pane is on screen. */
   readonly visible: boolean;
   readonly theme: { readonly lightWallpaper: boolean };
 };
@@ -78,6 +79,7 @@ export type Bounds = { readonly x: number; readonly y: number; readonly width: n
 
 /** Page to launcher. A request with `id` gets a `reply` with the same id. */
 export type Request =
+  /** The first request of a page. The reply is the whole `LauncherState` again, in case it changed since load. */
   | { readonly type: 'hello' }
   | { readonly type: 'launch'; readonly packageName: string; readonly bounds?: Bounds }
   | { readonly type: 'shortcuts'; readonly packageName: string }
@@ -109,11 +111,9 @@ export type Shortcut = { readonly id: string; readonly label: string };
 export type LauncherEvent =
   | { readonly type: 'reply'; readonly id: number; readonly ok: true; readonly value: Json }
   | { readonly type: 'reply'; readonly id: number; readonly ok: false; readonly error: string }
-  /** The whole state again: the answer to `hello`. */
-  | { readonly type: 'state'; readonly state: LauncherState }
   | { readonly type: 'apps'; readonly apps: ReadonlyArray<AppEntry> }
-  | { readonly type: 'pages'; readonly pages: ReadonlyArray<MapPage> }
-  /** Another page or the sync server changed a key. `value` null: the key is gone. */
+  | { readonly type: 'panes'; readonly panes: ReadonlyArray<MapPane> }
+  /** Another pane or the sync server changed a key. `value` null: the key is gone. */
   | { readonly type: 'data'; readonly key: string; readonly value: Json }
   | { readonly type: 'home' }
   | { readonly type: 'back' }

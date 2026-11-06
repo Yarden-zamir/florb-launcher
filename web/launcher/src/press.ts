@@ -1,0 +1,175 @@
+/**
+ * Taps, long presses and drags on launcher tiles. One press runs at a time.
+ *
+ * - A press that lifts before `LONG_PRESS_MS` without moving is a tap.
+ * - A press that holds still for `LONG_PRESS_MS` is a long press. From then on the page blocks the browser's own
+ *   scrolling, so the next moves belong to the drag. Moving more than `DRAG_PX` starts the drag.
+ * - A press that moves before the long press is a swipe: the page scrolls, or the launcher turns the page (the browser
+ *   then sends `pointercancel`).
+ *
+ * Drag moves reach the handler once per frame, with the newest finger position.
+ */
+
+export const LONG_PRESS_MS = 350;
+const MOVE_PX = 10;
+const DRAG_PX = 8;
+
+export type Point = { readonly x: number; readonly y: number };
+
+export type PressHandlers = {
+  readonly onTap?: (at: Point) => void;
+  /** Returns false when the press has nothing to drag: then no drag starts. */
+  readonly onLongPress?: (at: Point) => boolean | void;
+  readonly onDragStart?: (start: Point, now: Point) => void;
+  readonly onDragMove?: (now: Point) => void;
+  /** `cancelled`: the system took the touch, for example the screen turned off. */
+  readonly onDragEnd?: (now: Point, cancelled: boolean) => void;
+  /** The finger lifted after a long press, without a drag. */
+  readonly onRelease?: () => void;
+};
+
+type Phase = 'down' | 'long' | 'drag';
+
+type Active = {
+  readonly pointerId: number;
+  readonly element: HTMLElement;
+  readonly handlers: PressHandlers;
+  readonly start: Point;
+  phase: Phase;
+  canDrag: boolean;
+  longAt: Point;
+  timer: number;
+  frame: number;
+  latest: Point;
+};
+
+let active: Active | null = null;
+
+function clear(): void {
+  if (active === null) {
+    return;
+  }
+  clearTimeout(active.timer);
+  cancelAnimationFrame(active.frame);
+  active.element.classList.remove('pressed');
+  active = null;
+}
+
+function onMove(event: PointerEvent): void {
+  const press = active;
+  if (press === null || event.pointerId !== press.pointerId) {
+    return;
+  }
+  const now = { x: event.clientX, y: event.clientY };
+  press.latest = now;
+  if (press.phase === 'down') {
+    if (Math.hypot(now.x - press.start.x, now.y - press.start.y) > MOVE_PX) {
+      clear();
+    }
+    return;
+  }
+  if (press.phase === 'long') {
+    if (press.canDrag && Math.hypot(now.x - press.longAt.x, now.y - press.longAt.y) > DRAG_PX) {
+      press.phase = 'drag';
+      press.element.classList.remove('pressed');
+      press.handlers.onDragStart?.(press.longAt, now);
+    }
+    return;
+  }
+  if (press.frame === 0) {
+    press.frame = requestAnimationFrame(() => {
+      press.frame = 0;
+      if (active === press) {
+        press.handlers.onDragMove?.(press.latest);
+      }
+    });
+  }
+}
+
+function onUp(event: PointerEvent): void {
+  const press = active;
+  if (press === null || event.pointerId !== press.pointerId) {
+    return;
+  }
+  const now = { x: event.clientX, y: event.clientY };
+  const { phase, handlers } = press;
+  clear();
+  if (phase === 'drag') {
+    handlers.onDragEnd?.(now, false);
+  } else if (phase === 'down') {
+    handlers.onTap?.(now);
+  } else {
+    handlers.onRelease?.();
+  }
+}
+
+function onCancel(event: PointerEvent): void {
+  const press = active;
+  if (press === null || event.pointerId !== press.pointerId) {
+    return;
+  }
+  const { phase, handlers, latest } = press;
+  clear();
+  if (phase === 'drag') {
+    handlers.onDragEnd?.(latest, true);
+  } else if (phase === 'long') {
+    handlers.onRelease?.();
+  }
+}
+
+addEventListener('pointermove', onMove, { passive: true });
+addEventListener('pointerup', onUp);
+addEventListener('pointercancel', onCancel);
+// After a long press the moves belong to the drag: no scrolling, so the browser never cancels the pointer.
+addEventListener(
+  'touchmove',
+  event => {
+    if (active !== null && active.phase !== 'down' && event.cancelable) {
+      event.preventDefault();
+    }
+  },
+  { passive: false },
+);
+addEventListener('contextmenu', event => event.preventDefault());
+
+/** Starts a press on `element`. Call it from `onPointerDown`. The press stops here: outer tiles do not see it. */
+export function press(event: PointerEvent, handlers: PressHandlers): void {
+  event.stopPropagation();
+  if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) {
+    return;
+  }
+  clear();
+  const element = event.currentTarget;
+  if (!(element instanceof HTMLElement)) {
+    throw new TypeError('A press needs an element');
+  }
+  const start = { x: event.clientX, y: event.clientY };
+  element.classList.add('pressed');
+  const current: Active = {
+    pointerId: event.pointerId,
+    element,
+    handlers,
+    start,
+    phase: 'down',
+    canDrag: false,
+    longAt: start,
+    timer: 0,
+    frame: 0,
+    latest: start,
+  };
+  current.timer = window.setTimeout(() => {
+    if (active !== current) {
+      return;
+    }
+    current.phase = 'long';
+    current.longAt = current.latest;
+    current.canDrag = handlers.onLongPress?.(current.latest) !== false && handlers.onDragStart !== undefined;
+    element.classList.remove('pressed');
+  }, LONG_PRESS_MS);
+  active = current;
+}
+
+/** True while a press is past its long press (a menu or a drag). */
+export function pressHeld(): boolean {
+  return active !== null && active.phase !== 'down';
+}

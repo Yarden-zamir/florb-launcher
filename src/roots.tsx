@@ -12,7 +12,7 @@ import { IconPicker } from './ui/IconPicker';
 /**
  * The React Native components that the native side shows:
  * - "FlorbRoot": the main activity's own root. It renders nothing. It writes the starting layout on the first start;
- *   the pages are web pages (web/launcher, MainActivity.kt).
+ *   the panes are web pages (web/launcher, MainActivity.kt).
  * - "FlorbSettings": the settings screen (SettingsActivity.kt).
  */
 
@@ -20,7 +20,7 @@ let seeding = false;
 
 // Remote control (docs/remote.md): one sync loop for the whole runtime, off until the user turns it on.
 startRemote();
-// The app list with its icons for the launcher pages.
+// The app list with its icons for the launcher panes.
 startLauncherApps();
 
 /** Returns the configuration, and writes the starting layout on the first start, once the apps are known. */
@@ -51,7 +51,7 @@ export function FlorbRoot() {
   return null;
 }
 
-/** `iconFor`: a launcher page asked to change the icon of this app (LauncherBridge.kt `changeIcon`). */
+/** `iconFor`: a launcher pane asked to change the icon of this app (LauncherBridge.kt `changeIcon`). */
 export function FlorbSettings({ addSiteUrl, iconFor }: { addSiteUrl?: string; iconFor?: string }) {
   const result = useConfig();
   const apps = useApps();

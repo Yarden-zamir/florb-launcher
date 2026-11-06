@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPage, type Config } from '../src/config';
+import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from '../src/config';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { AccessError, verifyAccessToken, type AccessSettings } from '../server/access';
 import { handleApi, type Storage } from '../server/api';
@@ -9,9 +9,9 @@ import { handleApi, type Storage } from '../server/api';
 function layout(label: string): Config {
   return {
     version: CONFIG_VERSION,
-    pages: [launcherPage('grid', { x: 0, y: 0 }, 'home')],
+    panes: [launcherPane('grid', { x: 0, y: 0 }, 'home')],
     settings: DEFAULT_SETTINGS,
-    appData: { [LAUNCHER_ORIGIN]: { 'page:home': { items: [{ id: label, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: label } }] } } },
+    appData: { [LAUNCHER_ORIGIN]: { 'pane:home': { items: [{ id: label, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: label } }] } } },
   };
 }
 
@@ -75,10 +75,10 @@ describe('sync API', () => {
 
   it('refuses a configuration that the launcher would refuse, and stores nothing', async () => {
     const storage = memoryStorage();
-    const broken = { ...layout('a'), pages: [{ ...layout('a').pages[0], at: { x: 1, y: 0 } }] };
+    const broken = { ...layout('a'), panes: [{ ...layout('a').panes[0], at: { x: 1, y: 0 } }] };
     const response = await api(storage, 'PUT', '/api/config', { baseRevision: 0, editedAt: 1, client: 'agent', config: broken });
     expect(response.status).toBe(400);
-    expect(response.body.error).toContain('Home page');
+    expect(response.body.error).toContain('Home pane');
     expect((await api(storage, 'GET', '/api/config')).body.current).toBeNull();
   });
 

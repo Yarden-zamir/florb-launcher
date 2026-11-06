@@ -1,5 +1,5 @@
 import type { LauncherApp } from './apps';
-import { COMMON_SIGN_IN_HOSTS, CONFIG_VERSION, DEFAULT_SETTINGS, launcherPage, type Config } from './config';
+import { COMMON_SIGN_IN_HOSTS, CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from './config';
 import { DEFAULT_DRAWER, DEFAULT_GRID, KEYS, newId, toJson, type GridItem, type Tile } from '../web/launcher/src/model';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 
@@ -7,7 +7,7 @@ import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
  * The first layout, copied from a screenshot of Yarden's previous launcher (2026-11-06): a 5 × 7 grid with
  * folders of 1 × 2, 2 × 1 and 2 × 2. Apps match by name, so an app that is not installed is left out, and a
  * folder with no installed app is left out too. The grids, the dock and the grid settings are the stored data of
- * the bundled launcher pages (web/launcher/src/model.ts).
+ * the bundled launcher panes (web/launcher/src/model.ts).
  */
 
 type SeedTile =
@@ -139,7 +139,6 @@ export function seedConfig(apps: ReadonlyArray<LauncherApp>): Config {
   const site = (id: string, x: number, label: string, host: string) => ({
     id,
     at: { x, y: 0 },
-    kind: 'site' as const,
     label,
     url: `https://${host}/`,
     appHosts: [host],
@@ -151,10 +150,10 @@ export function seedConfig(apps: ReadonlyArray<LauncherApp>): Config {
   return {
     version: CONFIG_VERSION,
     settings: DEFAULT_SETTINGS,
-    pages: [
-      { ...launcherPage('grid', { x: 0, y: 0 }, 'home'), label: 'Home' },
-      launcherPage('grid', { x: 1, y: 0 }, 'second'),
-      launcherPage('drawer', { x: 0, y: -1 }, 'drawer'),
+    panes: [
+      { ...launcherPane('grid', { x: 0, y: 0 }, 'home'), label: 'Home' },
+      launcherPane('grid', { x: 1, y: 0 }, 'second'),
+      launcherPane('drawer', { x: 0, y: -1 }, 'drawer'),
       site('groceries', -1, 'Groceries', 'groceries.yarden-zamir.com'),
       site('work-digest', -2, 'Work digest', 'work.digest.yarden-zamir.com'),
       site('riffle', -3, 'Riffle', 'riffle.yarden-zamir.com'),
@@ -164,7 +163,7 @@ export function seedConfig(apps: ReadonlyArray<LauncherApp>): Config {
         [KEYS.grid]: toJson({ ...DEFAULT_GRID, columns: 5, rows: 7 }),
         [KEYS.dock]: toJson(home.dock),
         [KEYS.drawer]: toJson(DEFAULT_DRAWER),
-        [KEYS.page('home')]: toJson({ items: home.items }),
+        [KEYS.pane('home')]: toJson({ items: home.items }),
       },
     },
   };
