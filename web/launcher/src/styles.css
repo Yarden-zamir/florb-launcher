@@ -541,8 +541,9 @@ button {
   border-radius: 18px;
   padding: 6px 0;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  /* Menu places the menu after it measures it, then shows it. */
+  visibility: hidden;
   animation: pop-in 140ms var(--ease);
-  transform-origin: top center;
 }
 
 .menu-title {
@@ -594,8 +595,10 @@ button {
   background: rgba(255, 255, 255, 0.08);
 }
 
-.menu-note.placeholder {
-  opacity: 0;
+/* A dismissed notification keeps its row until the menu closes, so nothing moves. */
+.menu-note.dismissed {
+  color: var(--panel-muted);
+  font-size: 13px;
 }
 
 .menu-note-words {
