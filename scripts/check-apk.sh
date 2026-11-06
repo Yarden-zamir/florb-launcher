@@ -10,6 +10,8 @@ unzip -q -o "$apk" 'lib/*' -d "$tmp"
 # One text file with the strings of every native library, per ABI. No `grep -q` on a pipe: with pipefail, the
 # early exit of grep fails the pipe.
 specs=$(node -e '
+  const own = require("./package.json").codegenConfig?.name;
+  if (own) console.log(own);
   const deps = Object.keys(require("./package.json").dependencies);
   for (const dep of deps) {
     const name = JSON.parse(require("fs").readFileSync(`node_modules/${dep}/package.json`, "utf8")).codegenConfig?.name;

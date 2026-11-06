@@ -3,7 +3,8 @@
  */
 
 import { AppRegistry } from 'react-native';
-import App from './App';
-import { name as appName } from './app.json';
+import { FlorbPage, FlorbRoot, FlorbSettings } from './src/roots';
 
-AppRegistry.registerComponent(appName, () => App);
+AppRegistry.registerComponent('FlorbRoot', () => FlorbRoot);
+AppRegistry.registerComponent('FlorbPage', () => FlorbPage);
+AppRegistry.registerComponent('FlorbSettings', () => FlorbSettings);

@@ -1,5 +1,5 @@
 {
-  "name": "quiet-launcher",
+  "name": "florb-launcher",
   "version": "0.0.1",
   "private": true,
   "scripts": {
@@ -7,7 +7,9 @@
     "ios": "react-native run-ios",
     "lint": "eslint .",
     "start": "react-native start",
-    "test": "jest"
+    "test": "jest",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p server",
+    "sync-dev": "node scripts/sync-dev-server.mjs"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "3.1.1",
@@ -38,5 +40,13 @@
   },
   "engines": {
     "node": ">= 22.11.0"
+  },
+  "codegenConfig": {
+    "name": "FlorbSpecs",
+    "type": "modules",
+    "jsSrcsDir": "specs",
+    "android": {
+      "javaPackageName": "com.yardenzamir.florb.specs"
+    }
   }
 }

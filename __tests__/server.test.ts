@@ -1,0 +1,150 @@
+/**
+ * @jest-environment node
+ */
+import { DEFAULT_SETTINGS, type Config } from '../src/config';
+import { AccessError, verifyAccessToken, type AccessSettings } from '../server/access';
+import { handleApi, type Storage } from '../server/api';
+
+function layout(label: string): Config {
+  return {
+    version: 1,
+    pages: [{ id: 'home', at: { x: 0, y: 0 }, kind: 'grid', items: [{ id: label, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: label } }] }],
+    settings: DEFAULT_SETTINGS,
+  };
+}
+
+function memoryStorage(): Storage {
+  const map = new Map<string, unknown>();
+  return {
+    async get<T>(key: string) {
+      return map.get(key) as T | undefined;
+    },
+    async put<T>(key: string, value: T) {
+      map.set(key, structuredClone(value));
+    },
+    async delete(key: string) {
+      return map.delete(key);
+    },
+  };
+}
+
+function api(storage: Storage, method: string, path: string, body?: unknown, now = 1_000) {
+  let id = 0;
+  const request = new Request(`https://florb-sync.example.com${path}`, {
+    method,
+    headers: { 'x-florb-client': 'agent', 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return handleApi(storage, request, { identity: { name: 'dev@example.com' }, now, newId: () => `id${(id += 1)}-${now}` }).then(async response => ({
+    status: response.status,
+    body: (await response.json()) as Record<string, any>,
+  }));
+}
+
+describe('sync API', () => {
+  it('stores a configuration, replaces it from the current revision and keeps the old one', async () => {
+    const storage = memoryStorage();
+    expect((await api(storage, 'GET', '/api/config')).body.current).toBeNull();
+
+    const first = await api(storage, 'PUT', '/api/config', { baseRevision: 0, editedAt: 1, client: 'agent', config: layout('a') });
+    expect(first).toMatchObject({ status: 200, body: { outcome: 'accepted', current: { revision: 1, by: 'agent (dev@example.com)' } } });
+
+    const second = await api(storage, 'PUT', '/api/config', { baseRevision: 1, editedAt: 2, client: 'agent', config: layout('b') }, 2_000);
+    expect(second.body.current.revision).toBe(2);
+
+    const history = await api(storage, 'GET', '/api/history');
+    expect(history.body.history).toHaveLength(1);
+    expect(history.body.history[0]).toMatchObject({ revision: 1, reason: 'replaced' });
+    expect(history.body.history[0].config).toBeUndefined();
+
+    const kept = await api(storage, 'GET', `/api/history/${history.body.history[0].id}`);
+    expect(kept.body.kept.config).toEqual(layout('a'));
+  });
+
+  it('answers 409 with the current version when a write loses a conflict', async () => {
+    const storage = memoryStorage();
+    await api(storage, 'PUT', '/api/config', { baseRevision: 0, editedAt: 500, client: 'agent', config: layout('a') });
+    const lost = await api(storage, 'PUT', '/api/config', { baseRevision: 0, editedAt: 100, client: 'phone', config: layout('b') }, 2_000);
+    expect(lost.status).toBe(409);
+    expect(lost.body).toMatchObject({ outcome: 'rejected', current: { revision: 1, config: layout('a') } });
+    const history = await api(storage, 'GET', '/api/history');
+    expect(history.body.history[0]).toMatchObject({ reason: 'conflict-lost', id: lost.body.keptId });
+  });
+
+  it('refuses a configuration that the launcher would refuse, and stores nothing', async () => {
+    const storage = memoryStorage();
+    const broken = { ...layout('a'), pages: [{ ...layout('a').pages[0], at: { x: 1, y: 0 } }] };
+    const response = await api(storage, 'PUT', '/api/config', { baseRevision: 0, editedAt: 1, client: 'agent', config: broken });
+    expect(response.status).toBe(400);
+    expect(response.body.error).toContain('Home page');
+    expect((await api(storage, 'GET', '/api/config')).body.current).toBeNull();
+  });
+
+  it('stores the installed apps and reports when the phone was last seen', async () => {
+    const storage = memoryStorage();
+    await api(storage, 'PUT', '/api/apps', { apps: [{ label: 'Chat', packageName: 'com.chat', icon: 'ignored' }] }, 3_000);
+    const apps = await api(storage, 'GET', '/api/apps');
+    expect(apps.body.report).toEqual({ apps: [{ label: 'Chat', packageName: 'com.chat' }], uploadedAt: 3_000 });
+    const status = await api(storage, 'GET', '/api/status', undefined, 4_000);
+    expect(status.body).toMatchObject({ revision: 0, appsUploadedAt: 3_000, lastSeen: { agent: 4_000 } });
+  });
+
+  it('answers 404 for an unknown route and 400 for a body that is not JSON', async () => {
+    const storage = memoryStorage();
+    expect((await api(storage, 'DELETE', '/api/config')).status).toBe(404);
+    const request = new Request('https://florb-sync.example.com/api/config', { method: 'PUT', body: '{nope' });
+    const response = await handleApi(storage, request, { identity: { name: 'x' }, now: 1, newId: () => 'id' });
+    expect(response.status).toBe(400);
+  });
+});
+
+describe('Access token check', () => {
+  const settings: AccessSettings = { teamDomain: 'team.cloudflareaccess.com', audiences: ['aud-1'] };
+  const now = 1_700_000_000_000;
+  let keys: CryptoKeyPair;
+  let jwk: JsonWebKey & { kid: string };
+
+  beforeAll(async () => {
+    keys = (await crypto.subtle.generateKey(
+      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true,
+      ['sign', 'verify'],
+    )) as CryptoKeyPair;
+    jwk = { ...(await crypto.subtle.exportKey('jwk', keys.publicKey)), kid: 'key-1' };
+  });
+
+  const encode = (value: object | Uint8Array) => {
+    const bytes = value instanceof Uint8Array ? value : new TextEncoder().encode(JSON.stringify(value));
+    return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+  };
+
+  async function token(claims: object, kid = 'key-1'): Promise<string> {
+    const head = `${encode({ alg: 'RS256', kid })}.${encode(claims)}`;
+    const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(head));
+    return `${head}.${encode(new Uint8Array(signature))}`;
+  }
+
+  const good = { iss: 'https://team.cloudflareaccess.com', aud: ['aud-1'], exp: now / 1000 + 60, email: 'dev@example.com' };
+  const fetchKeys = async () => [jwk];
+
+  it('returns the email of a valid token', async () => {
+    await expect(verifyAccessToken(await token(good), settings, now, fetchKeys)).resolves.toEqual({ name: 'dev@example.com' });
+  });
+
+  it.each([
+    ['no token', null],
+    ['expired', { ...good, exp: now / 1000 - 1 }],
+    ['another team', { ...good, iss: 'https://other.cloudflareaccess.com' }],
+    ['another application', { ...good, aud: ['aud-2'] }],
+    ['no identity', { ...good, email: undefined }],
+  ])('refuses a token with %s', async (_, claims) => {
+    const value = claims === null ? null : await token(claims);
+    await expect(verifyAccessToken(value, settings, now, fetchKeys)).rejects.toThrow(AccessError);
+  });
+
+  it('refuses a token with a changed payload', async () => {
+    const [head, , signature] = (await token(good)).split('.');
+    const forged = `${head}.${encode({ ...good, email: 'someone@example.com' })}.${signature}`;
+    await expect(verifyAccessToken(forged, settings, now, fetchKeys)).rejects.toThrow('signature');
+  });
+});

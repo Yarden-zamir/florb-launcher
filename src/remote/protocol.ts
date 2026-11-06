@@ -1,0 +1,188 @@
+/**
+ * Remote control of the launcher: the data that the sync server (server/worker.ts), the phone (src/remote/sync.ts)
+ * and the agent CLI (bin/florb-remote.mjs) exchange, and the conflict rule. The rule lives here only, so the server
+ * and the tests use the same code.
+ */
+import { InvalidConfigError, validateConfig, type Config } from '../config';
+
+/** The configuration that the server holds, with its revision. Revision 0 means "no configuration yet". */
+export type Stored = {
+  readonly revision: number;
+  readonly config: Config;
+  /** When the writer made the change, in ms since 1970. The conflict rule compares this time. */
+  readonly editedAt: number;
+  /** When the server stored it, in ms since 1970. */
+  readonly savedAt: number;
+  /** Who wrote it: the client name and the Access identity. */
+  readonly by: string;
+};
+
+export const KEPT_REASONS = ['replaced', 'conflict-replaced', 'conflict-lost'] as const;
+/**
+ * - `replaced`: a normal write replaced this version.
+ * - `conflict-replaced`: a newer edit from a writer with an old revision replaced this version.
+ * - `conflict-lost`: this write came from an old revision and was older than the stored version, so the server did not
+ *   apply it.
+ */
+export type KeptReason = (typeof KEPT_REASONS)[number];
+
+/** A version that is not current any more. The server keeps the last `HISTORY_LIMIT` of them. */
+export type Kept = Stored & { readonly id: string; readonly keptAt: number; readonly reason: KeptReason };
+
+export const HISTORY_LIMIT = 50;
+
+export type WriteRequest = {
+  /** The revision that the writer started from. 0 when it never saw one. */
+  readonly baseRevision: number;
+  readonly editedAt: number;
+  /** A short client name, for example "phone" or "agent". */
+  readonly client: string;
+  readonly config: Config;
+};
+
+export type WriteOutcome =
+  | { readonly kind: 'accepted'; readonly current: Stored; readonly kept: Kept | null }
+  | { readonly kind: 'unchanged'; readonly current: Stored }
+  | { readonly kind: 'rejected'; readonly current: Stored; readonly kept: Kept };
+
+/**
+ * The conflict rule.
+ * 1. The first write is accepted.
+ * 2. A write with the same configuration as the stored one changes nothing, so a retry is safe.
+ * 3. A write from the current revision is accepted.
+ * 4. A write from another revision is a conflict: the later edit wins (last writer wins). The other version goes to
+ *    the history, so nothing is lost. An edit time in the future counts as `now`, so a fast clock cannot always win.
+ */
+export function decideWrite(
+  current: Stored | null,
+  write: WriteRequest,
+  context: { readonly now: number; readonly identity: string; readonly keptId: string },
+): WriteOutcome {
+  const editedAt = Math.min(write.editedAt, context.now);
+  const incoming: Stored = {
+    revision: (current?.revision ?? 0) + 1,
+    config: write.config,
+    editedAt,
+    savedAt: context.now,
+    by: `${write.client} (${context.identity})`,
+  };
+  const keep = (version: Stored, reason: KeptReason): Kept => ({ ...version, id: context.keptId, keptAt: context.now, reason });
+  if (current === null) {
+    return { kind: 'accepted', current: incoming, kept: null };
+  }
+  if (sameConfig(current.config, write.config)) {
+    return { kind: 'unchanged', current };
+  }
+  if (write.baseRevision === current.revision) {
+    return { kind: 'accepted', current: incoming, kept: keep(current, 'replaced') };
+  }
+  if (editedAt >= current.editedAt) {
+    return { kind: 'accepted', current: incoming, kept: keep(current, 'conflict-replaced') };
+  }
+  // A lost write never had a revision of its own: it keeps the revision that it started from.
+  return { kind: 'rejected', current, kept: keep({ ...incoming, revision: write.baseRevision }, 'conflict-lost') };
+}
+
+/** Adds a kept version and drops the oldest ones above `HISTORY_LIMIT`. Newest first. */
+export function addToHistory<T>(history: ReadonlyArray<T>, kept: T): T[] {
+  return [kept, ...history].slice(0, HISTORY_LIMIT);
+}
+
+/** Compares two configurations by content. `validateConfig` output has a fixed key order, so JSON text compares. */
+export function sameConfig(a: Config, b: Config): boolean {
+  return JSON.stringify(validateConfig(a)) === JSON.stringify(validateConfig(b));
+}
+
+// --- Installed apps ---------------------------------------------------------------------------------------------
+
+export type InstalledApp = { readonly label: string; readonly packageName: string };
+
+export type AppsReport = { readonly apps: ReadonlyArray<InstalledApp>; readonly uploadedAt: number };
+
+/** A phone has a few hundred apps. The limit only stops a broken client from filling the storage. */
+export const APPS_LIMIT = 3000;
+
+// --- Parsing ----------------------------------------------------------------------------------------------------
+
+export class InvalidMessageError extends Error {}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function wholeNumber(value: unknown, what: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new InvalidMessageError(`${what} is not a whole number of 0 or more`);
+  }
+  return value;
+}
+
+function text(value: unknown, what: string, maxLength: number): string {
+  if (typeof value !== 'string' || value.length > maxLength) {
+    throw new InvalidMessageError(`${what} is not text of at most ${maxLength} characters`);
+  }
+  return value;
+}
+
+/** Checks a write. The configuration goes through the same validator as on the phone. */
+export function parseWriteRequest(value: unknown): WriteRequest {
+  if (!isObject(value)) {
+    throw new InvalidMessageError('The body is not a JSON object');
+  }
+  let config: Config;
+  try {
+    config = validateConfig(value.config);
+  } catch (error) {
+    if (error instanceof InvalidConfigError) {
+      throw new InvalidMessageError(`config: ${error.message}`);
+    }
+    throw error;
+  }
+  return {
+    baseRevision: wholeNumber(value.baseRevision, 'baseRevision'),
+    editedAt: wholeNumber(value.editedAt, 'editedAt'),
+    client: text(value.client, 'client', 40),
+    config,
+  };
+}
+
+/** Checks a stored version from the server. The phone uses it before it applies a remote configuration. */
+export function parseStored(value: unknown): Stored {
+  if (!isObject(value)) {
+    throw new InvalidMessageError('The stored version is not a JSON object');
+  }
+  let config: Config;
+  try {
+    config = validateConfig(value.config);
+  } catch (error) {
+    if (error instanceof InvalidConfigError) {
+      throw new InvalidMessageError(`config: ${error.message}`);
+    }
+    throw error;
+  }
+  return {
+    revision: wholeNumber(value.revision, 'revision'),
+    config,
+    editedAt: wholeNumber(value.editedAt, 'editedAt'),
+    savedAt: wholeNumber(value.savedAt, 'savedAt'),
+    by: text(value.by, 'by', 400),
+  };
+}
+
+export function parseApps(value: unknown): InstalledApp[] {
+  if (!isObject(value) || !Array.isArray(value.apps)) {
+    throw new InvalidMessageError('The body has no apps list');
+  }
+  if (value.apps.length > APPS_LIMIT) {
+    throw new InvalidMessageError(`More than ${APPS_LIMIT} apps`);
+  }
+  return value.apps.map((app, index) => {
+    if (!isObject(app)) {
+      throw new InvalidMessageError(`apps[${index}] is not an object`);
+    }
+    return {
+      label: text(app.label, `apps[${index}].label`, 200),
+      packageName: text(app.packageName, `apps[${index}].packageName`, 200),
+    };
+  });
+}

@@ -77,13 +77,13 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.yardenzamir.quietlauncher"
+    namespace "com.yardenzamir.florb"
     defaultConfig {
-        applicationId "com.yardenzamir.quietlauncher"
+        applicationId "com.yardenzamir.florb"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 5
-        versionName "1.4"
+        versionCode 6
+        versionName "1.5"
     }
     signingConfigs {
         debug {
@@ -118,6 +118,8 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    // Draws SVG icons of Florb icon packs (IconPacks.kt).
+    implementation("com.caverock:androidsvg-aar:1.4")
     testImplementation("junit:junit:4.13.2")
 
     if (hermesEnabled.toBoolean()) {

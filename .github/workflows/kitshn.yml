@@ -1,0 +1,14 @@
+# Deploys the sync server (kitshn.config.ts) when its files change on main.
+name: kitshn
+on:
+  push:
+    branches: [main]
+    paths: [kitshn.config.ts, server/**, src/config.ts, src/remote/protocol.ts, .github/workflows/kitshn.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  kitshn:
+    uses: Yarden-zamir/kitshn/.github/workflows/kitshn2-deploy.yml@main
+    secrets: inherit
