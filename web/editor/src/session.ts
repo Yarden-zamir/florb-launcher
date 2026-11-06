@@ -1,6 +1,6 @@
 /**
  * The editor session: the server version, the draft, and the sync with the server.
- * - The editor asks `GET /api/status` every `POLL_MS` while the page is open (RC13).
+ * - The editor asks `GET /api/status` every `POLL_MS` while the page is visible (RC14).
  * - Without local edits, a new server version replaces the draft at once.
  * - With local edits, a new server version waits in `incoming` until the person picks "Reload" or "Keep my edit".
  * - A save sends the revision that the draft started from and the time of the last edit (RC3).
@@ -18,7 +18,7 @@ export type Draft = {
   /** The server version that the draft started from. Its revision is the base of the next save. */
   readonly base: Stored;
   readonly config: Config;
-  /** The time of the first unsaved edit after the last save or load, or null when the draft equals `base`. */
+  /** The time of the last unsaved edit, like the phone's `editedAt` (RC3), or null when the draft equals `base`. */
   readonly editedAt: number | null;
   readonly undo: ReadonlyArray<Config>;
   readonly redo: ReadonlyArray<Config>;
@@ -150,21 +150,21 @@ export function useSession() {
       if (config === null || config === draft.config) {
         return null;
       }
-      return { ...draft, config, editedAt: draft.editedAt ?? Date.now(), undo: [...draft.undo, draft.config].slice(-UNDO_LIMIT), redo: [] };
+      return { ...draft, config, editedAt: Date.now(), undo: [...draft.undo, draft.config].slice(-UNDO_LIMIT), redo: [] };
     });
   }, [updateDraft]);
 
   const undo = useCallback(() => {
     updateDraft(draft => {
       const previous = draft.undo.at(-1);
-      return previous === undefined ? null : { ...draft, config: previous, editedAt: draft.editedAt ?? Date.now(), undo: draft.undo.slice(0, -1), redo: [...draft.redo, draft.config] };
+      return previous === undefined ? null : { ...draft, config: previous, editedAt: Date.now(), undo: draft.undo.slice(0, -1), redo: [...draft.redo, draft.config] };
     });
   }, [updateDraft]);
 
   const redo = useCallback(() => {
     updateDraft(draft => {
       const next = draft.redo.at(-1);
-      return next === undefined ? null : { ...draft, config: next, editedAt: draft.editedAt ?? Date.now(), undo: [...draft.undo, draft.config], redo: draft.redo.slice(0, -1) };
+      return next === undefined ? null : { ...draft, config: next, editedAt: Date.now(), undo: [...draft.undo, draft.config], redo: draft.redo.slice(0, -1) };
     });
   }, [updateDraft]);
 
@@ -183,13 +183,17 @@ export function useSession() {
 
   const save = useCallback(async () => {
     const current = sessionRef.current;
-    if (current.kind !== 'ready' || current.draft.editedAt === null || saving) {
+    if (current.kind !== 'ready' || saving) {
       return;
     }
     const { draft } = current;
+    const { editedAt } = draft;
+    if (editedAt === null) {
+      return;
+    }
     setSaving(true);
     try {
-      const result = await putConfig(draft.base.revision, draft.editedAt ?? Date.now(), draft.config);
+      const result = await putConfig(draft.base.revision, editedAt, draft.config);
       switch (result.kind) {
         case 'accepted':
         case 'unchanged':
