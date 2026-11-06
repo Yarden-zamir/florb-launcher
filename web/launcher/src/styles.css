@@ -79,6 +79,18 @@ button {
   flex: none;
 }
 
+/* A live icon (ui/Icon.tsx): stacked images in one box; a clock's hands turn around the centre. */
+.live-icon {
+  position: relative;
+}
+
+.live-icon img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
 .icon-letter {
   display: flex;
   align-items: center;

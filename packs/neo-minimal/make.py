@@ -459,6 +459,39 @@ def icon_svg(fonts: tuple[TTFont, TTFont], colour: str, glyph: str | tuple[str, 
     )
 
 
+def tile_svg(fill: str, inner: str) -> str:
+    """A Neo tile around `inner`, in the 100 x 100 space of a drawing."""
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">'
+        f'<rect x="22" y="22" width="156" height="156" rx="16" fill="{INK}"/>'
+        f'<rect x="14" y="14" width="156" height="156" rx="16" fill="{fill}" stroke="{INK}" stroke-width="8"/>'
+        f'<g transform="translate(42 42)">{inner}</g>'
+        "</svg>"
+    )
+
+
+# Live icons (README R36): SVG templates that the launcher fills with the date and time. Only {day}, {weekday},
+# {month}, {hour}, {minute}, {hourAngle} and {minuteAngle} change; the rest is the same drawing as a static icon.
+LIVE = {
+    # Calendar: the month on an ink band, the day of the month below it.
+    "com.google.android.calendar": tile_svg(
+        "#FFFFFF",
+        f'<rect x="6" y="6" width="88" height="88" fill="none" stroke="{INK}" stroke-width="8"/>'
+        f'<rect x="6" y="6" width="88" height="26" fill="{INK}"/>'
+        '<text x="50" y="26" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="18" fill="#FFFFFF">{month}</text>'
+        f'<text x="50" y="80" text-anchor="middle" font-family="sans-serif" font-weight="800" font-size="44" fill="{INK}">{{day}}</text>',
+    ),
+    # Clock: a face with the hands at the time.
+    "com.oneplus.deskclock": tile_svg(
+        "#FFFFFF",
+        f'<circle cx="50" cy="50" r="42" fill="none" stroke="{INK}" stroke-width="9"/>'
+        f'<path d="M50 50 V26" stroke="{INK}" stroke-width="10" stroke-linecap="square" transform="rotate({{hourAngle}} 50 50)"/>'
+        f'<path d="M50 50 V16" stroke="{INK}" stroke-width="6" stroke-linecap="square" transform="rotate({{minuteAngle}} 50 50)"/>'
+        f'<circle cx="50" cy="50" r="6" fill="{INK}"/>',
+    ),
+}
+
+
 def main() -> None:
     fonts = (
         load_font(FONT_URL, FONT_CACHE, {"wght": 800, "opsz": 96, "wdth": 100}),
@@ -475,13 +508,20 @@ def main() -> None:
         f'<rect x="22" y="22" width="156" height="156" rx="16" fill="{INK}"/>'
         f'<rect x="14" y="14" width="156" height="156" rx="16" fill="#FFFFFF" stroke="{INK}" stroke-width="8"/></svg>'
     )
-    fallback = {"background": "data:image/svg+xml;base64," + base64.b64encode(tile.encode()).decode(), "scale": 0.55}
+    # On Android 13 and later, an app with a monochrome icon layer shows that layer in ink on the tile.
+    fallback = {"background": "data:image/svg+xml;base64," + base64.b64encode(tile.encode()).decode(), "scale": 0.55, "monochrome": INK}
     # The phone downloads the pack again when the version changes (settings.iconPackSources), so it follows the icons.
-    digest = hashlib.sha256(json.dumps([icons, fallback], sort_keys=True).encode()).hexdigest()[:8]
-    pack = {"florbIconPack": 1, "id": "neo-minimal", "name": "Neo minimal", "version": f"1-{digest}", "icons": icons, "fallback": fallback}
+    digest = hashlib.sha256(json.dumps([icons, fallback, LIVE], sort_keys=True).encode()).hexdigest()[:8]
+    pack = {"florbIconPack": 1, "id": "neo-minimal", "name": "Neo minimal", "version": f"1-{digest}", "icons": icons, "fallback": fallback, "live": LIVE}
     (HERE / "pack.json").write_text(json.dumps(pack, separators=(",", ":")))
     tiles = "".join(f'<figure>{svg}<figcaption title="{package}">{html.escape(labels.get(package, package))}</figcaption></figure>'
         for package, svg in svgs.items())
+    sample = {"{day}": "6", "{weekday}": "Fri", "{month}": "Nov", "{hour}": "15", "{minute}": "42", "{hourAngle}": "111", "{minuteAngle}": "252"}
+    for package, template in LIVE.items():
+        for name, value in sample.items():
+            template = template.replace(name, value)
+        tiles += f'<figure>{template}<figcaption>live: {html.escape(labels.get(package, package))}</figcaption></figure>'
+
     (HERE / "preview.html").write_text(
         "<!doctype html><meta charset=utf-8><title>Neo minimal</title><style>"
         "body{margin:0;padding:16px;background:#E4E7FF radial-gradient(#00000026 1.2px,transparent 1.2px) 0 0/16px 16px;"

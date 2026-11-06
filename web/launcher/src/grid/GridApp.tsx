@@ -863,7 +863,11 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 pressTile={pressItem(item)}
                 pressApp={packageName => pressRecentApp(packageName, item)}
                 badgeOf={badgeOf}
-                pressAllow={event => press(event, { onTap: allowUsageAccess, onLongPress: () => longPress(itemMenu(item, event.currentTarget as HTMLElement)), ...dragHandlers({ from: 'grid', item }, event.currentTarget as HTMLElement) })}
+                pressAllow={event => {
+                  // The event has no currentTarget any more at the long press: keep the element now.
+                  const tile = event.currentTarget as HTMLElement;
+                  press(event, { onTap: allowUsageAccess, onLongPress: () => longPress(itemMenu(item, tile)), ...dragHandlers({ from: 'grid', item }, tile) });
+                }}
               />
             ) : (
               <FolderTile

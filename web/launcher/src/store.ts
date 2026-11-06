@@ -4,14 +4,17 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { BridgeError, connect } from './bridge';
+import { setLiveIconsVisible } from './ui/liveVisibility';
 import type { Json, LauncherEvent, LauncherState, Request, SwipeDirection } from './protocol';
 
 const bridge = connect();
 let state: LauncherState = bridge.initial;
+setLiveIconsVisible(state.visible);
 const listeners = new Set<() => void>();
 
 function set(next: LauncherState): void {
   state = next;
+  setLiveIconsVisible(next.visible);
   listeners.forEach(listener => listener());
 }
 

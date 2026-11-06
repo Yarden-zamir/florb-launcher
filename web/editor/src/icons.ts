@@ -82,7 +82,7 @@ export function useAppEntries(
 ): ReadonlyMap<string, AppEntry> {
   return useMemo(() => {
     const ready = pack.kind === 'ready' ? pack : null;
-    const loaded: LoadedPack | null = ready === null ? null : { id: ready.id, icons: ready.pack.icons, fallback: {} };
+    const loaded: LoadedPack | null = ready === null ? null : { id: ready.id, icons: ready.pack.icons, fallback: {}, live: {} };
     const picked: Record<string, string> = {};
     for (const [packageName, override] of Object.entries(settings.iconOverrides)) {
       if (override.kind === 'pack' && ready !== null && override.pack === ready.id) {

@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react';
 import Florb from '../specs/NativeFlorb';
 import type { LauncherApp } from './apps';
 import { isIconPackId, type FlorbPackId, type IconPackId, type Settings } from './config';
-import { downloadPack, resolveIcon, type LoadedPack } from './iconPack';
+import { downloadPack, parseLiveIcons, resolveIcon, type LoadedPack } from './iconPack';
+import type { LiveIcon } from '../web/launcher/src/protocol';
 import { createStore, subscribeApps, subscribeConfig, type AppsState } from './store';
 
 /**
@@ -51,8 +52,8 @@ function parseLoadedPack(id: IconPackId, json: string): LoadedPack {
   if (typeof value !== 'object' || value === null) {
     throw new Error('The rendered pack is not an object');
   }
-  const { icons, fallback } = value as Record<string, unknown>;
-  return { id, icons: files(icons, 'icons'), fallback: files(fallback, 'fallback') };
+  const { icons, fallback, live } = value as Record<string, unknown>;
+  return { id, icons: files(icons, 'icons'), fallback: files(fallback, 'fallback'), live: parseLiveIcons(live) };
 }
 
 async function load(settings: IconSettings, key: string, apps: AppsState): Promise<void> {
@@ -139,9 +140,9 @@ export function useIcons(): IconsState {
   return useSyncExternalStore(iconsStore.subscribe, iconsStore.get);
 }
 
-/** The icon file that an app shows now (src/iconPack.ts `resolveIcon`). */
-export function iconOf(app: LauncherApp, settings: IconSettings, icons: IconsState): string {
-  return resolveIcon(app.packageName, app.icon, settings, icons.pack, icons.picked).uri;
+/** The icon file that an app shows now, and its live icon (src/iconPack.ts `resolveIcon`). */
+export function iconOf(app: LauncherApp, settings: IconSettings, icons: IconsState): { readonly uri: string; readonly live?: LiveIcon } {
+  return resolveIcon(app.packageName, app.icon, settings, icons.pack, icons.picked);
 }
 
 /** Calls `listener` now and after each change of the rendered icons. */

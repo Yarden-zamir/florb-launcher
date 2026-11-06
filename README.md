@@ -43,6 +43,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R33. Colours from the wallpaper: Grid settings > Colours, `fixed` (Florb's own colours, the default) or `wallpaper`. With `wallpaper`, folders, panels, menus, sheets, the app list and accents take the wallpaper's palette: Material You's system colours on Android 12 and later, else the wallpaper's main colours (Android 8.1 and later). Labels follow light or dark wallpaper in both cases. The pages set the colours before their first paint, and change them when the wallpaper changes | `WallpaperTheme.kt`, `web/launcher/src/theme.ts` |
 | R34. Search: a pane of the map (Settings > Panes > Search, `/launcher/search.html`), and the same panel over a grid or the app list (the action Search; by default a swipe up where no pane is below, and Home while Home is on screen). Sources: apps, the shortcuts of all apps, sums (`12*(3+4)`, `15% * 80`), units (`5 km to mi`, `20 c to f`), contacts (only after the person taps Allow contacts and Android's dialog allows them), web search (the browser, with an address that Florb makes), and the search providers of launcher panes. Enter opens the first row; a sum or a unit row copies its value. The rows that the page knows at once show in the same frame as the key press; contacts and providers answer later and go after all other rows, so no row moves. The keyboard opens with the panel. Contacts, the shortcuts of all apps and the providers' answers go only to the bundled pages, never to websites or to the sync server. A provider gets every query as the person types | `web/launcher/src/ui/SearchPanel.tsx`, `web/launcher/src/searchSources.ts`, `MainActivity.kt` (search) |
 | R35. Own CSS and script per pane (`PaneSpec.css`, `PaneSpec.script`, at most 50 000 characters each): in Settings > Panes > a pane > Edit pane… (CSS and script… for a bundled pane), and in the layout editor. Florb adds them at document start, in that pane only, in every page and frame of the start page's origin; pages of other hosts in the pane get nothing. The CSS is a constructed style sheet, so the site's Content Security Policy does not block it. The script runs before the site's own scripts and with the site's rights; a website pane's script gets no launcher bridge. A change applies when the pane loads again (Florb loads it at once). Both editors warn that the script acts as you on that site | `config.ts` (`withCode`), `Pane.kt` (`codeScripts`), `PaneView.kt` (`applyCode`) |
+| R36. Live icons: an icon can show the date or the time (`AppEntry.live`). A Florb pack's `live` templates (SVG text, filled with the date and time; no code runs). An Android icon pack's Nova `<calendar component prefix>` (the drawables `<prefix>1` to `<prefix>31`) and `<dynamic-clock>` (a layer list with `RotateDrawable` hands that turn around their centre; the face and the hands render once, the page turns the hands like Launcher3). The launcher pages draw them and update them at midnight, or every minute when they show the time, only while the pane is on screen, with no blank frame. A Florb pack's `fallback.monochrome` colour draws an app's monochrome icon layer (Android 13 and later) in that colour instead of its full icon. Neo minimal has a live Calendar and Clock, and uses the monochrome layer for other apps | `web/launcher/src/liveIcons.ts`, `web/launcher/src/ui/Icon.tsx`, `IconPacks.kt` (`live`, `monochromeLayer`) |
 
 ## Use
 
@@ -74,7 +75,7 @@ A website pane is a full browser view with its own cookies and storage. Sign-ins
 
 A launcher pane is a web page that uses the bridge of `web/launcher/src/protocol.ts`. `web/launcher/src/bridge.ts` is the page side: copy it, or read the protocol and use `window.florb` directly.
 
-1. Before the page's own scripts run, `window.__florbInit` holds the `LauncherState`: the pane id, the page map, the apps with icon addresses, the stored data, the bar sizes and the theme (light or dark wallpaper, and the wallpaper's palette, R33).
+1. Before the page's own scripts run, `window.__florbInit` holds the `LauncherState`: the pane id, the page map, the apps with icon addresses (and live icons, R36: draw them with `web/launcher/src/liveIcons.ts`), the stored data, the bar sizes and the theme (light or dark wallpaper, and the wallpaper's palette, R33).
 2. Send `{"type":"hello","id":1}` with `window.florb.postMessage` first. The reply is the newest state; events follow on `window.florb.onmessage`.
 3. Every request with an `id` gets a reply with `ok` and a `value` or an `error`.
 4. A swipe on the pane where the map has no pane in that direction comes as a `swipe` event. A pane decides what it does; the bundled panes run their gestures (R27).
@@ -99,8 +100,8 @@ An app gets its icon in this order (`resolveIcon` in `src/iconPack.ts`):
 
 1. The user picked "Original icon" for the app: the app's own icon.
 2. The user picked an icon for the app, and that icon draws.
-3. The active pack has an icon for the app.
-4. The active pack has a fallback: the app's own icon in the pack's style.
+3. The active pack has an icon for the app. A live icon of the pack (`live`, R36) shows over it, and the static icon stays for places that cannot draw a live icon (the layout editor).
+4. The active pack has a fallback: the app's own icon in the pack's style (with `monochrome`, the app's monochrome layer in that colour).
 5. The app's own icon.
 
 An icon that does not draw (a bad image, a failed download) is left out, and the next step applies.
@@ -144,7 +145,8 @@ The pack:
     "com.whatsapp": "https://example.com/icons/whatsapp.png"
   },
   "extras": { "chrome dark": "data:image/png;base64,iVBORw0KGgo..." },
-  "fallback": { "background": "data:image/svg+xml;utf8,%3Csvg...%3E", "mask": null, "overlay": null, "scale": 0.7 }
+  "fallback": { "background": "data:image/svg+xml;utf8,%3Csvg...%3E", "mask": null, "overlay": null, "scale": 0.7, "monochrome": "#000000" },
+  "live": { "com.google.android.calendar": "<svg viewBox=\"0 0 100 100\"><text x=\"50\" y=\"70\">{day}</text></svg>" }
 }
 ```
 
@@ -155,7 +157,8 @@ The pack:
 | `name`, `version` | Text. Settings shows them. |
 | `icons` | Icon by package name. Required, can be empty. |
 | `extras` | Optional. More icons by any name (up to 100 characters). "Change icon" offers them. A name cannot also be an `icons` key. |
-| `fallback` | Optional. How apps that are not in `icons` look: the app's own icon at `scale` (0.3 to 1), over `background`, under `overlay`. With `mask`, the app's icon shows only where the mask is opaque. At least one of the three images. |
+| `fallback` | Optional. How apps that are not in `icons` look: the app's own icon at `scale` (0.3 to 1), over `background`, under `overlay`. With `mask`, the app's icon shows only where the mask is opaque. At least one of the three images. With `monochrome` (`#rrggbb`), an app that has a monochrome icon layer (Android 13 and later) shows that layer in this colour instead of its full icon. |
+| `live` | Optional. Live icons by package name, at most 50 (R36): SVG text of at most 100 000 characters. Florb replaces `{day}` (1 to 31), `{weekday}` (Fri), `{month}` (Nov), `{hour}` (0 to 23), `{minute}` (00 to 59), `{hourAngle}` and `{minuteAngle}` (degrees from 12 o'clock, for `rotate(…)`). Other braces stay. Keep a static icon for the same app in `icons` for the layout editor. |
 
 An icon image is one of:
 
@@ -201,7 +204,7 @@ How it fits together:
 - arm64-v8a only. Remove `-PreactNativeArchitectures` to build all ABIs.
 - No widgets, by choice.
 - Icon packs are stored on the phone, not in the backup. The backup keeps the pack choice, the picked icons and the address of each pack that came from an address. After a restore, the phone downloads those packs again. Import a pasted pack again by hand.
-- Android icon packs: Florb reads `appfilter.xml`, `drawable.xml`, `iconback`, `iconmask`, `iconupon` and `scale`. Calendar icons that change by date and themed (monochrome) icons are not supported.
+- Android icon packs: Florb reads `appfilter.xml`, `drawable.xml`, `iconback`, `iconmask`, `iconupon`, `scale`, `calendar` and `dynamic-clock` (R36). A dynamic clock whose drawable is not a layer list of centred `RotateDrawable` hands shows its static icon. A clock's second hand does not move. Revisit if a pack that Yarden uses has another clock shape.
 - Icons are dragged within one pane. To move an app to another grid, use the app list's "Add to Home", or remove it and add it there. Revisit if moving between grids is common.
 - The stored data of one origin is at most 200 000 characters (240 000 from the sync server), with at most 200 keys and 20 origins. The sync server takes at most 512 KiB per write, so several large launcher sites together can be too big. Revisit when a second launcher site stores much data.
 - Two panes of one origin write their own keys. Each grid writes only its `pane:<id>` key and the shared keys (`grid`, `dock`, `known`); a write that two panes make at the same moment keeps the last one.

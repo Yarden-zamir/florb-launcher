@@ -106,10 +106,41 @@ object LauncherAppList {
           .put("icon", LauncherAssets.iconAddress(app.getString("icon"), appIcons, packIcons))
           .put("ownIcon", LauncherAssets.iconAddress(app.getString("ownIcon"), appIcons, packIcons))
           .put("hidden", app.getBoolean("hidden"))
+          .also { entry ->
+            app.optJSONObject("live")?.let { live -> liveAddresses(live) { LauncherAssets.iconAddress(it, appIcons, packIcons) } }?.let { entry.put("live", it) }
+          }
       )
     }
     apps = next
     packages = names
     context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, next.toString()).apply()
+  }
+
+  /**
+   * A `LiveIcon` (protocol.ts) with its image files as addresses on the launcher origin. Null when an image is outside
+   * the icon folders: the static icon shows. Throws [IllegalArgumentException] for an unknown kind.
+   */
+  fun liveAddresses(live: JSONObject, address: (String) -> String): JSONObject? {
+    fun image(file: String): String? = address(file).takeIf { it.isNotEmpty() }
+    fun hand(value: Any?): Any? =
+      if (value == null || value == JSONObject.NULL) JSONObject.NULL
+      else (value as JSONObject).let { hand -> image(hand.getString("image"))?.let { JSONObject().put("image", it).put("from", hand.getDouble("from")).put("to", hand.getDouble("to")) } }
+    return when (val kind = live.getString("kind")) {
+      "svg" -> JSONObject().put("kind", kind).put("template", live.getString("template"))
+      "calendar" -> {
+        val days = live.getJSONArray("days")
+        require(days.length() == 31) { "A calendar icon needs 31 days" }
+        JSONObject().put("kind", kind).put("days", JSONArray((0 until 31).map { image(days.getString(it)) ?: return null }))
+      }
+      "clock" ->
+        JSONObject()
+          .put("kind", kind)
+          .put("face", image(live.getString("face")) ?: return null)
+          .put("hour", hand(live.opt("hour")) ?: return null)
+          .put("minute", hand(live.opt("minute")) ?: return null)
+          .put("defaultHour", live.getInt("defaultHour"))
+          .put("defaultMinute", live.getInt("defaultMinute"))
+      else -> throw IllegalArgumentException("Unknown live icon kind $kind")
+    }
   }
 }
