@@ -32,6 +32,15 @@ data class Pane(
   val bundled: Boolean
     get() = origin == LAUNCHER_ORIGIN
 
+  /** `PaneKind` of protocol.ts: "grid" and "drawer" for the bundled pages, else "site". */
+  val kind: String
+    get() =
+      when (url.substringBefore('#').substringBefore('?')) {
+        "$LAUNCHER_ORIGIN/launcher/grid.html" -> "grid"
+        "$LAUNCHER_ORIGIN/launcher/drawer.html" -> "drawer"
+        else -> "site"
+      }
+
   init {
     require(destination(url) == Destination.PAGE) { "Pane '$id' must start on an https page of its app hosts" }
     require(!bundled || launcher) { "Pane '$id' is a bundled launcher pane, so launcher must be true" }

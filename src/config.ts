@@ -35,8 +35,6 @@ export type Settings = {
   readonly hiddenApps: ReadonlyArray<string>;
   /** Custom app names by package name. */
   readonly appLabels: Readonly<Record<string, string>>;
-  /** Swipe down on a launcher pane with no pane above opens the notifications. */
-  readonly swipeDownNotifications: boolean;
   /** The icon pack in use, or null for the apps' own icons. */
   readonly iconPack: IconPackId | null;
   /** Icons that the user picked for single apps, by package name. */
@@ -63,7 +61,6 @@ export const APP_DATA_ORIGINS_LIMIT = 20;
 export const DEFAULT_SETTINGS: Settings = {
   hiddenApps: [],
   appLabels: {},
-  swipeDownNotifications: true,
   iconPack: null,
   iconOverrides: {},
   iconPackSources: {},
@@ -145,7 +142,6 @@ function parseSettings(value: unknown): Settings {
     appLabels: Object.fromEntries(
       Object.entries(labels).map(([key, label]) => [key, str(label, `settings.appLabels.${key}`)]),
     ),
-    swipeDownNotifications: bool(value.swipeDownNotifications, 'settings.swipeDownNotifications'),
     ...parseIconSettings(value),
   };
 }

@@ -53,8 +53,15 @@ export type AppEntry = {
   readonly hidden: boolean;
 };
 
+export const PANE_KINDS = ['grid', 'drawer', 'site'] as const;
+/** `grid` and `drawer`: the bundled app grid and app list. `site`: any other web page. */
+export type PaneKind = (typeof PANE_KINDS)[number];
+
 /** A pane on the page map. `sameOrigin` is true for panes that share this pane's stored data. */
-export type MapPane = { readonly id: string; readonly x: number; readonly y: number; readonly sameOrigin: boolean };
+export type MapPane = { readonly id: string; readonly x: number; readonly y: number; readonly sameOrigin: boolean; readonly kind: PaneKind };
+
+/** Finger directions of a swipe. */
+export type SwipeDirection = 'up' | 'down' | 'left' | 'right';
 
 export type LauncherState = {
   readonly protocol: typeof PROTOCOL_VERSION;
@@ -97,6 +104,8 @@ export type Request =
   | { readonly type: 'backLayer'; readonly open: boolean }
   | { readonly type: 'haptic'; readonly kind: Haptic }
   | { readonly type: 'expandNotifications' }
+  /** Shows the pane at this map position. Fails when no pane is there. */
+  | { readonly type: 'showPane'; readonly x: number; readonly y: number }
   /** Answers true when the screen locked, false when the accessibility service is off. */
   | { readonly type: 'lockScreen' }
   /** `value` null removes the key. */
@@ -115,7 +124,10 @@ export type LauncherEvent =
   | { readonly type: 'panes'; readonly panes: ReadonlyArray<MapPane> }
   /** Another pane or the sync server changed a key. `value` null: the key is gone. */
   | { readonly type: 'data'; readonly key: string; readonly value: Json }
-  | { readonly type: 'home' }
+  /** The Home button. `again`: the launcher was on screen on Home already. */
+  | { readonly type: 'home'; readonly again: boolean }
+  /** A swipe on this pane where the map has no pane in that direction. Pull to refresh stays with websites. */
+  | { readonly type: 'swipe'; readonly direction: SwipeDirection }
   | { readonly type: 'back' }
   | { readonly type: 'visible'; readonly visible: boolean }
   | { readonly type: 'insets'; readonly insets: Insets }

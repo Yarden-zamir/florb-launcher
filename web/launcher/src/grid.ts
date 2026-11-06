@@ -1,4 +1,5 @@
-import { newId, type FolderTile, type GridItem, type Tile } from './model';
+import { KEYS, newId, toJson, type FolderTile, type GridItem, type GridSettings, type LauncherData, type Tile } from './model';
+import type { Json } from './protocol';
 
 /** Pure rules of an app grid: where tiles fit, moving, folders, resizing and making room. No DOM here, so tests cover it. */
 
@@ -117,9 +118,13 @@ export function dropAppOnItem(
       if (item.tile.packageName === packageName) {
         return item;
       }
+      // A new kind of tile: the app's gestures do not carry over.
       return {
-        ...item,
         id: newId('folder'),
+        col: item.col,
+        row: item.row,
+        w: item.w,
+        h: item.h,
         tile: { kind: 'folder', name: 'Folder', apps: [item.tile.packageName, packageName], overflow: 'preview' },
       };
     }
@@ -144,7 +149,7 @@ export function removeFromFolder(
       return [];
     }
     if (apps.length === 1) {
-      return [{ ...item, w: 1, h: 1, tile: { kind: 'app', packageName: apps[0] } as Tile }];
+      return [{ id: item.id, col: item.col, row: item.row, w: 1, h: 1, tile: { kind: 'app', packageName: apps[0] } as Tile }];
     }
     return [{ ...item, tile: { ...item.tile, apps } }];
   });
@@ -170,6 +175,22 @@ export function packagesOn(items: ReadonlyArray<GridItem>): Set<string> {
 }
 
 /** Keeps the items that fit a smaller grid. Items that no longer fit move to free cells, or go away when none is left. */
+/**
+ * The data keys to write for new grid settings. A smaller grid moves the tiles of every grid pane that no longer fit,
+ * and shortens the dock. The phone writes them through the bridge (data.ts), the layout editor into the layout.
+ */
+export function gridSettingsEntries(data: LauncherData, grid: GridSettings): Record<string, Json> {
+  const entries: Record<string, Json> = { [KEYS.grid]: toJson(grid) };
+  if (grid.columns !== data.grid.columns || grid.rows !== data.grid.rows) {
+    const size = { columns: grid.columns, rows: grid.rows };
+    for (const [paneId, pane] of Object.entries(data.panes)) {
+      entries[KEYS.pane(paneId)] = toJson({ items: fitToSize(pane.items, size) });
+    }
+    entries[KEYS.dock] = toJson(data.dock.slice(0, grid.columns));
+  }
+  return entries;
+}
+
 export function fitToSize(items: ReadonlyArray<GridItem>, size: GridSize): GridItem[] {
   const kept: GridItem[] = [];
   const homeless: GridItem[] = [];

@@ -133,6 +133,8 @@ object BridgeMessages {
   const val DATA_WRITE_LIMIT = 200_000
   const val ORIGINS_LIMIT = 20
   const val SHORTCUT_ID_LIMIT = 500
+  /** Map positions that a page can name. The same as `MAP_LIMIT` in web/launcher/src/actions.ts. */
+  const val MAP_LIMIT = 1000
   private const val PACKAGE_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_."
 
   val HAPTICS = setOf("pick", "drop", "tick")
@@ -160,6 +162,7 @@ object BridgeMessages {
     data class Haptic(override val id: Int, val kind: String) : Request
     data class ExpandNotifications(override val id: Int) : Request
     data class LockScreen(override val id: Int) : Request
+    data class ShowPane(override val id: Int, val x: Int, val y: Int) : Request
     /** [value] is a JSON value (JSONObject, JSONArray, String, Number, Boolean); null removes the key. */
     data class SetData(override val id: Int, val key: String, val value: Any?) : Request
   }
@@ -185,6 +188,11 @@ object BridgeMessages {
       return value
     }
     fun bool(name: String): Boolean = message.opt(name) as? Boolean ?: refuse("$name is not true or false")
+    fun coordinate(name: String): Int {
+      val value = message.opt(name)
+      if (value !is Int || value < -MAP_LIMIT || value > MAP_LIMIT) refuse("$name is not a whole number between -$MAP_LIMIT and $MAP_LIMIT")
+      return value
+    }
     fun packageName(): String {
       val value = text("packageName", 255)
       if (!isPackageName(value)) refuse("packageName is not a package name")
@@ -207,6 +215,7 @@ object BridgeMessages {
       "haptic" -> Request.Haptic(id, text("kind", 10).also { if (it !in HAPTICS) refuse("kind is not a known haptic") })
       "expandNotifications" -> Request.ExpandNotifications(id)
       "lockScreen" -> Request.LockScreen(id)
+      "showPane" -> Request.ShowPane(id, coordinate("x"), coordinate("y"))
       "setData" -> {
         if (!message.has("value")) refuse("setData needs a value (null removes the key)")
         val value = message.get("value")

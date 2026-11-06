@@ -5,11 +5,15 @@
 import { addApp, dropAppOnItem, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, type GridSize } from './grid';
 import type { GridItem } from './model';
 
-/** What a long press picked up. An app can come from the grid, a folder or the dock. */
+/**
+ * What a long press picked up. An app can come from the grid, a folder or the dock, or from a list of apps outside
+ * the layout (the app list of the layout editor), which adds it.
+ */
 export type DragSource =
   | { readonly from: 'grid'; readonly item: GridItem }
   | { readonly from: 'folder'; readonly folderId: string; readonly packageName: string }
-  | { readonly from: 'dock'; readonly packageName: string };
+  | { readonly from: 'dock'; readonly packageName: string }
+  | { readonly from: 'list'; readonly packageName: string };
 
 export type DropTarget =
   /** The tile's top-left cell. Tiles under it move to the nearest free cells. */
@@ -41,6 +45,8 @@ export function lift(layout: Layout, source: DragSource): Layout {
       return { ...layout, items: removeFromFolder(layout.items, source.folderId, source.packageName) };
     case 'dock':
       return { ...layout, dock: layout.dock.filter(name => name !== source.packageName) };
+    case 'list':
+      return layout;
   }
 }
 

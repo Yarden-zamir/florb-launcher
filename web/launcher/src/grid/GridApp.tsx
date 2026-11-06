@@ -1,11 +1,25 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { appEntries, launch, lockScreen, savePane, useApps, useData } from '../data';
+import {
+  GLOBAL_TRIGGERS,
+  ITEM_TRIGGERS,
+  SWIPE_TRIGGERS,
+  boundSwipes,
+  coverApp,
+  coverGestures,
+  withGesture,
+  type Action,
+  type ItemGestures,
+  type ItemTrigger,
+} from '../actions';
+import { appEntries, launch, savePane, useApps, useData } from '../data';
 import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
-import { insideGrid, itemAt, removeFromFolder, removeItem, resizeItem, updateFolder } from '../grid';
-import { FOLDER_OVERFLOWS, type FolderOverflow, type GridItem, type LauncherData } from '../model';
+import { removeFromFolder, removeItem, resizeItem, updateFolder } from '../grid';
+import { FOLDER_OVERFLOWS, KEYS, toJson, type FolderOverflow, type GridItem, type LauncherData } from '../model';
 import { press, type Point } from '../press';
 import type { LauncherState } from '../protocol';
-import { call, notify, onCommand, useLauncher } from '../store';
+import { runAction } from '../runner';
+import { call, notify, onCommand, setData, useLauncher } from '../store';
+import { GesturesSheet, type PickerSources } from '../ui/GesturesSheet';
 import { Icon } from '../ui/Icon';
 import { Menu, type MenuRequest } from '../ui/Menu';
 import { Notices } from '../ui/Notices';
@@ -14,7 +28,8 @@ import { FolderOverlay } from './FolderOverlay';
 import { insideOverlay, overlayGeometry, overlayIndex, overlayRows } from './overlayGeometry';
 import { FolderTile } from './FolderTile';
 import { GridSettingsSheet } from './GridSettingsSheet';
-import { cellAt, cellBox, dockSlotX, metrics, translate, type Box } from './metrics';
+import { cellBox, dockSlotX, metrics, translate, type Box } from './metrics';
+import { gridTarget } from './target';
 
 /** A drop target of the grid page: the layout targets, and the two drop zones that act on the app instead. */
 type Target = DropTarget | { readonly kind: 'info' } | { readonly kind: 'uninstall' };
@@ -38,6 +53,22 @@ type Drag = {
 const EMPTY: ReadonlyArray<GridItem> = [];
 const DWELL_MS = 220;
 const DOUBLE_TAP_MS = 320;
+/** What an item does on a trigger without a gesture. */
+const OWN_BEHAVIOUR: Record<'app' | 'folder', Record<ItemTrigger, string>> = {
+  app: { tap: 'Open the app', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
+  folder: { tap: 'Open the folder', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
+};
+
+/** Whose gestures the gestures sheet shows. */
+type GestureTarget = { readonly kind: 'item'; readonly itemId: string } | { readonly kind: 'dock'; readonly packageName: string } | { readonly kind: 'global' };
+
+/** The item with new gestures; no `gestures` key when none are left. */
+function itemWithGestures(item: GridItem, gestures: ItemGestures | undefined): GridItem {
+  const next: { -readonly [K in keyof GridItem]: GridItem[K] } = { ...item };
+  delete next.gestures;
+  return gestures === undefined ? next : { ...next, gestures };
+}
+
 const OVERFLOW_LABELS: Record<FolderOverflow, string> = {
   preview: 'Last spot opens folder',
   horizontal: 'Scroll sideways',
@@ -93,6 +124,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const [openFolder, setOpenFolder] = useState<string | null>(null);
   const [resizing, setResizing] = useState<{ id: string; w: number; h: number } | null>(null);
   const [sheet, setSheet] = useState(false);
+  const [gesturesFor, setGesturesFor] = useState<GestureTarget | null>(null);
   const [held, setHeld] = useState(false);
   const [drag, setDragState] = useState<Drag | null>(null);
   /** The tile that just landed: it shows at its new place at once, without sliding there. */
@@ -103,6 +135,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const dwellTimer = useRef(0);
   const overlayPage = useRef(0);
   const lastTap = useRef(0);
+  const tapTimer = useRef(0);
 
   const setDrag = (next: Drag | null) => {
     dragRef.current = next;
@@ -113,8 +146,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const live = useRef({ m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId });
   live.current = { m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId };
 
-  const layer = menu !== null || openFolder !== null || resizing !== null || sheet;
-  const hold = openFolder !== null || resizing !== null || sheet || held || drag !== null;
+  const layer = menu !== null || openFolder !== null || resizing !== null || sheet || gesturesFor !== null;
+  const hold = openFolder !== null || resizing !== null || sheet || gesturesFor !== null || held || drag !== null;
   useEffect(() => {
     call({ type: 'holdPager', hold });
   }, [hold]);
@@ -127,18 +160,79 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     setOpenFolder(null);
     setResizing(null);
     setSheet(false);
+    setGesturesFor(null);
+  };
+
+  // --- Actions (actions.ts) -----------------------------------------------------------------------------------
+
+  const gridMenu = (at: Point): MenuRequest => ({
+    anchor: { x: at.x, y: at.y, width: 0, height: 0 },
+    entries: [
+      { label: 'Grid settings', run: () => setSheet(true) },
+      { label: 'Gestures…', run: () => setGesturesFor({ kind: 'global' }) },
+      { label: 'Launcher settings', run: () => call({ type: 'openSettings' }) },
+      { label: 'Wallpaper', run: () => call({ type: 'pickWallpaper' }) },
+    ],
+  });
+
+  const pageActions = {
+    openFolder: (itemId: string) => {
+      const folder = live.current.layout.items.find(item => item.id === itemId);
+      if (folder?.tile.kind !== 'folder') {
+        notify('That folder is not on this grid any more. Change the gesture.');
+        return;
+      }
+      setMenu(null);
+      setOpenFolder(itemId);
+    },
+    openGridMenu: () => setMenu(gridMenu({ x: innerWidth / 2, y: innerHeight / 2 })),
+  };
+
+  const run = (action: Action, from: Element | null = null) => runAction(action, live.current.data, pageActions, from);
+  // Launcher events arrive outside of rendering: they run the newest `run`.
+  const runLive = useRef(run);
+  runLive.current = run;
+
+  const gesturesOf = (target: GestureTarget): ItemGestures | undefined => {
+    const current = live.current;
+    if (target.kind === 'item') {
+      return current.layout.items.find(item => item.id === target.itemId)?.gestures;
+    }
+    return target.kind === 'dock' ? current.data.dockGestures[target.packageName] : undefined;
+  };
+
+  const saveItemGestures = (target: Exclude<GestureTarget, { kind: 'global' }>, gestures: ItemGestures | undefined) => {
+    const current = live.current;
+    if (target.kind === 'item') {
+      save({ ...current.layout, items: current.layout.items.map(item => (item.id === target.itemId ? itemWithGestures(item, gestures) : item)) });
+      return;
+    }
+    const next = { ...current.data.dockGestures };
+    delete next[target.packageName];
+    setData({ [KEYS.dockGestures]: toJson(gestures === undefined ? next : { ...next, [target.packageName]: gestures }) });
   };
 
   useEffect(
     () =>
       onCommand(command => {
-        if (command !== 'back') {
+        if (command.type === 'swipe') {
+          // The launcher sends it only when no layer holds the pager.
+          runLive.current(live.current.data.gestures[SWIPE_TRIGGERS[command.direction]]);
+          return;
+        }
+        if (command.type !== 'back') {
           closeAll();
+          const self = state.panes.find(pane => pane.id === state.paneId);
+          if (command.type === 'home' && command.again && self?.x === 0 && self.y === 0) {
+            runLive.current(live.current.data.gestures.home);
+          }
           return;
         }
         // Back closes the top layer only.
         if (menu !== null) {
           setMenu(null);
+        } else if (gesturesFor !== null) {
+          setGesturesFor(null);
         } else if (sheet) {
           setSheet(false);
         } else if (resizing !== null) {
@@ -147,7 +241,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           setOpenFolder(null);
         }
       }),
-    [menu, sheet, resizing],
+    [menu, sheet, resizing, gesturesFor, state.panes, state.paneId],
   );
 
   const dragging = drag !== null;
@@ -193,7 +287,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   };
 
   const findTarget = (at: Point, current: Drag): Target | null => {
-    const { m: mm, layout: lay, data: d, gridSize: grid, geometry: g } = live.current;
+    const { m: mm, layout: lay, data: d, geometry: g } = live.current;
     const { x, y } = at;
     const packageName = packageOf(current.source);
     if (current.fromOverlay && !current.leftOverlay && current.source.from === 'folder' && onOverlay(at, current)) {
@@ -209,35 +303,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       const third = mm.width / 3;
       return x < third ? { kind: 'remove' } : x < third * 2 ? { kind: 'info' } : { kind: 'uninstall' };
     }
-    if (d.grid.dockEnabled && y >= mm.dockTop - 4 && packageName !== null) {
-      const others = lay.dock.filter(name => name !== packageName);
-      const index = Math.floor((x - dockSlotX(mm, others.length + 1, 0)) / mm.cellW);
-      return { kind: 'dock', index: Math.max(0, Math.min(others.length, index)) };
-    }
-    const ignoreId = current.source.from === 'grid' ? current.source.item.id : undefined;
-    if (packageName !== null) {
-      const { col, row } = cellAt(mm, x, y);
-      if (!insideGrid({ col, row, w: 1, h: 1 }, grid)) {
-        return null;
-      }
-      const occupant = itemAt(lay.items, col, row, ignoreId);
-      if (occupant !== undefined) {
-        if (occupant.tile.kind === 'folder') {
-          return { kind: 'merge', itemId: occupant.id };
-        }
-        const box = cellBox(mm, occupant);
-        const iconCenterY = box.y + (box.height - (d.grid.showLabels ? 19 : 0)) / 2;
-        if (Math.hypot(x - (box.x + box.width / 2), y - iconCenterY) < mm.iconSize * 0.45) {
-          return { kind: 'merge', itemId: occupant.id };
-        }
-      }
-      return { kind: 'cell', col, row };
-    }
-    // A folder lands by its top-left corner, where the ghost shows it.
-    const { w, h } = sizeOf(current.source);
-    const col = Math.round((x - current.offset.x - mm.padX) / mm.cellW);
-    const row = Math.round((y - current.offset.y - mm.top) / mm.cellH);
-    return { kind: 'cell', col: Math.max(0, Math.min(grid.columns - w, col)), row: Math.max(0, Math.min(grid.rows - h, row)) };
+    return gridTarget(mm, lay, d.grid, current.source, current.offset, at);
   };
 
   const previewFor = (target: Target | null, current: Drag): Layout | null => {
@@ -371,10 +437,41 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     onRelease: () => setHeld(false),
   });
 
+  /** The press handlers of a trigger with a gesture; `own` runs without one. */
+  const withGestures = (gestures: ItemGestures | undefined, element: HTMLElement, own: { onTap: () => void; onLongPress: () => boolean }) => {
+    const icon = () => element.querySelector('.icon, .icon-letter');
+    return {
+      onTap: () => (gestures?.tap === undefined ? own.onTap() : run(gestures.tap, icon())),
+      onLongPress: () => {
+        if (gestures?.longPress === undefined) {
+          return own.onLongPress();
+        }
+        call({ type: 'haptic', kind: 'pick' });
+        setHeld(true);
+        run(gestures.longPress, icon());
+        return !locked;
+      },
+      ...(gestures?.swipeUp === undefined && gestures?.swipeDown === undefined
+        ? {}
+        : {
+            onSwipe: (direction: 'up' | 'down') => {
+              const action = direction === 'up' ? gestures?.swipeUp : gestures?.swipeDown;
+              if (action !== undefined) {
+                run(action, icon());
+              }
+            },
+          }),
+    };
+  };
+
+  const gesturesEntry = (target: Exclude<GestureTarget, { kind: 'global' }>) => ({ label: 'Gestures…', run: () => setGesturesFor(target) });
+
   const pressItem = (item: GridItem) => (event: PointerEvent) => {
     const element = event.currentTarget as HTMLElement;
     const tile = item.tile;
+    const cover = coverApp(item.gestures);
     press(event, {
+      ...withGestures(item.gestures, element, {
       onTap: () => (tile.kind === 'app' ? launch(live.current.data, tile.packageName, element.querySelector('.icon, .icon-letter')) : setOpenFolder(item.id)),
       onLongPress: () =>
         longPress(
@@ -384,6 +481,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 shortcutsOf: tile.packageName,
                 entries: [
                   ...(locked ? [] : [{ label: 'Remove', run: () => saveWithUndo({ ...live.current.layout, items: removeItem(live.current.layout.items, item.id) }, labelOf(tile.packageName)) }]),
+                  gesturesEntry({ kind: 'item', itemId: item.id }),
                   ...appEntries(tile.packageName),
                 ],
               }
@@ -392,6 +490,10 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 title: tile.name,
                 entries: [
                   { label: 'Open', run: () => setOpenFolder(item.id) },
+                  gesturesEntry({ kind: 'item', itemId: item.id }),
+                  cover === null
+                    ? { label: 'Show as its first app', run: () => saveItemGestures({ kind: 'item', itemId: item.id }, coverGestures(item.id, tile.apps[0], item.gestures)) }
+                    : { label: 'Show as a folder', run: () => saveItemGestures({ kind: 'item', itemId: item.id }, withGesture(withGesture(item.gestures, 'tap', null), 'swipeUp', null)) },
                   ...(locked
                     ? []
                     : [
@@ -411,13 +513,21 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 ],
               },
         ),
+      }),
       ...dragHandlers({ from: 'grid', item }, element),
     });
   };
 
   const pressFolderApp = (folderId: string, packageName: string) => (event: PointerEvent) => {
     const element = event.currentTarget as HTMLElement;
+    // An app inside a folder tile on the grid takes the folder's swipes, so the whole folder answers them.
+    const folderGestures = live.current.openFolder === folderId ? undefined : live.current.layout.items.find(item => item.id === folderId)?.gestures;
+    const { onSwipe } = withGestures(folderGestures === undefined ? undefined : { swipeUp: folderGestures.swipeUp, swipeDown: folderGestures.swipeDown }, element, {
+      onTap: () => undefined,
+      onLongPress: () => false,
+    });
     press(event, {
+      ...(onSwipe === undefined ? {} : { onSwipe }),
       onTap: () => {
         setOpenFolder(null);
         launch(live.current.data, packageName, element.querySelector('.icon, .icon-letter'));
@@ -440,16 +550,19 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const pressDockApp = (packageName: string) => (event: PointerEvent) => {
     const element = event.currentTarget as HTMLElement;
     press(event, {
-      onTap: () => launch(live.current.data, packageName, element.querySelector('.icon, .icon-letter')),
-      onLongPress: () =>
-        longPress({
-          anchor: rectOf(element),
-          shortcutsOf: packageName,
-          entries: [
-            ...(locked ? [] : [{ label: 'Remove from dock', run: () => saveWithUndo({ ...live.current.layout, dock: live.current.layout.dock.filter(name => name !== packageName) }, labelOf(packageName)) }]),
-            ...appEntries(packageName),
-          ],
-        }),
+      ...withGestures(live.current.data.dockGestures[packageName], element, {
+        onTap: () => launch(live.current.data, packageName, element.querySelector('.icon, .icon-letter')),
+        onLongPress: () =>
+          longPress({
+            anchor: rectOf(element),
+            shortcutsOf: packageName,
+            entries: [
+              ...(locked ? [] : [{ label: 'Remove from dock', run: () => saveWithUndo({ ...live.current.layout, dock: live.current.layout.dock.filter(name => name !== packageName) }, labelOf(packageName)) }]),
+              gesturesEntry({ kind: 'dock', packageName }),
+              ...appEntries(packageName),
+            ],
+          }),
+      }),
       ...dragHandlers({ from: 'dock', packageName }, element),
     });
   };
@@ -461,24 +574,27 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           closeAll();
           return;
         }
+        const { tap: single, doubleTap } = live.current.data.gestures;
+        if (doubleTap.kind === 'none') {
+          run(single);
+          return;
+        }
         const now = Date.now();
-        if (data.grid.doubleTapToLock && now - lastTap.current < DOUBLE_TAP_MS) {
+        if (now - lastTap.current < DOUBLE_TAP_MS) {
           lastTap.current = 0;
-          lockScreen();
+          clearTimeout(tapTimer.current);
+          run(doubleTap);
           return;
         }
         lastTap.current = now;
+        // A single tap waits for a second one only when it has an action of its own.
+        if (single.kind !== 'none') {
+          tapTimer.current = window.setTimeout(() => run(live.current.data.gestures.tap), DOUBLE_TAP_MS);
+        }
       },
       onLongPress: at => {
         call({ type: 'haptic', kind: 'pick' });
-        setMenu({
-          anchor: { x: at.x, y: at.y, width: 0, height: 0 },
-          entries: [
-            { label: 'Grid settings', run: () => setSheet(true) },
-            { label: 'Launcher settings', run: () => call({ type: 'openSettings' }) },
-            { label: 'Wallpaper', run: () => call({ type: 'pickWallpaper' }) },
-          ],
-        });
+        setMenu(gridMenu(at));
         return false;
       },
     });
@@ -525,6 +641,78 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     },
   };
 
+  // --- Gestures sheet -----------------------------------------------------------------------------------------
+
+  const folderName = (itemId: string) => {
+    const tile = items.find(item => item.id === itemId)?.tile;
+    return tile?.kind === 'folder' ? tile.name : null;
+  };
+  const sources: PickerSources = {
+    apps: state.apps,
+    panes: state.panes,
+    folders: items.flatMap(item => (item.tile.kind === 'folder' ? [{ id: item.id, name: item.tile.name }] : [])),
+    names: { app: labelOf, folder: folderName },
+  };
+
+  /** Items of this grid and the dock with gestures of their own, to find and reset them (a long press can hide the menu). */
+  const customised = [
+    ...items.flatMap(item =>
+      item.gestures === undefined ? [] : [{ key: item.id, name: item.tile.kind === 'app' ? labelOf(item.tile.packageName) : `Folder ${item.tile.name}`, target: { kind: 'item', itemId: item.id } as const }],
+    ),
+    ...Object.keys(data.dockGestures).map(packageName => ({ key: `dock:${packageName}`, name: `${labelOf(packageName)} (dock)`, target: { kind: 'dock', packageName } as const })),
+  ];
+
+  const renderGestures = (target: GestureTarget) => {
+    const close = () => setGesturesFor(null);
+    if (target.kind === 'global') {
+      return (
+        <GesturesSheet
+          title="Gestures"
+          triggers={GLOBAL_TRIGGERS}
+          bound={data.gestures}
+          sources={sources}
+          bottom={state.insets.bottom}
+          onClose={close}
+          onChange={(trigger, action) => setData({ [KEYS.gestures]: toJson({ ...data.gestures, [trigger]: action ?? { kind: 'none' } }) })}
+          footer={
+            <>
+              <div class="row-detail">Swipes count where the map has no pane in that direction. Items with their own gestures:</div>
+              {customised.length === 0 && <div class="row-detail">None.</div>}
+              {customised.map(entry => (
+                <div key={entry.key} class="row">
+                  <span class="row-label">{entry.name}</span>
+                  <button class="row-button" onPointerDown={event => press(event, { onTap: () => setGesturesFor(entry.target) })}>
+                    Edit
+                  </button>
+                  <button class="row-button" onPointerDown={event => press(event, { onTap: () => saveItemGestures(entry.target, undefined) })}>
+                    Reset
+                  </button>
+                </div>
+              ))}
+            </>
+          }
+        />
+      );
+    }
+    const item = target.kind === 'item' ? items.find(candidate => candidate.id === target.itemId) : undefined;
+    if (target.kind === 'item' && item === undefined) {
+      return null;
+    }
+    const name = item === undefined ? labelOf(target.kind === 'dock' ? target.packageName : '') : item.tile.kind === 'app' ? labelOf(item.tile.packageName) : item.tile.name;
+    return (
+      <GesturesSheet
+        title={`Gestures of ${name}`}
+        triggers={ITEM_TRIGGERS}
+        bound={gesturesOf(target) ?? {}}
+        ownBehaviour={OWN_BEHAVIOUR[item?.tile.kind ?? 'app']}
+        sources={sources}
+        bottom={state.insets.bottom}
+        onClose={close}
+        onChange={(trigger, action) => saveItemGestures(target, withGesture(gesturesOf(target), trigger, action))}
+      />
+    );
+  };
+
   // --- Render -------------------------------------------------------------------------------------------------
 
   const draggedId = drag?.source.from === 'grid' ? drag.source.item.id : null;
@@ -558,7 +746,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
             style={{ transform: translate(box.x, box.y), width: `${box.width}px`, height: `${box.height}px` }}
           >
             {tile.kind === 'app' ? (
-              <div class="tile press" onPointerDown={pressItem(item)} aria-label={labelOf(tile.packageName)}>
+              <div class="tile press" onPointerDown={pressItem(item)} aria-label={labelOf(tile.packageName)} data-florb-swipe={boundSwipes(item.gestures) || undefined}>
                 <Icon app={apps.get(tile.packageName)} size={m.iconSize} shape={data.grid.iconShape} />
                 {data.grid.showLabels && <div class="label">{labelOf(tile.packageName)}</div>}
               </div>
@@ -573,6 +761,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 cellW={m.cellW}
                 cellH={m.cellH}
                 hidden={drag?.source.from === 'folder' && drag.source.folderId === item.id ? drag.source.packageName : null}
+                cover={coverApp(item.gestures)}
+                swipes={boundSwipes(item.gestures)}
                 pressFolder={pressItem(item)}
                 pressApp={packageName => pressFolderApp(item.id, packageName)}
               />
@@ -620,7 +810,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 opacity: packageName === draggedPackage ? 0 : 1,
               }}
             >
-              <div class="press" onPointerDown={pressDockApp(packageName)} aria-label={labelOf(packageName)}>
+              <div class="press" onPointerDown={pressDockApp(packageName)} aria-label={labelOf(packageName)} data-florb-swipe={boundSwipes(data.dockGestures[packageName]) || undefined}>
                 <Icon app={apps.get(packageName)} size={m.iconSize} shape={data.grid.iconShape} />
               </div>
             </div>
@@ -690,7 +880,18 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       )}
 
       {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
-      {sheet && <GridSettingsSheet data={data} bottom={state.insets.bottom} onClose={() => setSheet(false)} />}
+      {sheet && (
+        <GridSettingsSheet
+          data={data}
+          bottom={state.insets.bottom}
+          onClose={() => setSheet(false)}
+          onGestures={() => {
+            setSheet(false);
+            setGesturesFor({ kind: 'global' });
+          }}
+        />
+      )}
+      {gesturesFor !== null && renderGestures(gesturesFor)}
       <Notices above={m.dockH} />
     </div>
   );

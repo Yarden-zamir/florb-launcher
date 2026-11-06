@@ -4,7 +4,7 @@
  * moves tiles exactly like the phone.
  */
 import { httpsOrigin, launcherPaneKind, type Config, type MapCell, type PaneSpec } from '../../../src/config';
-import { fitToSize } from '../../launcher/src/grid';
+import { gridSettingsEntries } from '../../launcher/src/grid';
 import {
   InvalidDataError,
   KEYS,
@@ -47,21 +47,9 @@ export function setGridPane(config: Config, paneId: string, pane: GridPaneData, 
   return setLauncherKeys(config, { [KEYS.pane(paneId)]: toJson(pane), ...(dock === undefined ? {} : { [KEYS.dock]: toJson(dock) }) });
 }
 
-/**
- * New grid settings. A smaller grid moves the tiles of every grid pane that no longer fit, and shortens the dock.
- * Same rule as `saveGridSettings` in web/launcher/src/data.ts, which writes through the bridge and so cannot run here.
- * Revisit when data.ts exports the pure part: then call it instead.
- */
+/** New grid settings, with the same rule as the phone (`gridSettingsEntries`). */
 export function setGridSettings(config: Config, data: LauncherData, grid: GridSettings): Config {
-  const entries: Record<string, Json> = { [KEYS.grid]: toJson(grid) };
-  if (grid.columns !== data.grid.columns || grid.rows !== data.grid.rows) {
-    const size = { columns: grid.columns, rows: grid.rows };
-    for (const [paneId, pane] of Object.entries(data.panes)) {
-      entries[KEYS.pane(paneId)] = toJson({ items: fitToSize(pane.items, size) });
-    }
-    entries[KEYS.dock] = toJson(data.dock.slice(0, grid.columns));
-  }
-  return setLauncherKeys(config, entries);
+  return setLauncherKeys(config, gridSettingsEntries(data, grid));
 }
 
 export function putPane(config: Config, pane: PaneSpec): Config {
@@ -99,5 +87,5 @@ export function movePane(config: Config, paneId: string, to: MapCell): Config | 
 
 /** The page map as the launcher pages see it (`LauncherState.panes`), for the page dots. */
 export function mapPanes(config: Config): MapPane[] {
-  return config.panes.map(pane => ({ id: pane.id, x: pane.at.x, y: pane.at.y, sameOrigin: httpsOrigin(pane.url) === LAUNCHER_ORIGIN }));
+  return config.panes.map(pane => ({ id: pane.id, x: pane.at.x, y: pane.at.y, sameOrigin: httpsOrigin(pane.url) === LAUNCHER_ORIGIN, kind: launcherPaneKind(pane) ?? 'site' }));
 }

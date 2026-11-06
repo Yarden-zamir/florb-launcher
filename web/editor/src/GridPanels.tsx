@@ -201,7 +201,6 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
       <Switch label="Dock" tip="Show the dock row at the bottom of every grid." checked={grid.dockEnabled} onChange={dockEnabled => set({ ...grid, dockEnabled })} />
       <Switch label="Page dots" tip="Show the small map of panes above the dock." checked={grid.pageIndicator} onChange={pageIndicator => set({ ...grid, pageIndicator })} />
       <Switch label="Lock layout" tip="On the phone: no moving, resizing or removing." checked={grid.lockLayout} onChange={lockLayout => set({ ...grid, lockLayout })} />
-      <Switch label="Double-tap to lock" tip="On the phone: a double tap on an empty area locks the screen." checked={grid.doubleTapToLock} onChange={doubleTapToLock => set({ ...grid, doubleTapToLock })} />
     </div>
   );
 }

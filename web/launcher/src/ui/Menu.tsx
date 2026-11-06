@@ -26,7 +26,7 @@ export type MenuRequest = {
 const WIDTH = 232;
 const ROW = 46;
 
-function parseShortcuts(value: unknown): Shortcut[] {
+export function parseShortcuts(value: unknown): Shortcut[] {
   if (!Array.isArray(value)) {
     throw new TypeError('The shortcuts are not a list');
   }

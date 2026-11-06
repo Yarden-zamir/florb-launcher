@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { SWIPE_TRIGGERS } from '../actions';
 import { addToHome, appEntries, launch, useData } from '../data';
 import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../model';
 import { press } from '../press';
 import type { AppEntry, LauncherState } from '../protocol';
+import { runAction } from '../runner';
 import { byLabel, searchApps } from '../search';
 import { call, onCommand, setData, useLauncher } from '../store';
 import { Icon } from '../ui/Icon';
@@ -69,7 +71,10 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
   useEffect(
     () =>
       onCommand(command => {
-        if (command !== 'back') {
+        if (command.type === 'swipe') {
+          // The global gestures of the app grids apply here too; folders and the grid menu are not on this page.
+          runAction(data.gestures[SWIPE_TRIGGERS[command.direction]], data, {});
+        } else if (command.type !== 'back') {
           reset();
         } else if (menu !== null) {
           setMenu(null);
@@ -80,7 +85,7 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
           input.current?.blur();
         }
       }),
-    [menu, sheet],
+    [menu, sheet, data],
   );
 
   const columns = data.drawer.columns;

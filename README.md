@@ -18,7 +18,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R8. App list with search, hide and rename | `web/launcher/src/drawer/DrawerApp.tsx`, settings |
 | R9. Any website as a pane, with sessions that stay, sign-in pages inside, other links outside | `PaneView.kt`, `Pane.kt` |
 | R10. Settings screen for the panes, icons, apps, remote control and backup, live; grid settings in the grid (R25) | `settings/SettingsScreen.tsx` |
-| R11. Swipe down: the pane above, else notifications (launcher panes) or refresh (websites) | `LauncherPager.kt`, `MainActivity.kt` |
+| R11. Swipe down: the pane above, else the swipe gesture of a launcher pane (R27; by default the notifications) or refresh (websites) | `LauncherPager.kt`, `MainActivity.kt` |
 | R12. Back closes the open folder, menu or search of a launcher pane, goes back in a website, else goes to Home. Home always leads to Home | `MainActivity.kt` |
 | R13. Starting layout copied from the previous launcher, with Groceries, the work digest and Riffle as website panes | `seed.ts` |
 | R14. Backup and restore of the whole layout as text | settings, `config.ts` (`parseConfig`) |
@@ -32,8 +32,10 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R22. A launcher pane gets the bar sizes and the apps before its first paint (a document-start script), so nothing moves after the first frame. It is transparent from the start: no white flash, no tap highlight, no text selection, no callout menu, no zoom, no overscroll glow, no spinner | `PaneView.kt`, `web/launcher/src/styles.css` |
 | R23. Drags in the grid: the dragged tile follows the finger with transforms only; tiles under the drop place move to the nearest free cells after a short rest; the drop place shows; an app on the centre of an app makes a folder; drop zones Remove, App info and Uninstall; Undo after Remove; haptic on pick-up and drop; the menu of a long press goes away when the drag starts | `web/launcher/src/grid/GridApp.tsx`, `web/launcher/src/press.ts`, `web/launcher/src/grid.ts` (`makeRoom`) |
 | R24. Folders: a tap that is not on an app closes the open folder; a drag inside the open folder reorders its apps; a drag out of it closes it, and the app drops anywhere on the grid; a folder with one app left becomes that app | `web/launcher/src/grid/FolderOverlay.tsx`, `web/launcher/src/drop.ts` |
-| R25. Grid settings (columns, rows, icon size, icon shape, names, dock, page dots, lock layout, double-tap to lock) live in the grid: long-press an empty area > Grid settings. App list: new apps have a dot until they open; the best search match comes first | `web/launcher/src/grid/GridSettingsSheet.tsx`, `web/launcher/src/drawer/DrawerApp.tsx`, `web/launcher/src/search.ts` |
+| R25. Grid settings (columns, rows, icon size, icon shape, names, dock, page dots, lock layout, gestures) live in the grid: long-press an empty area > Grid settings. App list: new apps have a dot until they open; the best search match comes first | `web/launcher/src/grid/GridSettingsSheet.tsx`, `web/launcher/src/drawer/DrawerApp.tsx`, `web/launcher/src/search.ts` |
 | R26. Launcher panes load only the bundled pages (`/launcher/`) and the icon files (`/icons/app/`, `/icons/pack/`) from the app, through `WebViewAssetLoader`; no other file of the app | `LauncherAssets.kt` |
+| R27. Actions (`web/launcher/src/actions.ts`): triggers bound to actions, one action type and one runner for every trigger. Item triggers: tap, long press, swipe up and swipe down on an app, a folder or a dock app (long press > Gestures). Global triggers: tap and double-tap on an empty grid area, a swipe where the map has no pane in that direction, and Home while Home is on screen (long press on an empty area > Gestures). Actions: open an app, an app shortcut or a folder, go to a pane, open the app list, expand the notifications, lock the screen, launcher settings, the grid menu, nothing. A trigger without an action keeps the item's own behaviour | `web/launcher/src/actions.ts`, `web/launcher/src/runner.ts`, `web/launcher/src/ui/GesturesSheet.tsx` |
+| R28. Folder cover: a 1 × 1 folder whose tap opens an app shows that app's icon with a folder mark. Folder menu > "Show as its first app" sets a tap that opens the first app and a swipe up that opens the folder | `web/launcher/src/actions.ts` (`coverGestures`), `web/launcher/src/grid/FolderTile.tsx` |
 | R29. Layout editor: a web page on the sync server (`/editor/`) to arrange the panes, the grids, the folders, the dock and the grid settings with the mouse, with the phone's grid rules and the active Florb pack's icons | `web/editor/`, [`docs/remote.md`](docs/remote.md) (RC13 to RC17) |
 
 ## Use
@@ -43,6 +45,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 - **Folders.** Drop an app on the centre of another app. A small folder opens on tap. A larger folder shows its apps and scrolls them. In an open folder, drag an app to reorder it, or drag it out of the folder to drop it on the grid. Tap outside the apps to close it. Long-press a folder, then Resize, and drag the corner handle. Tap the folder name to rename it.
 - **Drag.** While a tile drags, the tiles under the drop place make room. The bar at the top has Remove, App info and Uninstall. After Remove, tap Undo.
 - **Dock.** Drag apps into the bottom row.
+- **Gestures.** Long-press an app, a folder or a dock app > Gestures: pick what a tap, a long press, a swipe up or a swipe down does. Long-press an empty area > Gestures for taps on the empty grid, swipes where no pane is, and Home on Home. A folder menu > "Show as its first app" makes a folder cover: a tap opens the first app, a swipe up opens the folder. An item's swipe wins over the swipe to the next pane.
 - **App list.** Search, then press Enter to open the first match. Long-press for Add to Home and Hide.
 - **Icons.** Settings > Icons: pick an icon pack, or import a Florb icon pack. Long-press an app > Change icon to pick one icon.
 - **Settings.** Long-press an empty area of an app grid: Grid settings (columns, rows, icons, dock) or Launcher settings. In the app list, tap ⚙.
@@ -65,6 +68,8 @@ A launcher pane is a web page that uses the bridge of `web/launcher/src/protocol
 1. Before the page's own scripts run, `window.__florbInit` holds the `LauncherState`: the pane id, the page map, the apps with icon addresses, the stored data, the bar sizes and the theme.
 2. Send `{"type":"hello","id":1}` with `window.florb.postMessage` first. The reply is the newest state; events follow on `window.florb.onmessage`.
 3. Every request with an `id` gets a reply with `ok` and a `value` or an `error`.
+4. A swipe on the pane where the map has no pane in that direction comes as a `swipe` event. A pane decides what it does; the bundled panes run their gestures (R27).
+5. An element with `data-florb-swipe="up down"` (finger directions) takes those swipes from the pager, for example a tile with a swipe gesture.
 
 Known limits, from Android and the sites, not from Florb:
 

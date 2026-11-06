@@ -1,6 +1,7 @@
 /** The stored data of the launcher pages as typed values, and the actions that both pages use. */
 import { useMemo } from 'preact/hooks';
-import { addApp, fitToSize, packagesOn } from './grid';
+import { InvalidActionError } from './actions';
+import { addApp, gridSettingsEntries, packagesOn } from './grid';
 import { InvalidDataError, KEYS, parseLauncherData, toJson, type GridPaneData, type GridSettings, type LauncherData } from './model';
 import type { AppEntry, Json, LauncherState } from './protocol';
 import { call, getState, notify, setData } from './store';
@@ -13,7 +14,7 @@ export function useData(data: LauncherState['data']): DataResult {
     try {
       return { kind: 'ok', data: parseLauncherData(data) };
     } catch (problem) {
-      if (problem instanceof InvalidDataError) {
+      if (problem instanceof InvalidDataError || problem instanceof InvalidActionError) {
         return { kind: 'broken', message: problem.message };
       }
       throw problem;
@@ -33,17 +34,9 @@ export function savePane(paneId: string, pane: GridPaneData, dock?: ReadonlyArra
   setData(entries);
 }
 
-/** New grid settings. A smaller grid moves the tiles of every grid pane that no longer fit, and shortens the dock. */
+/** New grid settings (`gridSettingsEntries`). */
 export function saveGridSettings(data: LauncherData, grid: GridSettings): void {
-  const entries: Record<string, Json> = { [KEYS.grid]: toJson(grid) };
-  if (grid.columns !== data.grid.columns || grid.rows !== data.grid.rows) {
-    const size = { columns: grid.columns, rows: grid.rows };
-    for (const [paneId, pane] of Object.entries(data.panes)) {
-      entries[KEYS.pane(paneId)] = toJson({ items: fitToSize(pane.items, size) });
-    }
-    entries[KEYS.dock] = toJson(data.dock.slice(0, grid.columns));
-  }
-  setData(entries);
+  setData(gridSettingsEntries(data, grid));
 }
 
 /** Marks an app as not new any more. */
