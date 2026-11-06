@@ -1,6 +1,5 @@
 package com.yardenzamir.florb
 
-import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -11,6 +10,8 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
@@ -52,7 +53,11 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   private val holds = mutableSetOf<String>()
   private val layers = mutableSetOf<String>()
   private var picking = false
-  private var lightWallpaper = false
+  /** `theme` of protocol.ts ([WallpaperTheme]). */
+  private var theme: JSONObject = JSONObject().put("lightWallpaper", false).put("palette", JSONObject.NULL)
+  private val lightWallpaper: Boolean
+    get() = theme.getBoolean("lightWallpaper")
+  private val wallpaperColorsChanged = WallpaperManager.OnColorsChangedListener { _, which -> if (which and WallpaperManager.FLAG_SYSTEM != 0) refreshTheme() }
   /** `Recents` of protocol.ts: the last [RecentApps.read], for launcher panes only. */
   private var recents: JSONObject = RecentApps.NO_ACCESS
   /** Reads the recent apps off the UI thread, one read at a time. */
@@ -85,7 +90,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     Notifications.onChange = ::notificationsChanged
     if (BuildConfig.WEB_DEBUG) android.webkit.WebView.setWebContentsDebuggingEnabled(true)
     LauncherAppList.restore(this)
-    lightWallpaper = wallpaperIsLight()
+    theme = WallpaperTheme.read(this)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      WallpaperManager.getInstance(this).addOnColorsChangedListener(wallpaperColorsChanged, Handler(Looper.getMainLooper()))
+    }
     // Added after React Native's own callback, so it runs first.
     onBackPressedDispatcher.addCallback(this, back)
   }
@@ -238,7 +246,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       .put("data", config.appData[pane.origin] ?: JSONObject())
       .put("insets", views[pane.id]?.insets ?: JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0))
       .put("visible", currentPane()?.id == pane.id)
-      .put("theme", JSONObject().put("lightWallpaper", lightWallpaper))
+      .put("theme", theme)
       .put("recents", recents)
       .put("notifications", Notifications.state(this))
 
@@ -554,10 +562,16 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     dots?.lightBackground = light
   }
 
-  private fun wallpaperIsLight(): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
-    val colors = WallpaperManager.getInstance(this).getWallpaperColors(WallpaperManager.FLAG_SYSTEM) ?: return false
-    return colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+  /** The wallpaper or its colours changed (or the launcher came back): launcher panes get the new theme. */
+  private fun refreshTheme() {
+    val next = WallpaperTheme.read(this)
+    if (next.toString() == theme.toString()) return
+    theme = next
+    launcherViews().forEach {
+      it.bridge?.send(BridgeMessages.event("theme").put("theme", next))
+      it.bridge?.stateChanged()
+    }
+    updateBars()
   }
 
   /** The Home button opens the launcher again: show Home, and tell the launcher panes so they close menus and folders. */
@@ -579,14 +593,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
 
   override fun onResume() {
     super.onResume()
-    val light = wallpaperIsLight()
-    if (light != lightWallpaper) {
-      lightWallpaper = light
-      launcherViews().forEach {
-        it.bridge?.send(BridgeMessages.event("theme").put("theme", JSONObject().put("lightWallpaper", light)))
-        it.bridge?.stateChanged()
-      }
-    }
+    refreshTheme()
     applyHold()
     updateBars()
     refreshRecents()
@@ -605,6 +612,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     views.values.forEach { it.destroy() }
     views.clear()
     background.shutdownNow()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) WallpaperManager.getInstance(this).removeOnColorsChangedListener(wallpaperColorsChanged)
     if (Notifications.onChange == ::notificationsChanged) Notifications.onChange = null
     pager = null
     if (instance?.get() === this) instance = null

@@ -58,6 +58,10 @@ export const NOTIFICATION_DOTS = ['off', 'dot', 'count'] as const;
 /** How icons show their notifications: nothing, a dot, or a dot with the count. */
 export type NotificationDots = (typeof NOTIFICATION_DOTS)[number];
 
+export const COLOR_SOURCES = ['fixed', 'wallpaper'] as const;
+/** Where folders, panels and accents take their colours: Florb's own, or the wallpaper's palette (`Theme.palette`). */
+export type ColorSource = (typeof COLOR_SOURCES)[number];
+
 export type GridSettings = {
   readonly columns: number;
   readonly rows: number;
@@ -70,6 +74,8 @@ export type GridSettings = {
   readonly lockLayout: boolean;
   /** For every launcher pane of the bundled app: the grids and the app list. Missing: `dot`. */
   readonly notificationDots: NotificationDots;
+  /** For every launcher pane of the bundled app. Missing: `fixed`. */
+  readonly colors: ColorSource;
 };
 
 export type DrawerSettings = { readonly columns: number };
@@ -90,6 +96,7 @@ export const DEFAULT_GRID: GridSettings = {
   dockEnabled: true,
   lockLayout: false,
   notificationDots: 'dot',
+  colors: 'fixed',
 };
 
 export const DEFAULT_DRAWER: DrawerSettings = { columns: 5 };
@@ -229,6 +236,7 @@ export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
     iconShape: oneOf(value.iconShape, ICON_SHAPES, `${what}.iconShape`),
     dockEnabled: bool(value.dockEnabled, `${what}.dockEnabled`),
     lockLayout: bool(value.lockLayout, `${what}.lockLayout`),
+    colors: value.colors === undefined ? DEFAULT_GRID.colors : oneOf(value.colors, COLOR_SOURCES, `${what}.colors`),
     notificationDots: value.notificationDots === undefined ? DEFAULT_GRID.notificationDots : oneOf(value.notificationDots, NOTIFICATION_DOTS, `${what}.notificationDots`),
   };
 }

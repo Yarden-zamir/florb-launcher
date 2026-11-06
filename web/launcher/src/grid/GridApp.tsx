@@ -1,3 +1,4 @@
+import { applyTheme } from '../theme';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   GLOBAL_TRIGGERS,
@@ -105,9 +106,9 @@ function rectOf(element: Element): Box {
 export function GridApp() {
   const state = useLauncher();
   const result = useData(state.data);
-  useEffect(() => {
-    document.documentElement.classList.toggle('light-wallpaper', state.theme.lightWallpaper);
-  }, [state.theme.lightWallpaper]);
+  const colors = result.kind === 'ok' ? result.data.grid.colors : 'fixed';
+  // Before the first paint: the page never shows Florb's colours first and the wallpaper's a frame later.
+  useLayoutEffect(() => applyTheme(state.theme, colors), [state.theme, colors]);
   if (result.kind === 'broken') {
     return (
       <div class="message" style={{ paddingTop: `${state.insets.top + 40}px`, padding: '24px' }} onPointerDown={event => press(event, { onTap: () => call({ type: 'openSettings' }) })}>

@@ -1,5 +1,5 @@
 import { saveGridSettings } from '../data';
-import { GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type GridSettings, type LauncherData } from '../model';
+import { COLOR_SOURCES, GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type GridSettings, type LauncherData } from '../model';
 import { call, useLauncher } from '../store';
 import { Choice, Sheet, SheetButton, Stepper, Toggle } from '../ui/Sheet';
 
@@ -17,6 +17,7 @@ export function GridSettingsSheet({ data, bottom, onClose, onGestures }: { data:
       <Toggle label="App names under icons" value={grid.showLabels} onChange={value => change('showLabels', value)} />
       <Toggle label="Dock" value={grid.dockEnabled} onChange={value => change('dockEnabled', value)} />
       <Toggle label="Lock layout" value={grid.lockLayout} onChange={value => change('lockLayout', value)} />
+      <Choice label="Colours" options={COLOR_SOURCES} value={grid.colors} onChange={value => change('colors', value)} />
       <Choice label="Notification dots" options={NOTIFICATION_DOTS} value={grid.notificationDots} onChange={value => change('notificationDots', value)} />
       {!access && grid.notificationDots !== 'off' && (
         <>

@@ -2,7 +2,7 @@
 import type { Config } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
 import { addRecents, firstFree, moveInList, removeItem, resizeItem, updateFolder } from '../../launcher/src/grid';
-import { FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type LauncherData } from '../../launcher/src/model';
+import { COLOR_SOURCES, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
 import type { Selection } from './GridEditor';
@@ -15,6 +15,11 @@ const OVERFLOW_TEXT: Record<FolderOverflow, { text: string; tip: string }> = {
   preview: { text: 'Preview', tip: 'Apps that do not fit show as a small 2 × 2 grid in the last spot.' },
   horizontal: { text: 'Sideways', tip: 'The folder scrolls its apps sideways.' },
   vertical: { text: 'Up/down', tip: 'The folder scrolls its apps up and down.' },
+};
+
+const COLORS_TEXT: Record<ColorSource, { text: string; tip: string }> = {
+  fixed: { text: 'Fixed', tip: "Florb's own colours for folders, panels and the app list." },
+  wallpaper: { text: 'Wallpaper', tip: "The wallpaper's colours (Material You on Android 12 and later) for folders, panels and the app list." },
 };
 
 const DOTS_TEXT: Record<NotificationDots, { text: string; tip: string }> = {
@@ -242,6 +247,7 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
       <Switch label="App names" tip="Show the name under each icon." checked={grid.showLabels} onChange={showLabels => set({ ...grid, showLabels })} />
       <Switch label="Dock" tip="Show the dock row at the bottom of every grid." checked={grid.dockEnabled} onChange={dockEnabled => set({ ...grid, dockEnabled })} />
       <Switch label="Lock layout" tip="On the phone: no moving, resizing or removing." checked={grid.lockLayout} onChange={lockLayout => set({ ...grid, lockLayout })} />
+      <Segmented label="Colours" value={grid.colors} options={COLOR_SOURCES.map(value => ({ value, ...COLORS_TEXT[value] }))} onChange={colors => set({ ...grid, colors })} />
       <Segmented
         label="Notification dots"
         value={grid.notificationDots}
