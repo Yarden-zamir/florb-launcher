@@ -4,6 +4,7 @@ import {
   dropAppOnItem,
   firstFree,
   fitToSize,
+  folderLayout,
   fits,
   moveItem,
   removeFromFolder,
@@ -59,5 +60,19 @@ describe('grid rules', () => {
   it('keeps items when the grid shrinks, moving the ones that no longer fit', () => {
     const shrunk = fitToSize([app('a', 0, 0), app('b', 3, 3)], { columns: 2, rows: 2 });
     expect(shrunk.map(item => [item.id, item.col, item.row])).toEqual([['a', 0, 0], ['b', 1, 0]]);
+  });
+});
+
+describe('folder layout', () => {
+  it('packs three icons across a folder two cells wide and keeps the last spot for the preview', () => {
+    const layout = folderLayout(138, 150, 54, 14, 'preview');
+    expect([layout.columns, layout.rows]).toEqual([3, 3]);
+    expect(layout.icon).toBeLessThanOrEqual(layout.slotW);
+    expect(layout).toMatchObject({ shown: 8, preview: true });
+  });
+
+  it('shows every app when they fit, and when the folder scrolls', () => {
+    expect(folderLayout(138, 150, 54, 9, 'preview')).toMatchObject({ shown: 9, preview: false });
+    expect(folderLayout(160, 190, 54, 30, 'vertical')).toMatchObject({ shown: 30, preview: false });
   });
 });

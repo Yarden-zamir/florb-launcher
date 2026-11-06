@@ -20,6 +20,7 @@ import type { Config, GridItem, GridPageSpec, Settings } from '../config';
 import {
   addApp,
   dropAppOnItem,
+  folderLayout,
   fits,
   itemAt,
   moveItem,
@@ -145,6 +146,12 @@ export function GridPage({ page, config }: { page: GridPageSpec; config: Config 
       moved.remove();
     };
   }, [closeAll]);
+
+  // The pager holds still while a folder is open, an app is held or dragged, or a folder resizes. The long press
+  // also sets the hold at once, before the finger can move; this keeps the final state right.
+  useEffect(() => {
+    Florb.holdPager(openFolder !== null || resizing !== null || holding || dragging !== null);
+  }, [openFolder, resizing, holding, dragging]);
 
   // Back closes the open menu, folder or resize first. The native side sends Back here only on Home.
   useEffect(() => {
@@ -407,6 +414,18 @@ export function GridPage({ page, config }: { page: GridPageSpec; config: Config 
                     setResizing({ id: item.id, w: item.w, h: item.h });
                   },
                 },
+                ...(item.w * item.h > 1
+                  ? (
+                      [
+                        ['preview', 'Last spot opens folder'],
+                        ['horizontal', 'Scroll sideways'],
+                        ['vertical', 'Scroll down'],
+                      ] as const
+                    ).map(([overflow, choice]) => ({
+                      label: `${(item.tile.kind === 'folder' ? item.tile.overflow ?? 'preview' : '') === overflow ? '✓ ' : ''}${choice}`,
+                      onPress: () => saveItems(updateFolder(page.items, item.id, tile => ({ ...tile, overflow }))),
+                    }))
+                  : []),
                 { label: 'Remove folder', onPress: () => saveItems(removeItem(page.items, item.id)), danger: true },
               ]),
         ],
@@ -747,8 +766,9 @@ function AppTile({
 }
 
 /**
- * A folder. At 1 × 1 it shows a preview and opens on tap. Larger, it shows its apps at full size in its area, and
- * scrolls them when they do not fit: sideways when it is one row high, else up and down.
+ * A folder. At 1 × 1 it shows a preview and opens on tap. Larger, it shows its apps in a dense grid. Apps that do
+ * not fit go by the folder's overflow choice: a 2 × 2 preview in the last spot that opens the folder (default),
+ * or scrolling sideways or up and down.
  */
 function FolderTile({
   item,
@@ -809,42 +829,83 @@ function FolderTile({
       </Pressable>
     );
   }
-  const horizontal = h === 1;
   const innerW = w * cellW - 12;
   const innerH = h * cellH - labelH - 10;
-  const slotW = cellW - 4;
-  const slotH = horizontal ? innerH : Math.min(cellH - labelH / h, innerH);
-  const inner = Math.min(iconSize, slotW - 10, slotH - 10);
+  const overflow = item.tile.overflow ?? 'preview';
+  // Inside the padding (4 on each side) and the hairline border, with a pixel to spare.
+  const layout = folderLayout(innerW - 12, innerH - 12, iconSize, folderApps.length, overflow);
+  const horizontal = overflow === 'horizontal';
+  const shownApps = folderApps.slice(0, layout.shown);
+  const previewApps = folderApps.slice(layout.shown, layout.shown + 4);
+  const slot = (packageName: string) => (
+    <Pressable
+      key={packageName}
+      style={({ pressed }) => [{ width: layout.slotW, height: layout.slotH }, styles.folderSlot, pressed && styles.pressed]}
+      onPress={() => launchApp(packageName)}
+      onLongPress={event => {
+        const { pageX, pageY } = event.nativeEvent;
+        onLongPressApp(packageName, { x: pageX - layout.icon / 2, y: pageY - layout.icon / 2, width: layout.icon, height: layout.icon });
+      }}
+      onPressOut={onPressOut}
+      delayLongPress={LONG_PRESS_MS}
+      accessibilityRole="button"
+      accessibilityLabel={apps.get(packageName)?.label ?? packageName}
+    >
+      <AppIcon app={apps.get(packageName)} size={layout.icon} shape={settings.iconShape} />
+    </Pressable>
+  );
+  const preview = layout.preview && (
+    <Pressable
+      key="preview"
+      style={({ pressed }) => [{ width: layout.slotW, height: layout.slotH }, styles.folderSlot, pressed && styles.pressed]}
+      onPress={onOpen}
+      onLongPress={onLongPress}
+      onPressOut={onPressOut}
+      delayLongPress={LONG_PRESS_MS}
+      accessibilityRole="button"
+      accessibilityLabel={`Open folder ${name}, ${folderApps.length - layout.shown} more apps`}
+    >
+      <View style={[styles.previewGrid, { width: layout.icon, height: layout.icon }]}>
+        {previewApps.map(packageName => (
+          <AppIcon key={packageName} app={apps.get(packageName)} size={(layout.icon - 4) / 2} shape={settings.iconShape} />
+        ))}
+      </View>
+    </Pressable>
+  );
+  // Sideways scrolling fills each column top to bottom, so the folder pages along like a short app list.
+  const columnsOfApps: string[][] = [];
+  if (horizontal) {
+    for (let index = 0; index < folderApps.length; index += layout.rows) {
+      columnsOfApps.push(folderApps.slice(index, index + layout.rows));
+    }
+  }
   return (
     <View style={styles.folderWrap}>
       <Pressable onLongPress={onLongPress} onPress={onOpen} onPressOut={onPressOut} delayLongPress={LONG_PRESS_MS}>
         <View style={[styles.folderBox, styles.folderExpanded, { width: innerW, height: innerH }]}>
-          <ScrollView
-            horizontal={horizontal}
-            scrollEnabled={scrollEnabled}
-            nestedScrollEnabled
-            showsHorizontalScrollIndicator={false}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={horizontal ? styles.folderRow : [styles.folderColumns, { width: innerW }]}
-          >
-            {folderApps.map(packageName => (
-              <Pressable
-                key={packageName}
-                style={({ pressed }) => [{ width: horizontal ? slotW : innerW / w, height: slotH }, styles.folderSlot, pressed && styles.pressed]}
-                onPress={() => launchApp(packageName)}
-                onLongPress={event => {
-                  const { pageX, pageY } = event.nativeEvent;
-                  onLongPressApp(packageName, { x: pageX - inner / 2, y: pageY - inner / 2, width: inner, height: inner });
-                }}
-                onPressOut={onPressOut}
-                delayLongPress={LONG_PRESS_MS}
-                accessibilityRole="button"
-                accessibilityLabel={apps.get(packageName)?.label ?? packageName}
-              >
-                <AppIcon app={apps.get(packageName)} size={inner} shape={settings.iconShape} />
-              </Pressable>
-            ))}
-          </ScrollView>
+          {overflow === 'preview' ? (
+            <View style={styles.folderGrid}>
+              {shownApps.map(slot)}
+              {preview}
+            </View>
+          ) : (
+            <ScrollView
+              horizontal={horizontal}
+              scrollEnabled={scrollEnabled}
+              nestedScrollEnabled
+              showsHorizontalScrollIndicator={false}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={horizontal ? styles.folderRow : styles.folderGrid}
+            >
+              {horizontal
+                ? columnsOfApps.map(column => (
+                    <View key={column[0]} style={{ width: layout.slotW }}>
+                      {column.map(slot)}
+                    </View>
+                  ))
+                : folderApps.map(slot)}
+            </ScrollView>
+          )}
         </View>
       </Pressable>
       {settings.showLabels && (
@@ -873,8 +934,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   miniGrid: { flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', justifyContent: 'center', gap: 4, padding: 4 },
-  folderRow: { alignItems: 'center' },
-  folderColumns: { flexDirection: 'row', flexWrap: 'wrap' },
+  folderRow: { alignItems: 'flex-start', padding: 4 },
+  folderGrid: { flexDirection: 'row', flexWrap: 'wrap', padding: 4 },
+  previewGrid: { flexDirection: 'row', flexWrap: 'wrap', alignContent: 'space-between', justifyContent: 'space-between' },
   folderSlot: { alignItems: 'center', justifyContent: 'center' },
   folderLabel: { marginTop: 3 },
   dropCell: { position: 'absolute', borderRadius: 18, borderWidth: 2, borderColor: colors.dropTarget, backgroundColor: 'rgba(255,255,255,0.08)' },

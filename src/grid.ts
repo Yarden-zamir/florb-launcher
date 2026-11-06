@@ -187,3 +187,42 @@ export function fitToSize(items: ReadonlyArray<GridItem>, size: GridSize): GridI
   }
   return kept;
 }
+
+export type FolderLayout = {
+  /** Icon slots per row and per column inside the folder. */
+  readonly columns: number;
+  readonly rows: number;
+  readonly slotW: number;
+  readonly slotH: number;
+  readonly icon: number;
+  /** Apps shown as full icons. With `preview`, the rest go into a 2 × 2 grid in the last spot. */
+  readonly shown: number;
+  readonly preview: boolean;
+};
+
+/**
+ * How a folder of w × h cells lays out its apps. It packs icons a little smaller than on the grid, so a 2 × 2
+ * folder fits about 3 × 3 icons. `vertical` and `horizontal` keep one fixed side and scroll the other.
+ */
+export function folderLayout(
+  innerW: number,
+  innerH: number,
+  iconSize: number,
+  appCount: number,
+  overflow: 'preview' | 'horizontal' | 'vertical',
+): FolderLayout {
+  const wanted = Math.max(24, Math.round(iconSize * 0.82));
+  const gap = Math.max(6, Math.round(wanted * 0.15));
+  // Round, not floor: a folder two cells wide holds three icons, slightly smaller, like common launchers.
+  const columns = Math.max(1, Math.round(innerW / (wanted + gap)));
+  const rows = Math.max(1, Math.round(innerH / (wanted + gap)));
+  // Whole pixels, so a row of slots never adds up to a hair more than the width and wraps.
+  const slotW = Math.floor(innerW / columns);
+  const slotH = Math.floor(innerH / rows);
+  const icon = Math.max(20, Math.min(wanted, slotW - gap, slotH - gap));
+  const capacity = columns * rows;
+  if (overflow !== 'preview' || appCount <= capacity) {
+    return { columns, rows, slotW, slotH, icon, shown: appCount, preview: false };
+  }
+  return { columns, rows, slotW, slotH, icon, shown: capacity - 1, preview: true };
+}

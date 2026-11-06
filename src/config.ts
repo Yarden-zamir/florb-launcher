@@ -12,7 +12,16 @@ export type Tile =
       readonly kind: 'folder';
       readonly name: string;
       readonly apps: ReadonlyArray<string>;
+      /** What a folder larger than 1 × 1 does with apps that do not fit. Default `preview`. */
+      readonly overflow?: FolderOverflow;
     };
+
+export const FOLDER_OVERFLOWS = ['preview', 'horizontal', 'vertical'] as const;
+/**
+ * `preview`: the last spot shows a 2 × 2 grid of the next apps and opens the folder.
+ * `horizontal` / `vertical`: the folder scrolls its apps sideways or up and down.
+ */
+export type FolderOverflow = (typeof FOLDER_OVERFLOWS)[number];
 
 /** A tile on an app grid. A folder can span several cells; an app always spans one. */
 export type GridItem = {
@@ -157,10 +166,15 @@ function parseTile(value: unknown, what: string): Tile {
     return { kind: 'app', packageName: str(value.packageName, `${what}.packageName`) };
   }
   if (value.kind === 'folder') {
+    const overflow = value.overflow === undefined ? undefined : str(value.overflow, `${what}.overflow`);
+    if (overflow !== undefined && !(FOLDER_OVERFLOWS as ReadonlyArray<string>).includes(overflow)) {
+      fail(`${what}.overflow is unknown`);
+    }
     return {
       kind: 'folder',
       name: str(value.name, `${what}.name`),
       apps: strings(value.apps, `${what}.apps`),
+      ...(overflow === undefined ? {} : { overflow: overflow as FolderOverflow }),
     };
   }
   fail(`${what}.kind is unknown`);

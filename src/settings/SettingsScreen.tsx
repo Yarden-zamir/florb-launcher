@@ -369,6 +369,8 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
           </Pressable>
         )}
       </ScrollView>
+      {/* A solid strip under the status bar, so the clock never sits on top of scrolled text. */}
+      <View style={[styles.statusStrip, { height: insets.top }]} />
       {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
     </View>
   );
@@ -420,6 +422,7 @@ function AppRow({
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.background },
+  statusStrip: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: palette.background },
   heading: { fontSize: 30, fontWeight: '800', color: palette.text, paddingHorizontal: 20 },
   mapScroll: { padding: 14 },
   mapRow: { flexDirection: 'row' },
