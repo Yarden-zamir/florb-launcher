@@ -1,0 +1,119 @@
+import { DEFAULT_SETTINGS, parseConfig } from '../src/config';
+import { InvalidIconPackError, appList, parseIconPack, rankIconNames, resolveIcon, type LoadedPack } from '../src/iconPack';
+import { seedConfig } from '../src/seed';
+
+const PNG = 'data:image/png;base64,iVBORw0KGgo=';
+const SVG = 'data:image/svg+xml;utf8,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/%3E';
+
+const pack = {
+  florbIconPack: 1,
+  id: 'paper-2',
+  name: 'Paper',
+  version: '1.0',
+  icons: { 'com.android.chrome': PNG, 'org.mozilla.firefox': 'https://icons.example.com/firefox.svg' },
+  extras: { 'chrome dark': SVG },
+  fallback: { background: SVG, scale: 0.7 },
+};
+const parse = (change: object) => parseIconPack(JSON.stringify({ ...pack, ...change }));
+
+describe('Florb icon pack format', () => {
+  it('accepts a full pack and fills optional parts', () => {
+    expect(parse({})).toEqual({ ...pack, fallback: { background: SVG, mask: null, overlay: null, scale: 0.7 } });
+    expect(parse({ extras: undefined, fallback: undefined })).toMatchObject({ extras: {}, fallback: null });
+  });
+
+  it('rejects packs that would break or confuse the launcher, with a reason', () => {
+    expect(() => parseIconPack('{')).toThrow(InvalidIconPackError);
+    expect(() => parse({ florbIconPack: 2 })).toThrow('not a Florb icon pack');
+    expect(() => parse({ id: 'Paper Pack' })).toThrow('id');
+    expect(() => parse({ name: '' })).toThrow('name');
+    expect(() => parse({ icons: { chrome: PNG } })).toThrow('invalid key');
+    expect(() => parse({ icons: { 'com.android.chrome': 'http://example.com/a.png' } })).toThrow('https address');
+    expect(() => parse({ icons: { 'com.android.chrome': 'data:text/html,<b>' } })).toThrow('data: address');
+    expect(() => parse({ extras: { 'com.android.chrome': PNG } })).toThrow('both icons and extras');
+    expect(() => parse({ fallback: { scale: 0.7 } })).toThrow('fallback needs');
+    expect(() => parse({ fallback: { background: PNG, scale: 2 } })).toThrow('fallback.scale');
+  });
+});
+
+describe('icon settings in the configuration', () => {
+  const config = seedConfig([]);
+
+  it('round-trips a pack choice and picked icons', () => {
+    const settings = {
+      ...config.settings,
+      iconPack: 'android:com.example.pack',
+      iconOverrides: { 'a.b': { kind: 'original' }, 'c.d': { kind: 'pack', pack: 'florb:paper', icon: 'chrome dark' } },
+    };
+    expect(parseConfig(JSON.stringify({ ...config, settings })).settings).toEqual(settings);
+  });
+
+  it('reads a layout from before icon packs with no pack', () => {
+    const older: Record<string, unknown> = { ...config.settings };
+    delete older.iconPack;
+    delete older.iconOverrides;
+    expect(parseConfig(JSON.stringify({ ...config, settings: older })).settings).toMatchObject({ iconPack: null, iconOverrides: {} });
+  });
+
+  it('rejects unknown pack ids and override kinds', () => {
+    const withSettings = (change: object) => JSON.stringify({ ...config, settings: { ...DEFAULT_SETTINGS, ...change } });
+    expect(() => parseConfig(withSettings({ iconPack: 'paper' }))).toThrow('icon pack id');
+    expect(() => parseConfig(withSettings({ iconOverrides: { 'a.b': { kind: 'other' } } }))).toThrow('kind is unknown');
+  });
+});
+
+describe('which icon an app gets', () => {
+  const loaded: LoadedPack = {
+    id: 'florb:paper',
+    icons: { 'a.pack': 'file:///pack/a.png' },
+    fallback: { 'a.pack': 'file:///fallback/a.png', 'b.plain': 'file:///fallback/b.png' },
+  };
+  const settings = { iconPack: 'florb:paper' as const, iconOverrides: {} };
+  const own = 'file:///own.png';
+
+  it('prefers the pack icon, then the fallback, then the own icon', () => {
+    expect(resolveIcon('a.pack', own, settings, loaded, {})).toEqual({ uri: 'file:///pack/a.png', source: 'pack' });
+    expect(resolveIcon('b.plain', own, settings, loaded, {})).toEqual({ uri: 'file:///fallback/b.png', source: 'fallback' });
+    expect(resolveIcon('c.none', own, settings, loaded, {})).toEqual({ uri: own, source: 'original' });
+  });
+
+  it('puts the picked icon first, and "original" beats the pack', () => {
+    const iconOverrides = {
+      'a.pack': { kind: 'pack', pack: 'android:x.y', icon: 'z' },
+      'b.plain': { kind: 'original' },
+    } as const;
+    const picked = { 'a.pack': 'file:///picked.png' };
+    expect(resolveIcon('a.pack', own, { ...settings, iconOverrides }, loaded, picked).source).toBe('override');
+    expect(resolveIcon('b.plain', own, { ...settings, iconOverrides }, loaded, picked)).toEqual({ uri: own, source: 'original' });
+  });
+
+  it('skips a picked icon that did not render, and a pack that is no longer active', () => {
+    const iconOverrides = { 'a.pack': { kind: 'pack', pack: 'florb:paper', icon: 'gone' } } as const;
+    expect(resolveIcon('a.pack', own, { ...settings, iconOverrides }, loaded, { 'a.pack': '' }).source).toBe('pack');
+    expect(resolveIcon('a.pack', own, { iconPack: null, iconOverrides: {} }, loaded, {}).source).toBe('original');
+  });
+});
+
+describe('app list for pack makers', () => {
+  it('lists label and package name only, sorted by package name', () => {
+    const list = appList([
+      { label: 'Zed', packageName: 'b.zed', icon: 'file:///x' },
+      { label: 'Alpha', packageName: 'a.alpha', icon: '' },
+    ]);
+    expect(list).toEqual({
+      florbAppList: 1,
+      apps: [
+        { label: 'Alpha', packageName: 'a.alpha' },
+        { label: 'Zed', packageName: 'b.zed' },
+      ],
+    });
+  });
+});
+
+describe('icon picker order', () => {
+  it('shows the icon for the package first, then names like the label, and filters by the search', () => {
+    const app = { label: 'Google Chrome', packageName: 'com.android.chrome' };
+    expect(rankIconNames(['camera', 'chrome_beta', 'com.android.chrome'], app, '')).toEqual(['com.android.chrome', 'chrome_beta', 'camera']);
+    expect(rankIconNames(['camera', 'chrome_beta'], app, 'CAM')).toEqual(['camera']);
+  });
+});

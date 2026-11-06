@@ -118,6 +118,8 @@ android {
 dependencies {
     // The version of react-native is set by the React Native Gradle Plugin
     implementation("com.facebook.react:react-android")
+    // Draws SVG icons of Florb icon packs (IconPacks.kt).
+    implementation("com.caverock:androidsvg-aar:1.4")
     testImplementation("junit:junit:4.13.2")
 
     if (hermesEnabled.toBoolean()) {

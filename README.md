@@ -22,6 +22,9 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R12. Back and Home always lead to Home | `MainActivity.kt` |
 | R13. Starting layout copied from the previous launcher, with Groceries, the work digest and Riffle as website pages | `seed.ts` |
 | R14. Backup and restore of the whole layout as text | settings, `config.ts` (`parseConfig`) |
+| R15. Icon packs: Florb packs (JSON) and installed Android icon pack apps; a bad icon falls back to the app's own icon | `iconPack.ts`, `icons.ts`, `IconPacks.kt`, `settings/IconSettings.tsx` |
+| R16. Change the icon of one app: an icon from the active pack, or the original | `ui/IconPicker.tsx` |
+| R17. Share the list of installed apps (name and package name) as the input for a custom icon pack | settings > Apps, `iconPack.ts` (`appList`) |
 
 ## Use
 
@@ -30,6 +33,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 - **Folders.** Drop an app on another app. A small folder opens on tap. A larger folder shows its apps and scrolls them. Long-press a folder, then Resize, and drag the corner handle. Tap the folder name to rename it.
 - **Dock.** Drag apps into the bottom row.
 - **App list.** Search, then press Enter to open the first match. Long-press for Add to Home and Hide.
+- **Icons.** Settings > Icons: pick an icon pack, or import a Florb icon pack. Long-press an app > Change icon to pick one icon.
 - **Settings.** Long-press an empty area of an app grid, or tap ⚙ in the app list.
 - **Websites.** In a browser, Share a page and pick "Add to Florb Launcher". Or tap an empty cell in Settings > Pages > Add website.
 
@@ -45,6 +49,71 @@ Known limits, from Android and the sites, not from Florb:
 
 - Google sign-in refuses embedded browsers. A site that offers only "Sign in with Google" cannot sign in inside a page.
 - Passkeys do not work inside an embedded browser unless the site's domain lists this app in `/.well-known/assetlinks.json`. Cloudflare Access runs its passkey check on Cloudflare's own domain, so a site that needs an Access passkey cannot finish sign-in inside a page. Email codes and GitHub sign-in work.
+
+## Icon packs
+
+Florb uses two kinds of icon packs:
+
+- **Android icon pack apps.** Packs for Nova, Lawnchair and ADW (an `appfilter.xml` in the app). Install one from a store. It shows in Settings > Icons.
+- **Florb icon packs.** One JSON document. Paste it, or its https address, in Settings > Icons and tap Import icon pack.
+
+An app gets its icon in this order (`resolveIcon` in `src/iconPack.ts`):
+
+1. The user picked "Original icon" for the app: the app's own icon.
+2. The user picked an icon for the app, and that icon draws.
+3. The active pack has an icon for the app.
+4. The active pack has a fallback: the app's own icon in the pack's style.
+5. The app's own icon.
+
+An icon that does not draw (a bad image, a failed download) is left out, and the next step applies.
+
+### Make a Florb icon pack
+
+1. On the phone, open Settings > Apps > Share app list. Send the list to the pack maker.
+2. Make the pack JSON from the list. Use the package names as keys of `icons`.
+3. Put the JSON at an https address, or paste it in Settings > Icons.
+
+The app list:
+
+```json
+{ "florbAppList": 1, "apps": [{ "label": "Chrome", "packageName": "com.android.chrome" }] }
+```
+
+The pack:
+
+```json
+{
+  "florbIconPack": 1,
+  "id": "paper",
+  "name": "Paper",
+  "version": "1.0",
+  "icons": {
+    "com.android.chrome": "data:image/svg+xml;base64,PHN2Zy4uLg==",
+    "com.whatsapp": "https://example.com/icons/whatsapp.png"
+  },
+  "extras": { "chrome dark": "data:image/png;base64,iVBORw0KGgo..." },
+  "fallback": { "background": "data:image/svg+xml;utf8,%3Csvg...%3E", "mask": null, "overlay": null, "scale": 0.7 }
+}
+```
+
+| Field | Rule |
+|---|---|
+| `florbIconPack` | Always `1`: the format version. |
+| `id` | 1 to 40 lower-case letters, digits and dashes. Import a pack with the same id to replace it. |
+| `name`, `version` | Text. Settings shows them. |
+| `icons` | Icon by package name. Required, can be empty. |
+| `extras` | Optional. More icons by any name (up to 100 characters). "Change icon" offers them. A name cannot also be an `icons` key. |
+| `fallback` | Optional. How apps that are not in `icons` look: the app's own icon at `scale` (0.3 to 1), over `background`, under `overlay`. With `mask`, the app's icon shows only where the mask is opaque. At least one of the three images. |
+
+An icon image is one of:
+
+- `https://…` to a PNG, WebP, JPEG or SVG file of at most 2 MiB. Florb downloads it once.
+- `data:image/png;base64,…`, `data:image/webp;base64,…` or `data:image/jpeg;base64,…`.
+- `data:image/svg+xml;base64,…`, or `data:image/svg+xml;utf8,…` with the SVG percent-encoded.
+
+Florb draws each icon as a 192 × 192 square. Give each SVG a `viewBox` and make it square. Florb clips the icon to the icon shape of Settings > App grid. For the least clipping, set Icon shape to square.
+
+Limits: the JSON is at most 10 000 000 characters, with at most 3000 icons, and one image is at most 1 000 000 characters. For a large pack, use https images. `src/iconPack.ts` (`parseIconPack`) checks every rule and names the first problem.
 
 ## Return to your original launcher
 
@@ -76,4 +145,6 @@ How it fits together:
 - The release APK is signed with the React Native debug keystore, which is fine for side-loading. A store release needs a private key.
 - arm64-v8a only. Remove `-PreactNativeArchitectures` to build all ABIs.
 - No widgets, by choice.
+- Icon packs are stored on the phone, not in the backup. The backup keeps the pack choice and the picked icons. After a restore on a new phone, import the Florb packs again.
+- Android icon packs: Florb reads `appfilter.xml`, `drawable.xml`, `iconback`, `iconmask`, `iconupon` and `scale`. Calendar icons that change by date and themed (monochrome) icons are not supported.
 - Icons are dragged within one page; to move an app to another page, use the app list's "Add to Home" or drag it out and add it there.

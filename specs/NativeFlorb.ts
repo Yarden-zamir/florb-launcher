@@ -28,6 +28,19 @@ export interface Spec extends TurboModule {
   pickWallpaper(): void;
   /** Shows the site page in picker mode: tap parts of the page to hide them. */
   pickElements(pageId: string): void;
+
+  // --- Icon packs (IconPacks.kt). A pack id is `florb:<id>` or `android:<package name>`. ---
+  /** Stored Florb packs and installed Android icon pack apps, as JSON `[{id, name, version}]`. */
+  listIconPacks(): Promise<string>;
+  /** Stores a Florb pack that src/iconPack.ts checked. Replaces a stored pack with the same id. */
+  saveIconPack(json: string): Promise<void>;
+  removeIconPack(packId: string): Promise<void>;
+  /** Renders the pack's icons for every installed app to PNG files: JSON `{icons: {package: uri}, fallback: {package: uri}}`. */
+  loadIconPack(packId: string): Promise<string>;
+  /** Names of all icons in the pack, for "Change icon": JSON `[name]`. */
+  listPackIcons(packId: string): Promise<string>;
+  /** One icon of the pack as a PNG file address, or '' when it cannot render. */
+  renderPackIcon(packId: string, name: string): Promise<string>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('Florb');

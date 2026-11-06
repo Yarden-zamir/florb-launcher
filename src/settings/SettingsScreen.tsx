@@ -34,6 +34,8 @@ import { saveConfig, updateConfig, useApps } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
 import { Button, Choice, Row, Section, Stepper, Toggle, palette } from './controls';
 import { SiteEditor } from './SiteEditor';
+import { IconSettings } from './IconSettings';
+import { appList } from '../iconPack';
 
 type Editing = { site: SitePageSpec; isNew: boolean } | null;
 
@@ -297,7 +299,10 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
           <Stepper label="Columns" value={settings.drawerColumns} min={LIMITS.drawerColumns[0]} max={LIMITS.drawerColumns[1]} onChange={value => setSetting('drawerColumns', value)} />
         </Section>
 
-        <Section title="Apps" hint="Hide an app from the app list, or give it another name. Searching still finds hidden apps.">
+        <IconSettings settings={settings} apps={apps} />
+
+        <Section title="Apps" hint="Hide an app from the app list, or give it another name. Searching still finds hidden apps. Share app list sends the name and package name of every app, for example to make an icon pack.">
+          <Button label="Share app list" onPress={() => Share.share({ message: JSON.stringify(appList(apps), null, 2) }).catch(() => undefined)} />
           <TextInput style={styles.filter} placeholder="Find an app" value={appFilter} onChangeText={setAppFilter} autoCorrect={false} />
           {filteredApps.slice(0, appFilter.trim() === '' ? 12 : 60).map(app => (
             <AppRow

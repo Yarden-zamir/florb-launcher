@@ -18,6 +18,7 @@ import { addApp, packagesOn } from '../grid';
 import { launchApp } from '../launcher';
 import { updateConfig, useApps } from '../store';
 import { AppIcon } from './AppIcon';
+import { IconPicker } from './IconPicker';
 import { Menu, type MenuRequest } from './Menu';
 import { colors, text } from './theme';
 
@@ -29,6 +30,8 @@ export function DrawerPage({ config }: { config: Config }) {
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [pickingIcon, setPickingIcon] = useState<LauncherApp | null>(null);
+  const closeIconPicker = useCallback(() => setPickingIcon(null), []);
   const [width, setWidth] = useState(0);
 
   const labelled = useMemo(() => {
@@ -116,6 +119,7 @@ export function DrawerPage({ config }: { config: Config }) {
           entries: [
             { label: 'Add to Home', onPress: () => addToHome(item.packageName) },
             { label: hidden.has(item.packageName) ? 'Show in app list' : 'Hide from app list', onPress: () => toggleHidden(item.packageName) },
+            { label: 'Change icon…', onPress: () => setPickingIcon(item) },
             { label: 'App info', onPress: () => Florb.openAppInfo(item.packageName) },
             { label: 'Uninstall', onPress: () => Florb.uninstallApp(item.packageName), danger: true },
           ],
@@ -173,6 +177,7 @@ export function DrawerPage({ config }: { config: Config }) {
         />
       )}
       {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
+      {pickingIcon !== null && <IconPicker app={pickingIcon} pack={settings.iconPack} onClose={closeIconPicker} />}
       {notice !== null && (
         <Pressable style={[styles.notice, { bottom: insets.bottom + 24 }]} onPress={() => setNotice(null)}>
           <Text style={styles.noticeText}>{notice}</Text>

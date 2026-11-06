@@ -12,7 +12,7 @@ import { loadApps, watchAppChanges } from './launcher';
 
 type Listener = () => void;
 
-function createStore<T>(initial: T) {
+export function createStore<T>(initial: T) {
   let value = initial;
   const listeners = new Set<Listener>();
   return {
