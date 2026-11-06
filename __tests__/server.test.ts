@@ -31,14 +31,18 @@ function memoryStorage(): Storage {
   };
 }
 
-function api(storage: Storage, method: string, path: string, body?: unknown, now = 1_000) {
+const noFetch: typeof fetch = async () => {
+  throw new Error('This test makes no downloads');
+};
+
+function api(storage: Storage, method: string, path: string, body?: unknown, now = 1_000, fetchImpl = noFetch) {
   let id = 0;
   const request = new Request(`https://florb-sync.example.com${path}`, {
     method,
     headers: { 'x-florb-client': 'agent', 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return handleApi(storage, request, { identity: { name: 'dev@example.com' }, now, newId: () => `id${(id += 1)}-${now}` }).then(async response => ({
+  return handleApi(storage, request, { identity: { name: 'dev@example.com' }, now, newId: () => `id${(id += 1)}-${now}`, fetch: fetchImpl }).then(async response => ({
     status: response.status,
     body: (await response.json()) as Record<string, any>,
   }));
@@ -96,8 +100,44 @@ describe('sync API', () => {
     const storage = memoryStorage();
     expect((await api(storage, 'DELETE', '/api/config')).status).toBe(404);
     const request = new Request('https://florb-sync.example.com/api/config', { method: 'PUT', body: '{nope' });
-    const response = await handleApi(storage, request, { identity: { name: 'x' }, now: 1, newId: () => 'id' });
+    const response = await handleApi(storage, request, { identity: { name: 'x' }, now: 1, newId: () => 'id', fetch: noFetch });
     expect(response.status).toBe(400);
+  });
+});
+
+describe('icon pack download for the editor', () => {
+  const PACK_URL = 'https://packs.example.com/paper.json';
+  const pack = { florbIconPack: 1, id: 'paper', name: 'Paper', version: '1', icons: { 'com.chat': 'data:image/png;base64,iVBORw0KGgo=' } };
+  const withSource = (): Config => ({ ...layout('a'), settings: { ...DEFAULT_SETTINGS, iconPack: 'florb:paper', iconPackSources: { 'florb:paper': PACK_URL } } });
+
+  async function stored(): Promise<Storage> {
+    const storage = memoryStorage();
+    await api(storage, 'PUT', '/api/config', { baseRevision: 0, editedAt: 1, client: 'agent', config: withSource() });
+    return storage;
+  }
+
+  it('answers the pack from the address in the stored layout, without cookies', async () => {
+    const calls: Array<[string, RequestInit | undefined]> = [];
+    const fake: typeof fetch = async (input, init) => {
+      calls.push([String(input), init]);
+      return Response.json(pack);
+    };
+    const response = await api(await stored(), 'GET', '/api/icon-pack/florb%3Apaper', undefined, 2_000, fake);
+    expect(response).toMatchObject({ status: 200, body: { id: 'paper', icons: { 'com.chat': expect.any(String) } } });
+    expect(calls).toEqual([[PACK_URL, expect.objectContaining({ credentials: 'omit' })]]);
+  });
+
+  it('fetches nothing for a pack that the layout does not name, or that is not a Florb pack', async () => {
+    const storage = await stored();
+    expect((await api(storage, 'GET', '/api/icon-pack/florb%3Aother')).status).toBe(404);
+    expect((await api(storage, 'GET', '/api/icon-pack/android%3Acom.pack')).status).toBe(400);
+  });
+
+  it('answers 502 when the address holds another pack', async () => {
+    const fake: typeof fetch = async () => Response.json({ ...pack, id: 'stone' });
+    const response = await api(await stored(), 'GET', '/api/icon-pack/florb%3Apaper', undefined, 2_000, fake);
+    expect(response.status).toBe(502);
+    expect(response.body.error).toContain('florb:stone');
   });
 });
 

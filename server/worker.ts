@@ -85,6 +85,6 @@ export class FlorbStore {
     if (identity === null) {
       throw new Error('The Durable Object got a request without an identity: only the Worker may call it');
     }
-    return handleApi(this.storage, request, { identity: { name: identity }, now: Date.now(), newId: () => crypto.randomUUID() });
+    return handleApi(this.storage, request, { identity: { name: identity }, now: Date.now(), newId: () => crypto.randomUUID(), fetch: (input, init) => fetch(input, init) });
   }
 }

@@ -19,6 +19,7 @@
     "*.ts",
     "../src/config.ts",
     "../src/remote/protocol.ts",
+    "../src/iconPack.ts",
     "../__tests__/server.test.ts"
   ]
 }
