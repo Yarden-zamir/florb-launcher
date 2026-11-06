@@ -69,6 +69,10 @@ An app gets its icon in this order (`resolveIcon` in `src/iconPack.ts`):
 
 An icon that does not draw (a bad image, a failed download) is left out, and the next step applies.
 
+### Packs in this repo
+
+- `packs/neo-minimal/`: "Neo minimal", flat tiles in the tick3d neo-brutalism style, for the apps of the Home page. `uv run packs/neo-minimal/make.py` writes `pack.json` and `preview.html`. Add an app with one line in `ICONS`.
+
 ### Make a Florb icon pack
 
 1. On the phone, open Settings > Apps > Share app list. Send the list to the pack maker.
