@@ -3,29 +3,21 @@ import { TurboModuleRegistry } from 'react-native';
 
 /**
  * The native side of Florb Launcher: android/app/src/main/java/com/yardenzamir/florb/FlorbModule.kt.
- * Events (DeviceEventEmitter): `florbHomePressed`, `florbPageChanged` ({x, y}), `florbConfigChanged`.
+ * Events (DeviceEventEmitter): `florbConfigChanged`, after the native side changed the stored configuration.
  */
 export interface Spec extends TurboModule {
   /** The stored launcher configuration as JSON, or '' before the first save. */
   getConfig(): string;
   /** Stores the launcher configuration. The native pager rebuilds its pages from it. */
   setConfig(json: string): void;
+  /**
+   * The installed apps for the launcher pages, as JSON `[{packageName, label, icon, ownIcon, hidden}]` with `file://`
+   * icon addresses (src/launcherApps.ts). The native side sends them to every launcher page.
+   */
+  setLauncherApps(json: string): void;
   openSettings(): void;
   /** Shows the page at map position x, y (Home is 0, 0). */
   showPage(x: number, y: number): void;
-  /** While true, the native pager leaves every gesture to the page: dragging an icon, resizing a folder. */
-  holdPager(hold: boolean): void;
-  haptic(): void;
-  expandNotifications(): void;
-  /** Locks the screen through the accessibility service. Resolves false when the service is off. */
-  lockScreen(): Promise<boolean>;
-  openAccessibilitySettings(): void;
-  /** App shortcuts as JSON `[{id, label}]`. Empty unless Florb is the default Home app. */
-  getShortcuts(packageName: string): Promise<string>;
-  startShortcut(packageName: string, shortcutId: string): void;
-  openAppInfo(packageName: string): void;
-  uninstallApp(packageName: string): void;
-  pickWallpaper(): void;
   /** Shows the site page in picker mode: tap parts of the page to hide them. */
   pickElements(pageId: string): void;
   /** Remote control: opens `url` in a sign-in WebView that shares the cookies of site pages (SignInActivity.kt). */

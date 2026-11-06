@@ -12,10 +12,6 @@ export async function loadApps(): Promise<LauncherApp[]> {
   return toLauncherApps(raw).filter(app => app.packageName !== OWN_PACKAGE);
 }
 
-export function launchApp(packageName: string): void {
-  RNLauncherKitHelper.launchApplication(packageName);
-}
-
 export async function isDefaultHome(): Promise<boolean> {
   return (
     (await RNLauncherKitHelper.getDefaultLauncherPackageName()) === OWN_PACKAGE

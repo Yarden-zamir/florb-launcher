@@ -13,9 +13,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Florb from '../../specs/NativeFlorb';
 import {
   COMMON_SIGN_IN_HOSTS,
-  ICON_SHAPES,
   InvalidConfigError,
-  LIMITS,
+  launcherPage,
+  launcherPageKind,
   newId,
   newSitePage,
   pageAt,
@@ -27,12 +27,11 @@ import {
   type Settings,
   type SitePageSpec,
 } from '../config';
-import { fitToSize } from '../grid';
 import { isDefaultHome, openHomeSettings, requestDefaultHome } from '../launcher';
 import { seedConfig } from '../seed';
 import { saveConfig, updateConfig, useApps } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
-import { Button, Choice, Row, Section, Stepper, Toggle, palette } from './controls';
+import { Button, Row, Section, Toggle, palette } from './controls';
 import { SiteEditor } from './SiteEditor';
 import { RemoteSection } from './RemoteSection';
 import { IconSettings } from './IconSettings';
@@ -88,16 +87,6 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
     updateConfig(current => ({ ...current, settings: { ...current.settings, [key]: value } }));
   }, []);
 
-  const setGridSize = useCallback((columns: number, rows: number) => {
-    updateConfig(current => ({
-      ...current,
-      settings: { ...current.settings, columns, rows, dock: current.settings.dock.slice(0, columns) },
-      pages: current.pages.map(page =>
-        page.kind === 'grid' ? { ...page, items: fitToSize(page.items, { columns, rows }) } : page,
-      ),
-    }));
-  }, []);
-
   const putPage = useCallback((page: PageSpec) => {
     updateConfig(current => ({
       ...current,
@@ -126,8 +115,8 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
           anchor,
           title: `Empty place ${at.x}, ${at.y}`,
           entries: [
-            { label: 'Add app grid', onPress: () => putPage({ id: newId('grid'), at, kind: 'grid', items: [] }) },
-            { label: 'Add app list', onPress: () => putPage({ id: newId('drawer'), at, kind: 'drawer' }) },
+            { label: 'Add app grid', onPress: () => putPage(launcherPage('grid', at, newId('grid'))) },
+            { label: 'Add app list', onPress: () => putPage(launcherPage('drawer', at, newId('drawer'))) },
             {
               label: 'Add website…',
               onPress: () =>
@@ -143,6 +132,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
                     signInHosts: [...COMMON_SIGN_IN_HOSTS],
                     desktopMode: false,
                     hiddenElements: [],
+                    launcher: false,
                   },
                 }),
             },
@@ -155,7 +145,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
         title: `${describe(page)} · ${at.x}, ${at.y}${reachablePages(config).has(page.id) ? '' : ' · not reachable by swiping: move it next to a page'}`,
         entries: [
           { label: 'Show this page', onPress: () => Florb.showPage(at.x, at.y) },
-          ...(page.kind === 'site' ? [{ label: 'Edit website…', onPress: () => setEditing({ site: page, isNew: false }) }] : []),
+          ...(launcherPageKind(page) === null ? [{ label: 'Edit website…', onPress: () => setEditing({ site: page, isNew: false }) }] : []),
           ...move(-1, 0, 'left'),
           ...move(1, 0, 'right'),
           ...move(0, 1, 'up'),
@@ -269,35 +259,14 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
           </ScrollView>
         </Section>
 
-        <Section title="App grid">
-          <Stepper label="Columns" value={settings.columns} min={LIMITS.columns[0]} max={LIMITS.columns[1]} onChange={columns => setGridSize(columns, settings.rows)} />
-          <Stepper label="Rows" value={settings.rows} min={LIMITS.rows[0]} max={LIMITS.rows[1]} onChange={rows => setGridSize(settings.columns, rows)} />
-          <Stepper label="Icon size" value={settings.iconSize} min={LIMITS.iconSize[0]} max={LIMITS.iconSize[1]} step={2} onChange={value => setSetting('iconSize', value)} />
-          <Choice label="Icon shape" options={ICON_SHAPES} value={settings.iconShape} onChange={value => setSetting('iconShape', value)} />
-          <Toggle label="App names under icons" value={settings.showLabels} onChange={value => setSetting('showLabels', value)} />
-          <Toggle label="Dock" detail="A row of apps at the bottom of every app grid. Long-press an app and drag it there." value={settings.dockEnabled} onChange={value => setSetting('dockEnabled', value)} />
-          <Toggle label="Page map dots" value={settings.pageIndicator} onChange={value => setSetting('pageIndicator', value)} />
-          <Toggle label="Lock layout" detail="No moving, resizing or removing on the app grids." value={settings.lockLayout} onChange={value => setSetting('lockLayout', value)} />
-        </Section>
-
         <Section title="Gestures">
           <Toggle
             label="Swipe down for notifications"
-            detail="On a page with no page above it. On a website, the same pull refreshes the page."
+            detail="On an app grid or app list with no page above it. On a website, the same pull refreshes the page."
             value={settings.swipeDownNotifications}
             onChange={value => setSetting('swipeDownNotifications', value)}
           />
-          <Toggle
-            label="Double-tap to lock"
-            detail="Double-tap an empty area of an app grid. Needs the accessibility service “Florb Launcher double-tap to lock”."
-            value={settings.doubleTapToLock}
-            onChange={value => setSetting('doubleTapToLock', value)}
-          />
-          {settings.doubleTapToLock && <Button label="Open accessibility settings" onPress={() => Florb.openAccessibilitySettings()} />}
-        </Section>
-
-        <Section title="App list">
-          <Stepper label="Columns" value={settings.drawerColumns} min={LIMITS.drawerColumns[0]} max={LIMITS.drawerColumns[1]} onChange={value => setSetting('drawerColumns', value)} />
+          <Row label="App grid and app list settings" detail="Long-press an empty area of an app grid or the app list, then pick Grid settings." />
         </Section>
 
         <IconSettings settings={settings} apps={apps} />
@@ -385,12 +354,12 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
 }
 
 function describe(page: PageSpec): string {
-  switch (page.kind) {
+  switch (launcherPageKind(page)) {
     case 'grid':
       return page.at.x === 0 && page.at.y === 0 ? 'Home' : 'Apps';
     case 'drawer':
       return 'App list';
-    case 'site':
+    case null:
       return page.label;
   }
 }

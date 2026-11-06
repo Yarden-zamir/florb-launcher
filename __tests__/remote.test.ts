@@ -1,12 +1,14 @@
-import { DEFAULT_SETTINGS, type Config } from '../src/config';
+import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPage, type Config } from '../src/config';
+import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { decideWrite, HISTORY_LIMIT, addToHistory, parseWriteRequest, InvalidMessageError, type Stored, type WriteRequest } from '../src/remote/protocol';
 import { appsKey, checkServer, chooseOnline, choosePhone, syncApps, syncConfig, type LocalSide, type RemoteCalls, type SyncState } from '../src/remote/sync';
 
 function layout(label: string): Config {
   return {
-    version: 1,
-    pages: [{ id: 'home', at: { x: 0, y: 0 }, kind: 'grid', items: [{ id: label, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: label } }] }],
+    version: CONFIG_VERSION,
+    pages: [launcherPage('grid', { x: 0, y: 0 }, 'home')],
     settings: DEFAULT_SETTINGS,
+    appData: { [LAUNCHER_ORIGIN]: { 'page:home': { items: [{ id: label, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: label } }] } } },
   };
 }
 

@@ -1,0 +1,134 @@
+/**
+ * The launcher bridge: the messages between Florb (LauncherBridge.kt) and a web page that acts as a launcher.
+ * The bundled grid and app list pages use it, and so does any site page with `launcher: true`. The Kotlin side checks
+ * every message again; `__tests__/protocol.test.ts` and `LauncherBridgeTest.kt` check the same examples.
+ *
+ * Transport: `WebViewCompat.addWebMessageListener` injects `window.florb` only into the page's own origin, in the
+ * main frame. The page sends JSON text with `florb.postMessage`; Florb answers and sends events to `florb.onmessage`.
+ * The first state comes before any page script runs, in `window.__florbInit` (a document-start script).
+ */
+
+/** Any JSON value. Stored data of a launcher page is JSON. */
+export type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json };
+
+/** The origin of the bundled launcher pages (WebViewAssetLoader). */
+export const LAUNCHER_ORIGIN = 'https://appassets.androidplatform.net';
+export const GRID_URL = `${LAUNCHER_ORIGIN}/launcher/grid.html`;
+export const DRAWER_URL = `${LAUNCHER_ORIGIN}/launcher/drawer.html`;
+
+export const PROTOCOL_VERSION = 1;
+
+export const DATA_LIMITS = {
+  /** Characters of one key. */
+  key: 100,
+  /** Keys per origin. */
+  keys: 200,
+  /**
+   * Characters of all data of one origin as JSON. The launcher refuses a write above `write`. The configuration
+   * accepts up to `stored`, so a different JSON writer on the Kotlin side never makes a stored layout invalid.
+   */
+  write: 200_000,
+  stored: 240_000,
+} as const;
+
+/** CSS pixels. `ime` is the keyboard height, 0 when it is closed. */
+export type Insets = {
+  readonly top: number;
+  readonly bottom: number;
+  readonly left: number;
+  readonly right: number;
+  readonly ime: number;
+};
+
+/** An installed app. `icon` comes from the active icon pack (or the app's own icon); `ownIcon` shows when it fails. */
+export type AppEntry = {
+  readonly packageName: string;
+  /** The custom name from the launcher settings, else the app's name. */
+  readonly label: string;
+  /** An icon address on the launcher origin, or '' when the app has no icon file. */
+  readonly icon: string;
+  readonly ownIcon: string;
+  /** Hidden from the app list (launcher settings). */
+  readonly hidden: boolean;
+};
+
+/** A page of the map. `sameOrigin` is true for pages that share this page's stored data. */
+export type MapPage = { readonly id: string; readonly x: number; readonly y: number; readonly sameOrigin: boolean };
+
+export type LauncherState = {
+  readonly protocol: typeof PROTOCOL_VERSION;
+  /** The id of this page in the page map. */
+  readonly pageId: string;
+  readonly pages: ReadonlyArray<MapPage>;
+  readonly apps: ReadonlyArray<AppEntry>;
+  /** The stored data of this page's origin, by key. */
+  readonly data: Readonly<Record<string, Json>>;
+  readonly insets: Insets;
+  /** True while this page is the page on screen. */
+  readonly visible: boolean;
+  readonly theme: { readonly lightWallpaper: boolean };
+};
+
+/** Haptic feedback kinds. */
+export const HAPTICS = ['pick', 'drop', 'tick'] as const;
+export type Haptic = (typeof HAPTICS)[number];
+
+/** The icon's place on screen in CSS pixels, for the launch animation. */
+export type Bounds = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+
+/** Page to launcher. A request with `id` gets a `reply` with the same id. */
+export type Request =
+  | { readonly type: 'hello' }
+  | { readonly type: 'launch'; readonly packageName: string; readonly bounds?: Bounds }
+  | { readonly type: 'shortcuts'; readonly packageName: string }
+  | { readonly type: 'startShortcut'; readonly packageName: string; readonly shortcutId: string }
+  | { readonly type: 'appInfo'; readonly packageName: string }
+  | { readonly type: 'uninstall'; readonly packageName: string }
+  | { readonly type: 'changeIcon'; readonly packageName: string }
+  | { readonly type: 'setAppHidden'; readonly packageName: string; readonly hidden: boolean }
+  | { readonly type: 'openSettings' }
+  | { readonly type: 'pickWallpaper' }
+  | { readonly type: 'openAccessibilitySettings' }
+  /** While true, the pager leaves every gesture to the page. */
+  | { readonly type: 'holdPager'; readonly hold: boolean }
+  /** While true, Back goes to the page as a `back` event: the page has a folder, menu or search open. */
+  | { readonly type: 'backLayer'; readonly open: boolean }
+  | { readonly type: 'haptic'; readonly kind: Haptic }
+  | { readonly type: 'expandNotifications' }
+  /** Answers true when the screen locked, false when the accessibility service is off. */
+  | { readonly type: 'lockScreen' }
+  /** `value` null removes the key. */
+  | { readonly type: 'setData'; readonly key: string; readonly value: Json };
+
+export type RequestType = Request['type'];
+export type Envelope = Request & { readonly id?: number };
+
+export type Shortcut = { readonly id: string; readonly label: string };
+
+/** Launcher to page. */
+export type LauncherEvent =
+  | { readonly type: 'reply'; readonly id: number; readonly ok: true; readonly value: Json }
+  | { readonly type: 'reply'; readonly id: number; readonly ok: false; readonly error: string }
+  /** The whole state again: the answer to `hello`. */
+  | { readonly type: 'state'; readonly state: LauncherState }
+  | { readonly type: 'apps'; readonly apps: ReadonlyArray<AppEntry> }
+  | { readonly type: 'pages'; readonly pages: ReadonlyArray<MapPage> }
+  /** Another page or the sync server changed a key. `value` null: the key is gone. */
+  | { readonly type: 'data'; readonly key: string; readonly value: Json }
+  | { readonly type: 'home' }
+  | { readonly type: 'back' }
+  | { readonly type: 'visible'; readonly visible: boolean }
+  | { readonly type: 'insets'; readonly insets: Insets };
+
+// --- Checks -----------------------------------------------------------------------------------------------------
+
+const PACKAGE_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.';
+
+/** The same rule as `LauncherBridge.isPackageName`. */
+export function isPackageName(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 3 && value.length <= 255 && value.includes('.') && [...value].every(char => PACKAGE_CHARS.includes(char));
+}
+
+export function isDataKey(value: unknown): value is string {
+  return typeof value === 'string' && value.length >= 1 && value.length <= DATA_LIMITS.key;
+}

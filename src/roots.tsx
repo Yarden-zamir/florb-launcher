@@ -1,19 +1,18 @@
-import React, { useEffect, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, type ReactNode } from 'react';
+import { BackHandler, StyleSheet, Text } from 'react-native';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
-import Florb from '../specs/NativeFlorb';
 import type { Config } from './config';
+import { startLauncherApps } from './launcherApps';
 import { seedConfig } from './seed';
 import { startRemote } from './remote/runtime';
 import { SettingsScreen } from './settings/SettingsScreen';
-import { saveConfig, useApps, useConfigState } from './store';
-import { DrawerPage } from './ui/DrawerPage';
-import { GridPage } from './ui/GridPage';
+import { appsByPackage, saveConfig, useApps, useConfigState } from './store';
+import { IconPicker } from './ui/IconPicker';
 
 /**
  * The React Native components that the native side shows:
- * - "FlorbRoot": the main activity's own root. It renders nothing; the pages are separate surfaces.
- * - "FlorbPage": one app grid or app list page of the map (MainActivity.kt creates one surface per page).
+ * - "FlorbRoot": the main activity's own root. It renders nothing. It writes the starting layout on the first start;
+ *   the pages are web pages (web/launcher, MainActivity.kt).
  * - "FlorbSettings": the settings screen (SettingsActivity.kt).
  */
 
@@ -21,6 +20,8 @@ let seeding = false;
 
 // Remote control (docs/remote.md): one sync loop for the whole runtime, off until the user turns it on.
 startRemote();
+// The app list with its icons for the launcher pages.
+startLauncherApps();
 
 /** Returns the configuration, and writes the starting layout on the first start, once the apps are known. */
 function useConfig(): { config: Config } | { message: string } | null {
@@ -46,33 +47,26 @@ function Frame({ children }: { children: ReactNode }) {
 }
 
 export function FlorbRoot() {
+  useConfig();
   return null;
 }
 
-export function FlorbPage({ pageId }: { pageId: string }) {
+/** `iconFor`: a launcher page asked to change the icon of this app (LauncherBridge.kt `changeIcon`). */
+export function FlorbSettings({ addSiteUrl, iconFor }: { addSiteUrl?: string; iconFor?: string }) {
   const result = useConfig();
-  if (result === null) {
-    return null;
-  }
-  if ('message' in result) {
+  const apps = useApps();
+  const closePicker = useCallback(() => BackHandler.exitApp(), []);
+  if (iconFor !== undefined && iconFor !== '' && result !== null && 'config' in result) {
+    const app = appsByPackage(apps).get(iconFor);
+    if (app === undefined) {
+      return <Text style={styles.loading}>{apps.kind === 'ready' ? `${iconFor} is not installed.` : 'Loading…'}</Text>;
+    }
     return (
-      <View style={styles.problem}>
-        <Text style={styles.problemText} onPress={() => Florb.openSettings()}>
-          {result.message}
-        </Text>
-      </View>
+      <Frame>
+        <IconPicker app={app} pack={result.config.settings.iconPack} onClose={closePicker} />
+      </Frame>
     );
   }
-  const page = result.config.pages.find(candidate => candidate.id === pageId);
-  if (page === undefined || page.kind === 'site') {
-    // The native side removes this surface when the page goes away.
-    return null;
-  }
-  return <Frame>{page.kind === 'grid' ? <GridPage page={page} config={result.config} /> : <DrawerPage config={result.config} />}</Frame>;
-}
-
-export function FlorbSettings({ addSiteUrl }: { addSiteUrl?: string }) {
-  const result = useConfig();
   return (
     <Frame>
       {result === null ? (
@@ -87,7 +81,5 @@ export function FlorbSettings({ addSiteUrl }: { addSiteUrl?: string }) {
 }
 
 const styles = StyleSheet.create({
-  problem: { flex: 1, justifyContent: 'center', padding: 32 },
-  problemText: { color: '#fff', fontSize: 16, textAlign: 'center', backgroundColor: 'rgba(0,0,0,0.6)', padding: 16, borderRadius: 16 },
   loading: { padding: 32, fontSize: 16 },
 });

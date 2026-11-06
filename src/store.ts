@@ -98,13 +98,23 @@ export function saveConfig(next: Config, source: 'local' | 'remote' = 'local'): 
   }
 }
 
-/** Changes the stored configuration. Throws when no configuration exists yet. */
+/**
+ * Changes the stored configuration. Throws when no configuration exists yet. It reads the stored configuration
+ * first, because the native side writes the stored data of launcher pages (LauncherBridge.kt) without a round trip.
+ */
 export function updateConfig(change: (config: Config) => Config): void {
-  const state = getConfigState();
+  const state = readStoredConfig();
+  configStore.set(state);
   if (state.kind !== 'ready') {
     throw new Error('The launcher has no configuration yet');
   }
   saveConfig(change(state.config));
+}
+
+/** The configuration outside React. Calls `listener` now and after each change. */
+export function subscribeConfig(listener: (state: ConfigState) => void): () => void {
+  listener(getConfigState());
+  return configStore.subscribe(() => listener(getConfigState()));
 }
 
 export function useConfigState(): ConfigState {
