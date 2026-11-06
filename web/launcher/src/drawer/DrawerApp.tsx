@@ -183,7 +183,11 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
           <button
             class="gear"
             aria-label="Settings"
-            onPointerDown={event => press(event, { onTap: () => setMenu(settingsMenu(rectOf(event.currentTarget as Element))) })}
+            onPointerDown={event => {
+              // The event has no currentTarget any more when the tap ends: keep the element now.
+              const gear = event.currentTarget as Element;
+              press(event, { onTap: () => setMenu(settingsMenu(rectOf(gear))) });
+            }}
           >
             ⚙
           </button>
