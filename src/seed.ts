@@ -169,6 +169,16 @@ export function seedConfig(apps: ReadonlyArray<LauncherApp>): Config {
         signInHosts: [...COMMON_SIGN_IN_HOSTS],
         desktopMode: false,
       },
+      {
+        id: 'riffle',
+        at: { x: -3, y: 0 },
+        kind: 'site',
+        label: 'Riffle',
+        url: 'https://riffle.yarden-zamir.com/',
+        appHosts: ['riffle.yarden-zamir.com'],
+        signInHosts: [...COMMON_SIGN_IN_HOSTS],
+        desktopMode: false,
+      },
     ],
   };
 }

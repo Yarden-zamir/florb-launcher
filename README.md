@@ -20,7 +20,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R10. Settings screen for everything, live | `settings/SettingsScreen.tsx` |
 | R11. Swipe down: the page above, else notifications (app pages) or refresh (websites) | `LauncherPager.kt`, `MainActivity.kt` |
 | R12. Back and Home always lead to Home | `MainActivity.kt` |
-| R13. Starting layout copied from the previous launcher | `seed.ts` |
+| R13. Starting layout copied from the previous launcher, with Groceries, the work digest and Riffle as website pages | `seed.ts` |
 | R14. Backup and restore of the whole layout as text | settings, `config.ts` (`parseConfig`) |
 
 ## Use
