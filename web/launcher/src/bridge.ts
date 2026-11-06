@@ -6,6 +6,8 @@
 import {
   PROTOCOL_VERSION,
   type AppEntry,
+  type AppShortcut,
+  type Contact,
   type Json,
   type LauncherEvent,
   type LauncherState,
@@ -120,6 +122,7 @@ function browserBridge(): Bridge {
       { id: 'home', x: 0, y: 0, sameOrigin: true, kind: 'grid' },
       { id: 'second', x: 1, y: 0, sameOrigin: true, kind: 'grid' },
       { id: 'drawer', x: 0, y: -1, sameOrigin: true, kind: 'drawer' },
+      { id: 'search', x: 0, y: 1, sameOrigin: true, kind: 'search' },
     ],
     apps,
     data,
@@ -128,6 +131,7 @@ function browserBridge(): Bridge {
     theme: { lightWallpaper: false, palette: { primary: '#b4c5ff', secondary: '#c1c6dd', surface: '#1a1b21' } },
     recents: { access: true, apps: apps.slice(0, 6).map(app => app.packageName) },
     notifications: { access: true, counts: { [apps[0].packageName]: 1, [apps[2].packageName]: 3 } },
+    contactsAccess: true,
   };
   const listeners = new Set<Listener>();
   // Other tabs of the same pages: the same "data" events that Florb sends between pages.
@@ -166,6 +170,14 @@ function browserBridge(): Bridge {
             { key: 'sample-1', title: 'Dana', text: 'Are we still on for tonight?', time: Date.now() - 60_000, clearable: true },
             { key: 'sample-2', title: 'Build finished', text: 'florb-launcher: all checks passed', time: Date.now() - 3_600_000, clearable: true },
           ] satisfies NotificationEntry[];
+        case 'allShortcuts':
+          return [{ packageName: apps[1].packageName, id: 'incognito', label: 'New incognito tab' }] satisfies AppShortcut[];
+        case 'searchContacts':
+          return [{ key: 'sample-dana', name: 'Dana Levi' }, { key: 'sample-dan', name: 'Daniel Cohen' }]
+            .filter(contact => contact.name.toLocaleLowerCase().includes(request.query.toLocaleLowerCase()))
+            .slice(0, 8) satisfies Contact[];
+        case 'askProviders':
+          return { queryId: 1 };
         case 'hello':
           return null;
         default:

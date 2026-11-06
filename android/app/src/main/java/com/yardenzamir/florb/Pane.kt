@@ -32,12 +32,13 @@ data class Pane(
   val bundled: Boolean
     get() = origin == LAUNCHER_ORIGIN
 
-  /** `PaneKind` of protocol.ts: "grid" and "drawer" for the bundled pages, else "site". */
+  /** `PaneKind` of protocol.ts: "grid", "drawer" and "search" for the bundled pages, else "site". */
   val kind: String
     get() =
       when (url.substringBefore('#').substringBefore('?')) {
         "$LAUNCHER_ORIGIN/launcher/grid.html" -> "grid"
         "$LAUNCHER_ORIGIN/launcher/drawer.html" -> "drawer"
+        "$LAUNCHER_ORIGIN/launcher/search.html" -> "search"
         else -> "site"
       }
 

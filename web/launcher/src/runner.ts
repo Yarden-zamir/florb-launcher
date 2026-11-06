@@ -9,6 +9,7 @@ export type PageActions = {
   readonly openFolder?: (itemId: string) => void;
   readonly openGridMenu?: () => void;
   readonly openRecents?: () => void;
+  readonly openSearch?: () => void;
 };
 
 /**
@@ -70,6 +71,13 @@ export function runAction(action: Action, data: LauncherData, page: PageActions,
         return;
       }
       page.openRecents();
+      return;
+    case 'search':
+      if (page.openSearch === undefined) {
+        notify('Search opens only on a launcher page.');
+        return;
+      }
+      page.openSearch();
       return;
     default:
       throw new TypeError(`No runner for the action ${JSON.stringify(action satisfies never)}`);

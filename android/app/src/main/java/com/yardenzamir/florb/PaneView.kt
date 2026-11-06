@@ -1,6 +1,7 @@
 package com.yardenzamir.florb
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -27,6 +28,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import org.json.JSONArray
@@ -394,6 +396,15 @@ class PaneView(
 
   fun flushCookies() {
     CookieManager.getInstance().flush()
+  }
+
+  /**
+   * Shows the keyboard for the field of the page that has the focus (a launcher pane's search). A focus from script
+   * alone shows no keyboard in a WebView. Posted, so the WebView has its input connection for the field first.
+   */
+  fun showKeyboard() {
+    webView.requestFocus()
+    webView.post { WindowCompat.getInsetsController((context as Activity).window, webView).show(WindowInsetsCompat.Type.ime()) }
   }
 
   fun destroy() {

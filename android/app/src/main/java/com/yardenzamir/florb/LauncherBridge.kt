@@ -137,6 +137,16 @@ object BridgeMessages {
   const val NOTIFICATION_KEY_LIMIT = 1000
   /** Map positions that a page can name. The same as `MAP_LIMIT` in web/launcher/src/actions.ts. */
   const val MAP_LIMIT = 1000
+  /** Search limits. The same values as `SEARCH_MESSAGE_LIMITS` in protocol.ts. */
+  const val QUERY_LIMIT = 500
+  const val PROVIDER_NAME_LIMIT = 40
+  const val PROVIDER_ITEMS = 8
+  const val ITEM_ID_LIMIT = 200
+  const val ITEM_TITLE_LIMIT = 100
+  const val ITEM_SUBTITLE_LIMIT = 200
+  const val CONTACT_KEY_LIMIT = 1000
+  /** Characters of a pane id (`PaneSpec.id` in src/config.ts). */
+  const val PANE_ID_LIMIT = 100
   private const val PACKAGE_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_."
 
   val HAPTICS = setOf("pick", "drop", "tick")
@@ -144,6 +154,11 @@ object BridgeMessages {
   class Refused(val id: Int?, message: String) : Exception(message)
 
   data class Bounds(val x: Double, val y: Double, val width: Double, val height: Double)
+
+  /** `ProviderItem` of protocol.ts. */
+  data class ProviderItem(val id: String, val title: String, val subtitle: String?) {
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).also { if (subtitle != null) it.put("subtitle", subtitle) }
+  }
 
   sealed interface Request {
     val id: Int
@@ -172,7 +187,28 @@ object BridgeMessages {
     data class ShowPane(override val id: Int, val x: Int, val y: Int) : Request
     /** [value] is a JSON value (JSONObject, JSONArray, String, Number, Boolean); null removes the key. */
     data class SetData(override val id: Int, val key: String, val value: Any?) : Request
+    data class ShowKeyboard(override val id: Int) : Request
+    data class WebSearch(override val id: Int, val query: String) : Request
+    /** The next six serve search. [bundledOnly]: only the bundled pages may send it, because the answer holds private data. */
+    data class AllShortcuts(override val id: Int) : Request
+    data class SearchContacts(override val id: Int, val query: String) : Request
+    data class OpenContact(override val id: Int, val key: String) : Request
+    data class RequestContacts(override val id: Int) : Request
+    data class AskProviders(override val id: Int, val query: String) : Request
+    data class OpenProviderItem(override val id: Int, val paneId: String, val itemId: String) : Request
+    /** Any launcher pane may send the next two. */
+    data class SearchProvider(override val id: Int, val name: String) : Request
+    data class SearchResults(override val id: Int, val queryId: Int, val items: List<ProviderItem>) : Request
   }
+
+  /** Requests that only the bundled pages may send ([Pane.bundled]): their answers hold contacts and shortcut names. */
+  fun bundledOnly(request: Request): Boolean =
+    request is Request.AllShortcuts ||
+      request is Request.SearchContacts ||
+      request is Request.OpenContact ||
+      request is Request.RequestContacts ||
+      request is Request.AskProviders ||
+      request is Request.OpenProviderItem
 
   fun isPackageName(value: String): Boolean =
     value.length in 3..255 && value.contains('.') && value.all { it in PACKAGE_CHARS }
@@ -228,6 +264,20 @@ object BridgeMessages {
       "expandNotifications" -> Request.ExpandNotifications(id)
       "lockScreen" -> Request.LockScreen(id)
       "showPane" -> Request.ShowPane(id, coordinate("x"), coordinate("y"))
+      "showKeyboard" -> Request.ShowKeyboard(id)
+      "webSearch" -> Request.WebSearch(id, text("query", QUERY_LIMIT))
+      "allShortcuts" -> Request.AllShortcuts(id)
+      "searchContacts" -> Request.SearchContacts(id, text("query", QUERY_LIMIT))
+      "openContact" -> Request.OpenContact(id, text("key", CONTACT_KEY_LIMIT))
+      "requestContacts" -> Request.RequestContacts(id)
+      "askProviders" -> Request.AskProviders(id, text("query", QUERY_LIMIT))
+      "openProviderItem" -> Request.OpenProviderItem(id, text("paneId", PANE_ID_LIMIT), text("itemId", ITEM_ID_LIMIT))
+      "searchProvider" -> Request.SearchProvider(id, text("name", PROVIDER_NAME_LIMIT))
+      "searchResults" -> {
+        val queryId = message.opt("queryId")
+        if (queryId !is Int || queryId < 1) refuse("queryId is not a search id")
+        Request.SearchResults(id, queryId, providerItems(message.opt("items"), ::refuse))
+      }
       "setData" -> {
         if (!message.has("value")) refuse("setData needs a value (null removes the key)")
         val value = message.get("value")
@@ -235,6 +285,23 @@ object BridgeMessages {
       }
       else -> refuse("Unknown request type ${JSONObject.wrap(type).toString().take(40)}")
     }
+  }
+
+  /** The rules of `parseProviderItems` in protocol.ts. */
+  private fun providerItems(value: Any?, refuse: (String) -> Nothing): List<ProviderItem> {
+    if (value !is JSONArray || value.length() > PROVIDER_ITEMS) refuse("items is not a list of at most $PROVIDER_ITEMS")
+    val items =
+      (0 until value.length()).map { index ->
+        val item = value.opt(index) as? JSONObject ?: refuse("items[$index] is not an object")
+        fun text(name: String, limit: Int): String {
+          val field = item.opt(name)
+          if (field !is String || field.isEmpty() || field.length > limit) refuse("items[$index].$name is not text of 1 to $limit characters")
+          return field
+        }
+        ProviderItem(text("id", ITEM_ID_LIMIT), text("title", ITEM_TITLE_LIMIT), if (item.has("subtitle")) text("subtitle", ITEM_SUBTITLE_LIMIT) else null)
+      }
+    if (items.map { it.id }.toSet().size != items.size) refuse("items has an id twice")
+    return items
   }
 
   private fun bounds(value: Any?, refuse: (String) -> Nothing): Bounds? {

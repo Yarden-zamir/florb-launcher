@@ -14,6 +14,8 @@ export default defineConfig({
     target: 'chrome110',
     // One small file per page; no source maps in the APK.
     sourcemap: false,
-    rollupOptions: { input: { grid: `${import.meta.dirname}/grid.html`, drawer: `${import.meta.dirname}/drawer.html` } },
+    rollupOptions: {
+      input: { grid: `${import.meta.dirname}/grid.html`, drawer: `${import.meta.dirname}/drawer.html`, search: `${import.meta.dirname}/search.html` },
+    },
   },
 });

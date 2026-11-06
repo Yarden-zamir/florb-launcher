@@ -4,7 +4,7 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { BridgeError, connect } from './bridge';
-import type { Json, LauncherState, Request, SwipeDirection } from './protocol';
+import type { Json, LauncherEvent, LauncherState, Request, SwipeDirection } from './protocol';
 
 const bridge = connect();
 let state: LauncherState = bridge.initial;
@@ -22,6 +22,15 @@ export type Command =
   | { readonly type: 'hidden' }
   | { readonly type: 'swipe'; readonly direction: SwipeDirection };
 const commandListeners = new Set<(command: Command) => void>();
+
+export type ProviderResults = Extract<LauncherEvent, { type: 'providerResults' }>;
+const providerListeners = new Set<(results: ProviderResults) => void>();
+
+/** The answers of search providers (`askProviders`). */
+export function onProviderResults(listener: (results: ProviderResults) => void): () => void {
+  providerListeners.add(listener);
+  return () => providerListeners.delete(listener);
+}
 
 export type Notice = { readonly id: number; readonly text: string; readonly action?: { readonly label: string; readonly run: () => void } };
 let notices: ReadonlyArray<Notice> = [];
@@ -73,6 +82,15 @@ bridge.on(event => {
       return set({ ...state, recents: event.recents });
     case 'notifications':
       return set({ ...state, notifications: event.notifications });
+    case 'contacts':
+      return set({ ...state, contactsAccess: event.access });
+    case 'providerResults':
+      providerListeners.forEach(listener => listener(event));
+      return;
+    case 'searchQuery':
+    case 'searchOpen':
+      // The bundled pages ask; they are never a search provider.
+      throw new BridgeError(`A ${event.type} event reached a page that is not a search provider`);
     case 'visible':
       set({ ...state, visible: event.visible });
       if (!event.visible) {

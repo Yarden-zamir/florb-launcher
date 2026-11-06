@@ -6,7 +6,7 @@
  * A pane is a web page in one cell of the page map: a website, the bundled app grid or the bundled app list. The app grids and the app list are the bundled launcher web app (web/launcher), on
  * `LAUNCHER_ORIGIN`. A pane with `launcher: true` gets the launcher bridge (web/launcher/src/protocol.ts).
  */
-import { DATA_LIMITS, DRAWER_URL, GRID_URL, LAUNCHER_ORIGIN, isDataKey, type Json } from '../web/launcher/src/protocol';
+import { DATA_LIMITS, DRAWER_URL, GRID_URL, LAUNCHER_ORIGIN, SEARCH_URL, isDataKey, type Json } from '../web/launcher/src/protocol';
 
 /** A position on the page map. Home is 0, 0; x grows to the right, y grows up. */
 export type MapCell = { readonly x: number; readonly y: number };
@@ -425,15 +425,21 @@ export function newSitePane(url: string, at: MapCell, id: string): PaneSpec | nu
   };
 }
 
-export type LauncherPaneKind = 'grid' | 'drawer';
+export type LauncherPaneKind = 'grid' | 'drawer' | 'search';
 
-/** A pane of the bundled launcher web app: an app grid or the app list. */
+const LAUNCHER_PANES: Readonly<Record<LauncherPaneKind, { readonly label: string; readonly url: string }>> = {
+  grid: { label: 'Apps', url: GRID_URL },
+  drawer: { label: 'App list', url: DRAWER_URL },
+  search: { label: 'Search', url: SEARCH_URL },
+};
+
+/** A pane of the bundled launcher web app: an app grid, the app list or search. */
 export function launcherPane(kind: LauncherPaneKind, at: MapCell, id: string): PaneSpec {
   return {
     id,
     at,
-    label: kind === 'grid' ? 'Apps' : 'App list',
-    url: kind === 'grid' ? GRID_URL : DRAWER_URL,
+    label: LAUNCHER_PANES[kind].label,
+    url: LAUNCHER_PANES[kind].url,
     appHosts: [LAUNCHER_ORIGIN.slice('https://'.length)],
     signInHosts: [],
     desktopMode: false,
@@ -445,7 +451,8 @@ export function launcherPane(kind: LauncherPaneKind, at: MapCell, id: string): P
 /** Which bundled launcher pane this is, or null for any other website. */
 export function launcherPaneKind(pane: PaneSpec): LauncherPaneKind | null {
   const address = pane.url.split('#')[0].split('?')[0];
-  return address === GRID_URL ? 'grid' : address === DRAWER_URL ? 'drawer' : null;
+  const kinds = Object.keys(LAUNCHER_PANES) as LauncherPaneKind[];
+  return kinds.find(kind => LAUNCHER_PANES[kind].url === address) ?? null;
 }
 
 /**

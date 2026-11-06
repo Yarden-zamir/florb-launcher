@@ -339,6 +339,14 @@ function PaneSummary({ pane, data, apps, installed }: { pane: PaneSpec; data: La
   if (launcherPaneKind(pane) === 'grid') {
     return <div class="card summary">The launcher data is broken, so this grid cannot open. See the message above.</div>;
   }
+  if (launcherPaneKind(pane) === 'search') {
+    return (
+      <div class="card summary">
+        <div class="section-label">Search pane</div>
+        <p>Apps, shortcuts, sums, units, contacts (with permission on the phone), the web, and the search providers of launcher panes. Enter opens the first result.</p>
+      </div>
+    );
+  }
   return (
     <div class="card summary">
       <div class="section-label">Website pane</div>

@@ -9,7 +9,7 @@ import { LAUNCHER_ORIGIN } from './convert-v1.mjs';
 
 const NONE = { kind: 'none' };
 
-/** The global gestures of 1.9 for the two old settings. The same defaults as `DEFAULT_GLOBAL_GESTURES`. */
+/** The global gestures of 1.9 for the two old settings: the defaults of 1.9 (2.1 adds a swipe up to search). */
 export function gesturesFor(doubleTapToLock, swipeDownNotifications) {
   return {
     tap: NONE,

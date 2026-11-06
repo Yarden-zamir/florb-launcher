@@ -117,6 +117,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
           entries: [
             { label: 'App grid', onPress: () => putPane(launcherPane('grid', at, newId('grid'))) },
             { label: 'App list', onPress: () => putPane(launcherPane('drawer', at, newId('drawer'))) },
+            { label: 'Search', onPress: () => putPane(launcherPane('search', at, newId('search'))) },
             {
               label: 'Website…',
               onPress: () =>
@@ -373,6 +374,8 @@ function describe(pane: PaneSpec): string {
       return pane.at.x === 0 && pane.at.y === 0 ? 'Home' : 'Apps';
     case 'drawer':
       return 'App list';
+    case 'search':
+      return 'Search';
     case null:
       return pane.label;
   }

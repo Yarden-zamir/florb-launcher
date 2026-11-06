@@ -11,6 +11,7 @@ import { call, onCommand, setData, useLauncher } from '../store';
 import { badgeFor } from '../badges';
 import { Icon } from '../ui/Icon';
 import { Menu, type MenuRequest } from '../ui/Menu';
+import { SearchPanel } from '../ui/SearchPanel';
 import { Notices } from '../ui/Notices';
 import { Sheet, SheetButton, Stepper } from '../ui/Sheet';
 
@@ -36,6 +37,7 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [sheet, setSheet] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [width, setWidth] = useState(innerWidth);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -61,11 +63,12 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
     setQuery('');
     setMenu(null);
     setSheet(false);
+    setSearchOpen(false);
     input.current?.blur();
     list.current?.scrollTo({ top: 0 });
   };
 
-  const layer = menu !== null || sheet || query !== '';
+  const layer = menu !== null || sheet || searchOpen || query !== '';
   useEffect(() => {
     call({ type: 'backLayer', open: layer });
   }, [layer]);
@@ -75,11 +78,18 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
       onCommand(command => {
         if (command.type === 'swipe') {
           // The global gestures of the app grids apply here too; folders and the grid menu are not on this page.
-          runAction(data.gestures[SWIPE_TRIGGERS[command.direction]], data, {});
+          runAction(data.gestures[SWIPE_TRIGGERS[command.direction]], data, {
+            openSearch: () => {
+              reset();
+              setSearchOpen(true);
+            },
+          });
         } else if (command.type !== 'back') {
           reset();
         } else if (menu !== null) {
           setMenu(null);
+        } else if (searchOpen) {
+          setSearchOpen(false);
         } else if (sheet) {
           setSheet(false);
         } else {
@@ -87,7 +97,7 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
           input.current?.blur();
         }
       }),
-    [menu, sheet, data],
+    [menu, sheet, searchOpen, data],
   );
 
   const columns = data.drawer.columns;
@@ -192,6 +202,7 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
         {shown.length === 0 && <div class="message">{state.apps.length === 0 ? 'Loading apps…' : 'No apps match'}</div>}
       </div>
       {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
+      {searchOpen && <SearchPanel state={state} data={data} overlay onDone={() => setSearchOpen(false)} />}
       {sheet && (
         <Sheet title="App list settings" bottom={state.insets.bottom} onClose={() => setSheet(false)}>
           <Stepper

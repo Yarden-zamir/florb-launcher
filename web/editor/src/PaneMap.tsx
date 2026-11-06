@@ -4,7 +4,7 @@ import { launcherPane, launcherPaneKind, newId, newSitePane, paneAt, reachablePa
 import { movePane, putPane } from './layout';
 import { Sticker } from './ui';
 
-const KIND_TEXT = { grid: 'Grid', drawer: 'App list', site: 'Website' } as const;
+const KIND_TEXT = { grid: 'Grid', drawer: 'App list', search: 'Search', site: 'Website' } as const;
 
 export function paneKind(pane: PaneSpec): keyof typeof KIND_TEXT {
   return launcherPaneKind(pane) ?? 'site';
@@ -90,6 +90,9 @@ export function PaneMap({
                     </button>
                     <button type="button" class="menu-item" role="menuitem" onClick={() => add(launcherPane('drawer', at, newId('drawer')))}>
                       App list
+                    </button>
+                    <button type="button" class="menu-item" role="menuitem" onClick={() => add(launcherPane('search', at, newId('search')))}>
+                      Search
                     </button>
                     <button
                       type="button"

@@ -16,6 +16,7 @@ export type Json = null | boolean | number | string | ReadonlyArray<Json> | { re
 export const LAUNCHER_ORIGIN = 'https://appassets.androidplatform.net';
 export const GRID_URL = `${LAUNCHER_ORIGIN}/launcher/grid.html`;
 export const DRAWER_URL = `${LAUNCHER_ORIGIN}/launcher/drawer.html`;
+export const SEARCH_URL = `${LAUNCHER_ORIGIN}/launcher/search.html`;
 
 export const PROTOCOL_VERSION = 1;
 
@@ -57,8 +58,8 @@ export type AppEntry = {
   readonly hidden: boolean;
 };
 
-export const PANE_KINDS = ['grid', 'drawer', 'site'] as const;
-/** `grid` and `drawer`: the bundled app grid and app list. `site`: any other web page. */
+export const PANE_KINDS = ['grid', 'drawer', 'search', 'site'] as const;
+/** `grid`, `drawer` and `search`: the bundled app grid, app list and search. `site`: any other web page. */
 export type PaneKind = (typeof PANE_KINDS)[number];
 
 /** A pane on the page map. `sameOrigin` is true for panes that share this pane's stored data. */
@@ -107,6 +108,26 @@ export type Theme = {
   readonly palette: Palette | null;
 };
 
+/** An app shortcut of any app, for search. */
+export type AppShortcut = { readonly packageName: string; readonly id: string; readonly label: string };
+
+/** A contact for search: `key` is its lookup key, for `openContact`. */
+export type Contact = { readonly key: string; readonly name: string };
+
+/** One result of a search provider (a launcher pane, `searchProvider`). `id` goes back to the pane in `searchOpen`. */
+export type ProviderItem = { readonly id: string; readonly title: string; readonly subtitle?: string };
+
+/** The limits of search messages. The same values as `BridgeMessages` in LauncherBridge.kt. */
+export const SEARCH_MESSAGE_LIMITS = {
+  query: 500,
+  providerName: 40,
+  items: 8,
+  itemId: 200,
+  itemTitle: 100,
+  itemSubtitle: 200,
+  contactKey: 1000,
+} as const;
+
 export type LauncherState = {
   readonly protocol: typeof PROTOCOL_VERSION;
   /** The id of this pane. */
@@ -121,6 +142,8 @@ export type LauncherState = {
   readonly theme: Theme;
   readonly recents: Recents;
   readonly notifications: NotificationState;
+  /** True when the person allowed Florb to read the contacts (Android's Contacts permission), for search. */
+  readonly contactsAccess: boolean;
 };
 
 /** Haptic feedback kinds. */
@@ -164,7 +187,28 @@ export type Request =
   /** Answers true when the screen locked, false when the accessibility service is off. */
   | { readonly type: 'lockScreen' }
   /** `value` null removes the key. */
-  | { readonly type: 'setData'; readonly key: string; readonly value: Json };
+  | { readonly type: 'setData'; readonly key: string; readonly value: Json }
+  /** Shows the keyboard for the field that has the focus. */
+  | { readonly type: 'showKeyboard' }
+  /** Opens the browser with a web search for `query`. The launcher makes the address. */
+  | { readonly type: 'webSearch'; readonly query: string }
+  // Search: only the bundled pages may send the next five, because their answers hold private data.
+  /** The shortcuts of every app: `AppShortcut[]`. Empty unless Florb is the default Home app. */
+  | { readonly type: 'allShortcuts' }
+  /** Contacts whose name matches, at most 8: `Contact[]`. Fails without `contactsAccess`. */
+  | { readonly type: 'searchContacts'; readonly query: string }
+  | { readonly type: 'openContact'; readonly key: string }
+  /** Asks the person for the Contacts permission (Android's dialog, or Florb's app settings after a refusal). */
+  | { readonly type: 'requestContacts' }
+  /** Sends `query` to every search provider. The reply is `{queryId}`; the answers come as `providerResults` events. */
+  | { readonly type: 'askProviders'; readonly query: string }
+  /** Shows the provider's pane and sends it `searchOpen`. */
+  | { readonly type: 'openProviderItem'; readonly paneId: string; readonly itemId: string }
+  // Any launcher pane may send the next two.
+  /** This pane answers searches under `name` until it loads again. It gets every query as a `searchQuery` event. */
+  | { readonly type: 'searchProvider'; readonly name: string }
+  /** The answer to a `searchQuery` event. Fails when the search is over. */
+  | { readonly type: 'searchResults'; readonly queryId: number; readonly items: ReadonlyArray<ProviderItem> };
 
 export type RequestType = Request['type'];
 export type Envelope = Request & { readonly id?: number };
@@ -191,7 +235,15 @@ export type LauncherEvent =
   /** The recent apps changed, for example after the person used an app or allowed usage access. */
   | { readonly type: 'recents'; readonly recents: Recents }
   /** A notification came or went, or the access changed. */
-  | { readonly type: 'notifications'; readonly notifications: NotificationState };
+  | { readonly type: 'notifications'; readonly notifications: NotificationState }
+  /** The Contacts permission changed. */
+  | { readonly type: 'contacts'; readonly access: boolean }
+  /** To a search provider: the person searches for `query`. Answer with `searchResults`. */
+  | { readonly type: 'searchQuery'; readonly queryId: number; readonly query: string }
+  /** To the page that asked (`askProviders`): one provider's answer. */
+  | { readonly type: 'providerResults'; readonly queryId: number; readonly paneId: string; readonly name: string; readonly items: ReadonlyArray<ProviderItem> }
+  /** To a search provider: the person picked one of its items. The launcher shows the pane first. */
+  | { readonly type: 'searchOpen'; readonly itemId: string };
 
 /** The reply of a `notifications` request. Throws on a field of the wrong type. */
 export function parseNotifications(value: unknown): NotificationEntry[] {
@@ -225,4 +277,70 @@ export function isPackageName(value: unknown): value is string {
 
 export function isDataKey(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 1 && value.length <= DATA_LIMITS.key;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The reply of `allShortcuts`. Throws on a field of the wrong type. */
+export function parseAppShortcuts(value: unknown): AppShortcut[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError('The shortcuts are not a list');
+  }
+  return value.map(item => {
+    if (!isObject(item) || !isPackageName(item.packageName) || typeof item.id !== 'string' || typeof item.label !== 'string') {
+      throw new TypeError('A shortcut has a field of the wrong type');
+    }
+    return { packageName: item.packageName, id: item.id, label: item.label };
+  });
+}
+
+/** The reply of `searchContacts`. Throws on a field of the wrong type. */
+export function parseContacts(value: unknown): Contact[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError('The contacts are not a list');
+  }
+  return value.map(item => {
+    if (!isObject(item) || typeof item.key !== 'string' || typeof item.name !== 'string') {
+      throw new TypeError('A contact has a field of the wrong type');
+    }
+    return { key: item.key, name: item.name };
+  });
+}
+
+/**
+ * Provider items, with the rules of `BridgeMessages.providerItems`: at most 8, an id and a title of the right size, an
+ * optional subtitle. Throws a `TypeError` with the first problem. A provider page can use it before it answers.
+ */
+export function parseProviderItems(value: unknown): ProviderItem[] {
+  const limits = SEARCH_MESSAGE_LIMITS;
+  if (!Array.isArray(value) || value.length > limits.items) {
+    throw new TypeError(`items is not a list of at most ${limits.items}`);
+  }
+  return value.map((item, index) => {
+    const text = (field: unknown, limit: number, name: string): string => {
+      if (typeof field !== 'string' || field.length === 0 || field.length > limit) {
+        throw new TypeError(`items[${index}].${name} is not text of 1 to ${limit} characters`);
+      }
+      return field;
+    };
+    if (!isObject(item)) {
+      throw new TypeError(`items[${index}] is not an object`);
+    }
+    const id = text(item.id, limits.itemId, 'id');
+    const title = text(item.title, limits.itemTitle, 'title');
+    if (value.slice(0, index).some(other => isObject(other) && other.id === id)) {
+      throw new TypeError(`items[${index}].id is not unique`);
+    }
+    return item.subtitle === undefined ? { id, title } : { id, title, subtitle: text(item.subtitle, limits.itemSubtitle, 'subtitle') };
+  });
+}
+
+/** The reply of `askProviders`: the id that the answers carry. */
+export function parseQueryId(value: unknown): number {
+  if (!isObject(value) || typeof value.queryId !== 'number' || !Number.isInteger(value.queryId)) {
+    throw new TypeError('The search has no queryId');
+  }
+  return value.queryId;
 }
