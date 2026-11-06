@@ -28,6 +28,8 @@ export interface Spec extends TurboModule {
   pickWallpaper(): void;
   /** Shows the site page in picker mode: tap parts of the page to hide them. */
   pickElements(pageId: string): void;
+  /** Remote control: opens `url` in a sign-in WebView that shares the cookies of site pages (SignInActivity.kt). */
+  openSignIn(url: string): void;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('Florb');

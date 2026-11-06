@@ -1,0 +1,66 @@
+import React, { useState } from 'react';
+import { StyleSheet, Text, TextInput } from 'react-native';
+import { setRemoteEnabled, setRemoteServer, signIn, signOut, syncNow, useRemote, type RemoteStatus } from '../remote/runtime';
+import { Button, Row, Section, Toggle, palette } from './controls';
+
+function describeStatus(status: RemoteStatus): string {
+  switch (status.kind) {
+    case 'off':
+      return 'Off';
+    case 'working':
+      return 'Syncing…';
+    case 'signed-out':
+      return 'Not signed in. Tap "Sign in".';
+    case 'synced':
+      return `${status.note}. Revision ${status.revision}, ${new Date(status.at).toLocaleTimeString()}.`;
+    case 'error':
+      return `Error: ${status.message}`;
+  }
+}
+
+/** Settings > Remote control (docs/remote.md). */
+export function RemoteSection() {
+  const { settings, status } = useRemote();
+  const [server, setServer] = useState(settings.server);
+  const [serverError, setServerError] = useState(false);
+  return (
+    <Section
+      title="Remote control"
+      hint="Sync the layout and the app list with your sync server, so you or an agent can change the launcher from a computer. Turning it on sends this layout; the server keeps the version it replaces."
+    >
+      <Toggle label="Remote control" detail={describeStatus(status)} value={settings.enabled} onChange={setRemoteEnabled} />
+      {settings.enabled && (
+        <>
+          <Row label="Server">
+            <TextInput
+              style={[styles.server, serverError && styles.serverError]}
+              value={server}
+              onChangeText={text => {
+                setServer(text);
+                setServerError(false);
+              }}
+              onEndEditing={() => {
+                if (server !== settings.server) {
+                  setServerError(!setRemoteServer(server));
+                }
+              }}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+          </Row>
+          {serverError && <Text style={styles.errorText}>Use an https address.</Text>}
+          {status.kind === 'signed-out' && <Button label="Sign in" primary onPress={signIn} />}
+          <Button label="Sync now" onPress={() => syncNow()} />
+          {status.kind !== 'signed-out' && <Button label="Sign out" danger onPress={() => signOut()} />}
+        </>
+      )}
+    </Section>
+  );
+}
+
+const styles = StyleSheet.create({
+  server: { flex: 2, fontSize: 14, color: palette.text, backgroundColor: '#efeff3', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
+  serverError: { borderWidth: 1, borderColor: palette.danger },
+  errorText: { color: palette.danger, fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 },
+});

@@ -12,7 +12,7 @@ import { loadApps, watchAppChanges } from './launcher';
 
 type Listener = () => void;
 
-function createStore<T>(initial: T) {
+export function createStore<T>(initial: T) {
   let value = initial;
   const listeners = new Set<Listener>();
   return {
@@ -55,7 +55,26 @@ function readStoredConfig(): ConfigState {
 const configStore = createStore<ConfigState | null>(null);
 
 // The native side changed the stored configuration, for example when a site page allowed a new host.
-DeviceEventEmitter.addListener('florbConfigChanged', () => configStore.set(readStoredConfig()));
+DeviceEventEmitter.addListener('florbConfigChanged', () => {
+  configStore.set(readStoredConfig());
+  notifyLocalChange();
+});
+
+// --- Remote control: local changes ------------------------------------------------------------------------------
+
+const localChangeListeners = new Set<Listener>();
+
+function notifyLocalChange(): void {
+  localChangeListeners.forEach(listener => listener());
+}
+
+/** Calls `listener` after each change on the phone, not after a configuration from the server (src/remote). */
+export function onLocalConfigChange(listener: Listener): () => void {
+  localChangeListeners.add(listener);
+  return () => {
+    localChangeListeners.delete(listener);
+  };
+}
 
 export function getConfigState(): ConfigState {
   let state = configStore.get();
@@ -66,11 +85,17 @@ export function getConfigState(): ConfigState {
   return state;
 }
 
-/** Checks and stores a configuration. The native pager rebuilds its pages from it. */
-export function saveConfig(next: Config): void {
+/**
+ * Checks and stores a configuration. The native pager rebuilds its pages from it.
+ * `source` is `remote` only for a configuration from the sync server, so it does not go back up as a local change.
+ */
+export function saveConfig(next: Config, source: 'local' | 'remote' = 'local'): void {
   const checked = validateConfig(next);
   Florb.setConfig(JSON.stringify(checked));
   configStore.set({ kind: 'ready', config: checked });
+  if (source === 'local') {
+    notifyLocalChange();
+  }
 }
 
 /** Changes the stored configuration. Throws when no configuration exists yet. */
@@ -130,4 +155,11 @@ export function useApps(): AppsState {
 
 export function appsByPackage(state: AppsState): ReadonlyMap<string, LauncherApp> {
   return new Map(state.kind === 'ready' ? state.apps.map(app => [app.packageName, app]) : []);
+}
+
+/** The app list outside React, for the remote control. Starts the app watch like `useApps`. */
+export function subscribeApps(listener: (state: AppsState) => void): () => void {
+  watchApps();
+  listener(appsStore.get());
+  return appsStore.subscribe(() => listener(appsStore.get()));
 }

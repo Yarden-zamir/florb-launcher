@@ -4,6 +4,7 @@ import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-c
 import Florb from '../specs/NativeFlorb';
 import type { Config } from './config';
 import { seedConfig } from './seed';
+import { startRemote } from './remote/runtime';
 import { SettingsScreen } from './settings/SettingsScreen';
 import { saveConfig, useApps, useConfigState } from './store';
 import { DrawerPage } from './ui/DrawerPage';
@@ -17,6 +18,9 @@ import { GridPage } from './ui/GridPage';
  */
 
 let seeding = false;
+
+// Remote control (docs/remote.md): one sync loop for the whole runtime, off until the user turns it on.
+startRemote();
 
 /** Returns the configuration, and writes the starting layout on the first start, once the apps are known. */
 function useConfig(): { config: Config } | { message: string } | null {
