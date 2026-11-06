@@ -10,6 +10,14 @@ const apps: LauncherApp[] = ['Chrome', 'Camera', 'GitHub', 'Claude', 'Slack', 'D
 );
 
 describe('configuration', () => {
+  it('shows the page dots when the layout does not say, and checks the hold time', () => {
+    const config = seedConfig(apps);
+    const settings: Record<string, unknown> = { ...config.settings };
+    delete settings.pageDots;
+    expect(parseConfig(JSON.stringify({ ...config, settings })).settings.pageDots).toEqual({ shown: true, holdMs: 400 });
+    expect(() => parseConfig(JSON.stringify({ ...config, settings: { ...settings, pageDots: { shown: true, holdMs: 50 } } }))).toThrow('holdMs');
+  });
+
   it('accepts the starting layout and round-trips it', () => {
     const config = seedConfig(apps);
     expect(parseConfig(JSON.stringify(config))).toEqual(config);

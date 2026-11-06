@@ -41,7 +41,18 @@ export type Settings = {
   readonly iconOverrides: Readonly<Record<string, IconOverride>>;
   /** The https address of each Florb pack. The phone downloads a pack from it when the pack is missing or changed. */
   readonly iconPackSources: Readonly<Record<FlorbPackId, string>>;
+  /** The page map dots over every pane (LauncherPager's PageDotsView). Missing: `DEFAULT_PAGE_DOTS`. */
+  readonly pageDots: PageDots;
 };
+
+export type PageDots = {
+  readonly shown: boolean;
+  /** How long a finger holds the dots before they grow into the quick map. */
+  readonly holdMs: number;
+};
+
+export const PAGE_DOTS_HOLD_MS = [200, 1500] as const;
+export const DEFAULT_PAGE_DOTS: PageDots = { shown: true, holdMs: 400 };
 
 /** Stored data of launcher panes: by origin (`https://host`), then by key. Each origin is one shared store. */
 export type AppData = Readonly<Record<string, Readonly<Record<string, Json>>>>;
@@ -64,6 +75,7 @@ export const DEFAULT_SETTINGS: Settings = {
   iconPack: null,
   iconOverrides: {},
   iconPackSources: {},
+  pageDots: DEFAULT_PAGE_DOTS,
 };
 
 export class InvalidConfigError extends Error {}
@@ -143,7 +155,19 @@ function parseSettings(value: unknown): Settings {
       Object.entries(labels).map(([key, label]) => [key, str(label, `settings.appLabels.${key}`)]),
     ),
     ...parseIconSettings(value),
+    pageDots: value.pageDots === undefined ? DEFAULT_PAGE_DOTS : parsePageDots(value.pageDots),
   };
+}
+
+function parsePageDots(value: unknown): PageDots {
+  if (!isObject(value)) {
+    fail('settings.pageDots is not an object');
+  }
+  const holdMs = int(value.holdMs, 'settings.pageDots.holdMs');
+  if (holdMs < PAGE_DOTS_HOLD_MS[0] || holdMs > PAGE_DOTS_HOLD_MS[1]) {
+    fail(`settings.pageDots.holdMs must be between ${PAGE_DOTS_HOLD_MS[0]} and ${PAGE_DOTS_HOLD_MS[1]}`);
+  }
+  return { shown: bool(value.shown, 'settings.pageDots.shown'), holdMs };
 }
 
 /** The JSON text length of the data of one origin, the measure of `DATA_LIMITS`. */

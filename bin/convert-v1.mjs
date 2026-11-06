@@ -2,9 +2,9 @@
 // the bundled launcher web app, 1.8). The grids, the dock and the grid settings move to the stored data of the
 // launcher origin (web/launcher/src/model.ts). `bin/florb-remote.mjs convert-v1` runs it against the sync server.
 // The app has no code for version 1: this script is the only way from 1 to 2. The result has the shape of today's
-// app: the gesture settings go through convert-gestures.mjs.
+// app: convert-1.9.mjs runs on it.
 
-import { convertGestures } from './convert-gestures.mjs';
+import { convert19 } from './convert-1.9.mjs';
 
 export const LAUNCHER_ORIGIN = 'https://appassets.androidplatform.net';
 const LAUNCHER_HOST = 'appassets.androidplatform.net';
@@ -75,7 +75,7 @@ export function convertV1(config) {
         throw new Error(`page ${page.id} has the unknown kind ${JSON.stringify(page.kind)}`);
     }
   });
-  return convertGestures({
+  return convert19({
     version: 2,
     panes,
     settings: {

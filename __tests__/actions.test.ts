@@ -1,4 +1,4 @@
-import { convertGestures } from '../bin/convert-gestures.mjs';
+import { convert19 } from '../bin/convert-1.9.mjs';
 import {
   DEFAULT_GLOBAL_GESTURES,
   GLOBAL_TRIGGERS,
@@ -101,7 +101,7 @@ describe('actions', () => {
   });
 });
 
-describe('convert-gestures', () => {
+describe('convert-1.9', () => {
   const layout = (settings: object, grid: object) => ({
     version: 2,
     panes: [],
@@ -110,16 +110,17 @@ describe('convert-gestures', () => {
   });
 
   it('moves double-tap to lock and the swipe-down setting into the gestures', () => {
-    const converted = convertGestures(layout({ swipeDownNotifications: false }, { doubleTapToLock: true }));
+    const converted = convert19(layout({ swipeDownNotifications: false }, { doubleTapToLock: true, pageIndicator: false }));
     const data = converted.appData[LAUNCHER_ORIGIN];
     expect(converted.settings).not.toHaveProperty('swipeDownNotifications');
+    expect(converted.settings.pageDots).toEqual({ shown: false, holdMs: 400 });
     expect(data.grid).toEqual({ columns: 5 });
     expect(parseGlobalGestures(data.gestures)).toEqual({ ...DEFAULT_GLOBAL_GESTURES, doubleTap: { kind: 'lock' }, swipeDown: { kind: 'none' } });
   });
 
   it('leaves a converted layout alone', () => {
-    const once = convertGestures(layout({ swipeDownNotifications: true }, { doubleTapToLock: false }));
-    expect(convertGestures(once)).toBe(once);
-    expect(() => convertGestures({ version: 1 })).toThrow('not a version 2');
+    const once = convert19(layout({ swipeDownNotifications: true }, { doubleTapToLock: false, pageIndicator: true }));
+    expect(convert19(once)).toBe(once);
+    expect(() => convert19({ version: 1 })).toThrow('not a version 2');
   });
 });

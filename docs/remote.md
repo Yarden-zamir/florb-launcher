@@ -67,8 +67,8 @@ $R history                      # kept versions, newest first
 $R restore <id>                 # write a kept version back
 $R convert-v1 --dry-run         # print the version 2 form of a version 1 layout (until 1.7)
 $R convert-v1                   # write it; the version 1 layout stays in the history
-$R convert-gestures --dry-run   # print a 1.8 layout with doubleTapToLock and swipeDownNotifications as gestures (1.9)
-$R convert-gestures             # write it
+$R convert-1.9 --dry-run        # print a 1.8 layout in the shape of 1.9 (gestures, settings.pageDots)
+$R convert-1.9                  # write it
 ```
 
 ### The layout (version 2)
@@ -76,7 +76,7 @@ $R convert-gestures             # write it
 ```text
 { version: 2,
   panes:    [{id, at: {x, y}, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher}],
-  settings: {hiddenApps, appLabels, iconPack, iconOverrides, iconPackSources},
+  settings: {hiddenApps, appLabels, iconPack, iconOverrides, iconPackSources, pageDots?: {shown, holdMs}},
   appData:  {"<origin>": {"<key>": <JSON>}} }
 ```
 
@@ -84,7 +84,7 @@ A pane is the web page in one cell of the page map. The app grids and the app li
 
 | Key | Value |
 |---|---|
-| `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, pageIndicator, lockLayout}` |
+| `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, lockLayout}` |
 | `dock` | package names, left to right |
 | `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?}]}`; `tile` is `{kind: "app", packageName}` or `{kind: "folder", name, apps, overflow}` |
 | `gestures` | `{tap, doubleTap, swipeUp, swipeDown, swipeLeft, swipeRight, home}`: one action each. Missing key: only a swipe down acts (notifications) |

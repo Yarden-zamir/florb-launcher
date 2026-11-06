@@ -23,7 +23,6 @@ import { GesturesSheet, type PickerSources } from '../ui/GesturesSheet';
 import { Icon } from '../ui/Icon';
 import { Menu, type MenuRequest } from '../ui/Menu';
 import { Notices } from '../ui/Notices';
-import { PageDots } from '../ui/PageDots';
 import { FolderOverlay } from './FolderOverlay';
 import { insideOverlay, overlayGeometry, overlayIndex, overlayRows } from './overlayGeometry';
 import { FolderTile } from './FolderTile';
@@ -791,8 +790,6 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           const box = cellBox(m, onto);
           return <div class="drop-slot merge" style={{ transform: translate(box.x + 2, box.y + 2), width: `${box.width - 4}px`, height: `${box.height - 4}px` }} />;
         })()}
-
-      {data.grid.pageIndicator && <PageDots panes={state.panes} current={state.paneId} top={m.dotsTop + 4} />}
 
       {data.grid.dockEnabled && (
         <div class="dock" style={{ top: `${m.dockTop}px`, height: `${m.dockH}px` }}>

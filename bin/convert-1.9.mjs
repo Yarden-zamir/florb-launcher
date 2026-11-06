@@ -1,8 +1,9 @@
-// Moves the two gesture settings of a version 2 layout (1.8) into the action system of 1.9
-// (web/launcher/src/actions.ts): `grid.doubleTapToLock` in the launcher data and `settings.swipeDownNotifications`
-// become the `gestures` key of the launcher data. `bin/florb-remote.mjs convert-gestures` runs it against the sync
-// server. The app has no code for the old settings: it ignores them, so without this script a person who turned
-// double-tap to lock on loses it, and one who turned the swipe down off gets it back.
+// Converts a version 2 layout of 1.8 to the shape of 1.9. `bin/florb-remote.mjs convert-1.9` runs it against the sync
+// server. The app has no code for the old settings: it ignores them, so without this script their values are lost.
+//
+// - `grid.doubleTapToLock` (launcher data) and `settings.swipeDownNotifications` become the `gestures` key of the
+//   launcher data (web/launcher/src/actions.ts).
+// - `grid.pageIndicator` becomes `settings.pageDots.shown`: the launcher draws the dots over every pane now.
 
 import { LAUNCHER_ORIGIN } from './convert-v1.mjs';
 
@@ -25,13 +26,14 @@ export function gesturesFor(doubleTapToLock, swipeDownNotifications) {
  * Returns the layout without the old settings and with `gestures`. A layout that has `gestures` already keeps them.
  * Throws for anything that is not a version 2 layout. Returns the same object when there is nothing to convert.
  */
-export function convertGestures(config) {
+export function convert19(config) {
   if (typeof config !== 'object' || config === null || config.version !== 2 || typeof config.settings !== 'object') {
     throw new Error(`not a version 2 configuration (version ${JSON.stringify(config?.version)})`);
   }
   const data = config.appData?.[LAUNCHER_ORIGIN] ?? {};
   const grid = data.grid;
-  const hasOld = 'swipeDownNotifications' in config.settings || (grid !== undefined && 'doubleTapToLock' in grid);
+  const hasOld =
+    'swipeDownNotifications' in config.settings || (grid !== undefined && ('doubleTapToLock' in grid || 'pageIndicator' in grid));
   if (!hasOld) {
     return config;
   }
@@ -41,6 +43,10 @@ export function convertGestures(config) {
   if (grid !== undefined) {
     nextData.grid = { ...grid };
     delete nextData.grid.doubleTapToLock;
+    delete nextData.grid.pageIndicator;
+    if (settings.pageDots === undefined && typeof grid.pageIndicator === 'boolean') {
+      settings.pageDots = { shown: grid.pageIndicator, holdMs: 400 };
+    }
   }
   if (nextData.gestures === undefined) {
     nextData.gestures = gesturesFor(grid?.doubleTapToLock === true, config.settings.swipeDownNotifications !== false);

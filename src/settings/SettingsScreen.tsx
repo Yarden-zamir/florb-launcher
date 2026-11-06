@@ -14,6 +14,7 @@ import Florb from '../../specs/NativeFlorb';
 import {
   COMMON_SIGN_IN_HOSTS,
   InvalidConfigError,
+  PAGE_DOTS_HOLD_MS,
   launcherPane,
   launcherPaneKind,
   newId,
@@ -30,7 +31,7 @@ import { isDefaultHome, openHomeSettings, requestDefaultHome } from '../launcher
 import { seedConfig } from '../seed';
 import { saveConfig, updateConfig, useApps } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
-import { Button, Row, Section, palette } from './controls';
+import { Button, Row, Section, Stepper, Toggle, palette } from './controls';
 import { PaneEditor } from './PaneEditor';
 import { RemoteSection } from './RemoteSection';
 import { IconSettings } from './IconSettings';
@@ -255,6 +256,23 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
               })}
             </View>
           </ScrollView>
+        </Section>
+
+        <Section title="Page dots">
+          <Toggle
+            label="Page map dots"
+            detail="A small map of the panes at the bottom of every pane. Tap a dot to go there. Hold the dots to grow them into a map, slide to a pane and lift."
+            value={settings.pageDots.shown}
+            onChange={shown => setSetting('pageDots', { ...settings.pageDots, shown })}
+          />
+          <Stepper
+            label="Hold before the map grows (ms)"
+            value={settings.pageDots.holdMs}
+            min={PAGE_DOTS_HOLD_MS[0]}
+            max={PAGE_DOTS_HOLD_MS[1]}
+            step={100}
+            onChange={holdMs => setSetting('pageDots', { ...settings.pageDots, holdMs })}
+          />
         </Section>
 
         <Section title="Gestures">

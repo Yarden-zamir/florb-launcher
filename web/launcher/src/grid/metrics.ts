@@ -11,7 +11,6 @@ export type Metrics = {
   readonly cellH: number;
   readonly dockTop: number;
   readonly dockH: number;
-  readonly dotsTop: number;
   /** Height of the drop zones (Remove, App info, Uninstall) at the top while a tile drags. */
   readonly zoneH: number;
   readonly iconSize: number;
@@ -23,10 +22,9 @@ export function metrics(grid: GridSettings, width: number, height: number, inset
   // on the top row never lands in Remove, and it is at least 48 pixels tall, also under a short status bar.
   const zoneH = Math.max(insets.top, 40) + 8;
   const top = zoneH;
-  const dotsH = grid.pageIndicator ? 18 : 0;
   const dockH = grid.dockEnabled ? grid.iconSize + 28 : 0;
   const bottom = insets.bottom + 6;
-  const gridH = Math.max(1, height - top - dotsH - dockH - bottom);
+  const gridH = Math.max(1, height - top - dockH - bottom);
   const cellW = (width - padX * 2) / grid.columns;
   const cellH = gridH / grid.rows;
   const dockTop = height - bottom - dockH;
@@ -39,7 +37,6 @@ export function metrics(grid: GridSettings, width: number, height: number, inset
     cellH,
     dockTop,
     dockH,
-    dotsTop: dockTop - dotsH,
     zoneH,
     iconSize: Math.max(20, Math.min(grid.iconSize, cellW - 12, cellH - (grid.showLabels ? 24 : 8))),
   };

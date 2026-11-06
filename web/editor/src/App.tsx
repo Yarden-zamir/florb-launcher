@@ -231,7 +231,7 @@ function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, 
 
       <main class="workspace">
         {kind === 'grid' && data.kind === 'ok' ? (
-          <GridEditor side={map} config={config} paneId={pane.id} data={data.data} apps={apps} installed={installed} selection={selection} onSelect={selectTile} edit={edit} />
+          <GridEditor side={map} paneId={pane.id} data={data.data} apps={apps} installed={installed} selection={selection} onSelect={selectTile} edit={edit} />
         ) : (
           <div class="pane-view">
             <div class="side-column">{map}</div>
