@@ -109,6 +109,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     if (BuildConfig.WEB_DEBUG) android.webkit.WebView.setWebContentsDebuggingEnabled(true)
     LauncherAppList.restore(this)
     theme = WallpaperTheme.read(this)
+    // No scrim behind three-button navigation: the panes and the page dots draw up to the navigation bar on the
+    // wallpaper, and the scrim showed as a dark band at the bottom.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) window.isNavigationBarContrastEnforced = false
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
       WallpaperManager.getInstance(this).addOnColorsChangedListener(wallpaperColorsChanged, Handler(Looper.getMainLooper()))
     }
@@ -190,9 +193,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     launcher.setPages(pages)
     dots?.let { pageDots ->
       pageDots.setMap(newConfig.panes.map { PageDotsView.Cell(it.x, it.y, it.pane.launcher) }, newConfig.pageDots.shown, newConfig.pageDots.holdMs)
-      val band = pageDots.bandHeight()
-      views.values.forEach { it.dotsBand = band }
-      appWidgets.paneViews.forEach { it.dotsBand = band }
+      val dotsHeight = pageDots.overlayHeight()
+      views.values.forEach { it.dotsHeight = dotsHeight }
+      appWidgets.paneViews.forEach { it.dotsHeight = dotsHeight }
     }
     val mapChanged = old.panes.map { Triple(it.id, it.x, it.y) } != newConfig.panes.map { Triple(it.id, it.x, it.y) }
     for (view in launcherViews()) {
@@ -278,7 +281,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       .put("panes", panesFor(pane))
       .put("apps", LauncherAppList.apps)
       .put("data", config.appData[pane.origin] ?: JSONObject())
-      .put("insets", views[pane.id]?.insets ?: JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0))
+      .put("insets", views[pane.id]?.insets ?: JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0).put("dots", 0))
       .put("visible", currentPane()?.id == pane.id)
       .put("theme", theme)
       .put("recents", recents)

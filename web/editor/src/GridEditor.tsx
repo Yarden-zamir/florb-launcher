@@ -6,7 +6,7 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { isLauncherPane, pageDotsBand, type Config, type PageDots, type PaneSpec } from '../../../src/config';
+import { PAGE_DOTS_HEIGHT, isLauncherPane, pageDotsHeight, type Config, type PageDots, type PaneSpec } from '../../../src/config';
 import { coverApp } from '../../launcher/src/actions';
 import { applyDrop, entryOf, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
 import { packagesOn, resizeItem, tileApps } from '../../launcher/src/grid';
@@ -93,8 +93,8 @@ export function GridEditor({
 
   const grid = data.grid;
   const gridSize = { columns: grid.columns, rows: grid.rows };
-  const dotsBand = pageDotsBand(panes, pageDots);
-  const m: Metrics = metrics(grid, size.width, size.height, { top: BARS.top, bottom: BARS.bottom + dotsBand, left: 0, right: 0, ime: 0 });
+  const dots = pageDotsHeight(panes, pageDots);
+  const m: Metrics = metrics(grid, size.width, size.height, { top: BARS.top, bottom: BARS.bottom, left: 0, right: 0, ime: 0, dots });
   const layout: Layout = { items: data.panes[paneId]?.items ?? [], dock: data.dock };
   const labelOf = (packageName: string) => apps.get(packageName)?.label ?? packageName;
   const iconLabel = (tile: IconTile) => (tile.kind === 'app' ? labelOf(tile.packageName) : tile.label);
@@ -381,7 +381,7 @@ export function GridEditor({
               })()
             )}
 
-            {dotsBand > 0 && <PageDotsPreview panes={panes} currentId={paneId} bottom={BARS.bottom} />}
+            {dots > 0 && <PageDotsPreview panes={panes} currentId={paneId} bottom={BARS.bottom} />}
 
             {grid.dockEnabled &&
               (() => {
@@ -445,22 +445,31 @@ export function GridEditor({
   );
 }
 
-/** The page dots as the phone draws them (PageDotsView.kt): launcher panes round, websites square, the shown pane bright. */
+/**
+ * The collapsed page dots as the phone draws them over the pane (PageDotsView.kt): the row of the shown pane, the
+ * rows above and below half visible and faded, the rest cut off. Launcher panes round, websites square, the shown pane
+ * bright.
+ */
 function PageDotsPreview({ panes, currentId, bottom }: { panes: ReadonlyArray<PaneSpec>; currentId: string; bottom: number }) {
   const xs = panes.map(pane => pane.at.x);
-  const ys = panes.map(pane => pane.at.y);
   const minX = Math.min(...xs);
-  const maxY = Math.max(...ys);
   const step = 6 + 5;
+  const window = PAGE_DOTS_HEIGHT - 2 * 3;
+  const currentY = panes.find(pane => pane.id === currentId)?.at.y ?? 0;
   return (
-    <div class="page-dots" style={{ bottom: `${bottom + 6}px`, width: `${(Math.max(...xs) - minX) * step + 6}px`, height: `${(maxY - Math.min(...ys)) * step + 6}px` }}>
-      {panes.map(pane => (
-        <span
-          key={pane.id}
-          class={`${isLauncherPane(pane) ? 'round' : ''}${pane.id === currentId ? ' current' : ''}`}
-          style={{ left: `${(pane.at.x - minX) * step}px`, top: `${(maxY - pane.at.y) * step}px` }}
-        />
-      ))}
+    <div class="page-dots" style={{ bottom: `${bottom + 3}px`, width: `${(Math.max(...xs) - minX) * step + 6}px`, height: `${window}px` }}>
+      {panes.flatMap(pane => {
+        const distance = Math.abs(pane.at.y - currentY);
+        return distance > 1
+          ? []
+          : [
+              <span
+                key={pane.id}
+                class={`${isLauncherPane(pane) ? 'round' : ''}${pane.id === currentId ? ' current' : ''}`}
+                style={{ left: `${(pane.at.x - minX) * step}px`, top: `${window / 2 - 3 + (currentY - pane.at.y) * step}px`, opacity: distance === 0 ? 1 : 0.45 }}
+              />,
+            ];
+      })}
     </div>
   );
 }

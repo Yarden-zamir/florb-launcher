@@ -345,7 +345,7 @@ export function SearchPanel({
           </button>
         )}
       </div>
-      <div class="search-results" style={{ paddingBottom: `${state.insets.bottom + state.insets.ime + 24}px` }}>
+      <div class="search-results" style={{ paddingBottom: `${state.insets.bottom + state.insets.dots + state.insets.ime + 24}px` }}>
         {query.trim() === '' ? (
           <>
             {recentRows.map(result => row(result, false, true))}

@@ -9,7 +9,7 @@ export function Notices({ above = 0 }: { above?: number }) {
     return null;
   }
   return (
-    <div class="notices" style={{ bottom: `${insets.bottom + insets.ime + 16 + above}px` }}>
+    <div class="notices" style={{ bottom: `${insets.bottom + insets.dots + insets.ime + 16 + above}px` }}>
       {notices.map(notice => (
         <div key={notice.id} class="notice" onPointerDown={event => press(event, { onTap: () => dismiss(notice.id) })}>
           <span>{notice.text}</span>

@@ -192,7 +192,7 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
             ⚙
           </button>
         </div>
-        <div class="drawer-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, paddingBottom: `${state.insets.bottom + state.insets.ime + 24}px` }}>
+        <div class="drawer-grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, paddingBottom: `${state.insets.bottom + state.insets.dots + state.insets.ime + 24}px` }}>
           {shown.map(app => (
             <div key={app.packageName} class={`drawer-slot press${app.hidden ? ' hidden-app' : ''}`} onPointerDown={pressApp(app)} aria-label={app.label}>
               <Icon app={app} size={icon} shape={data.grid.iconShape} badge={badgeFor(state.notifications, data.grid.notificationDots, [app.packageName])} />
@@ -208,7 +208,7 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
       {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
       {searchOpen && <SearchPanel state={state} data={data} overlay onDone={() => setSearchOpen(false)} />}
       {sheet && (
-        <Sheet title="App list settings" bottom={state.insets.bottom} onClose={() => setSheet(false)}>
+        <Sheet title="App list settings" bottom={state.insets.bottom + state.insets.dots} onClose={() => setSheet(false)}>
           <Stepper
             label="Columns"
             value={columns}

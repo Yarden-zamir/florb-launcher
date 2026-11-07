@@ -942,7 +942,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           triggers={GLOBAL_TRIGGERS}
           bound={data.gestures}
           sources={sources}
-          bottom={state.insets.bottom}
+          bottom={state.insets.bottom + state.insets.dots}
           onClose={close}
           onChange={(trigger, action) => setData({ [KEYS.gestures]: toJson({ ...data.gestures, [trigger]: action ?? { kind: 'none' } }) })}
           footer={
@@ -981,7 +981,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         bound={gesturesOf(target) ?? {}}
         ownBehaviour={OWN_BEHAVIOUR[item?.tile.kind ?? dockEntry?.tile.kind ?? 'app']}
         sources={sources}
-        bottom={state.insets.bottom}
+        bottom={state.insets.bottom + state.insets.dots}
         onClose={close}
         onChange={(trigger, action) => saveItemGestures(target, withGesture(gesturesOf(target), trigger, action))}
       />
@@ -1280,7 +1280,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       {sheet && (
         <GridSettingsSheet
           data={data}
-          bottom={state.insets.bottom}
+          bottom={state.insets.bottom + state.insets.dots}
           onClose={() => setSheet(false)}
           onGestures={() => {
             setSheet(false);

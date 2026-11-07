@@ -29,6 +29,24 @@ class PageDotsTest {
   }
 
   @Test
+  fun `collapsed, the dots are one height for every map, the current row and half of each neighbour`() {
+    val dp = Sizes(dot = 6f, gap = 5f)
+    // PAGE_DOTS_HEIGHT in src/config.ts: the window and 3 dp above and below.
+    assertEquals(28f, DotsGeometry.collapsedWindow(dp) + 2 * 3f)
+    assertEquals(listOf(1f, 0.45f, 0.45f, 0f), listOf(0, 1, -1, 2).map { DotsGeometry.rowFade(it) })
+    // The app list row (y = -1) centred at 100: the top row sits one step above it.
+    assertEquals(100f - 15f - 5f, DotsGeometry.topForRow(cells, sizes, -1, 100f))
+    assertEquals(100f - 5f, DotsGeometry.topForRow(cells, sizes, 0, 100f))
+  }
+
+  @Test
+  fun `a part of the map sits where it sits in the whole map`() {
+    val bottomRow = cells.filter { it.y == -1 }
+    assertEquals(3 * 15f, DotsGeometry.leftShift(cells, bottomRow, sizes))
+    assertEquals(15f, DotsGeometry.topShift(cells, bottomRow, sizes))
+  }
+
+  @Test
   fun `a tap goes to the nearest dot`() {
     assertEquals(Cell(1, 0, true), DotsGeometry.cellAt(cells, sizes, 0f, 0f, 500f, 5f, nearest = true))
   }

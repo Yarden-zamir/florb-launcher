@@ -17,9 +17,11 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /**
- * The page map dots over every pane, in a bar at the bottom ([bandHeight]). Panes keep clear of the bar: a website
- * gets it as padding, a launcher pane in `insets.bottom` (PaneView). The view covers the pager, but it takes a touch
- * only on the dots or while the quick map is open, so every other touch reaches the pager.
+ * The page map dots over every pane, just above the navigation bar. They float over the panes and take no space: the
+ * panes end at the navigation bar. Collapsed, the dots have a fixed height ([overlayHeight]) whatever the map's size:
+ * the row of the current pane, with the rows above and below it half visible and faded, and the rest cut off.
+ * Launcher panes get that height as `insets.dots`, so they keep it clear. The view covers the pager, but it takes a
+ * touch only on the dots or while the quick map is open, so every other touch reaches the pager.
  *
  * - A tap on the dots goes to the nearest dot's pane.
  * - A finger that holds the dots for [holdMs] grows them into the quick map. The cell under the finger lights up,
@@ -54,7 +56,7 @@ class PageDotsView(context: Context, private val onPick: (x: Int, y: Int) -> Uni
       }
     }
 
-  /** The keyboard is open: no dots, and the bar is not reserved. */
+  /** The keyboard is open: no dots. */
   var keyboardOpen = false
     set(value) {
       if (field != value) {
@@ -66,7 +68,10 @@ class PageDotsView(context: Context, private val onPick: (x: Int, y: Int) -> Uni
   private val density = resources.displayMetrics.density
   private val small = DotsGeometry.Sizes(dot = 6 * density, gap = 5 * density)
   private val large = DotsGeometry.Sizes(dot = 40 * density, gap = 8 * density)
-  private val padding = 6 * density
+  /** Above and below the collapsed dots. */
+  private val padding = 3 * density
+  /** The collapsed dots: the current row and half of each neighbour row ([DotsGeometry.collapsedWindow]). */
+  private val window = DotsGeometry.collapsedWindow(small)
   private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
   private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -99,11 +104,20 @@ class PageDotsView(context: Context, private val onPick: (x: Int, y: Int) -> Uni
 
   private fun visible(): Boolean = shown && cells.size > 1
 
-  /** The height of the dots bar above the navigation bar, in pixels; 0 without dots. */
-  fun bandHeight(): Int = if (visible()) (DotsGeometry.mapSize(cells, small).second + padding * 2).toInt() else 0
+  /**
+   * The height that the collapsed dots cover above the navigation bar, in pixels; 0 without dots. The same for every
+   * map (`PAGE_DOTS_HEIGHT` in src/config.ts, in dp).
+   */
+  fun overlayHeight(): Int = if (visible()) Math.round(window + padding * 2) else 0
 
-  /** The bottom centre of the dots and the map: the top of the navigation bar, above the bar's padding. */
+  /** The bottom of the collapsed dots and of the map: the top of the navigation bar, above the padding. */
   private fun anchorY(): Float = height - bottomInset - padding
+
+  /** The top of the map at the current growth: the current row centred in the collapsed window, or the whole map. */
+  private fun mapTop(sizes: DotsGeometry.Sizes): Float {
+    val collapsed = DotsGeometry.topForRow(cells, sizes, currentY, anchorY() - window / 2)
+    return lerp(collapsed, anchorY() - DotsGeometry.mapSize(cells, sizes).second, growth)
+  }
 
   private fun sizes(): DotsGeometry.Sizes = DotsGeometry.Sizes(lerp(small.dot, large.dot, growth), lerp(small.gap, large.gap, growth))
 
@@ -114,9 +128,12 @@ class PageDotsView(context: Context, private val onPick: (x: Int, y: Int) -> Uni
     val sizes = sizes()
     val (mapWidth, mapHeight) = DotsGeometry.mapSize(cells, sizes)
     val left = (width - mapWidth) / 2
-    val top = anchorY() - mapHeight
+    val top = mapTop(sizes)
+    val pad = 14 * density * growth
+    // Collapsed, only the window shows; the clip opens to the whole map as it grows.
+    canvas.save()
+    canvas.clipRect(0f, lerp(anchorY() - window, top - pad, growth), width.toFloat(), lerp(anchorY(), top + mapHeight + pad, growth))
     if (growth > 0f) {
-      val pad = 14 * density * growth
       panelPaint.alpha = (235 * growth).toInt()
       rect.set(left - pad, top - pad, left + mapWidth + pad, top + mapHeight + pad)
       canvas.drawRoundRect(rect, 22 * density * growth, 22 * density * growth, panelPaint)
@@ -128,6 +145,7 @@ class PageDotsView(context: Context, private val onPick: (x: Int, y: Int) -> Uni
       DotsGeometry.cellRect(cells, cell, sizes, left, top, rect)
       val current = cell.x == currentX && cell.y == currentY
       dotPaint.color = if (current || cell == hovered) strong else weak
+      dotPaint.alpha = (Color.alpha(dotPaint.color) * lerp(DotsGeometry.rowFade(cell.y - currentY), 1f, growth)).toInt()
       if (cell == hovered && growth > 0f) {
         val grow = 4 * density * growth
         rect.inset(-grow, -grow)
@@ -136,21 +154,24 @@ class PageDotsView(context: Context, private val onPick: (x: Int, y: Int) -> Uni
       val radius = if (cell.launcher) rect.width() / 2 else rect.width() * 0.25f
       canvas.drawRoundRect(rect, radius, radius, dotPaint)
     }
+    canvas.restore()
   }
 
-  /** The dots' own area, larger than the dots so a finger hits it. */
+  /** The collapsed dots' own area, larger than the dots so a finger hits it. */
   private fun onDots(x: Float, y: Float): Boolean {
-    val (mapWidth, mapHeight) = DotsGeometry.mapSize(cells, small)
+    val (mapWidth, _) = DotsGeometry.mapSize(cells, small)
     val slack = 12 * density
     val left = (width - mapWidth) / 2 - slack
-    val top = anchorY() - mapHeight - padding
+    val top = anchorY() - window - padding
     return x >= left && x <= width - left && y >= top && y <= height - bottomInset
   }
 
+  /** The cell under the finger. A tap on the collapsed dots picks among the rows that show: the current one and its neighbours. */
   private fun cellUnder(x: Float, y: Float, nearest: Boolean): Cell? {
     val sizes = sizes()
-    val (mapWidth, mapHeight) = DotsGeometry.mapSize(cells, sizes)
-    return DotsGeometry.cellAt(cells, sizes, (width - mapWidth) / 2, anchorY() - mapHeight, x, y, nearest)
+    val (mapWidth, _) = DotsGeometry.mapSize(cells, sizes)
+    val shown = if (open) cells else cells.filter { DotsGeometry.rowFade(it.y - currentY) > 0f }
+    return DotsGeometry.cellAt(shown, sizes, (width - mapWidth) / 2 + DotsGeometry.leftShift(cells, shown, sizes), mapTop(sizes) + DotsGeometry.topShift(cells, shown, sizes), x, y, nearest)
   }
 
   @SuppressLint("ClickableViewAccessibility")
@@ -249,6 +270,32 @@ object DotsGeometry {
 
   private fun bounds(cells: List<PageDotsView.Cell>): IntArray =
     intArrayOf(cells.minOf { it.x }, cells.maxOf { it.x }, cells.minOf { it.y }, cells.maxOf { it.y })
+
+  /** The collapsed dots: the current row and half of each neighbour row, so the rows around it peek in. */
+  fun collapsedWindow(sizes: Sizes): Float = sizes.dot + 2 * (sizes.gap + sizes.dot / 2)
+
+  /** How much of a row shows when collapsed, by its distance in rows from the current row: whole, faded, none. */
+  fun rowFade(distance: Int): Float =
+    when (abs(distance)) {
+      0 -> 1f
+      1 -> 0.45f
+      else -> 0f
+    }
+
+  /** The top of the map when the row [rowY] has its centre at [centreY]. Rows count down from the highest y. */
+  fun topForRow(cells: List<PageDotsView.Cell>, sizes: Sizes, rowY: Int, centreY: Float): Float {
+    if (cells.isEmpty()) return centreY
+    val maxY = cells.maxOf { it.y }
+    return centreY - (maxY - rowY) * (sizes.dot + sizes.gap) - sizes.dot / 2
+  }
+
+  /** The left edge of the map of [part] inside the map of [all]: a part has its own bounds. */
+  fun leftShift(all: List<PageDotsView.Cell>, part: List<PageDotsView.Cell>, sizes: Sizes): Float =
+    if (part.isEmpty()) 0f else (part.minOf { it.x } - all.minOf { it.x }) * (sizes.dot + sizes.gap)
+
+  /** The top edge of the map of [part] inside the map of [all]. */
+  fun topShift(all: List<PageDotsView.Cell>, part: List<PageDotsView.Cell>, sizes: Sizes): Float =
+    if (part.isEmpty()) 0f else (all.maxOf { it.y } - part.maxOf { it.y }) * (sizes.dot + sizes.gap)
 
   /** Width and height of the whole map. Rows count down from the highest y, as the map shows them. */
   fun mapSize(cells: List<PageDotsView.Cell>, sizes: Sizes): Pair<Float, Float> {

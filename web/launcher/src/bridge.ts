@@ -126,7 +126,7 @@ function browserBridge(): Bridge {
     ],
     apps,
     data,
-    insets: { top: 24, bottom: 16, left: 0, right: 0, ime: 0 },
+    insets: { top: 24, bottom: 16, left: 0, right: 0, ime: 0, dots: 0 },
     visible: true,
     theme: { lightWallpaper: false, palette: { primary: '#b4c5ff', secondary: '#c1c6dd', surface: '#1a1b21' } },
     recents: { access: true, apps: apps.slice(0, 6).map(app => app.packageName) },

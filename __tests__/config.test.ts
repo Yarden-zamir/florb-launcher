@@ -1,4 +1,4 @@
-import { InvalidConfigError, DEFAULT_PAGE_DOTS, isSitePane, type SitePaneSpec, PANE_CODE_LIMIT, withCode, defaultAppHosts, pageDotsBand, hostMatches, httpsHost, httpsOrigin, launcherPane, launcherPaneKind, newSitePane, parseConfig, reachablePanes, siteDomain } from '../src/config';
+import { InvalidConfigError, DEFAULT_PAGE_DOTS, isSitePane, type SitePaneSpec, PANE_CODE_LIMIT, withCode, defaultAppHosts, PAGE_DOTS_HEIGHT, pageDotsHeight, hostMatches, httpsHost, httpsOrigin, launcherPane, launcherPaneKind, newSitePane, parseConfig, reachablePanes, siteDomain } from '../src/config';
 import { seedConfig } from '../src/seed';
 import type { LauncherApp } from '../src/apps';
 import { fits, tileApps } from '../web/launcher/src/grid';
@@ -18,12 +18,14 @@ describe('configuration', () => {
     expect(() => parseConfig(JSON.stringify({ ...config, settings: { ...settings, pageDots: { shown: true, holdMs: 50 } } }))).toThrow('holdMs');
   });
 
-  it('reserves the page dots bar of PageDotsView.bandHeight: one more row of dots per map row, none without dots', () => {
+  it('gives the collapsed page dots one height for every map (PageDotsView.overlayHeight), none without dots', () => {
     const at = (x: number, y: number) => ({ at: { x, y } });
-    expect(pageDotsBand([at(0, 0), at(1, 0), at(-1, 0)], DEFAULT_PAGE_DOTS)).toBe(18);
-    expect(pageDotsBand([at(0, 0), at(0, 1), at(0, -1)], DEFAULT_PAGE_DOTS)).toBe(40);
-    expect(pageDotsBand([at(0, 0)], DEFAULT_PAGE_DOTS)).toBe(0);
-    expect(pageDotsBand([at(0, 0), at(1, 0)], { ...DEFAULT_PAGE_DOTS, shown: false })).toBe(0);
+    const column = Array.from({ length: 11 }, (_, y) => at(0, -y));
+    expect(pageDotsHeight([at(0, 0), at(1, 0), at(-1, 0)], DEFAULT_PAGE_DOTS)).toBe(PAGE_DOTS_HEIGHT);
+    expect(pageDotsHeight(column, DEFAULT_PAGE_DOTS)).toBe(PAGE_DOTS_HEIGHT);
+    expect(PAGE_DOTS_HEIGHT).toBe(28);
+    expect(pageDotsHeight([at(0, 0)], DEFAULT_PAGE_DOTS)).toBe(0);
+    expect(pageDotsHeight([at(0, 0), at(1, 0)], { ...DEFAULT_PAGE_DOTS, shown: false })).toBe(0);
   });
 
   it('accepts the starting layout and round-trips it', () => {
