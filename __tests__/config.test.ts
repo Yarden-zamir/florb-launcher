@@ -81,7 +81,8 @@ describe('configuration', () => {
     const parsed = parseConfig(JSON.stringify({ ...config, panes: [...config.panes, ...offMap] }));
     expect(parsed.panes.filter(pane => pane.at === null).map(pane => pane.id)).toEqual(['mini-search', 'calendar']);
     expect(reachablePanes(parsed).has('calendar')).toBe(false);
-    const { at: _unused, ...withoutAt } = offMap[0];
+    const withoutAt: Record<string, unknown> = { ...offMap[0] };
+    delete withoutAt.at;
     expect(() => parseConfig(JSON.stringify({ ...config, panes: [...config.panes, withoutAt] }))).toThrow('is not a pane');
     const homeOff = config.panes.map(pane => (pane.at?.x === 0 && pane.at.y === 0 ? { ...pane, at: null } : pane));
     expect(() => parseConfig(JSON.stringify({ ...config, panes: homeOff }))).toThrow('no Home pane');
