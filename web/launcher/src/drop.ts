@@ -2,7 +2,7 @@
  * What a drop does to a grid page and the dock. Pure rules, so tests cover them; GridApp.tsx only finds the target
  * under the finger and shows it.
  */
-import { dropOnItem, entryOfItem, fits, itemOfEntry, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, type GridSize } from './grid';
+import { dropOnItem, entryOfItem, fits, itemOfEntry, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, updateFolder, type GridSize } from './grid';
 import { isIconTile, takesTiles, type DockEntry, type GridItem, type IconTile } from './model';
 
 /**
@@ -22,8 +22,11 @@ export type DropTarget =
   | { readonly kind: 'merge'; readonly itemId: string }
   /** The tile's place in the dock after the drop. */
   | { readonly kind: 'dock'; readonly index: number }
-  /** Inside the folder that the tile came from (the open folder, or its tile on the grid), at this place in its tile list. */
-  | { readonly kind: 'folder'; readonly index: number }
+  /**
+   * At this place in the tile list of a folder: the open folder, or the folder tile on the grid that the tile came
+   * from. A tile from the same folder moves there; any other tile of one cell goes in there (README R58).
+   */
+  | { readonly kind: 'folder'; readonly folderId: string; readonly index: number }
   | { readonly kind: 'remove' };
 
 export type Layout = { readonly items: ReadonlyArray<GridItem>; readonly dock: ReadonlyArray<DockEntry> };
@@ -67,15 +70,15 @@ export function sizeOf(source: DragSource): { w: number; h: number } {
 }
 
 /**
- * The tiles of the folder `folderId` in the order of the drop, while its own tile drags inside it (target `folder`);
- * null for any other drag. The open folder and the folder tile show this order. `target`: the phone's targets include
- * its drop zones.
+ * The tiles of the folder `folderId` in the order of the drop, while a tile drags to a place in it (target `folder`);
+ * null for any other drag. The open folder and the folder tile show this order, with the dragged tile at its place.
+ * `target`: the phone's targets include its drop zones.
  */
 export function reorderedTiles(
-  drag: { readonly source: DragSource; readonly target: { readonly kind: string } | null; readonly preview: Layout | null },
+  drag: { readonly target: { readonly kind: string; readonly folderId?: string } | null; readonly preview: Layout | null },
   folderId: string,
 ): ReadonlyArray<DockEntry> | null {
-  if (drag.target?.kind !== 'folder' || drag.source.from !== 'folder' || drag.source.folderId !== folderId) {
+  if (drag.target?.kind !== 'folder' || drag.target.folderId !== folderId) {
     return null;
   }
   const folder = drag.preview?.items.find(item => item.id === folderId);
@@ -115,16 +118,22 @@ export function applyDrop(layout: Layout, source: DragSource, target: DropTarget
       return { ...lifted, dock };
     }
     case 'folder': {
-      if (source.from !== 'folder') {
+      const folder = layout.items.find(item => item.id === target.folderId);
+      if (entry === null || folder === undefined || folder.tile.kind !== 'folder') {
         return null;
       }
-      const folder = layout.items.find(item => item.id === source.folderId);
-      if (folder === undefined || folder.tile.kind !== 'folder') {
-        return null;
+      if (source.from === 'folder' && source.folderId === folder.id) {
+        const tiles = moveInList(folder.tile.tiles, indexOfId(folder.tile.tiles, source.entry.id), target.index);
+        return { ...layout, items: updateFolder(layout.items, folder.id, tile => ({ ...tile, tiles })) };
       }
-      const tile = folder.tile;
-      const tiles = moveInList(tile.tiles, indexOfId(tile.tiles, source.entry.id), target.index);
-      return { ...layout, items: layout.items.map(item => (item.id === folder.id ? { ...item, tile: { ...tile, tiles } } : item)) };
+      // Lifting the last but one tile of another folder can dissolve that folder, never the target.
+      const lifted = lift(layout, source);
+      const items = updateFolder(lifted.items, folder.id, tile => {
+        const tiles = [...tile.tiles];
+        tiles.splice(Math.max(0, Math.min(target.index, tiles.length)), 0, entry);
+        return { ...tile, tiles };
+      });
+      return { ...lifted, items };
     }
     case 'merge': {
       if (source.from === 'folder' && source.folderId === target.itemId) {

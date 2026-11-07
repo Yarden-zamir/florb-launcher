@@ -622,15 +622,15 @@ const BIG_ITEMS = [
   appItem('clock', 3, 5, 'clock'),
 ];
 
-/** A page with touch input: the drags below use touch events, like the phone. */
-async function openTouchGrid(items = BIG_ITEMS) {
+/** A page with touch input: the drags below use touch events, like the phone. `more`: other stored keys, such as the dock. */
+async function openTouchGrid(items = BIG_ITEMS, more = {}) {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, hasTouch: true });
   await context.addInitScript(data => {
     if (sessionStorage.getItem('florb.checks') === null) {
       sessionStorage.setItem('florb.checks', '1');
       localStorage.setItem('florb.launcher.data', data);
     }
-  }, JSON.stringify({ grid: BIG_GRID, 'pane:home': { items } }));
+  }, JSON.stringify({ grid: BIG_GRID, 'pane:home': { items }, ...more }));
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -663,7 +663,29 @@ async function openTouchGrid(items = BIG_ITEMS) {
     await touch('touchEnd', null);
     await page.waitForTimeout(300);
   };
-  return { page, context, errors, drag, tap };
+  /** A finger that stays down between steps: `press` is a long press, `to` a move in 10 steps and a rest. */
+  const finger = {
+    at: null,
+    async press(from) {
+      await touch('touchStart', from);
+      finger.at = from;
+      await page.waitForTimeout(500);
+    },
+    async to(point, rest = 100) {
+      const from = finger.at;
+      for (let step = 1; step <= 10; step++) {
+        await touch('touchMove', { x: from.x + ((point.x - from.x) * step) / 10, y: from.y + ((point.y - from.y) * step) / 10 });
+        await page.waitForTimeout(16);
+      }
+      finger.at = point;
+      await page.waitForTimeout(rest);
+    },
+    async lift() {
+      await touch('touchEnd', null);
+      await page.waitForTimeout(400);
+    },
+  };
+  return { page, context, errors, drag, tap, finger };
 }
 
 const folderTiles = async (page, id) => (await stored(page))['pane:home'].items.find(item => item.id === id)?.tile.tiles.map(entry => entry.id);
@@ -785,6 +807,155 @@ await check('touch: drag a recent app out of the recent apps tile to the grid (R
   await drag(await centreOf(slot), [await freeCell(page)]);
   const items = (await stored(page))['pane:home'].items;
   assert.equal(items.length, BIG_ITEMS.length + 1, `no new tile for ${label}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+// --- Folders open under a resting drag (README R58) ---------------------------------------------------------------
+
+/** BIG_ITEMS and a small folder in the bottom row, away from where the open folder shows. */
+const SPRING_ITEMS = [...BIG_ITEMS, folderItem('low', 0, 5, 1, 1, ['sample.low01', 'sample.low02'])];
+const clockOf = page => centreOf(page.locator('.tile[aria-label="Clock"]'));
+const boxOf = (page, name) => centreOf(page.locator(`.folder-wrap[aria-label="Folder ${name}"] > .folder-box`));
+/** Notes in the page when an open folder shows at any time, so a check sees one that opened and closed again. */
+const watchOverlay = page =>
+  page.evaluate(() => {
+    window.overlaySeen = false;
+    new MutationObserver(() => {
+      window.overlaySeen ||= document.querySelector('.overlay') !== null;
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+const overlaySeen = page => page.evaluate(() => window.overlaySeen);
+const overlayName = page => page.locator('.overlay:not(.leaving) .overlay-title').inputValue();
+
+await check('touch: a drag that rests on a folder opens it, and drops at the slot under the finger (R58)', async () => {
+  const { page, context, errors, finger } = await openTouchGrid(SPRING_ITEMS);
+  await finger.press(await clockOf(page));
+  await finger.to(await boxOf(page, 'tools'), 300);
+  // The cue while it waits: the folder box grows, and no other tile moves.
+  const grown = await page.locator('.item.merge-target .folder-wrap > .folder-box').evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a);
+  assert(grown > 1.01, `the folder box does not grow: scale ${grown}`);
+  assert.equal(await page.locator('.overlay').count(), 0, 'the folder opened before the delay');
+  await page.waitForTimeout(500);
+  assert.equal(await overlayName(page), 'tools', 'the folder did not open under the finger');
+  const slots = page.locator('.overlay-slot');
+  await finger.to(await centreOf(slots.nth(1)), 400);
+  await page.screenshot({ path: join(SHOTS, 'spring-open-slot.png') });
+  assert.equal(await page.locator('.overlay .drop-slot').count(), 1, 'no drop place in the open folder');
+  await finger.lift();
+  const tiles = await folderTiles(page, 'tools');
+  assert.equal(tiles.indexOf('clock'), 1, `the app is at place ${tiles.indexOf('clock')}`);
+  assert(!(await itemIds(page)).includes('clock'), 'the app is still on the grid');
+  assert(await page.locator('.overlay').isVisible(), 'the folder closed after the drop in it');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('touch: a short pass over a folder opens nothing; a quick drop adds to the end (R6, R58)', async () => {
+  const { page, context, errors, finger } = await openTouchGrid(SPRING_ITEMS);
+  await watchOverlay(page);
+  await finger.press(await clockOf(page));
+  await finger.to(await boxOf(page, 'tools'), 250);
+  await finger.to(await freeCell(page), 400);
+  await finger.lift();
+  assert.equal(await overlaySeen(page), false, 'a short pass opened the folder');
+  const moved = (await stored(page))['pane:home'].items.find(item => item.id === 'clock');
+  assert.deepEqual([moved?.col, moved?.row], [1, 3]);
+  await finger.press(await clockOf(page));
+  await finger.to(await boxOf(page, 'tools'), 250);
+  await finger.lift();
+  assert.equal(await overlaySeen(page), false, 'a quick drop opened the folder');
+  assert.equal((await folderTiles(page, 'tools')).at(-1), 'clock');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('touch: in a folder that opened under the drag, edge paging drops on page 2 (R58)', async () => {
+  const { page, context, errors, finger } = await openTouchGrid(SPRING_ITEMS);
+  await finger.press(await clockOf(page));
+  await finger.to(await boxOf(page, 'media'), 900);
+  assert.equal(await overlayName(page), 'media');
+  const slots = page.locator('.overlay-slot');
+  const pages = await page.locator('.overlay-pages').boundingBox();
+  assert(pages !== null);
+  const second = await centreOf(slots.nth(1));
+  await finger.to({ x: pages.x + pages.width - 6, y: second.y }, 1200);
+  await finger.to(second, 400);
+  await finger.lift();
+  const tiles = await folderTiles(page, 'media');
+  assert.equal(tiles.indexOf('clock'), 13, `the app is at place ${tiles.indexOf('clock')}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('touch: a drag out of a folder that opened under it closes it and drops on the grid (R58)', async () => {
+  const { page, context, errors, finger } = await openTouchGrid(SPRING_ITEMS);
+  await finger.press(await clockOf(page));
+  await finger.to(await boxOf(page, 'tools'), 900);
+  assert.equal(await overlayName(page), 'tools');
+  await finger.to(await centreOf(page.locator('.overlay-slot').nth(2)), 200);
+  await finger.to({ x: 206, y: 880 }, 200);
+  assert.equal(await page.locator('.overlay.leaving').count(), 1, 'the folder did not close when the drag left it');
+  await finger.to(await freeCell(page), 400);
+  await finger.lift();
+  await page.locator('.overlay').waitFor({ state: 'detached' });
+  const moved = (await stored(page))['pane:home'].items.find(item => item.id === 'clock');
+  assert.deepEqual([moved?.col, moved?.row], [1, 3]);
+  assert(!(await folderTiles(page, 'tools')).includes('clock'), 'the app went into the folder');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('touch: a folder that opens away from the finger stays open until the finger comes in (R58)', async () => {
+  const { page, context, errors, finger } = await openTouchGrid(SPRING_ITEMS);
+  await finger.press(await clockOf(page));
+  await finger.to(await boxOf(page, 'low'), 900);
+  assert.equal(await overlayName(page), 'low');
+  await page.waitForTimeout(400);
+  assert.equal(await overlayName(page), 'low', 'the folder closed before the finger came in');
+  await finger.to(await centreOf(page.locator('.overlay-slot').nth(0)), 400);
+  await finger.lift();
+  assert.deepEqual(await folderTiles(page, 'low'), ['clock', 'low:sample.low01', 'low:sample.low02']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('touch: a dock app and an app from another open folder go to a place in a folder that opens (R58)', async () => {
+  const dock = [{ id: 'dock-phone', tile: { kind: 'app', packageName: 'sample.phone' } }];
+  const { page, context, errors, finger, tap } = await openTouchGrid(SPRING_ITEMS, { grid: { ...BIG_GRID, dockEnabled: true }, dock });
+  await finger.press(await centreOf(page.locator('.dock [aria-label="Phone"]')));
+  await finger.to(await boxOf(page, 'tools'), 900);
+  assert.equal(await overlayName(page), 'tools');
+  await finger.to(await centreOf(page.locator('.overlay-slot').nth(0)), 400);
+  await finger.lift();
+  assert.equal((await folderTiles(page, 'tools'))[0], 'dock-phone');
+  assert.deepEqual((await stored(page)).dock, []);
+  await tap({ x: 206, y: 890 });
+  await page.locator('.overlay').waitFor({ state: 'detached' });
+  // Out of the open media folder, then onto tools: tools opens in place of media.
+  await tap(await centreOf(page.locator('.folder-wrap[aria-label="Folder media"] > .label')));
+  await page.locator('.overlay').waitFor();
+  await page.waitForTimeout(200);
+  await finger.press(await centreOf(page.locator('.overlay-slot').first()));
+  await finger.to({ x: 206, y: 880 }, 200);
+  await finger.to(await boxOf(page, 'tools'), 900);
+  assert.equal(await overlayName(page), 'tools');
+  await finger.to(await centreOf(page.locator('.overlay-slot').nth(1)), 400);
+  await finger.lift();
+  assert.equal((await folderTiles(page, 'tools'))[1], 'media:sample.media01');
+  assert(!(await folderTiles(page, 'media')).includes('media:sample.media01'), 'the app is still in media');
+  await tap({ x: 206, y: 890 });
+  await page.locator('.overlay').waitFor({ state: 'detached' });
+  // A copy of a recent app from the recent apps tile.
+  const recent = page.locator('.folder-wrap[aria-label="Recent"] .folder-slot').first();
+  const label = await recent.getAttribute('aria-label');
+  await finger.press(await centreOf(recent));
+  await finger.to(await boxOf(page, 'tools'), 900);
+  assert.equal(await overlayName(page), 'tools');
+  await finger.to(await centreOf(page.locator('.overlay-slot').nth(0)), 400);
+  await finger.lift();
+  assert.equal(await page.locator('.overlay-slot').first().getAttribute('aria-label'), label, 'the recent app is not at the first place');
+  assert.equal((await folderTiles(page, 'tools')).length, 16);
   assert.deepEqual(errors, []);
   await context.close();
 });

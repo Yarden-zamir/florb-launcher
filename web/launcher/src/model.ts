@@ -152,6 +152,8 @@ export type GridSettings = {
   readonly colors: ColorSource;
   /** App slots of a folder per cell that it spans, on each axis (`folderSlots`). Missing: 1.5. */
   readonly folderDensity: number;
+  /** Milliseconds that a drag rests on a folder before the folder opens under it (README R58). Missing: 600. */
+  readonly folderOpenDelay: number;
 };
 
 export type DrawerSettings = { readonly columns: number };
@@ -162,9 +164,11 @@ export const GRID_LIMITS = {
   iconSize: [36, 80],
   drawerColumns: [3, 7],
   folderDensity: [1, 2],
+  folderOpenDelay: [300, 1500],
 } as const;
 
 export const FOLDER_DENSITY_STEP = 0.25;
+export const FOLDER_OPEN_DELAY_STEP = 100;
 /** The smallest and the largest icon scale of one app (`GridItem.iconScale`, `DockEntry.iconScale`). */
 export const ICON_SCALE = [0.75, 1.75] as const;
 
@@ -179,6 +183,7 @@ export const DEFAULT_GRID: GridSettings = {
   notificationDots: 'dot',
   colors: 'fixed',
   folderDensity: 1.5,
+  folderOpenDelay: 600,
 };
 
 export const DEFAULT_DRAWER: DrawerSettings = { columns: 5 };
@@ -459,6 +464,7 @@ export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
     colors: value.colors === undefined ? DEFAULT_GRID.colors : oneOf(value.colors, COLOR_SOURCES, `${what}.colors`),
     notificationDots: value.notificationDots === undefined ? DEFAULT_GRID.notificationDots : oneOf(value.notificationDots, NOTIFICATION_DOTS, `${what}.notificationDots`),
     folderDensity: value.folderDensity === undefined ? DEFAULT_GRID.folderDensity : parseFolderDensity(value.folderDensity, `${what}.folderDensity`),
+    folderOpenDelay: value.folderOpenDelay === undefined ? DEFAULT_GRID.folderOpenDelay : inRange(value.folderOpenDelay, GRID_LIMITS.folderOpenDelay, `${what}.folderOpenDelay`),
   };
 }
 

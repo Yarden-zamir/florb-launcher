@@ -2,7 +2,7 @@
 import type { Config } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
 import { addRecents, addWidget, firstFree, moveInList, removeItem, resizeItem, updateFolder, withIconScale } from '../../launcher/src/grid';
-import { COLOR_SOURCES, FOLDER_DENSITY_STEP, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SCALE, ICON_SHAPES, NAME_LIMIT, NOTIFICATION_DOTS, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type IconTile, type LauncherData } from '../../launcher/src/model';
+import { COLOR_SOURCES, FOLDER_DENSITY_STEP, FOLDER_OPEN_DELAY_STEP, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SCALE, ICON_SHAPES, NAME_LIMIT, NOTIFICATION_DOTS, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type IconTile, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import type { ContactTile, DockEntry, LinkTile, ShortcutTile } from '../../launcher/src/model';
 import { Icon } from '../../launcher/src/ui/Icon';
@@ -277,14 +277,14 @@ export function TilePanel({
               <Button
                 tip="Move this tile one place up in the folder."
                 disabled={index === 0}
-                onClick={() => save(applyDrop(layout, { from: 'folder', folderId: item.id, entry }, { kind: 'folder', index: index - 1 }, size, size.columns) ?? layout)}
+                onClick={() => save(applyDrop(layout, { from: 'folder', folderId: item.id, entry }, { kind: 'folder', folderId: item.id, index: index - 1 }, size, size.columns) ?? layout)}
               >
                 ↑
               </Button>
               <Button
                 tip="Move this tile one place down in the folder."
                 disabled={index === folder.tiles.length - 1}
-                onClick={() => save(applyDrop(layout, { from: 'folder', folderId: item.id, entry }, { kind: 'folder', index: index + 1 }, size, size.columns) ?? layout)}
+                onClick={() => save(applyDrop(layout, { from: 'folder', folderId: item.id, entry }, { kind: 'folder', folderId: item.id, index: index + 1 }, size, size.columns) ?? layout)}
               >
                 ↓
               </Button>
@@ -353,6 +353,15 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
         max={GRID_LIMITS.folderDensity[1]}
         step={FOLDER_DENSITY_STEP}
         onChange={folderDensity => set({ ...grid, folderDensity })}
+      />
+      <Stepper
+        label="Folder open delay"
+        tip="Milliseconds that a dragged tile rests on a folder before the folder opens under it, so the tile can go to a place in the folder. A quick drop adds it at the end."
+        value={grid.folderOpenDelay}
+        min={GRID_LIMITS.folderOpenDelay[0]}
+        max={GRID_LIMITS.folderOpenDelay[1]}
+        step={FOLDER_OPEN_DELAY_STEP}
+        onChange={folderOpenDelay => set({ ...grid, folderOpenDelay })}
       />
       <Segmented label="Icon shape" value={grid.iconShape} options={ICON_SHAPES.map(value => ({ value, text: value, tip: SHAPE_TIP[value] }))} onChange={iconShape => set({ ...grid, iconShape })} />
       <Switch label="App names" tip="Show the name under each icon." checked={grid.showLabels} onChange={showLabels => set({ ...grid, showLabels })} />

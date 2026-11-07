@@ -55,7 +55,26 @@ describe('drops', () => {
   });
 
   it('reorders tiles inside the open folder', () => {
-    expect(tilesOf(applyDrop(layout, { from: 'folder', folderId: 'f', entry: x }, { kind: 'folder', index: 1 }, size, 3), 'f')).toEqual(['y', 'x']);
+    expect(tilesOf(applyDrop(layout, { from: 'folder', folderId: 'f', entry: x }, { kind: 'folder', folderId: 'f', index: 1 }, size, 3), 'f')).toEqual(['y', 'x']);
+  });
+
+  it('puts a tile from the grid, the dock, another folder or a list at a place in a folder that opened under it (R58)', () => {
+    const other = folder('g', 0, 1, [entry('p'), entry('q')]);
+    const withTwo: Layout = { ...layout, items: [a, b, f, other] };
+    const into = (index: number) => ({ kind: 'folder', folderId: 'f', index }) as const;
+    expect(tilesOf(applyDrop(withTwo, grid(a), into(1), size, 3), 'f')).toEqual(['x', 'a', 'y']);
+    expect(applyDrop(withTwo, grid(a), into(1), size, 3)?.items.find(item => item.id === 'a')).toBeUndefined();
+    const fromDock = applyDrop(withTwo, { from: 'dock', entry: layout.dock[1] }, into(0), size, 3);
+    expect(tilesOf(fromDock, 'f')).toEqual(['d2', 'x', 'y']);
+    expect(fromDock?.dock.map(kept => kept.id)).toEqual(['d1']);
+    // The other folder keeps one tile: it becomes that tile. The place past the end appends.
+    const fromG = applyDrop(withTwo, { from: 'folder', folderId: 'g', entry: entry('p') }, into(9), size, 3);
+    expect(tilesOf(fromG, 'f')).toEqual(['x', 'y', 'p']);
+    expect(fromG?.items.find(item => item.id === 'q')).toMatchObject({ col: 0, row: 1 });
+    expect(tilesOf(applyDrop(withTwo, { from: 'list', entry: entry('new') }, into(0), size, 3), 'f')).toEqual(['new', 'x', 'y']);
+    // A folder goes into no folder; a place in a tile that is not a folder takes nothing.
+    expect(applyDrop(withTwo, grid(other), into(0), size, 3)).toBeNull();
+    expect(applyDrop(withTwo, grid(b), { kind: 'folder', folderId: 'a', index: 0 }, size, 3)).toBeNull();
   });
 
   it('puts tiles in the dock up to its limit and reorders the dock; a folder never goes there', () => {
@@ -161,16 +180,16 @@ describe('a tile back on its own folder tile (R6)', () => {
     gridTarget(m, { items: [item], dock: [] }, settings, from(item, index), { x: 0, y: 0 }, at);
 
   it('moves to the slot under the finger: rows for a preview folder, columns for a sideways folder', () => {
-    expect(target(big('preview'), 0, slot(2, 0))).toEqual({ kind: 'folder', index: 2 });
-    expect(target(big('horizontal', 9), 0, slot(2, 0))).toEqual({ kind: 'folder', index: 6 });
-    expect(applyDrop({ items: [big('preview')], dock: [] }, from(big('preview'), 0), { kind: 'folder', index: 2 }, size, 3)?.items[0]).toMatchObject({
+    expect(target(big('preview'), 0, slot(2, 0))).toEqual({ kind: 'folder', folderId: 'big', index: 2 });
+    expect(target(big('horizontal', 9), 0, slot(2, 0))).toEqual({ kind: 'folder', folderId: 'big', index: 6 });
+    expect(applyDrop({ items: [big('preview')], dock: [] }, from(big('preview'), 0), { kind: 'folder', folderId: 'big', index: 2 }, size, 3)?.items[0]).toMatchObject({
       tile: { tiles: [tiles[1], tiles[2], tiles[0], ...tiles.slice(3)] },
     });
   });
 
   it('takes the last shown place on the preview spot and on empty spots', () => {
-    expect(target(big('preview'), 0, slot(2, 2))).toEqual({ kind: 'folder', index: 7 });
-    expect(target(big('preview', 4), 0, slot(2, 2))).toEqual({ kind: 'folder', index: 3 });
+    expect(target(big('preview'), 0, slot(2, 2))).toEqual({ kind: 'folder', folderId: 'big', index: 7 });
+    expect(target(big('preview', 4), 0, slot(2, 2))).toEqual({ kind: 'folder', folderId: 'big', index: 3 });
   });
 
   it('stays in its place on a folder that scrolls, and on a folder of one cell', () => {

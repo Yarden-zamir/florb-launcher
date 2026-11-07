@@ -41,6 +41,16 @@ import { gridTarget } from './target';
 /** A drop target of the grid page: the layout targets, and the two drop zones that act on the app instead. */
 type Target = DropTarget | { readonly kind: 'info' } | { readonly kind: 'uninstall' };
 
+/** The open folder that takes the drop (README R24, R58). */
+type InFolder = {
+  readonly id: string;
+  /**
+   * The finger was inside the open folder: from then on, a move out of it leaves the folder. A folder that opens under
+   * a drag (README R58) can open away from the finger; until the finger comes in, it stays open.
+   */
+  readonly entered: boolean;
+};
+
 type Drag = {
   readonly source: DragSource;
   /** Where the dragged tile sat when it was picked up, and where the finger held it. */
@@ -49,10 +59,11 @@ type Drag = {
   /** What the ghost shows, at its place when it was picked up (`tileShape`), and where the finger holds it. */
   readonly ghost: Shape;
   readonly ghostOffset: Point;
-  /** The drag started in the open folder. */
-  readonly fromOverlay: boolean;
-  /** The app left the open folder: it closes when the drag ends, and the grid takes the drop. */
-  readonly leftOverlay: boolean;
+  /**
+   * The open folder that takes the drop: the drag started in it, or it opened under the drag. Null on the grid: an open
+   * folder or recent apps fade out, and close when the drag ends.
+   */
+  readonly inFolder: InFolder | null;
   readonly target: Target | null;
   /** The layout after a drop on `target`; null when the drop is not possible there. */
   readonly preview: Layout | null;
@@ -218,6 +229,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const ghostAt = useRef<Point>({ x: 0, y: 0 });
   const dwellTimer = useRef(0);
   const pageTimer = useRef(0);
+  /** Runs out while a drag rests on a folder: the folder opens under it (README R58). */
+  const springTimer = useRef(0);
   /** Where the finger of the drag is now: a page turn finds the place under it after the page moves. */
   const dragAt = useRef<Point>({ x: 0, y: 0 });
   const lastTap = useRef(0);
@@ -417,25 +430,32 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
 
   // --- Drag and drop ------------------------------------------------------------------------------------------
 
-  /** True when the point is on the open folder that the drag started in. */
-  const onOverlay = (at: Point, current: Drag): boolean => {
-    if (current.source.from !== 'folder') {
-      return false;
-    }
-    const folderId = current.source.folderId;
-    const folder = live.current.layout.items.find(item => item.id === folderId);
-    const count = folder?.tile.kind === 'folder' ? folder.tile.tiles.length : 1;
-    return insideOverlay(live.current.geometry, overlayRows(count, live.current.folderPage), at.x, at.y);
-  };
-
-  /** The tile count of the open folder that the drag started in; 0 when the drag is not inside an open folder. */
+  /**
+   * The tile count of the open folder that takes the drop, with the dragged tile in it: the open folder shows them all
+   * while the drag is inside. 0 when the drag is not inside an open folder, or the folder is gone.
+   */
   const overlayCount = (current: Drag): number => {
-    if (!current.fromOverlay || current.leftOverlay || current.source.from !== 'folder') {
+    const folderId = current.inFolder?.id;
+    const folder = live.current.layout.items.find(item => item.id === folderId);
+    if (folder?.tile.kind !== 'folder') {
       return 0;
     }
-    const folderId = current.source.folderId;
-    const folder = live.current.layout.items.find(item => item.id === folderId);
-    return folder?.tile.kind === 'folder' ? folder.tile.tiles.length : 0;
+    const own = current.source.from === 'folder' && current.source.folderId === folder.id;
+    return folder.tile.tiles.length + (own ? 0 : 1);
+  };
+
+  /** The open folder that takes the drop after a move to `at`: a finger that came in and goes out leaves it. */
+  const folderAfterMove = (at: Point, current: Drag): InFolder | null => {
+    const inFolder = current.inFolder;
+    const count = overlayCount(current);
+    if (inFolder === null || count === 0) {
+      return null;
+    }
+    const inside = insideOverlay(live.current.geometry, overlayRows(count, live.current.folderPage), at.x, at.y);
+    if (inside) {
+      return inFolder.entered ? inFolder : { ...inFolder, entered: true };
+    }
+    return inFolder.entered ? null : inFolder;
   };
 
   /** Turns the open folder's page while the finger rests at its side edge, one page per `PAGE_TURN_MS`. */
@@ -474,11 +494,10 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     const { m: mm, layout: lay, data: d, geometry: g } = live.current;
     const { x, y } = at;
     const packageName = packageOf(current.source);
-    if (current.fromOverlay && !current.leftOverlay && current.source.from === 'folder' && onOverlay(at, current)) {
-      const folderId = current.source.folderId;
-      const folder = lay.items.find(item => item.id === folderId);
-      const count = folder?.tile.kind === 'folder' ? folder.tile.tiles.length : 1;
-      return { kind: 'folder', index: overlayIndex(g, live.current.folderPage, count, x, y) };
+    const count = overlayCount(current);
+    if (current.inFolder !== null && count > 0) {
+      // Outside a folder that the finger has not entered yet, the place nearest to the finger.
+      return { kind: 'folder', folderId: current.inFolder.id, index: overlayIndex(g, live.current.folderPage, count, x, y) };
     }
     if (y < mm.zoneH) {
       if (packageName === null) {
@@ -511,14 +530,45 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     });
   };
 
-  const retarget = (at: Point, current: Drag) => {
-    let next = current;
-    if (current.fromOverlay && !current.leftOverlay && !onOverlay(at, current)) {
-      next = { ...next, leftOverlay: true };
-    }
-    const target = findTarget(at, next);
-    if (targetKey(target) === targetKey(next.target) && next === current) {
+  /** True when a drag that rests on the target opens a folder there (README R58). */
+  const springs = (target: Target | null): target is Extract<Target, { kind: 'merge' }> =>
+    target?.kind === 'merge' && live.current.layout.items.find(item => item.id === target.itemId)?.tile.kind === 'folder';
+
+  /** Opens the folder under the resting drag: the drag goes on inside it, on its first page. */
+  const springOpen = (folderId: string) => {
+    springTimer.current = 0;
+    const latest = dragRef.current;
+    if (latest === null || latest.target?.kind !== 'merge' || latest.target.itemId !== folderId) {
       return;
+    }
+    call({ type: 'haptic', kind: 'tick' });
+    setMenu(null);
+    setRenaming(false);
+    setRecentsOpen(false);
+    setOpenFolder(folderId);
+    setOverlayPage({ overlay: folderId, page: 0 });
+    // The next render sets the same values here; the place under the finger is in the open folder now.
+    live.current = { ...live.current, openFolder: folderId, folderPage: 0 };
+    const opened: Drag = { ...latest, inFolder: { id: folderId, entered: false } };
+    retarget(dragAt.current, { ...opened, inFolder: folderAfterMove(dragAt.current, opened) });
+  };
+
+  const retarget = (at: Point, current: Drag) => {
+    const inFolder = folderAfterMove(at, current);
+    const next = inFolder === current.inFolder ? current : { ...current, inFolder };
+    const target = findTarget(at, next);
+    const changed = targetKey(target) !== targetKey(current.target);
+    if (!changed && next === current) {
+      return;
+    }
+    if (changed) {
+      // A drag that passes over a folder opens nothing: the time starts again on each new target.
+      clearTimeout(springTimer.current);
+      springTimer.current = 0;
+      if (springs(target)) {
+        const folderId = target.itemId;
+        springTimer.current = window.setTimeout(() => springOpen(folderId), live.current.data.grid.folderOpenDelay);
+      }
     }
     const preview = previewFor(target, next);
     const waits = target?.kind === 'cell' && movesOthers(preview, next);
@@ -550,13 +600,13 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const startDrag = (source: DragSource, element: HTMLElement, start: Point, now: Point) => {
     const box = source.from === 'grid' ? cellBox(live.current.m, source.item) : settledRect(element, element);
     const ghost = ghostShape(source, element);
-    const fromOverlay = source.from === 'folder' && live.current.openFolder === source.folderId;
+    const inFolder = source.from === 'folder' && live.current.openFolder === source.folderId ? { id: source.folderId, entered: true } : null;
     const offset = { x: start.x - box.x, y: start.y - box.y };
     const ghostOffset = { x: start.x - ghost.x, y: start.y - ghost.y };
     ghostAt.current = { x: now.x - ghostOffset.x, y: now.y - ghostOffset.y };
     dragAt.current = now;
     setMenu(null);
-    const first: Drag = { source, box, offset, ghost, ghostOffset, fromOverlay, leftOverlay: false, target: null, preview: null, settled: true };
+    const first: Drag = { source, box, offset, ghost, ghostOffset, inFolder, target: null, preview: null, settled: true };
     setDrag(first);
     retarget(now, first);
   };
@@ -580,14 +630,16 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     clearTimeout(dwellTimer.current);
     clearTimeout(pageTimer.current);
     pageTimer.current = 0;
+    clearTimeout(springTimer.current);
+    springTimer.current = 0;
     setDrag(null);
     setHeld(false);
     if (current === null) {
       return;
     }
-    const leftOverlay = current.leftOverlay || (current.fromOverlay && !onOverlay(now, current));
-    if ((current.fromOverlay && leftOverlay) || current.source.from === 'list') {
-      // A copy from the open recent apps fades them out at once (`leaving`); they close when the drag ends.
+    const inFolder = folderAfterMove(now, current);
+    if (inFolder === null) {
+      // An open folder that the drag left, or the open recent apps (they take no drop), faded out (`leaving`): they close now.
       setRenaming(false);
       setOpenFolder(null);
       setRecentsOpen(false);
@@ -595,7 +647,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     if (cancelled) {
       return;
     }
-    const target = findTarget(now, { ...current, leftOverlay });
+    const target = findTarget(now, { ...current, inFolder });
     const packageName = packageOf(current.source);
     if (target === null) {
       return;
@@ -1057,6 +1109,11 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const dockCount = previewDock.length;
   const opened = openFolder === null ? undefined : items.find(item => item.id === openFolder);
   const reordered = (folderId: string) => (drag === null ? null : reorderedTiles(drag, folderId));
+  /** The tiles that the folder `folderId` shows: while a drop puts a tile in it, with that tile at its place. */
+  const shownTiles = (folderId: string, tiles: ReadonlyArray<DockEntry>) => reordered(folderId) ?? tiles;
+  /** The dragged tile in the folder `folderId`: it came from there, or the drop puts it there. Its place shows empty. */
+  const hiddenIn = (folderId: string): string | null =>
+    draggedEntry !== null && ((drag?.source.from === 'folder' && drag.source.folderId === folderId) || reordered(folderId) !== null) ? draggedEntry.id : null;
   const target = drag?.target ?? null;
   const zoneLabel = drag?.source.from === 'folder' ? 'Remove from folder' : drag?.source.from === 'dock' ? 'Remove from dock' : 'Remove';
   const recents = recentSlots(state.recents, apps);
@@ -1076,7 +1133,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     };
     const common = {
       apps,
-      leaving: drag?.leftOverlay === true || drag?.source.from === 'list',
+      leaving: drag !== null && drag.inFolder === null,
       grid: data.grid,
       geometry,
       editing: renaming,
@@ -1094,28 +1151,31 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       ? { text: 'No recent apps yet.' }
       : { text: USAGE_ACCESS_TEXT, action: { label: 'Allow usage access', run: allowUsageAccess } };
     if (recentsOpen) {
-      return <FolderOverlay {...common} name={RECENTS_ACTION_NAME} slots={recents} renamable={false} hidden={null} dropAt={null} note={recentsNoteFull} pressSlot={pressRecentApp} onRename={() => undefined} />;
+      return <FolderOverlay key="recents" {...common} name={RECENTS_ACTION_NAME} slots={recents} renamable={false} hidden={null} dropAt={null} note={recentsNoteFull} pressSlot={pressRecentApp} onRename={() => undefined} />;
     }
     if (opened === undefined) {
       return null;
     }
     const rename = (name: string) => save({ ...layout, items: items.map(item => (item.id === opened.id ? renamed(item, name) : item)) });
     if (opened.tile.kind === 'recents') {
-      return <FolderOverlay {...common} name={opened.tile.name} slots={recents} renamable={!locked} hidden={null} dropAt={null} note={recentsNoteFull} pressSlot={pressRecentApp} onRename={rename} />;
+      return <FolderOverlay key={opened.id} {...common} name={opened.tile.name} slots={recents} renamable={!locked} hidden={null} dropAt={null} note={recentsNoteFull} pressSlot={pressRecentApp} onRename={rename} />;
     }
     if (opened.tile.kind !== 'folder') {
       return null;
     }
-    const tiles = reordered(opened.id) ?? opened.tile.tiles;
-    const hidden = drag?.source.from === 'folder' && drag.source.folderId === opened.id ? drag.source.entry.id : null;
+    const placing = reordered(opened.id);
+    const tiles = placing ?? opened.tile.tiles;
+    const hidden = hiddenIn(opened.id);
     return (
       <FolderOverlay
+        // Another folder that opens under the drag (README R58) is a new view: its first page, no scroll of the last one.
+        key={opened.id}
         {...common}
         name={opened.tile.name}
         slots={tiles}
         renamable={!locked}
         hidden={hidden}
-        dropAt={hidden === null || target?.kind !== 'folder' ? null : tiles.findIndex(entry => entry.id === hidden)}
+        dropAt={placing === null || hidden === null ? null : tiles.findIndex(entry => entry.id === hidden)}
         pressSlot={id => {
           const entry = tiles.find(candidate => candidate.id === id);
           if (entry === undefined) {
@@ -1196,7 +1256,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
             ) : (
               <FolderTile
                 name={tile.name}
-                slots={reordered(item.id) ?? tile.tiles}
+                slots={shownTiles(item.id, tile.tiles)}
                 overflow={tile.overflow}
                 w={w}
                 h={h}
@@ -1205,7 +1265,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 iconSize={m.iconSize}
                 cellW={m.cellW}
                 cellH={m.cellH}
-                hidden={drag?.source.from === 'folder' && drag.source.folderId === item.id ? drag.source.entry.id : null}
+                hidden={hiddenIn(item.id)}
                 dropping={reordered(item.id) !== null}
                 cover={coverApp(item.gestures)}
                 privateImages
@@ -1213,7 +1273,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 label={`Folder ${tile.name}`}
                 pressFolder={pressItem(item)}
                 pressSlot={id => {
-                  const entry = tile.tiles.find(candidate => candidate.id === id);
+                  const entry = shownTiles(item.id, tile.tiles).find(candidate => candidate.id === id);
                   if (entry === undefined) {
                     throw new RangeError(`No tile ${id} in folder ${item.id}`);
                   }
@@ -1314,7 +1374,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
 
       {overlay}
 
-      {drag !== null && !(drag.fromOverlay && !drag.leftOverlay) && (
+      {drag !== null && drag.inFolder === null && (
         <div class="zones" style={{ height: `${m.zoneH}px` }}>
           <div class={`zone${target?.kind === 'remove' ? ' active' : ''}`}>
             <MenuIcon name="remove" />
