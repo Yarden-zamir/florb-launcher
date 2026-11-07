@@ -11,11 +11,12 @@ import org.json.JSONObject
  * file that bin/florb-bundle.mjs makes:
  *
  * `{"florbBundle": 1, "payload": "<JSON text>", "signature": "<128 hex digits>"}`, with the payload
- * `{"florbBundle": 1, "version": "<text>", "minAppVersionCode": <int>, "files": {"grid.html": "<file text>", …}}`.
+ * `{"florbBundle": 1, "version": "<text>", "minAppVersionCode": <int>, "sequence": <int>, "files": {"grid.html": "<file text>", …}}`.
  *
  * The signature is Ed25519 over the UTF-8 bytes of the payload text, by the key whose public half is [PUBLIC_KEY].
- * [Bundle.check] refuses a bundle with another signature, or for a newer app; the launcher then keeps what it loads now
- * and Settings shows why. A checked bundle goes to `filesDir/launcher-bundle/<hash>/`, and [LauncherAssets] serves
+ * [Bundle.check] refuses a bundle with another signature, for a newer app, or with a lower `sequence` than the highest
+ * that this phone took (docs/bundles.md RB8), so an old signed bundle cannot come back. The launcher then keeps what it
+ * loads now and Settings shows why. A checked bundle goes to `filesDir/launcher-bundle/<hash>/`, and [LauncherAssets] serves
  * `/launcher/` from it instead of the APK. A new bundle takes over when the launcher leaves the screen ([takeSwap]), so
  * a page never changes while the person looks at it.
  *
@@ -36,15 +37,17 @@ object LauncherBundles {
   private const val ACTIVE = "active.json"
   private const val PREFS = "florb"
   private const val REFUSED = "bundleRefused"
+  /** The highest `sequence` that this phone took. It stays when the layout drops the bundle address. */
+  private const val SEQUENCE = "bundleSequence"
 
   /** A bundle that passed every check. [hash] is the SHA-256 of the payload, in hex. */
-  class Bundle(val version: String, val minAppVersionCode: Int, val files: Map<String, String>, val hash: String) {
+  class Bundle(val version: String, val minAppVersionCode: Int, val sequence: Int, val files: Map<String, String>, val hash: String) {
     companion object {
       /**
-       * Checks the bundle file [text] against the raw Ed25519 key [publicKey] and the app's [appVersionCode]. Throws
-       * [Refused] with the reason in words.
+       * Checks the bundle file [text] against the raw Ed25519 key [publicKey], the app's [appVersionCode] and the
+       * [highestSequence] that this phone took (0 for none). Throws [Refused] with the reason in words.
        */
-      fun check(text: String, publicKey: ByteArray, appVersionCode: Int): Bundle {
+      fun check(text: String, publicKey: ByteArray, appVersionCode: Int, highestSequence: Int): Bundle {
         if (text.length > SIZE_LIMIT) throw Refused("The bundle is larger than $SIZE_LIMIT characters")
         try {
           val envelope = JSONObject(text)
@@ -58,8 +61,12 @@ object LauncherBundles {
           if (body.optInt("florbBundle") != 1) throw Refused("The signed part is not of format 1")
           val version = body.getString("version")
           if (version.length !in 1..40) throw Refused("The version is not 1 to 40 characters")
-          val minimum = body.getInt("minAppVersionCode")
+          val minimum = wholeNumber(body, "minAppVersionCode")
           if (minimum > appVersionCode) throw Refused("Bundle $version needs app version code $minimum; this app is $appVersionCode")
+          val sequence = wholeNumber(body, "sequence")
+          if (sequence < highestSequence) {
+            throw Refused("Bundle $version has sequence $sequence; this phone took sequence $highestSequence already, so it is an older release")
+          }
           val list = body.getJSONObject("files")
           if (list.length() > FILES_LIMIT) throw Refused("The bundle has more than $FILES_LIMIT files")
           val files =
@@ -69,7 +76,7 @@ object LauncherBundles {
             }
           val missing = REQUIRED - files.keys
           if (missing.isNotEmpty()) throw Refused("The bundle has no ${missing.sorted().joinToString()}")
-          return Bundle(version, minimum, files, toHex(MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8))))
+          return Bundle(version, minimum, sequence, files, toHex(MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8))))
         } catch (error: JSONException) {
           throw Refused("The bundle is not valid: ${error.message}")
         }
@@ -78,6 +85,13 @@ object LauncherBundles {
   }
 
   class Refused(message: String) : Exception(message)
+
+  /** A JSON integer from 1 to [Int.MAX_VALUE]. Not `getInt`, which also takes "5" and 5.7. The same rule as `isWhole` in bin/bundle-lib.mjs. */
+  private fun wholeNumber(body: JSONObject, key: String): Int {
+    val value = body.opt(key)
+    if (value !is Int || value < 1) throw Refused("$key is not a whole number from 1 to ${Int.MAX_VALUE}")
+    return value
+  }
 
   /** Path segments of ASCII letters, digits, `.`, `_` and `-`, with no `.` or `..` segment. */
   fun isPath(path: String): Boolean =
@@ -127,7 +141,8 @@ object LauncherBundles {
   fun install(context: Context, address: String, text: String): JSONObject {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     try {
-      val bundle = Bundle.check(text, requireNotNull(hex(PUBLIC_KEY)), BuildConfig.VERSION_CODE)
+      val highest = prefs.getInt(SEQUENCE, 0)
+      val bundle = Bundle.check(text, requireNotNull(hex(PUBLIC_KEY)), BuildConfig.VERSION_CODE, highest)
       val dir = File(root(context), bundle.hash)
       if (!dir.isDirectory) {
         val temporary = File(root(context), "${bundle.hash}.tmp").apply { deleteRecursively() }
@@ -136,8 +151,9 @@ object LauncherBundles {
         }
         check(temporary.renameTo(dir)) { "Cannot store the bundle" }
       }
+      // commit, not apply: the rollback guard must be on disk before the bundle can serve (off the main thread).
+      check(prefs.edit().remove(REFUSED).putInt(SEQUENCE, maxOf(highest, bundle.sequence)).commit()) { "Cannot store the bundle sequence" }
       writeActive(context, JSONObject().put("dir", dir.name).put("version", bundle.version).put("minAppVersionCode", bundle.minAppVersionCode).put("address", address))
-      prefs.edit().remove(REFUSED).apply()
       if (next != dir) setNext(dir)
     } catch (refused: Refused) {
       prefs.edit().putString(REFUSED, JSONObject().put("address", address).put("reason", refused.message).toString()).apply()

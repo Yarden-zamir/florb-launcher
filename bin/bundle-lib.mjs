@@ -2,8 +2,9 @@
 // command line; LauncherBundles.kt checks the same format on the phone.
 //
 // File:    {"florbBundle": 1, "payload": "<JSON text>", "signature": "<128 hex digits>"}
-// Payload: {"florbBundle": 1, "version": "<text>", "minAppVersionCode": <int>, "files": {"grid.html": "<file text>", …}}
-// The signature is Ed25519 over the UTF-8 bytes of the payload text.
+// Payload: {"florbBundle": 1, "version": "<text>", "minAppVersionCode": <int>, "sequence": <int>, "files": {"grid.html": "<file text>", …}}
+// The signature is Ed25519 over the UTF-8 bytes of the payload text. The phone refuses a sequence lower than the
+// highest that it took (docs/bundles.md RB8), so an old signed bundle cannot come back.
 
 import { createPublicKey, sign, verify } from 'node:crypto';
 
@@ -12,6 +13,8 @@ export const PUBLIC_KEY = '31a771f20ab601e4dd459c82847a7c61803b097cd0ee32dcf07fe
 /** The same limits as LauncherBundles.kt. */
 export const SIZE_LIMIT = 8_000_000;
 export const FILES_LIMIT = 300;
+/** The highest `sequence` and `minAppVersionCode`: a Kotlin Int. */
+export const WHOLE_LIMIT = 2_147_483_647;
 export const REQUIRED = ['grid.html', 'drawer.html', 'search.html'];
 /** Known limit: text files only (LauncherBundles.kt). Revisit when the pages need images or fonts. */
 export const TEXT_FILES = ['.html', '.js', '.css', '.json', '.svg', '.txt'];
@@ -32,6 +35,11 @@ export function publicKeyHex(key) {
   return der.subarray(12).toString('hex');
 }
 
+/** Same rule as `LauncherBundles.wholeNumber`. */
+export function isWhole(value) {
+  return Number.isInteger(value) && value >= 1 && value <= WHOLE_LIMIT;
+}
+
 /** Same rule as `LauncherBundles.isPath`. */
 export function isPath(path) {
   const allowed = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-';
@@ -46,7 +54,7 @@ export function isPath(path) {
  * Makes a signed bundle file from `files` (path → text). `privateKey` is a Node key object; it never leaves this
  * function. Throws when the bundle breaks a rule of the phone, so a bad bundle never gets a signature.
  */
-export function makeBundle({ files, version, minAppVersionCode, privateKey }) {
+export function makeBundle({ files, version, minAppVersionCode, sequence, privateKey }) {
   const paths = Object.keys(files).sort();
   const bad = paths.find(path => !isPath(path) || !TEXT_FILES.some(ending => path.endsWith(ending)));
   if (bad !== undefined) {
@@ -62,10 +70,13 @@ export function makeBundle({ files, version, minAppVersionCode, privateKey }) {
   if (typeof version !== 'string' || version.length < 1 || version.length > 40) {
     throw new Error('The version is not 1 to 40 characters');
   }
-  if (!Number.isInteger(minAppVersionCode) || minAppVersionCode < 1) {
-    throw new Error('minAppVersionCode is not a positive whole number');
+  if (!isWhole(minAppVersionCode)) {
+    throw new Error(`minAppVersionCode is not a whole number from 1 to ${WHOLE_LIMIT}`);
   }
-  const payload = JSON.stringify({ florbBundle: 1, version, minAppVersionCode, files: Object.fromEntries(paths.map(path => [path, files[path]])) });
+  if (!isWhole(sequence)) {
+    throw new Error(`sequence is not a whole number from 1 to ${WHOLE_LIMIT}`);
+  }
+  const payload = JSON.stringify({ florbBundle: 1, version, minAppVersionCode, sequence, files: Object.fromEntries(paths.map(path => [path, files[path]])) });
   const signature = sign(null, Buffer.from(payload, 'utf8'), privateKey).toString('hex');
   const text = JSON.stringify({ florbBundle: 1, payload, signature });
   if (text.length > SIZE_LIMIT) {
@@ -75,7 +86,8 @@ export function makeBundle({ files, version, minAppVersionCode, privateKey }) {
 }
 
 /**
- * Checks a bundle file like the phone does, except the app version: returns `{version, minAppVersionCode, files}`.
+ * Checks a bundle file like the phone does, except the app version and the highest sequence that a phone took:
+ * returns `{version, minAppVersionCode, sequence, files}`.
  * Throws with the reason.
  */
 export function checkBundle(text, publicKey = publicKeyFromHex(PUBLIC_KEY)) {
@@ -92,8 +104,8 @@ export function checkBundle(text, publicKey = publicKeyFromHex(PUBLIC_KEY)) {
   }
   const body = JSON.parse(envelope.payload);
   const paths = Object.keys(body.files ?? {});
-  if (body.florbBundle !== 1 || !Number.isInteger(body.minAppVersionCode) || !paths.every(isPath) || !REQUIRED.every(path => paths.includes(path))) {
+  if (body.florbBundle !== 1 || !isWhole(body.minAppVersionCode) || !isWhole(body.sequence) || !paths.every(isPath) || !REQUIRED.every(path => paths.includes(path))) {
     throw new Error('The signed part breaks a rule of the format');
   }
-  return { version: body.version, minAppVersionCode: body.minAppVersionCode, files: body.files };
+  return { version: body.version, minAppVersionCode: body.minAppVersionCode, sequence: body.sequence, files: body.files };
 }

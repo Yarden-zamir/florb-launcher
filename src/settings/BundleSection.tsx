@@ -9,7 +9,7 @@ export function BundleSection({ address }: { address: string | undefined }) {
   return (
     <Section
       title="Launcher pages"
-      hint="A signed bundle updates the grid, the app list and search without a new app. The layout names its address (settings.launcherBundle). Florb loads only a bundle with Florb's signature that fits this app version."
+      hint="A signed bundle updates the grid, the app list and search without a new app. The layout names its address (settings.launcherBundle). Florb loads only a bundle with Florb's signature that fits this app version and is not older than the last bundle that it took."
     >
       <Row label="Bundle address" detail={address ?? 'None in the layout'} />
       <Row label="Status" detail={describeBundle(state)} />

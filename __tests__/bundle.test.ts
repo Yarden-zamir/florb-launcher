@@ -1,4 +1,4 @@
-import { PUBLIC_KEY, checkBundle, makeBundle } from '../bin/bundle-lib.mjs';
+import { PUBLIC_KEY, WHOLE_LIMIT, checkBundle, makeBundle, publicKeyFromHex } from '../bin/bundle-lib.mjs';
 import { parseConfig } from '../src/config';
 import { BUNDLE_SIZE_LIMIT, parseBundleStatus } from '../src/bundleStatus';
 import { seedConfig } from '../src/seed';
@@ -14,18 +14,33 @@ const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 
 describe('signed bundles', () => {
   it('signs a bundle that checks with the same key and fails with another or when changed', () => {
-    const text = makeBundle({ files, version: 'v1', minAppVersionCode: 13, privateKey });
-    expect(checkBundle(text, publicKey)).toEqual({ version: 'v1', minAppVersionCode: 13, files });
+    const text = makeBundle({ files, version: 'v1', minAppVersionCode: 13, sequence: 1, privateKey });
+    expect(checkBundle(text, publicKey)).toEqual({ version: 'v1', minAppVersionCode: 13, sequence: 1, files });
     expect(() => checkBundle(text)).toThrow('signature');
     expect(() => checkBundle(text.replace('drawer<', 'drawer!<'), publicKey)).toThrow('signature');
   });
 
   it('refuses to sign a bundle that the phone would refuse', () => {
-    expect(() => makeBundle({ files: { ...files, '../x.js': '' }, version: 'v1', minAppVersionCode: 13, privateKey })).toThrow('../x.js');
-    expect(() => makeBundle({ files: { ...files, 'logo.png': '' }, version: 'v1', minAppVersionCode: 13, privateKey })).toThrow('logo.png');
+    expect(() => makeBundle({ files: { ...files, '../x.js': '' }, version: 'v1', minAppVersionCode: 13, sequence: 1, privateKey })).toThrow('../x.js');
+    expect(() => makeBundle({ files: { ...files, 'logo.png': '' }, version: 'v1', minAppVersionCode: 13, sequence: 1, privateKey })).toThrow('logo.png');
     const noSearch: Record<string, string> = { ...files };
     delete noSearch['search.html'];
-    expect(() => makeBundle({ files: noSearch, version: 'v1', minAppVersionCode: 13, privateKey })).toThrow('search.html');
+    expect(() => makeBundle({ files: noSearch, version: 'v1', minAppVersionCode: 13, sequence: 1, privateKey })).toThrow('search.html');
+  });
+
+  it('signs only a whole-number sequence that the phone can read (RB8)', () => {
+    for (const sequence of [0, 1.5, WHOLE_LIMIT + 1, undefined]) {
+      expect(() => makeBundle({ files, version: 'v1', minAppVersionCode: 13, sequence, privateKey })).toThrow('sequence');
+    }
+  });
+
+  // The Kotlin tests read the same fixtures (scripts/make-bundle-fixtures.mjs), so both sides read one format.
+  it('reads the shared fixtures like LauncherBundlesTest.kt', () => {
+    const resources = `${__dirname}/../android/app/src/test/resources`;
+    const key = publicKeyFromHex(readFileSync(`${resources}/bundle-key.txt`, 'utf8').trim());
+    expect(checkBundle(readFileSync(`${resources}/bundle-ok.json`, 'utf8'), key)).toMatchObject({ version: 'test-1', minAppVersionCode: 13, sequence: 5 });
+    expect(checkBundle(readFileSync(`${resources}/bundle-newer-app.json`, 'utf8'), key)).toMatchObject({ minAppVersionCode: 999 });
+    expect(() => checkBundle(readFileSync(`${resources}/bundle-no-sequence.json`, 'utf8'), key)).toThrow('rule of the format');
   });
 
   // Source of truth: the app's key and limit, and the tool's, must be the same.
