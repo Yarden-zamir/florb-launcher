@@ -15,8 +15,10 @@ import {
   COMMON_SIGN_IN_HOSTS,
   InvalidConfigError,
   PAGE_DOTS_HOLD_MS,
+  isHomePane,
   launcherPane,
   launcherPaneKind,
+  mapPanes,
   newAndroidWidgetPane,
   newWidgetPane,
   newId,
@@ -66,7 +68,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
     if (addSiteUrl === undefined || addSiteUrl === '') {
       return;
     }
-    const minX = Math.min(...config.panes.filter(pane => pane.at.y === 0).map(pane => pane.at.x));
+    const minX = Math.min(...mapPanes(config).filter(pane => pane.at.y === 0).map(pane => pane.at.x));
     const pane = newSitePane(addSiteUrl, { x: minX - 1, y: 0 }, newId('site'));
     if (pane) {
       setEditing({ pane, isNew: true });
@@ -104,6 +106,36 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
     updateConfig(current => ({ ...current, panes: current.panes.filter(pane => pane.id !== id) }));
   }, []);
 
+  /** The new panes that a menu offers, at `at` or off the map (README R56). */
+  const addEntries = useCallback(
+    (at: MapCell | null) => [
+      { label: 'App grid', onPress: () => putPane(launcherPane('grid', at, newId('grid'))) },
+      { label: 'App list', onPress: () => putPane(launcherPane('drawer', at, newId('drawer'))) },
+      { label: 'Search', onPress: () => putPane(launcherPane('search', at, newId('search'))) },
+      { label: 'Widget…', onPress: () => setEditing({ isNew: true, pane: newWidgetPane(EXAMPLE_WIDGET, at, newId('widget')) }) },
+      { label: 'Android widgets', onPress: () => putPane(newAndroidWidgetPane(at, newId('appwidgets'))) },
+      {
+        label: 'Website…',
+        onPress: () =>
+          setEditing({
+            isNew: true,
+            pane: {
+              id: newId('site'),
+              at,
+              label: '',
+              url: 'https://',
+              appHosts: [],
+              signInHosts: [...COMMON_SIGN_IN_HOSTS],
+              desktopMode: false,
+              hiddenElements: [],
+              launcher: false,
+            },
+          }),
+      },
+    ],
+    [putPane],
+  );
+
   const openCell = useCallback(
     (at: MapCell, anchor: MenuRequest['anchor']) => {
       const pane = paneAt(config, at);
@@ -119,29 +151,10 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
           anchor,
           title: `Add pane at ${at.x}, ${at.y}`,
           entries: [
-            { label: 'App grid', onPress: () => putPane(launcherPane('grid', at, newId('grid'))) },
-            { label: 'App list', onPress: () => putPane(launcherPane('drawer', at, newId('drawer'))) },
-            { label: 'Search', onPress: () => putPane(launcherPane('search', at, newId('search'))) },
-            { label: 'Widget…', onPress: () => setEditing({ isNew: true, pane: newWidgetPane(EXAMPLE_WIDGET, at, newId('widget')) }) },
-            { label: 'Android widgets', onPress: () => putPane(newAndroidWidgetPane(at, newId('appwidgets'))) },
-            {
-              label: 'Website…',
-              onPress: () =>
-                setEditing({
-                  isNew: true,
-                  pane: {
-                    id: newId('site'),
-                    at,
-                    label: '',
-                    url: 'https://',
-                    appHosts: [],
-                    signInHosts: [...COMMON_SIGN_IN_HOSTS],
-                    desktopMode: false,
-                    hiddenElements: [],
-                    launcher: false,
-                  },
-                }),
-            },
+            ...addEntries(at),
+            ...config.panes
+              .filter(candidate => candidate.at === null)
+              .map(candidate => ({ label: `Put here: ${describe(candidate)}`, onPress: () => putPane({ ...candidate, at }) })),
           ],
         });
         return;
@@ -156,11 +169,31 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
           ...move(1, 0, 'right'),
           ...move(0, 1, 'up'),
           ...move(0, -1, 'down'),
-          ...(isHomeCell ? [] : [{ label: 'Remove pane', onPress: () => removePane(pane.id), danger: true }]),
+          ...(isHomeCell
+            ? []
+            : [
+                { label: 'Take off the map', onPress: () => putPane({ ...pane, at: null }) },
+                { label: 'Remove pane', onPress: () => removePane(pane.id), danger: true },
+              ]),
         ],
       });
     },
-    [config, putPane, removePane],
+    [addEntries, config, putPane, removePane],
+  );
+
+  /** The menu of an off-map pane: edit or remove it. A tap on an empty map cell puts it on the map. */
+  const openOffMap = useCallback(
+    (pane: PaneSpec, anchor: MenuRequest['anchor']) => {
+      setMenu({
+        anchor,
+        title: `${describe(pane)} · off the map`,
+        entries: [
+          { label: launcherPaneKind(pane) === null ? 'Edit pane…' : 'CSS and script…', onPress: () => setEditing({ pane, isNew: false }) },
+          { label: 'Remove pane', onPress: () => removePane(pane.id), danger: true },
+        ],
+      });
+    },
+    [removePane],
   );
 
   const apps = useMemo(() => (appsState.kind === 'ready' ? appsState.apps : []), [appsState]);
@@ -182,7 +215,9 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
           onSave={pane => {
             putPane(pane);
             setEditing(null);
-            Florb.showPage(pane.at.x, pane.at.y);
+            if (pane.at !== null) {
+              Florb.showPage(pane.at.x, pane.at.y);
+            }
             if (addSiteUrl !== undefined && addSiteUrl !== '') {
               // Opened from the share sheet: go straight to the new pane.
               BackHandler.exitApp();
@@ -200,8 +235,10 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
       const next = paneAt(config, { x: x + dx, y: y + dy });
       return next !== undefined && reachable.has(next.id);
     });
-  const xs = config.panes.map(pane => pane.at.x);
-  const ys = config.panes.map(pane => pane.at.y);
+  const onMap = mapPanes(config);
+  const xs = onMap.map(pane => pane.at.x);
+  const ys = onMap.map(pane => pane.at.y);
+  const offMap = config.panes.filter(pane => pane.at === null);
   const minX = Math.min(...xs) - 1;
   const maxX = Math.max(...xs) + 1;
   const minY = Math.min(...ys) - 1;
@@ -263,6 +300,33 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
               })}
             </View>
           </ScrollView>
+        </Section>
+
+        <Section
+          title="Off-map panes"
+          hint="Panes without a place on the map. They open only from a gesture, for example as a mini pane. Tap one to edit it. To put one on the map, tap an empty cell above."
+        >
+          {offMap.map(pane => (
+            <Pressable
+              key={pane.id}
+              style={styles.offMapRow}
+              onPress={event => {
+                const { pageX, pageY } = event.nativeEvent;
+                openOffMap(pane, { x: pageX - CELL / 2, y: pageY - CELL / 2, width: CELL, height: CELL });
+              }}
+            >
+              <Text style={styles.cellText}>{describe(pane)}</Text>
+            </Pressable>
+          ))}
+          <Pressable
+            style={styles.offMapRow}
+            onPress={event => {
+              const { pageX, pageY } = event.nativeEvent;
+              setMenu({ anchor: { x: pageX - CELL / 2, y: pageY - CELL / 2, width: CELL, height: CELL }, title: 'Add an off-map pane', entries: addEntries(null) });
+            }}
+          >
+            <Text style={[styles.cellText, styles.offMapAdd]}>+ Add an off-map pane</Text>
+          </Pressable>
         </Section>
 
         <Section title="Page dots">
@@ -379,7 +443,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
 function describe(pane: PaneSpec): string {
   switch (launcherPaneKind(pane)) {
     case 'grid':
-      return pane.at.x === 0 && pane.at.y === 0 ? 'Home' : 'Apps';
+      return isHomePane(pane) ? 'Home' : 'Apps';
     case 'drawer':
       return 'App list';
     case 'search':
@@ -436,6 +500,8 @@ const styles = StyleSheet.create({
   cellHome: { borderWidth: 2, borderColor: palette.accent },
   cellText: { fontSize: 11, color: palette.text, textAlign: 'center' },
   cellPlus: { fontSize: 20, color: '#b0b0b8' },
+  offMapRow: { marginHorizontal: 16, marginVertical: 4, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, backgroundColor: '#dfe6fb' },
+  offMapAdd: { color: palette.accent },
   filter: { marginHorizontal: 16, marginVertical: 10, backgroundColor: '#efeff3', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15 },
   appRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border },
   appText: { flex: 1 },

@@ -654,6 +654,26 @@ textarea.field.code {
 .map-cell.pane.home {
   border-width: 3px;
 }
+.off-map {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 6px;
+  border: var(--bw) dashed transparent;
+  border-radius: var(--radius);
+}
+.off-map.over {
+  border-color: var(--muted);
+}
+.off-map > .section-label {
+  flex-basis: 100%;
+}
+.off-map > .map-cell {
+  width: var(--map-cell);
+  height: var(--map-cell);
+}
 .map-cell.pane.selected {
   background: var(--select);
   color: var(--select-fg);

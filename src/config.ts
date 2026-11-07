@@ -14,9 +14,30 @@ export type MapCell = { readonly x: number; readonly y: number };
 
 type PaneBase = {
   readonly id: string;
-  readonly at: MapCell;
+  /**
+   * The pane's cell on the page map, or null for an off-map pane (README R56): it shows only through actions (a mini
+   * pane, R57), never through a swipe, the page dots or `showPane`.
+   */
+  readonly at: MapCell | null;
   readonly label: string;
 };
+
+/** A pane with a cell on the page map. */
+export type OnMapPane = PaneSpec & { readonly at: MapCell };
+
+export function isOnMap(pane: PaneSpec): pane is OnMapPane {
+  return pane.at !== null;
+}
+
+/** True for the pane at 0, 0. */
+export function isHomePane(pane: PaneSpec): boolean {
+  return pane.at !== null && pane.at.x === 0 && pane.at.y === 0;
+}
+
+/** The panes on the page map, in layout order. */
+export function mapPanes(config: Pick<Config, 'panes'>): OnMapPane[] {
+  return config.panes.filter(isOnMap);
+}
 
 /** A pane that shows a widget: HTML from the layout, with no bridge and no network outside `widget.hosts` (README R38). */
 export type WidgetPaneSpec = PaneBase & { readonly widget: Widget; readonly appWidgets?: undefined };
@@ -133,7 +154,7 @@ export const PAGE_DOTS_HEIGHT = 6 + 2 * (5 + 3) + 2 * 3;
 
 /** `PAGE_DOTS_HEIGHT` when the phone draws the dots (README R30), else 0: the phone's `insets.dots`. */
 export function pageDotsHeight(panes: ReadonlyArray<Pick<PaneSpec, 'at'>>, dots: PageDots): number {
-  return dots.shown && panes.length > 1 ? PAGE_DOTS_HEIGHT : 0;
+  return dots.shown && panes.filter(pane => pane.at !== null).length > 1 ? PAGE_DOTS_HEIGHT : 0;
 }
 
 /** Stored data of launcher panes: by origin (`https://host`), then by key. Each origin is one shared store. */
@@ -219,8 +240,19 @@ export function isProviderName(value: string): boolean {
   return value.length <= 300 && parts.length === 2 && parts.every(part => part.length > 0 && [...part].every(nameChar));
 }
 
+/** `at` of a pane: a cell, or null for an off-map pane. A missing `at` is a broken write, not an off-map pane. */
+function parseAt(value: unknown, what: string): MapCell | null {
+  if (value === null) {
+    return null;
+  }
+  if (!isObject(value)) {
+    fail(`${what} is not a map cell {x, y} or null`);
+  }
+  return { x: int(value.x, `${what}.x`), y: int(value.y, `${what}.y`) };
+}
+
 function parsePane(value: unknown, what: string): PaneSpec {
-  if (!isObject(value) || !isObject(value.at)) {
+  if (!isObject(value) || !Object.hasOwn(value, 'at')) {
     fail(`${what} is not a pane`);
   }
   if (value.widget !== undefined) {
@@ -230,7 +262,7 @@ function parsePane(value: unknown, what: string): PaneSpec {
     }
     return {
       id: str(value.id, `${what}.id`),
-      at: { x: int(value.at.x, `${what}.at.x`), y: int(value.at.y, `${what}.at.y`) },
+      at: parseAt(value.at, `${what}.at`),
       label: str(value.label, `${what}.label`),
       widget: parseWidget(value.widget, `${what}.widget`, fail),
     };
@@ -251,7 +283,7 @@ function parsePane(value: unknown, what: string): PaneSpec {
     });
     return {
       id: str(value.id, `${what}.id`),
-      at: { x: int(value.at.x, `${what}.at.x`), y: int(value.at.y, `${what}.at.y`) },
+      at: parseAt(value.at, `${what}.at`),
       label: str(value.label, `${what}.label`),
       appWidgets: providers,
     };
@@ -259,7 +291,7 @@ function parsePane(value: unknown, what: string): PaneSpec {
   const pane: SitePaneSpec = withCode(
     {
       id: str(value.id, `${what}.id`),
-      at: { x: int(value.at.x, `${what}.at.x`), y: int(value.at.y, `${what}.at.y`) },
+      at: parseAt(value.at, `${what}.at`),
       label: str(value.label, `${what}.label`),
       url: str(value.url, `${what}.url`),
       appHosts: strings(value.appHosts, `${what}.appHosts`),
@@ -447,14 +479,15 @@ export function validateConfig(value: unknown): Config {
     fail(`The configuration is not a Florb Launcher configuration (version ${CONFIG_VERSION})`);
   }
   const panes = value.panes.map((pane, index) => parsePane(pane, `panes[${index}]`));
-  const positions = new Set(panes.map(pane => `${pane.at.x},${pane.at.y}`));
-  if (positions.size !== panes.length) {
+  const onMap = panes.filter(isOnMap);
+  const positions = new Set(onMap.map(pane => `${pane.at.x},${pane.at.y}`));
+  if (positions.size !== onMap.length) {
     fail('Two panes share a map position');
   }
   if (new Set(panes.map(pane => pane.id)).size !== panes.length) {
     fail('Two panes share an id');
   }
-  const home = panes.find(pane => pane.at.x === 0 && pane.at.y === 0);
+  const home = onMap.find(pane => pane.at.x === 0 && pane.at.y === 0);
   if (home === undefined) {
     fail('The configuration has no Home pane at 0, 0');
   }
@@ -545,7 +578,7 @@ export function defaultAppHosts(host: string): string[] {
 }
 
 /** A new website pane for `url`. Its whole domain loads in the pane. Null when `url` is not https. */
-export function newSitePane(url: string, at: MapCell, id: string): SitePaneSpec | null {
+export function newSitePane(url: string, at: MapCell | null, id: string): SitePaneSpec | null {
   const host = httpsHost(url);
   if (host === null) {
     return null;
@@ -573,7 +606,7 @@ const LAUNCHER_PANES: Readonly<Record<LauncherPaneKind, { readonly label: string
 };
 
 /** A pane of the bundled launcher web app: an app grid, the app list or search. */
-export function launcherPane(kind: LauncherPaneKind, at: MapCell, id: string): SitePaneSpec {
+export function launcherPane(kind: LauncherPaneKind, at: MapCell | null, id: string): SitePaneSpec {
   return {
     id,
     at,
@@ -602,7 +635,7 @@ export function launcherPaneKind(pane: PaneSpec): LauncherPaneKind | null {
  * `Florb.showPage`, and no swipe leaves it.
  */
 export function reachablePanes(config: Config): Set<string> {
-  const byCell = new Map(config.panes.map(pane => [`${pane.at.x},${pane.at.y}`, pane]));
+  const byCell = new Map(mapPanes(config).map(pane => [`${pane.at.x},${pane.at.y}`, pane]));
   const seen = new Set<string>();
   const queue: MapCell[] = [{ x: 0, y: 0 }];
   while (queue.length > 0) {
@@ -617,17 +650,17 @@ export function reachablePanes(config: Config): Set<string> {
   return seen;
 }
 
-export function paneAt(config: Config, at: MapCell): PaneSpec | undefined {
-  return config.panes.find(pane => pane.at.x === at.x && pane.at.y === at.y);
+export function paneAt(config: Config, at: MapCell): OnMapPane | undefined {
+  return mapPanes(config).find(pane => pane.at.x === at.x && pane.at.y === at.y);
 }
 
 /** A new widget pane with `widget`. */
-export function newWidgetPane(widget: Widget, at: MapCell, id: string): WidgetPaneSpec {
+export function newWidgetPane(widget: Widget, at: MapCell | null, id: string): WidgetPaneSpec {
   return { id, at, label: 'Widget', widget };
 }
 
 /** A new Android widget pane with no widgets. The person adds them on the phone. */
-export function newAndroidWidgetPane(at: MapCell, id: string): AndroidWidgetPaneSpec {
+export function newAndroidWidgetPane(at: MapCell | null, id: string): AndroidWidgetPaneSpec {
   return { id, at, label: 'Android widgets', appWidgets: [] };
 }
 

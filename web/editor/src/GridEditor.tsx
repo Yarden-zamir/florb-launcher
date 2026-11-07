@@ -6,7 +6,7 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { PAGE_DOTS_HEIGHT, isLauncherPane, pageDotsHeight, type Config, type PageDots, type PaneSpec } from '../../../src/config';
+import { PAGE_DOTS_HEIGHT, isLauncherPane, isOnMap, pageDotsHeight, type Config, type OnMapPane, type PageDots, type PaneSpec } from '../../../src/config';
 import { coverApp } from '../../launcher/src/actions';
 import { applyDrop, entryOf, reorderedTiles, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
 import { packagesOn, resizeItem, tileApps } from '../../launcher/src/grid';
@@ -383,7 +383,7 @@ export function GridEditor({
               })()
             )}
 
-            {dots > 0 && <PageDotsPreview panes={panes} currentId={paneId} bottom={BARS.bottom} />}
+            {dots > 0 && <PageDotsPreview panes={panes.filter(isOnMap)} currentId={paneId} bottom={BARS.bottom} />}
 
             {grid.dockEnabled &&
               (() => {
@@ -452,7 +452,7 @@ export function GridEditor({
  * rows above and below half visible and faded, the rest cut off. Launcher panes round, websites square, the shown pane
  * bright.
  */
-function PageDotsPreview({ panes, currentId, bottom }: { panes: ReadonlyArray<PaneSpec>; currentId: string; bottom: number }) {
+function PageDotsPreview({ panes, currentId, bottom }: { panes: ReadonlyArray<OnMapPane>; currentId: string; bottom: number }) {
   const xs = panes.map(pane => pane.at.x);
   const minX = Math.min(...xs);
   const step = 6 + 5;
