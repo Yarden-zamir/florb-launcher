@@ -298,6 +298,7 @@ button {
 }
 
 .folder-slot {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -322,6 +323,17 @@ button {
   background: rgba(255, 255, 255, 0.1);
   pointer-events: none;
   transition: transform 120ms var(--ease), width 120ms var(--ease), height 120ms var(--ease), border-radius 120ms var(--ease);
+}
+
+/* The drop place of a reorder inside a folder tile: over the hidden icon of the slot of the gap. */
+.drop-slot.in-folder {
+  inset: 0;
+  margin: auto;
+  transition: none;
+}
+
+.folder-slot.dropping > :first-child {
+  opacity: 0;
 }
 
 .drop-slot.blocked {

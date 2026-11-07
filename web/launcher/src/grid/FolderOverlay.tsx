@@ -11,7 +11,8 @@ import { OVERLAY_ROWS, PER_PAGE, overlaySlotAt, type OverlayGeometry } from './o
 
 /**
  * An open folder or the open recent apps, full screen over a dimmed launcher: the name and the tiles in pages of
- * 3 × 4, with dots. Swipe sideways between pages. A tap that is not on a tile closes it.
+ * 3 × 4, with dots. Swipe sideways between pages. A tap that is not on a tile closes it. GridApp keeps the page
+ * (`page`, `onPage`): a drag that rests at a side edge turns it.
  *
  * Rename: a tap on the name turns it into a text field at the same place and size, and opens the keyboard. Enter or
  * a tap outside keeps the new name; Back (GridApp ends `editing`) keeps the old one; an empty name keeps the old one.
@@ -28,6 +29,7 @@ export function FolderOverlay({
   dropAt,
   leaving,
   note,
+  page,
   onPage,
   pressSlot,
   onClose,
@@ -52,6 +54,8 @@ export function FolderOverlay({
   leaving: boolean;
   /** A text and a button in place of the tiles (the recent apps without usage access). */
   note?: { readonly text: string; readonly action?: { readonly label: string; readonly run: () => void } };
+  /** The page that shows. A swipe reports a new one with `onPage`; a new `page` from GridApp scrolls there. */
+  page: number;
   onPage: (page: number) => void;
   pressSlot: (id: string) => (event: PointerEvent) => void;
   onClose: () => void;
@@ -60,8 +64,10 @@ export function FolderOverlay({
   badgeOf: (packageNames: ReadonlyArray<string>) => string | null;
 }) {
   const [draft, setDraft] = useState(name);
-  const [page, setPage] = useState(0);
   const field = useRef<HTMLInputElement>(null);
+  const pagesRef = useRef<HTMLDivElement>(null);
+  /** The page that a scroll from `page` goes to: its scroll events report no page on the way there. */
+  const turningTo = useRef<number | null>(null);
   const selectAll = useRef(false);
   useEffect(() => {
     if (!editing) {
@@ -84,6 +90,14 @@ export function FolderOverlay({
     }
   }, [editing]);
   const g = geometry;
+  useEffect(() => {
+    const element = pagesRef.current;
+    if (element === null || Math.round(element.scrollLeft / g.gridW) === page) {
+      return;
+    }
+    turningTo.current = page;
+    element.scrollTo({ left: page * g.gridW, behavior: 'smooth' });
+  }, [page, g.gridW]);
   const pages = Array.from({ length: Math.max(1, Math.ceil(slots.length / PER_PAGE)) }, (_, index) => index);
   const commit = () => {
     if (!editing) {
@@ -149,12 +163,18 @@ export function FolderOverlay({
         </div>
       )}
       <div
+        ref={pagesRef}
         class="overlay-pages"
         style={{ position: 'absolute', overflowY: 'hidden', top: `${g.gridTop}px`, left: `${g.left}px`, width: `${g.gridW}px`, height: `${g.slotH * OVERLAY_ROWS}px` }}
         onScroll={event => {
           const next = Math.round(event.currentTarget.scrollLeft / g.gridW);
+          if (turningTo.current !== null) {
+            if (next === turningTo.current) {
+              turningTo.current = null;
+            }
+            return;
+          }
           if (next !== page) {
-            setPage(next);
             onPage(next);
           }
         }}
