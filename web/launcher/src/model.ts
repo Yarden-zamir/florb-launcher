@@ -18,7 +18,7 @@
  * Plain TypeScript without DOM types: React Native (src/seed.ts) and the tests use it too.
  */
 import { DEFAULT_GLOBAL_GESTURES, parseGlobalGestures, parseItemGestures, type GlobalGestures, type ItemGestures } from './actions';
-import { ADDRESS_LIMIT, isHttpsAddress, type Json } from './protocol';
+import { ADDRESS_LIMIT, DETAIL_ACTIONS, isHttpsAddress, parseDetailRef, type ContactAction, type DetailRef, type Json, type Request } from './protocol';
 import { parseWidget, type Widget } from './widget';
 
 /**
@@ -52,8 +52,17 @@ export type WidgetTile = { readonly kind: 'widget'; readonly widget: Widget };
 export type AppTile = { readonly kind: 'app'; readonly packageName: string };
 /** An app shortcut (README R47). A tap starts it, like the `shortcut` action. */
 export type ShortcutTile = { readonly kind: 'shortcut'; readonly packageName: string; readonly shortcutId: string; readonly label: string };
-/** A contact (README R47): its lookup key and its name. The phone reads its photo when it shows it; the layout never holds the photo. */
-export type ContactTile = { readonly kind: 'contact'; readonly lookupKey: string; readonly label: string };
+/**
+ * A contact (README R47): its lookup key and its name. The phone reads its photo when it shows it; the layout never
+ * holds the photo. With `detail` (README R55), a tap does that action on one detail (call a number, navigate to an
+ * address); the layout holds the detail's kind, label and place, never the number or the address.
+ */
+export type ContactTile = {
+  readonly kind: 'contact';
+  readonly lookupKey: string;
+  readonly label: string;
+  readonly detail?: DetailRef & { readonly action: ContactAction };
+};
 /** An https address (README R47). A tap opens it outside the launcher. */
 export type LinkTile = { readonly kind: 'link'; readonly url: string; readonly label: string };
 /** A tile of one cell with an icon and a name. */
@@ -299,6 +308,33 @@ function parseEntries(value: unknown, what: string): DockEntry[] {
   return value.map((entry, index) => parseEntry(entry, `${what}[${index}]`));
 }
 
+function parseTileDetail(value: unknown, what: string): DetailRef & { readonly action: ContactAction } {
+  let ref: DetailRef;
+  try {
+    ref = parseDetailRef(value, what);
+  } catch (problem) {
+    if (problem instanceof TypeError) {
+      fail(problem.message);
+    }
+    throw problem;
+  }
+  const action = (value as Record<string, unknown>).action;
+  const allowed: ReadonlyArray<string> = DETAIL_ACTIONS[ref.kind];
+  if (typeof action !== 'string' || !allowed.includes(action)) {
+    fail(`${what}.action is not one of ${allowed.join(', ')}`);
+  }
+  return { ...ref, action: action as ContactAction };
+}
+
+/** The request of a tap on a contact tile: the card, or the tile's action on its detail. */
+export function contactRequest(tile: ContactTile): Request {
+  if (tile.detail === undefined) {
+    return { type: 'openContact', key: tile.lookupKey };
+  }
+  const { action, ...detail } = tile.detail;
+  return { type: 'openContact', key: tile.lookupKey, detail, action };
+}
+
 function parseTile(value: unknown, what: string): Tile {
   if (!isObject(value)) {
     fail(`${what} is not an object`);
@@ -323,7 +359,8 @@ function parseTile(value: unknown, what: string): Tile {
     };
   }
   if (value.kind === 'contact') {
-    return { kind: 'contact', lookupKey: boundedText(value.lookupKey, TILE_LIMITS.lookupKey, `${what}.lookupKey`), label: boundedText(value.label, TILE_LIMITS.label, `${what}.label`) };
+    const tile = { kind: 'contact', lookupKey: boundedText(value.lookupKey, TILE_LIMITS.lookupKey, `${what}.lookupKey`), label: boundedText(value.label, TILE_LIMITS.label, `${what}.label`) } as const;
+    return value.detail === undefined ? tile : { ...tile, detail: parseTileDetail(value.detail, `${what}.detail`) };
   }
   if (value.kind === 'link') {
     if (!isHttpsAddress(value.url)) {

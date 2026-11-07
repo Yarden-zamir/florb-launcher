@@ -133,11 +133,105 @@ export type Theme = {
   readonly palette: Palette | null;
 };
 
-/** An app shortcut of any app, for search. */
-export type AppShortcut = { readonly packageName: string; readonly id: string; readonly label: string };
+/**
+ * An app shortcut of any app, for search. `person`: a conversation shortcut (Android's conversation category), so search
+ * shows it with the person's other shortcuts (README R53).
+ */
+export type AppShortcut = { readonly packageName: string; readonly id: string; readonly label: string; readonly person?: boolean };
+
+export const CONTACT_DETAIL_KINDS = ['phone', 'email', 'address', 'website', 'event', 'note', 'app'] as const;
+/** The kinds of contact details (README R53). `app`: a data row of an app (WhatsApp, Signal, Telegram…). */
+export type ContactDetailKind = (typeof CONTACT_DETAIL_KINDS)[number];
+export const CONTACT_ACTIONS = ['call', 'message', 'email', 'navigate', 'waze', 'browse', 'open'] as const;
+export type ContactAction = (typeof CONTACT_ACTIONS)[number];
+
+/** The actions of each kind, the first is the action of a tap on the row. The same rule as `ContactDetails.allowed`. */
+export const DETAIL_ACTIONS: { readonly [K in ContactDetailKind]: ReadonlyArray<ContactAction> } = {
+  phone: ['call', 'message'],
+  email: ['email'],
+  address: ['navigate', 'waze'],
+  website: ['browse'],
+  event: ['open'],
+  note: ['open'],
+  app: ['open'],
+};
+
+/**
+ * A detail as the phone finds it again (`ContactDetails.Ref`): its kind, its label (a type label such as Mobile or
+ * Home, or an app row's MIME type) and its place among the details of the same kind and label. It holds no number or
+ * address, so it can go into the layout (README R55).
+ */
+export type DetailRef = { readonly kind: ContactDetailKind; readonly label: string; readonly index: number };
+
+/**
+ * A detail of a contact. `value`: the number, the address, the date (`1990-03-04` or `--03-04`) or an app row's text.
+ * `primary`: the contact's default for its kind. `packageName`: the app of an app row. `apps`: for a phone, the app rows
+ * for the same number.
+ */
+export type ContactDetail = DetailRef & {
+  readonly value: string;
+  readonly primary: boolean;
+  readonly packageName?: string;
+  readonly apps: ReadonlyArray<ContactDetail>;
+};
 
 /** A contact for search: `key` is its lookup key, for `openContact`. */
-export type Contact = { readonly key: string; readonly name: string };
+export type Contact = {
+  readonly key: string;
+  readonly name: string;
+  readonly organization?: string;
+  readonly nickname?: string;
+  readonly details: ReadonlyArray<ContactDetail>;
+};
+
+/** A calendar event for search (README R54): its next instance, or its last one when it is over. Times in ms. */
+export type CalendarEvent = {
+  readonly id: number;
+  readonly title: string;
+  readonly begin: number;
+  readonly end: number;
+  readonly allDay: boolean;
+  readonly location?: string;
+  /** `#rrggbb`, the calendar's colour. */
+  readonly color?: string;
+};
+
+/** The Android permissions of search, each true when the person allowed it. */
+export type SearchAccess = { readonly contacts: boolean; readonly calendar: boolean };
+export type SearchPermission = keyof SearchAccess;
+
+export const QUICK_ACTIONS = ['call', 'message', 'whatsapp', 'email', 'browse', 'maps', 'navigate', 'waze'] as const;
+/** What a typed phone number, email address, https address or place does (`SearchRules.QuickAction`). */
+export type QuickAction = (typeof QUICK_ACTIONS)[number];
+
+export const SETTINGS_PAGES = [
+  'wifi',
+  'bluetooth',
+  'battery',
+  'display',
+  'sound',
+  'notifications',
+  'apps',
+  'defaultApps',
+  'location',
+  'security',
+  'privacy',
+  'storage',
+  'date',
+  'language',
+  'accessibility',
+  'network',
+  'airplane',
+  'nfc',
+  'vpn',
+  'cast',
+  'nightLight',
+  'developer',
+  'about',
+  'all',
+] as const;
+/** Android settings pages that search opens (`SearchRules.SettingsPage`). */
+export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
 /**
  * One result of a search provider (a launcher pane, `searchProvider`). `id` goes back to the pane in `searchOpen`.
@@ -190,6 +284,8 @@ export const SEARCH_MESSAGE_LIMITS = {
   itemTitle: 100,
   itemSubtitle: 200,
   contactKey: 1000,
+  detailLabel: 200,
+  detailIndex: 99,
 } as const;
 
 export type LauncherState = {
@@ -206,8 +302,8 @@ export type LauncherState = {
   readonly theme: Theme;
   readonly recents: Recents;
   readonly notifications: NotificationState;
-  /** True when the person allowed Florb to read the contacts (Android's Contacts permission), for search. */
-  readonly contactsAccess: boolean;
+  /** The Android permissions that search asks for (Contacts, Calendar). */
+  readonly access: SearchAccess;
 };
 
 /** Haptic feedback kinds. */
@@ -256,14 +352,22 @@ export type Request =
   | { readonly type: 'showKeyboard' }
   /** Opens the browser with a web search for `query`. The launcher makes the address. */
   | { readonly type: 'webSearch'; readonly query: string }
-  // Search: only the bundled pages may send the next five, because their answers hold private data.
+  // Search: only the bundled pages may send the next ones, because their answers hold private data.
   /** The shortcuts of every app: `AppShortcut[]`. Empty unless Florb is the default Home app. */
   | { readonly type: 'allShortcuts' }
-  /** Contacts whose name matches, at most 8: `Contact[]`. Fails without `contactsAccess`. */
+  /** Contacts that match by name, nickname, number, email, address, organization or website, at most 8: `Contact[]`. Fails without `access.contacts`. */
   | { readonly type: 'searchContacts'; readonly query: string }
+  /** The contact card, or with `detail` the action on that detail, which the phone finds again in the contact's own data. */
   | { readonly type: 'openContact'; readonly key: string }
-  /** Asks the person for the Contacts permission (Android's dialog, or Florb's app settings after a refusal). */
-  | { readonly type: 'requestContacts' }
+  | { readonly type: 'openContact'; readonly key: string; readonly detail: DetailRef; readonly action: ContactAction }
+  /** Calendar events that match, at most 6: `CalendarEvent[]`. Fails without `access.calendar`. */
+  | { readonly type: 'searchEvents'; readonly query: string }
+  | { readonly type: 'openEvent'; readonly eventId: number; readonly begin: number; readonly end: number }
+  /** A typed phone number, email address, https address or place. The phone checks the text and makes the address. */
+  | { readonly type: 'quickAction'; readonly action: QuickAction; readonly value: string }
+  | { readonly type: 'openSystemSettings'; readonly page: SettingsPage }
+  /** Asks the person for a permission (Android's dialog, or Florb's app settings after a refusal). */
+  | { readonly type: 'requestPermission'; readonly permission: SearchPermission }
   /** Sends `query` to every search provider. The reply is `{queryId}`; the answers come as `providerResults` events. */
   | { readonly type: 'askProviders'; readonly query: string }
   /** Shows the provider's pane and sends it `searchOpen`. */
@@ -305,8 +409,8 @@ export type LauncherEvent =
   | { readonly type: 'recents'; readonly recents: Recents }
   /** A notification came or went, or the access changed. */
   | { readonly type: 'notifications'; readonly notifications: NotificationState }
-  /** The Contacts permission changed. */
-  | { readonly type: 'contacts'; readonly access: boolean }
+  /** A permission of search changed. */
+  | { readonly type: 'access'; readonly access: SearchAccess }
   /** To a search provider: the person searches for `query`. Answer with `searchResults`. */
   | { readonly type: 'searchQuery'; readonly queryId: number; readonly query: string }
   /** To the page that asked (`askProviders`): one provider's answer. */
@@ -366,11 +470,67 @@ export function parseAppShortcuts(value: unknown): AppShortcut[] {
     throw new TypeError('The shortcuts are not a list');
   }
   return value.map(item => {
-    if (!isObject(item) || !isPackageName(item.packageName) || typeof item.id !== 'string' || typeof item.label !== 'string') {
+    if (
+      !isObject(item) ||
+      !isPackageName(item.packageName) ||
+      typeof item.id !== 'string' ||
+      typeof item.label !== 'string' ||
+      (item.person !== undefined && typeof item.person !== 'boolean')
+    ) {
       throw new TypeError('A shortcut has a field of the wrong type');
     }
-    return { packageName: item.packageName, id: item.id, label: item.label };
+    return { packageName: item.packageName, id: item.id, label: item.label, ...(item.person === true ? { person: true } : {}) };
   });
+}
+
+function oneOf<T extends string>(value: unknown, options: ReadonlyArray<T>, what: string): T {
+  if (typeof value !== 'string' || !(options as ReadonlyArray<string>).includes(value)) {
+    throw new TypeError(`${what} is not one of ${options.join(', ')}`);
+  }
+  return value as T;
+}
+
+/** A detail reference of a message, the layout or the recent results. Throws a `TypeError` with the first problem. */
+export function parseDetailRef(value: unknown, what: string): DetailRef {
+  const limits = SEARCH_MESSAGE_LIMITS;
+  if (!isObject(value)) {
+    throw new TypeError(`${what} is not an object`);
+  }
+  if (typeof value.label !== 'string' || value.label.length > limits.detailLabel) {
+    throw new TypeError(`${what}.label is not text of at most ${limits.detailLabel} characters`);
+  }
+  if (typeof value.index !== 'number' || !Number.isInteger(value.index) || value.index < 0 || value.index > limits.detailIndex) {
+    throw new TypeError(`${what}.index is not a whole number from 0 to ${limits.detailIndex}`);
+  }
+  return { kind: oneOf(value.kind, CONTACT_DETAIL_KINDS, `${what}.kind`), label: value.label, index: value.index };
+}
+
+/** A detail with its value. `apps` only on a phone. */
+export function parseContactDetail(value: unknown, what: string): ContactDetail {
+  const ref = parseDetailRef(value, what);
+  const item = value as Record<string, unknown>;
+  if (typeof item.value !== 'string' || typeof item.primary !== 'boolean') {
+    throw new TypeError(`${what} has no value or primary`);
+  }
+  if (item.packageName !== undefined && !isPackageName(item.packageName)) {
+    throw new TypeError(`${what}.packageName is not a package name`);
+  }
+  if (item.apps !== undefined && (!Array.isArray(item.apps) || (item.apps.length > 0 && ref.kind !== 'phone'))) {
+    throw new TypeError(`${what}.apps is not a list, or not on a phone`);
+  }
+  return {
+    ...ref,
+    value: item.value,
+    primary: item.primary,
+    ...(item.packageName === undefined ? {} : { packageName: item.packageName }),
+    apps: ((item.apps as unknown[] | undefined) ?? []).map((app, index) => {
+      const detail = parseContactDetail(app, `${what}.apps[${index}]`);
+      if (detail.kind !== 'app') {
+        throw new TypeError(`${what}.apps[${index}] is not an app row`);
+      }
+      return detail;
+    }),
+  };
 }
 
 /** The reply of `searchContacts`. Throws on a field of the wrong type. */
@@ -378,12 +538,61 @@ export function parseContacts(value: unknown): Contact[] {
   if (!Array.isArray(value)) {
     throw new TypeError('The contacts are not a list');
   }
-  return value.map(item => {
-    if (!isObject(item) || typeof item.key !== 'string' || typeof item.name !== 'string') {
-      throw new TypeError('A contact has a field of the wrong type');
+  return value.map((item, index) => {
+    const what = `contacts[${index}]`;
+    if (
+      !isObject(item) ||
+      typeof item.key !== 'string' ||
+      typeof item.name !== 'string' ||
+      !Array.isArray(item.details) ||
+      (item.organization !== undefined && typeof item.organization !== 'string') ||
+      (item.nickname !== undefined && typeof item.nickname !== 'string')
+    ) {
+      throw new TypeError(`${what} has a field of the wrong type`);
     }
-    return { key: item.key, name: item.name };
+    return {
+      key: item.key,
+      name: item.name,
+      ...(item.organization === undefined ? {} : { organization: item.organization }),
+      ...(item.nickname === undefined ? {} : { nickname: item.nickname }),
+      details: item.details.map((detail, at) => parseContactDetail(detail, `${what}.details[${at}]`)),
+    };
   });
+}
+
+/** One event of `searchEvents` or of the recent results. Throws a `TypeError` with the first problem. */
+export function parseEvent(value: unknown, what: string): CalendarEvent {
+  const whole = (field: unknown) => typeof field === 'number' && Number.isSafeInteger(field);
+  if (
+    !isObject(value) ||
+    !whole(value.id) ||
+    typeof value.title !== 'string' ||
+    value.title === '' ||
+    !whole(value.begin) ||
+    !whole(value.end) ||
+    typeof value.allDay !== 'boolean' ||
+    (value.location !== undefined && typeof value.location !== 'string') ||
+    (value.color !== undefined && (typeof value.color !== 'string' || value.color.length !== 7 || !value.color.startsWith('#')))
+  ) {
+    throw new TypeError(`${what} has a field of the wrong type`);
+  }
+  return {
+    id: value.id as number,
+    title: value.title,
+    begin: value.begin as number,
+    end: value.end as number,
+    allDay: value.allDay,
+    ...(value.location === undefined ? {} : { location: value.location }),
+    ...(value.color === undefined ? {} : { color: value.color }),
+  };
+}
+
+/** The reply of `searchEvents`. */
+export function parseEvents(value: unknown): CalendarEvent[] {
+  if (!Array.isArray(value)) {
+    throw new TypeError('The events are not a list');
+  }
+  return value.map((event, index) => parseEvent(event, `events[${index}]`));
 }
 
 /**

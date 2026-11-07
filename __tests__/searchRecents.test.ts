@@ -2,14 +2,14 @@ import { addTile, resizeItem } from '../web/launcher/src/grid';
 import { parseItem, type GridItem } from '../web/launcher/src/model';
 import { isHttpsAddress, parseProviderItems, type AppEntry } from '../web/launcher/src/protocol';
 import { RECENT_RESULTS_LIMIT, forget, parseRecentResults, recentKey, recentOf, remember, resultOf, type RecentResult } from '../web/launcher/src/searchRecents';
-import { tileOf, webSearchAddress, type SearchResult } from '../web/launcher/src/searchSources';
+import { detailResult, tileOf, webSearchAddress, type SearchResult } from '../web/launcher/src/searchSources';
 
 const camera: AppEntry = { label: 'Camera', packageName: 'com.example.camera', icon: '', ownIcon: '', hidden: false };
 const apps = new Map([[camera.packageName, camera]]);
 const results: Record<string, SearchResult> = {
   app: { kind: 'app', key: 'app:com.example.camera', app: camera },
   shortcut: { kind: 'shortcut', key: 'shortcut:com.example.camera/selfie', app: camera, shortcut: { packageName: camera.packageName, id: 'selfie', label: 'Selfie' } },
-  contact: { kind: 'contact', key: 'contact:0r1', contact: { key: '0r1', name: 'Dana Levi' } },
+  contact: { kind: 'contact', key: 'contact:0r1', contact: { key: '0r1', name: 'Dana Levi', details: [] }, shortcuts: [] },
   web: { kind: 'web', key: 'web', query: 'pizza near me' },
   provider: {
     kind: 'provider',
@@ -20,6 +20,10 @@ const results: Record<string, SearchResult> = {
     item: { id: 'milk', title: 'Milk', url: 'https://g.example/list#milk' },
   },
   calc: { kind: 'calc', key: 'calc', title: '2+2', value: '4' },
+  detail: detailResult({ key: '0r1', name: 'Dana Levi' }, { kind: 'phone', label: 'Mobile', index: 0, value: '+972 54-123-4567', primary: true, apps: [] }, 'message'),
+  event: { kind: 'event', key: 'event:7', event: { id: 7, title: 'Dentist', begin: 1_700_000_000_000, end: 1_700_003_600_000, allDay: false, location: 'Dizengoff 50' } },
+  setting: { kind: 'setting', key: 'setting:wifi', setting: { id: 'wifi', title: 'Wi-Fi', target: { kind: 'android', page: 'wifi' } } },
+  quick: { kind: 'quick', key: 'quick:call:0541234567', action: 'call', value: '0541234567' },
 };
 
 describe('recent search results (R45)', () => {

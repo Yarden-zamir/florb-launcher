@@ -15,7 +15,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
-import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -286,7 +285,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       .put("theme", theme)
       .put("recents", recents)
       .put("notifications", Notifications.state(this))
-      .put("contactsAccess", contactsAccess())
+      .put("access", access())
 
   /** JavaScript sent a new app list ([LauncherAppList]). */
   fun appsChanged() {
@@ -408,12 +407,27 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       is Request.ShowKeyboard -> if (currentPane()?.id == pane.id) views[pane.id]?.showKeyboard()
       is Request.WebSearch -> start(Intent(Intent.ACTION_VIEW, Uri.parse(WEB_SEARCH + Uri.encode(request.query))).addCategory(Intent.CATEGORY_BROWSABLE))
       is Request.AllShortcuts -> return allShortcuts()
-      is Request.SearchContacts -> return searchContacts(request)
-      is Request.OpenContact -> {
-        if (!contactsAccess()) throw Refused(request.id, "Contacts access is off")
-        start(Intent(Intent.ACTION_VIEW, Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, Uri.encode(request.key))))
+      is Request.SearchContacts -> {
+        if (!granted(BridgeMessages.Permission.CONTACTS)) throw Refused(request.id, "Contacts access is off")
+        return contactSearch.search(request.query, CONTACTS_SHOWN)
       }
-      is Request.RequestContacts -> requestContacts()
+      is Request.OpenContact -> {
+        if (!granted(BridgeMessages.Permission.CONTACTS)) throw Refused(request.id, "Contacts access is off")
+        val target = request.target
+        if (target == null) start(contactSearch.card(request.key))
+        else start(contactSearch.intentFor(request.key, target.ref, target.action, LauncherAppList.packages) ?: throw Refused(request.id, "That contact detail is gone"))
+      }
+      is Request.SearchEvents -> {
+        if (!granted(BridgeMessages.Permission.CALENDAR)) throw Refused(request.id, "Calendar access is off")
+        return CalendarSearch.search(this, request.query, System.currentTimeMillis())
+      }
+      is Request.OpenEvent -> {
+        if (!granted(BridgeMessages.Permission.CALENDAR)) throw Refused(request.id, "Calendar access is off")
+        start(CalendarSearch.intentFor(this, request.eventId, request.begin, request.end) ?: throw Refused(request.id, "That event is gone"))
+      }
+      is Request.QuickAction -> start(SearchIntents.quick(request.action, request.value, LauncherAppList.packages))
+      is Request.OpenSystemSettings -> start(SearchIntents.settings(request.page))
+      is Request.RequestPermission -> requestPermission(request.permission)
       is Request.AskProviders -> return askProviders(pane, request)
       is Request.SearchProvider -> providers[pane.id] = request
       is Request.SearchResults -> {
@@ -456,62 +470,55 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     return JSONObject().put("queryId", queryId)
   }
 
-  private fun contactsAccess(): Boolean = checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
-
-  /**
-   * Contacts whose name matches, at most [CONTACTS_SHOWN], in the order of the contacts provider. Runs on the UI
-   * thread: the bridge answers there, and the query reads a local database. Revisit if search stutters with a large
-   * address book.
-   */
-  private fun searchContacts(request: Request.SearchContacts): JSONArray {
-    if (!contactsAccess()) throw Refused(request.id, "Contacts access is off")
-    val result = JSONArray()
-    val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_FILTER_URI, Uri.encode(request.query))
-    val columns = arrayOf(ContactsContract.Contacts.LOOKUP_KEY, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
-    contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
-      while (result.length() < CONTACTS_SHOWN && cursor.moveToNext()) {
-        val key = cursor.getString(0)
-        val name = cursor.getString(1)
-        if (key != null && name != null && key.length <= BridgeMessages.CONTACT_KEY_LIMIT) result.put(JSONObject().put("key", key).put("name", name))
-      }
+  private fun androidPermission(permission: BridgeMessages.Permission): String =
+    when (permission) {
+      BridgeMessages.Permission.CONTACTS -> Manifest.permission.READ_CONTACTS
+      BridgeMessages.Permission.CALENDAR -> Manifest.permission.READ_CALENDAR
     }
-    return result
-  }
+
+  private fun granted(permission: BridgeMessages.Permission): Boolean = checkSelfPermission(androidPermission(permission)) == PackageManager.PERMISSION_GRANTED
+
+  /** `SearchAccess` of protocol.ts: the permissions that search asked for. */
+  private fun access(): JSONObject = JSONObject().also { json -> BridgeMessages.Permission.entries.forEach { json.put(it.json, granted(it)) } }
+
+  private val contactSearch by lazy { ContactSearch(this) }
 
   /**
    * Android's permission dialog. After a second refusal Android shows no dialog any more: then Florb's app settings
-   * open, where the person can allow Contacts.
+   * open, where the person can allow it.
    */
-  private fun requestContacts() {
-    if (contactsAccess()) return
+  private fun requestPermission(permission: BridgeMessages.Permission) {
+    if (granted(permission)) return
+    val name = androidPermission(permission)
     val prefs = getSharedPreferences(PERMISSION_PREFS, Context.MODE_PRIVATE)
-    if (prefs.getBoolean(CONTACTS_ASKED, false) && !shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS)) {
+    val asked = "${permission.json}Asked"
+    if (prefs.getBoolean(asked, false) && !shouldShowRequestPermissionRationale(name)) {
       start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
       return
     }
-    prefs.edit().putBoolean(CONTACTS_ASKED, true).apply()
-    requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), CONTACTS_REQUEST)
+    prefs.edit().putBoolean(asked, true).apply()
+    requestPermissions(arrayOf(name), PERMISSION_REQUEST)
   }
 
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-    if (requestCode == CONTACTS_REQUEST) contactsChanged()
+    if (requestCode == PERMISSION_REQUEST) accessChanged()
   }
 
-  private var sentContacts: Boolean? = null
+  private var sentAccess = ""
 
-  /** The Contacts permission changed (the dialog, or Android's settings): launcher panes get it. */
-  private fun contactsChanged() {
-    val access = contactsAccess()
-    if (access == sentContacts) return
-    sentContacts = access
+  /** A permission of search changed (the dialog, or Android's settings): launcher panes get it. */
+  private fun accessChanged() {
+    val access = access()
+    if (access.toString() == sentAccess) return
+    sentAccess = access.toString()
     for (view in launcherViews()) {
-      view.bridge?.send(BridgeMessages.event("contacts").put("access", access))
+      view.bridge?.send(BridgeMessages.event("access").put("access", access))
       view.bridge?.stateChanged()
     }
   }
 
-  /** The shortcuts of every installed app, `[{packageName, id, label}]`, at most [SHORTCUTS_SHOWN]. Empty unless Florb is the default Home app. */
+  /** The shortcuts of every installed app, `[{packageName, id, label, person?}]`, at most [SHORTCUTS_SHOWN]. Empty unless Florb is the default Home app. */
   private fun allShortcuts(): JSONArray {
     val result = JSONArray()
     val installed = LauncherAppList.packages
@@ -535,6 +542,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
               .put("packageName", shortcut.`package`)
               .put("id", shortcut.id)
               .put("label", (shortcut.shortLabel ?: shortcut.longLabel ?: shortcut.id).toString())
+              .also { if (shortcut.categories?.contains(CONVERSATION_CATEGORY) == true) it.put("person", true) }
           )
         }
     } catch (_: SecurityException) {
@@ -800,7 +808,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     updateBars()
     refreshRecents()
     notificationsChanged()
-    contactsChanged()
+    accessChanged()
   }
 
   override fun onStart() {
@@ -857,9 +865,11 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     private const val OPEN_SEARCHES = 20
     private const val CONTACTS_SHOWN = 8
     private const val SHORTCUTS_SHOWN = 500
-    private const val CONTACTS_REQUEST = 41
+    /** `ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION` (Android 11): a shortcut to a person's chat. */
+    private const val CONVERSATION_CATEGORY = "android.shortcut.conversation"
+    private const val PERMISSION_REQUEST = 41
+    /** The key `<permission>Asked` is true after the first dialog. */
     private const val PERMISSION_PREFS = "florb-permissions"
-    private const val CONTACTS_ASKED = "contactsAsked"
 
     /** The launcher on screen, for [FlorbModule]. */
     val current: MainActivity?

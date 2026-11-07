@@ -9,6 +9,7 @@
 import { useState } from 'preact/hooks';
 import type { IconShape, IconTile } from '../model';
 import { contactPhotoAddress, shortcutIconAddress, type AppEntry } from '../protocol';
+import { detailGlyph } from '../searchSources';
 import { Icon, radius } from './Icon';
 
 /** The share of the icon size that the app badge of a shortcut takes. */
@@ -53,14 +54,22 @@ export function ShortcutIcon(props: {
   );
 }
 
-/** The contact's photo over a round letter: the letter stays when there is no photo. */
-export function ContactIcon({ lookupKey, name, size, privateImages }: { lookupKey: string; name: string; size: number; privateImages: boolean }) {
+/**
+ * The contact's photo over a round letter: the letter stays when there is no photo. `badge`: the sign of a detail's
+ * action (README R55), in the corner where a shortcut has its app.
+ */
+export function ContactIcon({ lookupKey, name, size, privateImages, badge }: { lookupKey: string; name: string; size: number; privateImages: boolean; badge?: string }) {
   const [failed, setFailed] = useState(false);
   return (
     <span class="icon-box" style={box(size)}>
       <GlyphIcon glyph={name.slice(0, 1).toLocaleUpperCase()} size={size} shape="round" />
       {privateImages && !failed && (
         <img class="icon overlay-image round-image" src={contactPhotoAddress(lookupKey)} style={box(size)} alt="" draggable={false} decoding="async" onError={() => setFailed(true)} />
+      )}
+      {badge !== undefined && (
+        <span class="shortcut-badge detail-badge" style={{ ...box(Math.round(size * BADGE_PART)), fontSize: `${Math.round(size * BADGE_PART * 0.62)}px` }}>
+          {badge}
+        </span>
       )}
     </span>
   );
@@ -98,7 +107,15 @@ export function TileIcon(props: {
     case 'shortcut':
       return <ShortcutIcon packageName={tile.packageName} shortcutId={tile.shortcutId} app={apps.get(tile.packageName)} size={size} shape={shape} privateImages={privateImages} />;
     case 'contact':
-      return <ContactIcon lookupKey={tile.lookupKey} name={tile.label} size={size} privateImages={privateImages} />;
+      return (
+        <ContactIcon
+          lookupKey={tile.lookupKey}
+          name={tile.label}
+          size={size}
+          privateImages={privateImages}
+          {...(tile.detail === undefined ? {} : { badge: detailGlyph(tile.detail.kind, tile.detail.action) })}
+        />
+      );
     case 'link':
       return <GlyphIcon glyph={LINK_GLYPH} size={size} shape={shape} />;
   }

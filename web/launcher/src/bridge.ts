@@ -7,6 +7,7 @@ import {
   PROTOCOL_VERSION,
   type AppEntry,
   type AppShortcut,
+  type CalendarEvent,
   type Contact,
   type Json,
   type LauncherEvent,
@@ -15,6 +16,7 @@ import {
   type Request,
   type Shortcut,
 } from './protocol';
+import { contactText } from './searchSources';
 
 type NativePort = {
   postMessage(message: string): void;
@@ -97,6 +99,48 @@ function sampleIcon(label: string, index: number): string {
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
+/** Apps with their real package names, so search shows their buttons (Waze, WhatsApp). */
+const SAMPLE_NAMED_APPS: ReadonlyArray<readonly [string, string]> = [
+  ['com.whatsapp', 'WhatsApp'],
+  ['com.waze', 'Waze'],
+];
+
+const WHATSAPP_MIME = 'vnd.android.cursor.item/vnd.com.whatsapp.profile';
+
+/** Contacts with details, like the phone's answer (README R53). */
+const SAMPLE_CONTACTS: ReadonlyArray<Contact> = [
+  {
+    key: 'sample-dana',
+    name: 'Dana Levi',
+    organization: 'Acme · Designer',
+    details: [
+      {
+        kind: 'phone',
+        label: 'Mobile',
+        index: 0,
+        value: '+972 54-123-4567',
+        primary: true,
+        apps: [{ kind: 'app', label: WHATSAPP_MIME, index: 0, value: 'Message +972 54-123-4567', primary: false, packageName: 'com.whatsapp', apps: [] }],
+      },
+      { kind: 'phone', label: 'Work', index: 0, value: '03-555-0101', primary: false, apps: [] },
+      { kind: 'email', label: 'Home', index: 0, value: 'dana.levi@gmail.com', primary: true, apps: [] },
+      { kind: 'email', label: 'kindle', index: 0, value: 'dana.levi@kindle.com', primary: false, apps: [] },
+      { kind: 'address', label: 'Home', index: 0, value: '12 Herzl St, Tel Aviv', primary: false, apps: [] },
+      { kind: 'event', label: 'Birthday', index: 0, value: '--03-04', primary: false, apps: [] },
+    ],
+  },
+  { key: 'sample-dan', name: 'Daniel Cohen', details: [{ kind: 'phone', label: 'Mobile', index: 0, value: '050-765-4321', primary: false, apps: [] }] },
+];
+
+function sampleEvents(now: number): CalendarEvent[] {
+  const hour = 3_600_000;
+  const start = Math.floor(now / hour) * hour;
+  return [
+    { id: 1, title: 'Dentist', begin: start + 26 * hour, end: start + 27 * hour, allDay: false, location: 'Dizengoff 50, Tel Aviv', color: '#7986cb' },
+    { id: 2, title: 'Dana birthday dinner', begin: start - 72 * hour, end: start - 70 * hour, allDay: false, color: '#e67c73' },
+  ];
+}
+
 function readStored(): Record<string, Json> {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -114,6 +158,10 @@ function browserBridge(): Bridge {
     const icon = sampleIcon(label, index);
     return { packageName: `sample.${label.toLowerCase()}`, label, icon, ownIcon: icon, hidden: false };
   });
+  for (const [packageName, label] of SAMPLE_NAMED_APPS) {
+    const icon = sampleIcon(label, apps.length);
+    apps.push({ packageName, label, icon, ownIcon: icon, hidden: false });
+  }
   const pane = new URLSearchParams(location.hash.slice(1)).get('pane') ?? (location.pathname.endsWith('drawer.html') ? 'drawer' : 'home');
   const initial: LauncherState = {
     protocol: PROTOCOL_VERSION,
@@ -131,7 +179,7 @@ function browserBridge(): Bridge {
     theme: { lightWallpaper: false, palette: { primary: '#b4c5ff', secondary: '#c1c6dd', surface: '#1a1b21' } },
     recents: { access: true, apps: apps.slice(0, 6).map(app => app.packageName) },
     notifications: { access: true, counts: { [apps[0].packageName]: 1, [apps[2].packageName]: 3 } },
-    contactsAccess: true,
+    access: { contacts: true, calendar: true },
   };
   const listeners = new Set<Listener>();
   let nextQuery = 1;
@@ -178,11 +226,23 @@ function browserBridge(): Bridge {
             { key: 'sample-2', title: 'Build finished', text: 'florb-launcher: all checks passed', time: Date.now() - 3_600_000, clearable: true },
           ] satisfies NotificationEntry[];
         case 'allShortcuts':
-          return [{ packageName: apps[1].packageName, id: 'incognito', label: 'New incognito tab' }] satisfies AppShortcut[];
-        case 'searchContacts':
-          return [{ key: 'sample-dana', name: 'Dana Levi' }, { key: 'sample-dan', name: 'Daniel Cohen' }]
-            .filter(contact => contact.name.toLocaleLowerCase().includes(request.query.toLocaleLowerCase()))
-            .slice(0, 8) satisfies Contact[];
+          return [
+            { packageName: apps[1].packageName, id: 'incognito', label: 'New incognito tab', person: false },
+            // Person shortcuts: one person in several apps, as Messages, Phone and Gmail publish them.
+            { packageName: 'sample.messages', id: 'dana', label: 'Dana Levi', person: true },
+            { packageName: 'sample.phone', id: 'dana', label: 'Dana Levi', person: false },
+            { packageName: 'sample.gmail', id: 'dana-1', label: 'Dana Levi', person: false },
+            { packageName: 'sample.gmail', id: 'dana-2', label: 'Dana Levi', person: false },
+            { packageName: 'sample.messages', id: 'yoni', label: 'Yoni Bar', person: true },
+          ] satisfies AppShortcut[];
+        case 'searchContacts': {
+          const needle = request.query.toLocaleLowerCase();
+          return SAMPLE_CONTACTS.filter(contact => contactText(contact).toLocaleLowerCase().includes(needle)).slice(0, 8) satisfies Contact[];
+        }
+        case 'searchEvents': {
+          const needle = request.query.toLocaleLowerCase();
+          return sampleEvents(Date.now()).filter(event => `${event.title} ${event.location ?? ''}`.toLocaleLowerCase().includes(needle)) satisfies CalendarEvent[];
+        }
         case 'askProviders': {
           // A sample provider, like a launcher site that answers searches (README "Make a launcher pane", step 8).
           const queryId = nextQuery++;

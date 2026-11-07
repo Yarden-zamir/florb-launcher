@@ -85,8 +85,8 @@ bridge.on(event => {
       return set({ ...state, recents: event.recents });
     case 'notifications':
       return set({ ...state, notifications: event.notifications });
-    case 'contacts':
-      return set({ ...state, contactsAccess: event.access });
+    case 'access':
+      return set({ ...state, access: event.access });
     case 'providerResults':
       providerListeners.forEach(listener => listener(event));
       return;

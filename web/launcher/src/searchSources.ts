@@ -1,13 +1,40 @@
 /**
- * The sources of the search pane (README R34) that need no launcher: the calculator, unit conversion, and the order
- * of all results. The panel (ui/SearchPanel.tsx) adds the sources that the launcher answers later: contacts and the
- * search providers of launcher panes.
+ * The sources of the search pane (README R34, R53, R54) that need no launcher: the calculator, unit conversion, typed
+ * numbers, emails and links, settings pages, app actions, maps, and the order of all results. The panel
+ * (ui/SearchPanel.tsx) adds the sources that the launcher answers later: contacts, calendar events and the search
+ * providers of launcher panes.
  *
  * Plain TypeScript without DOM types: the tests use it.
  */
 import { TILE_LIMITS, type IconTile } from './model';
-import { isHttpsAddress, type AppEntry, type AppShortcut, type Contact, type ProviderItem } from './protocol';
-import { searchApps } from './search';
+import {
+  DETAIL_ACTIONS,
+  isHttpsAddress,
+  type AppEntry,
+  type AppShortcut,
+  type CalendarEvent,
+  type Contact,
+  type ContactAction,
+  type ContactDetail,
+  type ContactDetailKind,
+  type ProviderItem,
+  type QuickAction,
+  type SettingsPage,
+} from './protocol';
+import { matchRank, searchApps } from './search';
+import { isOn, type SearchSettings } from './searchSettings';
+
+/** A shortcut with its app. */
+export type ShortcutOfApp = { readonly shortcut: AppShortcut; readonly app: AppEntry };
+
+/** The contact of a detail row: its lookup key and its name. */
+export type ContactName = { readonly key: string; readonly name: string };
+
+/** Where a settings row goes: an Android settings page, Florb's settings, or the search settings sheet. */
+export type SettingTarget = { readonly kind: 'android'; readonly page: SettingsPage } | { readonly kind: 'florb' } | { readonly kind: 'search' };
+
+/** A settings row. `id` is unique. */
+export type SettingEntry = { readonly id: string; readonly title: string; readonly target: SettingTarget };
 
 /** One row of the search results. `key` is unique within one result list. */
 export type SearchResult =
@@ -16,7 +43,17 @@ export type SearchResult =
   | { readonly kind: 'app'; readonly key: string; readonly app: AppEntry }
   | { readonly kind: 'shortcut'; readonly key: string; readonly shortcut: AppShortcut; readonly app: AppEntry }
   | { readonly kind: 'web'; readonly key: string; readonly query: string }
-  | { readonly kind: 'contact'; readonly key: string; readonly contact: Contact }
+  /** The head of a contact's group: a tap opens the card. `shortcuts`: the person's app shortcuts, as buttons. */
+  | { readonly kind: 'contact'; readonly key: string; readonly contact: Contact; readonly shortcuts: ReadonlyArray<ShortcutOfApp> }
+  /** A detail of a contact and what a tap does with it (README R53). */
+  | { readonly kind: 'detail'; readonly key: string; readonly contact: ContactName; readonly detail: ContactDetail; readonly action: ContactAction }
+  /** App shortcuts of one person who is not in the contacts (or with contacts off), as buttons. */
+  | { readonly kind: 'people'; readonly key: string; readonly name: string; readonly shortcuts: ReadonlyArray<ShortcutOfApp> }
+  | { readonly kind: 'event'; readonly key: string; readonly event: CalendarEvent }
+  | { readonly kind: 'setting'; readonly key: string; readonly setting: SettingEntry }
+  | { readonly kind: 'appAction'; readonly key: string; readonly app: AppEntry; readonly action: 'uninstall' | 'info' }
+  /** A typed phone number, email address or link, or a place (README R54). */
+  | { readonly kind: 'quick'; readonly key: string; readonly action: QuickAction; readonly value: string }
   | {
       readonly kind: 'provider';
       readonly key: string;
@@ -28,7 +65,7 @@ export type SearchResult =
     };
 
 /** The most rows of each source. */
-export const SEARCH_LIMITS = { apps: 12, shortcuts: 6, contacts: 8, providerItems: 8 } as const;
+export const SEARCH_LIMITS = { apps: 12, shortcuts: 6, contacts: 8, providerItems: 8, settings: 4, appActions: 3, events: 6 } as const;
 
 // --- Calculator -------------------------------------------------------------------------------------------------
 
@@ -265,23 +302,165 @@ export function convertUnits(query: string): { readonly title: string; readonly 
   return { title: `${formatNumber(number.value)} ${from.symbol}`, value: `${formatNumber(value, 6)} ${to.symbol}` };
 }
 
-// --- Results ----------------------------------------------------------------------------------------------------
+// --- Typed text -------------------------------------------------------------------------------------------------
+
+const PHONE_CHARS = '0123456789+-() .';
+/** A typed number gets Call and Message from this many digits; fewer is more likely a sum. */
+const TYPED_PHONE_DIGITS = 7;
+
+function digitCount(text: string): number {
+  return [...text].filter(char => char >= '0' && char <= '9').length;
+}
+
+/** The rule of `SearchRules.isPhoneNumber`: digits, spaces, `+ - ( ) .`, a `+` only at the start, 3 to 20 digits. */
+export function isPhoneNumber(text: string): boolean {
+  if (text.length > 40 || [...text].some(char => !PHONE_CHARS.includes(char)) || text.indexOf('+', 1) >= 0) {
+    return false;
+  }
+  const digits = digitCount(text);
+  return digits >= 3 && digits <= 20;
+}
+
+/** The rule of `SearchRules.isEmailAddress`. */
+export function isEmailAddress(text: string): boolean {
+  if (text.length > 254 || [...text].some(char => char <= ' ' || char === '\u007f' || '?&#/\\<>",'.includes(char))) {
+    return false;
+  }
+  const at = text.indexOf('@');
+  if (at <= 0 || at !== text.lastIndexOf('@')) {
+    return false;
+  }
+  const domain = text.slice(at + 1);
+  return domain.length >= 3 && domain.includes('.') && !domain.startsWith('.') && !domain.endsWith('.');
+}
+
+const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
+
+/**
+ * The https address of typed text that looks like one: `https://…` as typed, `http://…` and a bare host such as
+ * `example.com/page` with https. Null for anything else: a host needs a dot and a top level domain of letters, so
+ * `1.5` and `e.g` are no address.
+ */
+export function typedAddress(text: string): string | null {
+  if (text.includes(' ') || text.includes('@')) {
+    return null;
+  }
+  const lower = text.toLocaleLowerCase();
+  let address: string;
+  if (lower.startsWith('https://')) {
+    address = text;
+  } else if (lower.startsWith('http://')) {
+    address = `https://${text.slice('http://'.length)}`;
+  } else if (text.includes(':')) {
+    return null;
+  } else {
+    const host = lower.split('/')[0];
+    const top = host.slice(host.lastIndexOf('.') + 1);
+    if (!host.includes('.') || top.length < 2 || ![...top].every(char => LETTERS.includes(char))) {
+      return null;
+    }
+    address = `https://${text}`;
+  }
+  return isHttpsAddress(address) ? address : null;
+}
+
+/** The text after one of these words at the start of the query, or null. */
+function afterVerb(text: string, verbs: ReadonlyArray<string>): string | null {
+  const lower = text.toLocaleLowerCase();
+  const verb = verbs.find(word => lower.startsWith(`${word} `));
+  const rest = verb === undefined ? '' : text.slice(verb.length).trim();
+  return rest === '' ? null : rest;
+}
+
+const NAVIGATE_VERBS = ['navigate to', 'directions to', 'navigate'];
+const UNINSTALL_VERBS = ['uninstall', 'remove'];
+const INFO_VERBS = ['app info', 'info'];
+
+// --- Settings pages ---------------------------------------------------------------------------------------------
+
+/** Settings pages that search finds, with the words that find them besides the title. */
+export const SETTING_ENTRIES: ReadonlyArray<SettingEntry & { readonly words: string }> = [
+  { id: 'wifi', title: 'Wi-Fi', words: 'wifi wireless internet network hotspot', target: { kind: 'android', page: 'wifi' } },
+  { id: 'bluetooth', title: 'Bluetooth', words: 'bt pair headphones earbuds', target: { kind: 'android', page: 'bluetooth' } },
+  { id: 'battery', title: 'Battery', words: 'power saver charge charging', target: { kind: 'android', page: 'battery' } },
+  { id: 'display', title: 'Display', words: 'screen brightness dark theme font size timeout rotate', target: { kind: 'android', page: 'display' } },
+  { id: 'sound', title: 'Sound and vibration', words: 'volume ringtone vibrate do not disturb dnd', target: { kind: 'android', page: 'sound' } },
+  { id: 'notifications', title: 'Notifications', words: 'alerts', target: { kind: 'android', page: 'notifications' } },
+  { id: 'apps', title: 'Apps', words: 'applications installed', target: { kind: 'android', page: 'apps' } },
+  { id: 'defaultApps', title: 'Default apps', words: 'browser home launcher phone sms', target: { kind: 'android', page: 'defaultApps' } },
+  { id: 'location', title: 'Location', words: 'gps', target: { kind: 'android', page: 'location' } },
+  { id: 'security', title: 'Security', words: 'lock screen fingerprint face unlock pin password', target: { kind: 'android', page: 'security' } },
+  { id: 'privacy', title: 'Privacy', words: 'permissions', target: { kind: 'android', page: 'privacy' } },
+  { id: 'storage', title: 'Storage', words: 'space disk memory', target: { kind: 'android', page: 'storage' } },
+  { id: 'date', title: 'Date and time', words: 'clock timezone time zone', target: { kind: 'android', page: 'date' } },
+  { id: 'language', title: 'Languages and input', words: 'keyboard locale', target: { kind: 'android', page: 'language' } },
+  { id: 'accessibility', title: 'Accessibility', words: 'talkback', target: { kind: 'android', page: 'accessibility' } },
+  { id: 'network', title: 'Network and internet', words: 'mobile data sim cellular', target: { kind: 'android', page: 'network' } },
+  { id: 'airplane', title: 'Airplane mode', words: 'flight', target: { kind: 'android', page: 'airplane' } },
+  { id: 'nfc', title: 'NFC', words: 'contactless pay', target: { kind: 'android', page: 'nfc' } },
+  { id: 'vpn', title: 'VPN', words: '', target: { kind: 'android', page: 'vpn' } },
+  { id: 'cast', title: 'Cast', words: 'screen mirror chromecast', target: { kind: 'android', page: 'cast' } },
+  { id: 'nightLight', title: 'Night light', words: 'blue eye comfort', target: { kind: 'android', page: 'nightLight' } },
+  { id: 'developer', title: 'Developer options', words: 'adb usb debugging', target: { kind: 'android', page: 'developer' } },
+  { id: 'about', title: 'About phone', words: 'device info model android version', target: { kind: 'android', page: 'about' } },
+  { id: 'all', title: 'Android settings', words: 'system', target: { kind: 'android', page: 'all' } },
+  { id: 'florb', title: 'Florb settings', words: 'launcher home panes icons', target: { kind: 'florb' } },
+  { id: 'search', title: 'Search settings', words: 'sources', target: { kind: 'search' } },
+];
+
+/** Settings pages whose title or words have a word that starts with the query (2 characters or more). */
+export function searchSettingPages(query: string): ReadonlyArray<SettingEntry> {
+  const needle = query.trim().toLocaleLowerCase();
+  if (needle.length < 2) {
+    return [];
+  }
+  return SETTING_ENTRIES.filter(entry => ` ${entry.title.toLocaleLowerCase().split('-').join(' ')} ${entry.title.toLocaleLowerCase()} ${entry.words}`.includes(` ${needle}`))
+    .slice(0, SEARCH_LIMITS.settings)
+    .map(({ id, title, target }) => ({ id, title, target }));
+}
+
+// --- Shortcuts --------------------------------------------------------------------------------------------------
+
+function shortcutKey(shortcut: AppShortcut): string {
+  return `${shortcut.packageName}/${shortcut.id}`;
+}
+
+/**
+ * The shortcuts that lead to a person (README R53): a conversation shortcut, or a shortcut whose name is also the name
+ * of a shortcut of another app ("Dana" in Messages, Phone and Gmail). Search shows them with the person, not one row each.
+ */
+export function personShortcuts(shortcuts: ReadonlyArray<AppShortcut>): ReadonlySet<string> {
+  const appsByLabel = new Map<string, Set<string>>();
+  for (const shortcut of shortcuts) {
+    const label = shortcut.label.trim().toLocaleLowerCase();
+    appsByLabel.set(label, (appsByLabel.get(label) ?? new Set()).add(shortcut.packageName));
+  }
+  return new Set(
+    shortcuts
+      .filter(shortcut => shortcut.person === true || (appsByLabel.get(shortcut.label.trim().toLocaleLowerCase())?.size ?? 0) > 1)
+      .map(shortcutKey),
+  );
+}
+
+function wordStarts(text: string, needle: string): boolean {
+  const lower = text.toLocaleLowerCase();
+  return lower.startsWith(needle) || lower.split(' ').some(word => word.startsWith(needle));
+}
 
 /** Shortcuts whose name, or whose app's name, has a word that starts with the query. */
 export function searchShortcuts(
   shortcuts: ReadonlyArray<AppShortcut>,
   apps: ReadonlyMap<string, AppEntry>,
   query: string,
-): ReadonlyArray<{ readonly shortcut: AppShortcut; readonly app: AppEntry }> {
+): ReadonlyArray<ShortcutOfApp> {
   const needle = query.trim().toLocaleLowerCase();
   if (needle === '') {
     return [];
   }
-  const matches = (text: string) => text.toLocaleLowerCase().split(' ').some(word => word.startsWith(needle)) || text.toLocaleLowerCase().startsWith(needle);
-  const found: { shortcut: AppShortcut; app: AppEntry }[] = [];
+  const found: ShortcutOfApp[] = [];
   for (const shortcut of shortcuts) {
     const app = apps.get(shortcut.packageName);
-    if (app !== undefined && (matches(shortcut.label) || matches(app.label))) {
+    if (app !== undefined && (wordStarts(shortcut.label, needle) || wordStarts(app.label, needle))) {
       found.push({ shortcut, app });
       if (found.length === SEARCH_LIMITS.shortcuts) {
         break;
@@ -292,38 +471,264 @@ export function searchShortcuts(
 }
 
 /**
- * The results that the page knows at once, in their fixed order: the calculator, a conversion, apps, shortcuts, and
- * web search last. The results that come later (contacts, providers) go after these, so a late answer never moves a
- * row that shows. Enter opens the first row.
+ * Person shortcuts by the person's name (lower case), one per app: two Gmail shortcuts of one person show as one Gmail
+ * button, the first by rank.
  */
-export function localResults(query: string, apps: ReadonlyArray<AppEntry>, shortcuts: ReadonlyArray<AppShortcut>): ReadonlyArray<SearchResult> {
+export function shortcutsByPerson(
+  shortcuts: ReadonlyArray<AppShortcut>,
+  people: ReadonlySet<string>,
+  apps: ReadonlyMap<string, AppEntry>,
+): ReadonlyMap<string, { readonly name: string; readonly shortcuts: ReadonlyArray<ShortcutOfApp> }> {
+  const byName = new Map<string, { name: string; shortcuts: ShortcutOfApp[] }>();
+  for (const shortcut of shortcuts) {
+    const app = apps.get(shortcut.packageName);
+    if (app === undefined || !people.has(shortcutKey(shortcut))) {
+      continue;
+    }
+    const name = shortcut.label.trim();
+    const group = byName.get(name.toLocaleLowerCase()) ?? { name, shortcuts: [] };
+    if (!group.shortcuts.some(other => other.app.packageName === app.packageName)) {
+      group.shortcuts.push({ shortcut, app });
+    }
+    byName.set(name.toLocaleLowerCase(), group);
+  }
+  return byName;
+}
+
+// --- Contacts ---------------------------------------------------------------------------------------------------
+
+/** All text of a contact that a query can match, so rows of an older answer stay while they still fit. */
+export function contactText(contact: Contact): string {
+  const values = contact.details.flatMap(detail => [detail.value, ...detail.apps.map(app => app.value)]);
+  const numbers = contact.details.filter(detail => detail.kind === 'phone').map(detail => [...detail.value].filter(char => char >= '0' && char <= '9').join(''));
+  return [contact.name, contact.nickname ?? '', contact.organization ?? '', ...values, ...numbers].join(' ');
+}
+
+/**
+ * The rows of one contact: the head with the person's app shortcuts as buttons, then one row per detail. A phone's app
+ * rows are buttons of the phone's row.
+ */
+export function contactRows(contact: Contact, shortcuts: ReadonlyArray<ShortcutOfApp>): ReadonlyArray<SearchResult> {
+  const name: ContactName = { key: contact.key, name: contact.name };
+  return [
+    { kind: 'contact', key: `contact:${contact.key}`, contact, shortcuts },
+    ...contact.details.map((detail): SearchResult => detailResult(name, detail, DETAIL_ACTIONS[detail.kind][0])),
+  ];
+}
+
+export function detailResult(contact: ContactName, detail: ContactDetail, action: ContactAction): SearchResult {
+  return { kind: 'detail', key: `detail:${contact.key}/${detail.kind}/${detail.label}/${detail.index}/${action}`, contact, detail, action };
+}
+
+/**
+ * The late rows of contacts and calendar events, in a fixed order: each contact's group, then person shortcuts with no
+ * contact (as one row per person), then events. `contacts` null: the contacts are off, so every person row shows.
+ * `settled` false: the contacts of this query are not here yet, so a person row waits; it could belong to a contact
+ * that comes, and would then move into that contact's group.
+ */
+export function phoneRows(
+  query: string,
+  contacts: ReadonlyArray<Contact> | null,
+  people: ReadonlyMap<string, { readonly name: string; readonly shortcuts: ReadonlyArray<ShortcutOfApp> }>,
+  events: ReadonlyArray<CalendarEvent>,
+  settled = true,
+): ReadonlyArray<SearchResult> {
+  const needle = query.trim().toLocaleLowerCase();
+  if (needle === '') {
+    return [];
+  }
+  const names = new Set((contacts ?? []).map(contact => contact.name.trim().toLocaleLowerCase()));
+  const rows: SearchResult[] = (contacts ?? []).flatMap(contact => contactRows(contact, people.get(contact.name.trim().toLocaleLowerCase())?.shortcuts ?? []));
+  for (const [key, person] of contacts === null || settled ? people : []) {
+    if (!names.has(key) && wordStarts(person.name, needle)) {
+      rows.push({ kind: 'people', key: `people:${key}`, name: person.name, shortcuts: person.shortcuts });
+    }
+  }
+  for (const event of events) {
+    rows.push({ kind: 'event', key: `event:${event.id}`, event });
+  }
+  return rows;
+}
+
+// --- Results ----------------------------------------------------------------------------------------------------
+
+/** What the order of local results knows besides the query. */
+export type LocalOptions = {
+  readonly settings: SearchSettings;
+  /** Keys of the recent results, newest first (searchRecents.ts `recentKey`): a recent app goes first within its rank. */
+  readonly recentKeys: ReadonlyArray<string>;
+};
+
+/**
+ * The results that the page knows at once, in their fixed order: what typed text does (a call, an email, a link,
+ * directions, app actions), the calculator, a conversion, apps (the whole name first, then by rank, then the ones that
+ * the person opened last), settings pages, shortcuts, web search and maps last (not for a typed number, email or link). The results that come later
+ * (contacts, events, providers) go after these, so a late answer never moves a row that shows. Enter opens the first
+ * row. Person shortcuts (`personShortcuts`) are not here: they go with the contacts.
+ */
+export function localResults(
+  query: string,
+  apps: ReadonlyArray<AppEntry>,
+  shortcuts: ReadonlyArray<AppShortcut>,
+  options: LocalOptions = { settings: { off: new Set() }, recentKeys: [] },
+): ReadonlyArray<SearchResult> {
   const text = query.trim();
   if (text === '') {
     return [];
   }
+  const on = (source: Parameters<typeof isOn>[1]) => isOn(options.settings, source);
   const results: SearchResult[] = [];
-  const sum = calculate(text);
+  const quick = (action: QuickAction, value: string) => results.push({ kind: 'quick', key: `quick:${action}:${value}`, action, value });
+  const phone = on('typed') && isPhoneNumber(text) && digitCount(text) >= TYPED_PHONE_DIGITS;
+  if (phone) {
+    quick('call', text);
+  } else if (on('typed') && isEmailAddress(text)) {
+    quick('email', text);
+  } else if (on('typed') && typedAddress(text) !== null) {
+    quick('browse', typedAddress(text) as string);
+  }
+  const place = afterVerb(text, NAVIGATE_VERBS);
+  if (on('maps') && place !== null) {
+    quick('navigate', place);
+  }
+  const byName = new Map(apps.map(app => [app.packageName, app]));
+  if (on('appActions')) {
+    for (const [verbs, action] of [
+      [UNINSTALL_VERBS, 'uninstall'],
+      [INFO_VERBS, 'info'],
+    ] as const) {
+      const name = afterVerb(text, verbs);
+      for (const app of name === null ? [] : searchApps(apps, name).slice(0, SEARCH_LIMITS.appActions)) {
+        results.push({ kind: 'appAction', key: `appAction:${action}:${app.packageName}`, app, action });
+      }
+    }
+  }
+  // A number such as 054-123-4567 is no sum.
+  const sum = on('math') && !phone ? calculate(text) : null;
   if (sum !== null) {
     results.push({ kind: 'calc', key: 'calc', title: sum.expression, value: sum.value });
   }
-  const conversion = convertUnits(text);
+  const conversion = on('math') ? convertUnits(text) : null;
   if (conversion !== null) {
     results.push({ kind: 'convert', key: 'convert', title: conversion.title, value: conversion.value });
   }
-  for (const app of searchApps(apps, text).slice(0, SEARCH_LIMITS.apps)) {
+  const needle = text.toLocaleLowerCase();
+  const recent = new Map(options.recentKeys.map((key, index) => [key, index]));
+  const ranked = searchApps(apps, text)
+    .map((app, order) => ({
+      app,
+      order,
+      exact: app.label.toLocaleLowerCase() === needle ? 0 : 1,
+      rank: matchRank(app, needle) ?? 3,
+      recent: recent.get(`app:${app.packageName}`) ?? Number.MAX_SAFE_INTEGER,
+    }))
+    .sort((a, b) => a.exact - b.exact || a.rank - b.rank || a.recent - b.recent || a.order - b.order);
+  for (const { app } of ranked.slice(0, SEARCH_LIMITS.apps)) {
     results.push({ kind: 'app', key: `app:${app.packageName}`, app });
   }
-  const byName = new Map(apps.map(app => [app.packageName, app]));
-  for (const { shortcut, app } of searchShortcuts(shortcuts, byName, text)) {
-    results.push({ kind: 'shortcut', key: `shortcut:${shortcut.packageName}/${shortcut.id}`, shortcut, app });
+  if (on('settings')) {
+    for (const setting of searchSettingPages(text)) {
+      results.push({ kind: 'setting', key: `setting:${setting.id}`, setting });
+    }
   }
-  results.push({ kind: 'web', key: 'web', query: text });
+  if (on('shortcuts')) {
+    const people = personShortcuts(shortcuts);
+    for (const { shortcut, app } of searchShortcuts(
+      shortcuts.filter(entry => !people.has(shortcutKey(entry))),
+      byName,
+      text,
+    )) {
+      results.push({ kind: 'shortcut', key: `shortcut:${shortcutKey(shortcut)}`, shortcut, app });
+    }
+  }
+  if (on('web')) {
+    results.push({ kind: 'web', key: 'web', query: text });
+  }
+  // A number, an email or a link is no place.
+  if (on('maps') && place === null && results[0]?.kind !== 'quick') {
+    quick('maps', text);
+  }
   return results;
 }
 
+/** A small button at the end of a row: another action on the same thing. It opens `result`. */
+export type RowButton = { readonly key: string; readonly label: string; readonly glyph?: string; readonly packageName?: string; readonly result: SearchResult };
+
+/** Glyphs of the actions, for buttons and detail rows. */
+export const ACTION_GLYPHS = { call: '✆', message: '✉︎', email: '@', navigate: '➤', maps: '⌖', browse: '↗', waze: 'W', whatsapp: 'W' } as const;
+
+/** Signs of the detail kinds, for detail rows and contact tiles with a detail (README R55). */
+export const DETAIL_GLYPHS: { readonly [K in ContactDetailKind]: string } = {
+  phone: ACTION_GLYPHS.call,
+  email: ACTION_GLYPHS.email,
+  address: ACTION_GLYPHS.navigate,
+  website: ACTION_GLYPHS.browse,
+  event: '★',
+  note: '✎',
+  app: ACTION_GLYPHS.message,
+};
+
+/** The sign of an action on a detail: Message and Waze have their own. */
+export function detailGlyph(kind: ContactDetailKind, action: ContactAction): string {
+  return action === 'message' ? ACTION_GLYPHS.message : action === 'waze' ? ACTION_GLYPHS.waze : DETAIL_GLYPHS[kind];
+}
+
+/**
+ * The buttons of a row: Message and the apps of a number, Waze for an address or a place, Navigate for an event's
+ * place, WhatsApp for a typed number with a country code, and the apps of a person. Waze and WhatsApp show only when
+ * they are installed.
+ */
+export function buttonsOf(result: SearchResult, installed: ReadonlySet<string>): ReadonlyArray<RowButton> {
+  const button = (label: string, target: SearchResult, look: { glyph: string } | { packageName: string }): RowButton => ({ key: target.key, label, result: target, ...look });
+  const quick = (action: QuickAction, value: string): SearchResult => ({ kind: 'quick', key: `quick:${action}:${value}`, action, value });
+  switch (result.kind) {
+    case 'contact':
+    case 'people':
+      return result.shortcuts.map(({ shortcut, app }) =>
+        button(app.label, { kind: 'shortcut', key: `shortcut:${shortcutKey(shortcut)}`, shortcut, app }, { packageName: app.packageName }),
+      );
+    case 'detail': {
+      const { detail, contact } = result;
+      if (detail.kind === 'phone') {
+        return [
+          button('Message', detailResult(contact, detail, 'message'), { glyph: ACTION_GLYPHS.message }),
+          ...detail.apps.flatMap(app =>
+            app.packageName === undefined ? [] : [button(app.value, detailResult(contact, app, 'open'), { packageName: app.packageName })],
+          ),
+        ];
+      }
+      if (detail.kind === 'address' && installed.has(WAZE)) {
+        return [button('Waze', detailResult(contact, detail, 'waze'), { packageName: WAZE })];
+      }
+      return [];
+    }
+    case 'quick':
+      if (result.action === 'call') {
+        return [
+          button('Message', quick('message', result.value), { glyph: ACTION_GLYPHS.message }),
+          ...(result.value.startsWith('+') && installed.has(WHATSAPP) ? [button('WhatsApp', quick('whatsapp', result.value), { packageName: WHATSAPP })] : []),
+        ];
+      }
+      if (result.action === 'maps' || result.action === 'navigate') {
+        return [
+          ...(result.action === 'maps' ? [button('Navigate', quick('navigate', result.value), { glyph: ACTION_GLYPHS.navigate })] : []),
+          ...(installed.has(WAZE) ? [button('Waze', quick('waze', result.value), { packageName: WAZE })] : []),
+        ];
+      }
+      return [];
+    case 'event':
+      return result.event.location === undefined ? [] : [button('Navigate', quick('navigate', result.event.location.slice(0, 500)), { glyph: ACTION_GLYPHS.navigate })];
+    default:
+      return [];
+  }
+}
+
+const WAZE = 'com.waze';
+const WHATSAPP = 'com.whatsapp';
+
 /**
  * Rows of an answer for an older query that still fit the new query, so they stay until the new answer comes:
- * a row whose title holds the new query. Nothing moves while the person types, and nothing shows that no longer fits.
+ * a row whose text holds the new query. Nothing moves while the person types, and nothing shows that no longer fits.
  */
 export function stillMatching<T>(rows: ReadonlyArray<T>, query: string, titleOf: (row: T) => string): ReadonlyArray<T> {
   const needle = query.trim().toLocaleLowerCase();
@@ -340,14 +745,28 @@ function tileLabel(text: string): string {
   return text.length <= TILE_LIMITS.label ? text : `${text.slice(0, TILE_LIMITS.label - 1)}…`;
 }
 
+/** The name of a detail for people: its type label, or for an app row the app's name. */
+export function detailLabel(detail: ContactDetail, apps: ReadonlyMap<string, AppEntry>): string {
+  if (detail.kind === 'app') {
+    return (detail.packageName === undefined ? undefined : apps.get(detail.packageName)?.label) ?? 'App';
+  }
+  return detail.label;
+}
+
 /**
- * The Home tile of a result (README R47), or null when the result has none: a sum, a unit, a provider item without an
- * address, or a field that does not fit the tile limits (`TILE_LIMITS`), so a tile never breaks the stored grid.
+ * The Home tile of a result (README R47, R55), or null when the result has none: a sum, a unit, an event, a settings
+ * page, an app action, a typed number, email or place, a provider item without an address, or a field that does not
+ * fit the tile limits (`TILE_LIMITS`), so a tile never breaks the stored grid. A contact detail gives a contact tile
+ * with the detail's kind, label and place, never its number or address (README R55).
  */
-export function tileOf(result: SearchResult): IconTile | null {
+export function tileOf(result: SearchResult, apps: ReadonlyMap<string, AppEntry> = new Map()): IconTile | null {
   switch (result.kind) {
     case 'calc':
     case 'convert':
+    case 'event':
+    case 'setting':
+    case 'appAction':
+    case 'people':
       return null;
     case 'app':
       return { kind: 'app', packageName: result.app.packageName };
@@ -357,6 +776,19 @@ export function tileOf(result: SearchResult): IconTile | null {
         : { kind: 'shortcut', packageName: result.shortcut.packageName, shortcutId: result.shortcut.id, label: tileLabel(result.shortcut.label) };
     case 'contact':
       return result.contact.key.length > TILE_LIMITS.lookupKey ? null : { kind: 'contact', lookupKey: result.contact.key, label: tileLabel(result.contact.name) };
+    case 'detail': {
+      const { contact, detail, action } = result;
+      return contact.key.length > TILE_LIMITS.lookupKey
+        ? null
+        : {
+            kind: 'contact',
+            lookupKey: contact.key,
+            label: tileLabel(`${contact.name} · ${detailLabel(detail, apps)}`),
+            detail: { kind: detail.kind, label: detail.label, index: detail.index, action },
+          };
+    }
+    case 'quick':
+      return result.action === 'browse' ? { kind: 'link', url: result.value, label: tileLabel(result.value.slice('https://'.length)) } : null;
     case 'web': {
       const url = webSearchAddress(result.query);
       return isHttpsAddress(url) ? { kind: 'link', url, label: tileLabel(result.query) } : null;
