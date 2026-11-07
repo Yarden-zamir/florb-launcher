@@ -18,6 +18,7 @@ import android.os.Process
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -53,6 +54,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   /** Replaced, never changed in place. Read on WebView network threads too ([widgetTile]). */
   @Volatile private var config = LauncherConfig.FALLBACK
   private val views = mutableMapOf<String, PaneView>()
+  /** A picture of the window for the return from another app (README R49). */
+  private val cover by lazy { ReturnCover(window, checkNotNull(pager?.parent as? View) { "The cover needs the launcher views" }) }
   /** Android widget panes (README R44). Made on first use: [setContentView] runs inside `super.onCreate`. */
   private val appWidgets by lazy { AppWidgets(this, ::storeAppWidgetProviders).also { lifecycle.addObserver(it) } }
   /** Launcher panes that hold the pager (a drag, an open folder) and that have a layer open for Back, by pane id. */
@@ -216,6 +219,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   }
 
   override fun onPageChanged(x: Int, y: Int) {
+    // The copy shows the page that left the screen: another page must show as it is.
+    cover.hide()
     onPageShown(x, y)
   }
 
@@ -795,7 +800,21 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     contactsChanged()
   }
 
+  override fun onStart() {
+    super.onStart()
+    val launcher = pager ?: return
+    val view = config.paneAt(launcher.currentX, launcher.currentY)?.let { views[it.id] }
+    cover.show(launcher.currentX to launcher.currentY, view?.let { pane -> { done -> pane.whenDrawn(done) } })
+  }
+
+  override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    // A finger acts on the live panes, never on the copy.
+    if (event.actionMasked == MotionEvent.ACTION_DOWN) cover.hide()
+    return super.dispatchTouchEvent(event)
+  }
+
   override fun onPause() {
+    pager?.let { cover.capture(it.currentX to it.currentY) }
     views.values.filter { it.picking }.forEach { it.stopPicker() }
     // A drag that an app switch or the screen turning off interrupts must not stay between two pages.
     pager?.settleNow()

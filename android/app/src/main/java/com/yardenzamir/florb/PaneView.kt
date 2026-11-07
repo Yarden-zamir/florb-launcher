@@ -459,6 +459,16 @@ class PaneView(
     }
   }
 
+  /** Runs [done] once the WebView drew a frame with its page as it is now (README R49). */
+  fun whenDrawn(done: () -> Unit) {
+    webView.postVisualStateCallback(
+      0,
+      object : WebView.VisualStateCallback() {
+        override fun onComplete(requestId: Long) = done()
+      },
+    )
+  }
+
   fun destroy() {
     popups.forEach { it.destroy() }
     popups.clear()
