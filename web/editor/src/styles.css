@@ -647,7 +647,8 @@ textarea.field.code {
 .map-cell.pane.site {
   background: var(--info-surface);
 }
-.map-cell.pane.widget {
+.map-cell.pane.widget,
+.map-cell.pane.appWidgets {
   background: var(--warning-surface);
 }
 .map-cell.pane.home {

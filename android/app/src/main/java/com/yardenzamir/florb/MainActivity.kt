@@ -53,6 +53,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   /** Replaced, never changed in place. Read on WebView network threads too ([widgetTile]). */
   @Volatile private var config = LauncherConfig.FALLBACK
   private val views = mutableMapOf<String, PaneView>()
+  /** Android widget panes (README R44). Made on first use: [setContentView] runs inside `super.onCreate`. */
+  private val appWidgets by lazy { AppWidgets(this, ::storeAppWidgetProviders).also { lifecycle.addObserver(it) } }
   /** Launcher panes that hold the pager (a drag, an open folder) and that have a layer open for Back, by pane id. */
   private val holds = mutableSetOf<String>()
   private val layers = mutableSetOf<String>()
@@ -81,11 +83,12 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       override fun handleOnBackPressed() {
         val current = pager ?: return
         val entry = config.paneAt(current.currentX, current.currentY) ?: return
-        val view = views[entry.id] ?: return
+        // No PaneView: an Android widget pane, which goes to Home.
+        val view = views[entry.id]
         when {
-          view.picking -> view.stopPicker()
-          entry.id in layers -> view.bridge?.send(BridgeMessages.event("back"))
-          view.bridge == null && view.goBack() -> Unit
+          view?.picking == true -> view.stopPicker()
+          entry.id in layers -> view?.bridge?.send(BridgeMessages.event("back"))
+          view != null && view.bridge == null && view.goBack() -> Unit
           else -> current.showPage(0, 0, animate = true)
         }
       }
@@ -156,7 +159,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     config = newConfig
     val byId = newConfig.panes.associateBy { it.id }
     for ((id, view) in views.toMap()) {
-      val next = byId[id]?.pane
+      val next = byId[id]?.pane as? Pane
       if (next == null || next.launcher != view.pane.launcher || next.origin != view.pane.origin) {
         view.destroy()
         views.remove(id)
@@ -165,20 +168,28 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
         providers.remove(id)
       }
     }
+    // A layout that could not be read never deletes widgets.
+    appWidgets.retain(newConfig.panes.filter { it.pane is AppWidgetPane }.map { it.id }.toSet(), deleteGone = newConfig !== LauncherConfig.FALLBACK)
     val pages =
       newConfig.panes.map { entry ->
-        val view =
-          views[entry.id]?.also { it.update(entry.pane) }
-            ?: PaneView(this, entry.pane, this, ::onThemeColor, ::onAllowHost, ::onHideElement, ::onPickerDone)
-        views[entry.id] = view
-        view.setRefreshEnabled(newConfig.paneAt(entry.x, entry.y + 1) == null)
-        Triple(view, entry.x, entry.y)
+        when (val pane = entry.pane) {
+          is AppWidgetPane -> Triple(appWidgets.view(pane), entry.x, entry.y)
+          is Pane -> {
+            val view =
+              views[entry.id]?.also { it.update(pane) }
+                ?: PaneView(this, pane, this, ::onThemeColor, ::onAllowHost, ::onHideElement, ::onPickerDone)
+            views[entry.id] = view
+            view.setRefreshEnabled(newConfig.paneAt(entry.x, entry.y + 1) == null)
+            Triple(view, entry.x, entry.y)
+          }
+        }
       }
     launcher.setPages(pages)
     dots?.let { pageDots ->
       pageDots.setMap(newConfig.panes.map { PageDotsView.Cell(it.x, it.y, it.pane.launcher) }, newConfig.pageDots.shown, newConfig.pageDots.holdMs)
       val band = pageDots.bandHeight()
       views.values.forEach { it.dotsBand = band }
+      appWidgets.paneViews.forEach { it.dotsBand = band }
     }
     val mapChanged = old.panes.map { Triple(it.id, it.x, it.y) } != newConfig.panes.map { Triple(it.id, it.x, it.y) }
     for (view in launcherViews()) {
@@ -250,7 +261,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
           .put("id", it.id)
           .put("x", it.x)
           .put("y", it.y)
-          .put("sameOrigin", it.pane.launcher && it.pane.origin == pane.origin)
+          .put("sameOrigin", (it.pane as? Pane)?.let { other -> other.launcher && other.origin == pane.origin } == true)
           .put("kind", it.pane.kind)
       }
     )
@@ -666,15 +677,36 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
 
   /** Adds [value] to the list [field] of the pane in the stored configuration, and tells JavaScript. */
   private fun addToPaneList(view: PaneView, field: String, value: String) {
+    changePane(view.pane.id) { pane ->
+      val list = pane.getJSONArray(field)
+      if ((0 until list.length()).none { list.getString(it) == value }) list.put(value)
+    }
+  }
+
+  /** Writes the providers of an Android widget pane to the stored configuration, and tells JavaScript (README R44). */
+  private fun storeAppWidgetProviders(paneId: String, providers: List<String>) {
+    changePane(paneId) { pane -> pane.put("appWidgets", JSONArray(providers)) }
+  }
+
+  /** An app's request to add a widget ([PinWidgetActivity]). Returns what to tell the person. */
+  @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+  fun acceptPinnedWidget(request: LauncherApps.PinItemRequest): String =
+    appWidgets.acceptPin(request, config.panes.mapNotNull { it.pane as? AppWidgetPane })
+
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    appWidgets.onActivityResult(requestCode, resultCode, data)
+  }
+
+  /** Changes the pane [paneId] in the stored configuration, applies the result, and tells JavaScript. */
+  private fun changePane(paneId: String, change: (JSONObject) -> Unit) {
     val json = LauncherConfig.readJson(this)
     if (json.isEmpty()) return
     val root = JSONObject(json)
     val panes = root.getJSONArray("panes")
     for (index in 0 until panes.length()) {
       val pane = panes.getJSONObject(index)
-      if (pane.getString("id") != view.pane.id) continue
-      val list = pane.getJSONArray(field)
-      if ((0 until list.length()).none { list.getString(it) == value }) list.put(value)
+      if (pane.getString("id") == paneId) change(pane)
     }
     val updated = root.toString()
     LauncherConfig.writeJson(this, updated)

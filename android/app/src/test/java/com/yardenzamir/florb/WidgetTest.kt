@@ -79,7 +79,7 @@ class WidgetTest {
     val clock = JSONObject().put("id", "clock").put("at", JSONObject().put("x", 1).put("y", 0)).put("label", "Clock")
       .put("widget", JSONObject().put("html", "<p>12:00</p>").put("hosts", listOf("api.example.com")))
     val config = JSONObject().put("version", 2).put("panes", listOf(home, clock)).put("settings", JSONObject()).put("appData", JSONObject())
-    val pane = LauncherConfig.parse(config.toString()).paneAt(1, 0)!!.pane
+    val pane = LauncherConfig.parse(config.toString()).paneAt(1, 0)!!.pane as Pane
     assertEquals(Widget("<p>12:00</p>", listOf("api.example.com")), pane.widget)
     assertEquals("${Widget.origin("clock")}/", pane.url)
   }

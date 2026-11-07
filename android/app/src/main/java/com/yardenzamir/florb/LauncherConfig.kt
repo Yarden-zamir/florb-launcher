@@ -6,7 +6,8 @@ import org.json.JSONException
 import org.json.JSONObject
 
 /**
- * The parts of the launcher configuration that the native side needs: the panes on the page map and the stored data
+ * The parts of the launcher configuration that the native side needs: the panes on the page map (web pages and Android
+ * widget panes) and the stored data
  * of launcher panes. JavaScript owns the full schema (`src/config.ts`) and stores it as JSON through
  * [FlorbModule.setConfig]. [LauncherBridge] writes the stored data here directly.
  */
@@ -19,7 +20,7 @@ data class LauncherConfig(
 ) {
 
   /** One pane on the page map. Home is at 0, 0; x grows to the right, y grows up. */
-  data class PaneEntry(val x: Int, val y: Int, val pane: Pane) {
+  data class PaneEntry(val x: Int, val y: Int, val pane: MapPane) {
     val id: String
       get() = pane.id
   }
@@ -86,6 +87,10 @@ data class LauncherConfig(
 
     private fun parsePane(value: JSONObject): PaneEntry {
       val at = value.getJSONObject("at")
+      val providers = value.optJSONArray("appWidgets")
+      if (providers != null) {
+        return PaneEntry(at.getInt("x"), at.getInt("y"), AppWidgetPane(value.getString("id"), value.getString("label"), providers.strings()))
+      }
       val widget = value.optJSONObject("widget")
       if (widget != null) {
         val parsed = Widget(widget.getString("html"), widget.getJSONArray("hosts").strings())

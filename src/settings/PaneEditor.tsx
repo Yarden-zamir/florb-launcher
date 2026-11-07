@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { PANE_CODE_LIMIT, defaultAppHosts, httpsHost, hostMatches, isWidgetPane, launcherPaneKind, withCode, type PaneSpec, type SitePaneSpec, type WidgetPaneSpec } from '../config';
+import { PANE_CODE_LIMIT, defaultAppHosts, httpsHost, hostMatches, isAndroidWidgetPane, isWidgetPane, launcherPaneKind, withCode, type AndroidWidgetPaneSpec, type PaneSpec, type SitePaneSpec, type WidgetPaneSpec } from '../config';
 import { WIDGET_LIMITS, isWidgetHost } from '../../web/launcher/src/widget';
 import Florb from '../../specs/NativeFlorb';
 import { Button, palette } from './controls';
@@ -19,9 +19,43 @@ type EditorProps<P extends PaneSpec> = {
   onCancel: () => void;
 };
 
-/** Edits one pane: a widget, a website or a bundled launcher pane. */
+/** Edits one pane: a widget, an Android widget pane, a website or a bundled launcher pane. */
 export function PaneEditor({ pane, ...props }: EditorProps<PaneSpec>) {
-  return isWidgetPane(pane) ? <WidgetPaneEditor pane={pane} {...props} /> : <SitePaneEditor pane={pane} {...props} />;
+  if (isWidgetPane(pane)) {
+    return <WidgetPaneEditor pane={pane} {...props} />;
+  }
+  if (isAndroidWidgetPane(pane)) {
+    return <AndroidWidgetPaneEditor pane={pane} {...props} />;
+  }
+  return <SitePaneEditor pane={pane} {...props} />;
+}
+
+/** An Android widget pane (README R44): only its name here. The widgets themselves change on the pane. */
+function AndroidWidgetPaneEditor({ pane, onSave, onDelete, onCancel }: EditorProps<AndroidWidgetPaneSpec>) {
+  const [label, setLabel] = useState(pane.label);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = () => {
+    if (label.trim() === '') {
+      setError('Give the pane a name.');
+    } else {
+      onSave({ ...pane, label: label.trim() });
+    }
+  };
+
+  return (
+    <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Text style={styles.heading}>Android widget pane</Text>
+      <Field label="Name" value={label} onChange={setLabel} />
+      <Text style={styles.hint}>Add a widget: long-press an empty part of the pane. Long-press a widget to make it taller or shorter, set it up again or remove it.</Text>
+      {error !== null && <Text style={styles.error}>{error}</Text>}
+      <View style={styles.buttons}>
+        <Button label="Save" onPress={save} primary />
+        <Button label="Cancel" onPress={onCancel} />
+        {onDelete !== null && <Button label="Remove this pane" onPress={onDelete} danger />}
+      </View>
+    </ScrollView>
+  );
 }
 
 /** A widget pane (README R38): its name, its HTML and the hosts that it can load from. */

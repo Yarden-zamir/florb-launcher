@@ -10,6 +10,7 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
+import android.widget.StackView
 import com.facebook.react.uimanager.RootView
 import com.yardenzamir.florb.PagerGestures.Axis
 import com.yardenzamir.florb.PagerGestures.Claim
@@ -395,6 +396,8 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
         Direction.FINGER_DOWN -> view.canScrollVertically(-1)
       }
     if (scrolls) return true
+    // A stack of cards (an Android widget's StackView) flips with up and down swipes, but reports no vertical scroll.
+    if (view is StackView && (direction == Direction.FINGER_UP || direction == Direction.FINGER_DOWN)) return true
     if (view !is ViewGroup) return false
     val bounds = Rect()
     for (index in view.childCount - 1 downTo 0) {
