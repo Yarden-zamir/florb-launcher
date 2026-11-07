@@ -1240,6 +1240,27 @@ for (const scheme of ['light', 'dark']) {
     await context.close();
   });
 }
+await check('half a bridge: the page reloads at most 3 times, then names the missing part', async () => {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 } });
+  // Only `window.florb`, as the gap of LauncherBridge.kt (`ReplacedScript`) gave it.
+  await context.addInitScript(() => {
+    window.florb = { postMessage() {}, onmessage: null };
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  let loads = 0;
+  page.on('request', request => {
+    if (request.url().includes('grid.html')) loads++;
+  });
+  await page.goto(`http://127.0.0.1:${address.port}/launcher/grid.html#pane=home`);
+  await page.waitForFunction(() => sessionStorage.getItem('florb.halfBridgeReloads') === '3');
+  await page.waitForTimeout(300);
+  assert.equal(loads, 4, `loads: ${loads}`);
+  assert(errors.at(-1)?.includes('no window.__florbInit'), errors.join(' | '));
+  await context.close();
+});
+
 console.log(`screenshots: ${SHOTS}`);
 
 await browser.close();

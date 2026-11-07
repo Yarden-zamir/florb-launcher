@@ -267,15 +267,28 @@ function browserBridge(): Bridge {
   };
 }
 
+const HALF_BRIDGE_KEY = 'florb.halfBridgeReloads';
+const HALF_BRIDGE_RELOADS = 3;
+
 /** The bridge of this page: Florb's when the page runs in Florb, else the browser stand-in. */
 export function connect(): Bridge {
   const port = window.florb;
   const initial = window.__florbInit;
   if (port !== undefined && initial !== undefined) {
+    sessionStorage.removeItem(HALF_BRIDGE_KEY);
     return nativeBridge(port, initial);
   }
   if (port !== undefined || initial !== undefined) {
-    throw new BridgeError('The launcher bridge is only half there: reload the page');
+    // A new document gets both parts again. LauncherBridge.kt (`ReplacedScript`) closes the known gap; this guards
+    // the page against any other one, before its first paint.
+    const reloads = Number(sessionStorage.getItem(HALF_BRIDGE_KEY) ?? '0');
+    const missing = port === undefined ? 'window.florb' : 'window.__florbInit';
+    if (reloads < HALF_BRIDGE_RELOADS) {
+      sessionStorage.setItem(HALF_BRIDGE_KEY, String(reloads + 1));
+      console.warn(`florb: ${missing} is missing, reload ${reloads + 1} of ${HALF_BRIDGE_RELOADS}`);
+      location.reload();
+    }
+    throw new BridgeError(`The launcher bridge is only half there (no ${missing}): reload the page`);
   }
   return browserBridge();
 }
