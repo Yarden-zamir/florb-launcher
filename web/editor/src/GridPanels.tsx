@@ -4,6 +4,7 @@ import { applyDrop, type Layout } from '../../launcher/src/drop';
 import { addRecents, addWidget, firstFree, moveInList, removeItem, resizeItem, updateFolder, withIconScale } from '../../launcher/src/grid';
 import { COLOR_SOURCES, FOLDER_DENSITY_STEP, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SCALE, ICON_SHAPES, KEYS, NOTIFICATION_DOTS, toJson, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
+import type { ContactTile, LinkTile, ShortcutTile } from '../../launcher/src/model';
 import { Icon } from '../../launcher/src/ui/Icon';
 import type { Selection } from './GridEditor';
 import { setGridPane, setGridSettings, setLauncherKeys } from './layout';
@@ -158,6 +159,24 @@ export function TilePanel({
         />
         <div class="button-row">
           <Button danger tip="Remove this app from the grid. It stays installed and in the app list." onClick={remove}>
+            Remove
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  if (item.tile.kind === 'shortcut' || item.tile.kind === 'contact' || item.tile.kind === 'link') {
+    const tile = item.tile;
+    return (
+      <div class="panel-body">
+        <SectionLabel>
+          {ICON_TILE_NAMES[tile.kind]} at column {item.col + 1}, row {item.row + 1}
+        </SectionLabel>
+        <p>{tile.label}</p>
+        <p class="muted">{iconTileDetail(tile, apps)}</p>
+        <div class="button-row">
+          <Button danger tip="Remove this tile from the grid." onClick={remove}>
             Remove
           </Button>
         </div>
@@ -321,4 +340,18 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
       />
     </div>
   );
+}
+
+const ICON_TILE_NAMES = { shortcut: 'Shortcut', contact: 'Contact', link: 'Link' } as const;
+
+/** What the panel says about a shortcut, contact or link tile (README R47). Add these tiles on the phone, from search. */
+function iconTileDetail(tile: ShortcutTile | ContactTile | LinkTile, apps: ReadonlyMap<string, AppEntry>): string {
+  switch (tile.kind) {
+    case 'shortcut':
+      return `A shortcut of ${apps.get(tile.packageName)?.label ?? tile.packageName}. The phone shows its own icon.`;
+    case 'contact':
+      return 'A contact. The phone shows the photo; the editor never gets it.';
+    case 'link':
+      return `Opens ${tile.url} outside the launcher.`;
+  }
 }

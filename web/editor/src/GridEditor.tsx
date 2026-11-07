@@ -16,9 +16,10 @@ import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
 import { widgetFrameSrc } from '../../launcher/src/widget';
 import { cellBox, dockSlotX, metrics, scaledIcon, type Metrics } from '../../launcher/src/grid/metrics';
 import { gridTarget } from '../../launcher/src/grid/target';
-import type { GridItem, LauncherData } from '../../launcher/src/model';
+import { isIconTile, type GridItem, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
+import { TileIcon } from '../../launcher/src/ui/TileIcon';
 import { setGridPane } from './layout';
 import { Sticker } from './ui';
 
@@ -297,6 +298,17 @@ export function GridEditor({
                     <div class="tile widget" data-tip="Widget. Click to edit its HTML on the right." onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
                       <WidgetFrame src={widgetFrameSrc(tile.widget)} title="Widget" />
                     </div>
+                  ) : isIconTile(tile) ? (
+                    (() => {
+                      const icon = scaledIcon(m.iconSize, 1, box.width, box.height, grid.showLabels);
+                      return (
+                        <div class="tile" data-tip={`${tile.label} · ${tile.kind}`} onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
+                          {/* The editor never gets shortcut icons or contact photos: the app icon or a letter shows. */}
+                          <TileIcon tile={tile} apps={apps} size={icon.size} shape={grid.iconShape} privateImages={false} />
+                          {icon.label && <div class="label">{tile.label}</div>}
+                        </div>
+                      );
+                    })()
                   ) : (
                     <FolderTile
                       tile={tile}
@@ -325,7 +337,7 @@ export function GridEditor({
                 return onto === undefined ? null : slot(cellBox(m, onto), 'drop-slot merge');
               })()}
 
-            {selectedItem !== undefined && selectedItem.tile.kind !== 'app' && drag === null && (
+            {selectedItem !== undefined && !isIconTile(selectedItem.tile) && drag === null && (
               (() => {
                 const box = cellBox(m, resize?.id === selectedItem.id ? { ...selectedItem, w: resize.w, h: resize.h } : selectedItem);
                 return (

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Browser checks of the built launcher pages (web/launcher/dist) in headless Chromium. They cover page logic and
-// layout that need no phone: a widget tile (README R38) and its menu, gesture picker and resize. The bundle loader,
+// layout that need no phone: a widget tile (README R38) and its menu, gesture picker and resize; search recents, row icons
+// and Add to Home (R45 to R47). The bundle loader,
 // the native request filter and touches across native and web views stay emulator checks.
 //
 //   npm run build:web && node scripts/web-checks.mjs
@@ -321,6 +322,193 @@ await check('Add to Home adds the same app again, and both copies show (R43)', a
   await page.goto(`http://127.0.0.1:${address.port}/launcher/grid.html#pane=home`);
   await page.locator('.item').first().waitFor();
   assert.equal(await page.locator('.tile[aria-label="Camera"]').count(), 3);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('a folder box covers the app icons of its cells, and its name lines up with app names (R48)', async () => {
+  for (const [columns, rows, folderDensity, showLabels] of [[5, 7, 1.5, true], [4, 6, 1, true], [6, 9, 2, true], [5, 7, 1.5, false]]) {
+    const items = [
+      appItem('one', 0, 0, 'camera'),
+      folderItem('wide', 1, 0, 2, 1, NINE.slice(0, 5)),
+      folderItem('small', 3, 0, 1, 1, NINE.slice(0, 4)),
+      folderItem('tall', 0, 1, 1, 3, NINE.slice(0, 4)),
+      appItem('beside', 1, 3, 'chrome'),
+    ];
+    const { page, context, errors } = await openPage('grid.html#pane=home', { grid: { ...GRID, columns, rows, folderDensity, showLabels, dockEnabled: false }, 'pane:home': { items } });
+    const rect = locator => locator.boundingBox();
+    const appIcon = await rect(page.locator('.tile[aria-label="Camera"] .icon, .tile[aria-label="Camera"] .icon-letter').first());
+    const nextIcon = await rect(page.locator('.tile[aria-label="Chrome"] .icon, .tile[aria-label="Chrome"] .icon-letter').first());
+    const cellW = (412 - 16) / columns;
+    const boxes = await page.locator('.folder-wrap > .folder-box').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
+    const [wide, tall] = boxes;
+    const small = await rect(page.locator('.tile[aria-label="Folder small"] .folder-box'));
+    const near = (a, b, what) => assert(Math.abs(a - b) < 1, `${columns}×${rows}, density ${folderDensity}: ${what} ${a} ≠ ${b}`);
+    near(small.width, appIcon.width, '1 × 1 width');
+    near(small.y, appIcon.y, '1 × 1 top');
+    near(wide.y, appIcon.y, '2 × 1 top');
+    near(wide.height, appIcon.height, '2 × 1 height');
+    near(wide.x, appIcon.x + cellW, '2 × 1 left');
+    near(wide.x + wide.width, appIcon.x + cellW * 2 + appIcon.width, '2 × 1 right');
+    near(tall.x, appIcon.x, '1 × 3 left');
+    near(tall.width, appIcon.width, '1 × 3 width');
+    near(tall.y + tall.height, nextIcon.y + nextIcon.height, '1 × 3 bottom');
+    if (showLabels) {
+      const labelTops = await page.locator('.label').evaluateAll(labels => Object.fromEntries(labels.map(label => [label.textContent, Math.round(label.getBoundingClientRect().top)])));
+      assert.equal(labelTops.wide, labelTops.Camera, `${columns}×${rows}: the 2 × 1 name is not on the app name line`);
+      assert.equal(labelTops.small, labelTops.Camera, `${columns}×${rows}: the 1 × 1 name is not on the app name line`);
+      assert.equal(labelTops.tall, labelTops.Chrome, `${columns}×${rows}: the 1 × 3 name is not on the name line of its last row`);
+    } else {
+      assert.equal(await page.locator('.label').count(), 0);
+    }
+    // The apps inside keep the density slots (R40): 2 × 1 at density d has floor(2d) slots across.
+    const across = await page.locator('.folder-wrap').first().evaluate(folder => new Set([...folder.querySelectorAll('.folder-slot')].map(slot => Math.round(slot.getBoundingClientRect().left))).size);
+    assert.equal(across, Math.min(5, Math.floor(2 * folderDensity)), 'slots across the 2 × 1 folder');
+    await page.screenshot({ path: join(SHOTS, `folder-box-${columns}x${rows}-${folderDensity}${showLabels ? '' : '-nolabels'}.png`), clip: { x: 0, y: 0, width: 412, height: 470 } });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+
+// --- Search: recent results (R45), row icons (R46), Add to Home (R47) ------------------------------------------
+
+/** A 1 × 1 PNG: the phone's answer for a shortcut icon or a contact photo. */
+const DOT_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+const SAMPLE_RECENTS = [
+  { kind: 'web', query: 'pizza' },
+  { kind: 'contact', key: 'sample-dana', name: 'Dana Levi' },
+  { kind: 'shortcut', packageName: 'sample.chrome', shortcutId: 'incognito', label: 'New incognito tab' },
+  { kind: 'app', packageName: 'sample.camera' },
+  { kind: 'provider', paneId: 'groceries', providerName: 'Groceries', item: { id: 'milk', title: 'Milk' } },
+];
+
+/** The search pane with this stored data and these recent results. The phone's private images answer with `DOT_PNG`. */
+async function openSearch(data, recents) {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, colorScheme: 'dark' });
+  await context.addInitScript(
+    ([stored, list]) => {
+      if (sessionStorage.getItem('florb.checks') === null) {
+        sessionStorage.setItem('florb.checks', '1');
+        localStorage.setItem('florb.launcher.data', stored);
+        localStorage.setItem('florb.search.recents', list);
+      }
+    },
+    [JSON.stringify(data), JSON.stringify(recents)],
+  );
+  const asked = [];
+  await context.route('https://appassets.androidplatform.net/private/**', route => {
+    asked.push(new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 200, contentType: 'image/png', body: DOT_PNG });
+  });
+  const page = await context.newPage();
+  const errors = [];
+  const requests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => message.text().startsWith('florb (browser):') && requests.push(message.text()));
+  await page.goto(`http://127.0.0.1:${address.port}/launcher/search.html#pane=search`);
+  return { page, context, errors, asked, requests };
+}
+
+const rowTitles = page => page.locator('.search-row .search-title').allTextContents();
+const rowBoxes = page => page.locator('.search-row').evaluateAll(rows => rows.map(row => [row.getBoundingClientRect().top, row.getBoundingClientRect().height, row.querySelector('.search-icon')?.getBoundingClientRect().width ?? 0, row.querySelector('.search-icon')?.getBoundingClientRect().height ?? 0]));
+
+await check('search with an empty query shows the recent results with their icons; a typed query moves no row (R45, R46)', async () => {
+  const { page, context, errors, asked } = await openSearch({ grid: GRID }, SAMPLE_RECENTS);
+  await page.locator('.search-row').first().waitFor();
+  // The icon boxes in the first frame that has rows, before any image loads.
+  const first = await rowBoxes(page);
+  assert(first.every(([, height, width, iconHeight]) => height === 56 && width === 36 && iconHeight === 36), `icon boxes: ${JSON.stringify(first)}`);
+  assert.deepEqual(await rowTitles(page), ['pizza', 'Dana Levi', 'New incognito tab', 'Camera', 'Milk']);
+  await page.waitForFunction(() => [...document.querySelectorAll('.search-row img.icon')].every(image => image.complete));
+  assert.equal(await page.locator('.search-row', { hasText: 'New incognito tab' }).locator('.shortcut-badge').count(), 1, 'no app badge on the shortcut icon');
+  assert(asked.includes('/private/shortcut/sample.chrome/incognito') && asked.includes('/private/contact/sample-dana'), `private images: ${asked}`);
+  await page.screenshot({ path: join(SHOTS, 'search-recents.png') });
+  const [top] = await rowBoxes(page);
+  await page.locator('input.search').fill('c');
+  await page.locator('.search-row.top').waitFor();
+  const [typed] = await rowBoxes(page);
+  assert.deepEqual(typed, top, 'the first row moved when the query came');
+  await page.screenshot({ path: join(SHOTS, 'search-typed.png') });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('opening a result puts it first once; long press removes one recent result or all (R45)', async () => {
+  const { page, context, errors } = await openSearch({ grid: GRID }, SAMPLE_RECENTS);
+  await page.locator('input.search').fill('cam');
+  await page.locator('.search-row', { hasText: 'Camera' }).first().click();
+  await page.locator('input.search').waitFor();
+  await page.waitForFunction(() => document.querySelector('input.search')?.value === '');
+  assert.deepEqual((await rowTitles(page)).slice(0, 2), ['Camera', 'pizza']);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('florb.search.recents') ?? '[]'));
+  assert.equal(stored.length, SAMPLE_RECENTS.length, 'a result is in the list twice');
+  await longPress(page, page.locator('.search-row', { hasText: 'pizza' }));
+  await page.locator('.menu').getByText('Remove from recent', { exact: true }).click();
+  assert.deepEqual(await rowTitles(page), ['Camera', 'Dana Levi', 'New incognito tab', 'Milk']);
+  await longPress(page, page.locator('.search-row', { hasText: 'Milk' }));
+  await page.locator('.menu').getByText('Clear all recent', { exact: true }).click();
+  assert.equal(await page.locator('.search-row').count(), 0);
+  assert(await page.locator('.search-hint').isVisible(), 'no hint after Clear');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('long press on a search result adds it to Home: app, shortcut, contact, web search, provider link; a sum has no menu (R47)', async () => {
+  const { page, context, errors, requests } = await openSearch({ grid: GRID, 'pane:home': { items: [] } }, []);
+  const add = async (query, title) => {
+    await page.locator('input.search').fill(query);
+    const row = page.locator('.search-row', { has: page.locator('.search-title', { hasText: new RegExp(`^${title}$`) }) });
+    await row.first().waitFor();
+    await longPress(page, row.first());
+    await page.locator('.menu').getByText('Add to Home', { exact: true }).click();
+  };
+  await add('camera', 'Camera');
+  await add('incog', 'New incognito tab');
+  await add('dana', 'Dana Levi');
+  await add('weather', 'weather');
+  await add('milk', 'Milk');
+  await page.locator('input.search').fill('2+2');
+  await longPress(page, page.locator('.search-row.top'));
+  assert.equal(await page.locator('.menu').count(), 0, 'a sum has a menu');
+  const items = (await stored(page))['pane:home'].items;
+  assert.deepEqual(
+    items.map(item => item.tile),
+    [
+      { kind: 'app', packageName: 'sample.camera' },
+      { kind: 'shortcut', packageName: 'sample.chrome', shortcutId: 'incognito', label: 'New incognito tab' },
+      { kind: 'contact', lookupKey: 'sample-dana', label: 'Dana Levi' },
+      { kind: 'link', url: 'https://www.google.com/search?q=weather', label: 'weather' },
+      { kind: 'link', url: 'https://groceries.example/list#milk', label: 'Milk' },
+    ],
+  );
+  assert.equal(new Set(items.map(item => `${item.col},${item.row}`)).size, 5);
+  // The new tiles on the grid: names, icons, a tap that opens them, a long press menu.
+  await page.goto(`http://127.0.0.1:${address.port}/launcher/grid.html#pane=home`);
+  await page.locator('.item').first().waitFor();
+  for (const label of ['Camera', 'New incognito tab', 'Dana Levi', 'weather', 'Milk']) {
+    const icon = await page.locator(`.tile[aria-label="${label}"] .icon, .tile[aria-label="${label}"] .icon-letter`).first().boundingBox();
+    assert(icon !== null && icon.width === 54 && icon.height === 54, `${label}: icon ${JSON.stringify(icon)}`);
+  }
+  await page.screenshot({ path: join(SHOTS, 'home-new-tiles.png') });
+  await page.locator('.tile[aria-label="weather"]').click();
+  await page.waitForTimeout(100);
+  assert(requests.some(text => text.includes('openLinkTile') && text.includes(items[3].id)), `no openLinkTile: ${requests}`);
+  await longPress(page, page.locator('.tile[aria-label="Dana Levi"]'));
+  await page.locator('.menu').getByText('Remove', { exact: true }).click();
+  assert.equal((await stored(page))['pane:home'].items.length, 4);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('Add to Home from search on a full Home says so and adds nothing (R47)', async () => {
+  const full = Array.from({ length: GRID.columns * GRID.rows }, (_, index) => appItem(`a${index}`, index % GRID.columns, Math.floor(index / GRID.columns), 'clock'));
+  const { page, context, errors } = await openSearch({ grid: GRID, 'pane:home': { items: full } }, []);
+  await page.locator('input.search').fill('weather');
+  await longPress(page, page.locator('.search-row', { hasText: 'Search the web' }).first());
+  await page.locator('.menu').getByText('Add to Home', { exact: true }).click();
+  await page.locator('.notice', { hasText: 'Home is full' }).waitFor();
+  assert.equal((await stored(page))['pane:home'].items.length, full.length);
   assert.deepEqual(errors, []);
   await context.close();
 });

@@ -130,7 +130,7 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
           title: app.label,
           shortcutsOf: app.packageName,
           entries: [
-            { label: 'Add to Home', icon: 'home', run: () => addToHome(state, data, app.packageName) },
+            { label: 'Add to Home', icon: 'home', run: () => addToHome(state, data, { kind: 'app', packageName: app.packageName }) },
             { label: app.hidden ? 'Show in app list' : 'Hide from app list', run: () => call({ type: 'setAppHidden', packageName: app.packageName, hidden: !app.hidden }) },
             ...appEntries(app.packageName),
           ],

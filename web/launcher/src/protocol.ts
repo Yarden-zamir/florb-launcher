@@ -138,8 +138,47 @@ export type AppShortcut = { readonly packageName: string; readonly id: string; r
 /** A contact for search: `key` is its lookup key, for `openContact`. */
 export type Contact = { readonly key: string; readonly name: string };
 
-/** One result of a search provider (a launcher pane, `searchProvider`). `id` goes back to the pane in `searchOpen`. */
-export type ProviderItem = { readonly id: string; readonly title: string; readonly subtitle?: string };
+/**
+ * One result of a search provider (a launcher pane, `searchProvider`). `id` goes back to the pane in `searchOpen`.
+ * `icon`: an https image for the row. `url`: an https address that the person can add to Home as a link (README R47).
+ */
+export type ProviderItem = {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly icon?: string;
+  readonly url?: string;
+};
+
+/** Characters of an https address in a message or a tile. The same as `BridgeMessages.ADDRESS_LIMIT`. */
+export const ADDRESS_LIMIT = 2000;
+
+/**
+ * An https address with a host and no user name, without spaces or control characters, of at most `ADDRESS_LIMIT`
+ * characters. The same rule as `BridgeMessages.isHttpsAddress`. No `URL`: React Native has no full `URL`.
+ */
+export function isHttpsAddress(value: unknown): value is string {
+  const scheme = 'https://';
+  if (typeof value !== 'string' || value.length > ADDRESS_LIMIT || !value.startsWith(scheme)) {
+    return false;
+  }
+  const rest = value.slice(scheme.length);
+  const end = [...rest].findIndex(char => char === '/' || char === '?' || char === '#');
+  const host = end === -1 ? rest : [...rest].slice(0, end).join('');
+  return host !== '' && !host.includes('@') && [...value].every(char => char > ' ' && char !== '\u007f');
+}
+
+/**
+ * Images that only the bundled pages get (README R46), on the launcher origin: the phone reads them when the page
+ * asks and never stores them. Other panes, and the layout editor, get nothing at these addresses.
+ */
+export function shortcutIconAddress(packageName: string, shortcutId: string): string {
+  return `${LAUNCHER_ORIGIN}/private/shortcut/${encodeURIComponent(packageName)}/${encodeURIComponent(shortcutId)}`;
+}
+
+export function contactPhotoAddress(lookupKey: string): string {
+  return `${LAUNCHER_ORIGIN}/private/contact/${encodeURIComponent(lookupKey)}`;
+}
 
 /** The limits of search messages. The same values as `BridgeMessages` in LauncherBridge.kt. */
 export const SEARCH_MESSAGE_LIMITS = {
@@ -228,9 +267,14 @@ export type Request =
   | { readonly type: 'askProviders'; readonly query: string }
   /** Shows the provider's pane and sends it `searchOpen`. */
   | { readonly type: 'openProviderItem'; readonly paneId: string; readonly itemId: string }
+  /** Opens the address of the link tile `itemId` of this grid pane outside the launcher. The phone reads the address from the layout. */
+  | { readonly type: 'openLinkTile'; readonly itemId: string }
   // Any launcher pane may send the next two.
-  /** This pane answers searches under `name` until it loads again. It gets every query as a `searchQuery` event. */
-  | { readonly type: 'searchProvider'; readonly name: string }
+  /**
+   * This pane answers searches under `name` until it loads again. It gets every query as a `searchQuery` event.
+   * `icon`: an https image for its rows that have no icon of their own.
+   */
+  | { readonly type: 'searchProvider'; readonly name: string; readonly icon?: string }
   /** The answer to a `searchQuery` event. Fails when the search is over. */
   | { readonly type: 'searchResults'; readonly queryId: number; readonly items: ReadonlyArray<ProviderItem> };
 
@@ -265,7 +309,15 @@ export type LauncherEvent =
   /** To a search provider: the person searches for `query`. Answer with `searchResults`. */
   | { readonly type: 'searchQuery'; readonly queryId: number; readonly query: string }
   /** To the page that asked (`askProviders`): one provider's answer. */
-  | { readonly type: 'providerResults'; readonly queryId: number; readonly paneId: string; readonly name: string; readonly items: ReadonlyArray<ProviderItem> }
+  | {
+      readonly type: 'providerResults';
+      readonly queryId: number;
+      readonly paneId: string;
+      readonly name: string;
+      /** The provider's own icon (`searchProvider`), if it has one. */
+      readonly icon?: string;
+      readonly items: ReadonlyArray<ProviderItem>;
+    }
   /** To a search provider: the person picked one of its items. The launcher shows the pane first. */
   | { readonly type: 'searchOpen'; readonly itemId: string };
 
@@ -357,7 +409,19 @@ export function parseProviderItems(value: unknown): ProviderItem[] {
     if (value.slice(0, index).some(other => isObject(other) && other.id === id)) {
       throw new TypeError(`items[${index}].id is not unique`);
     }
-    return item.subtitle === undefined ? { id, title } : { id, title, subtitle: text(item.subtitle, limits.itemSubtitle, 'subtitle') };
+    const address = (field: unknown, name: string): string => {
+      if (!isHttpsAddress(field)) {
+        throw new TypeError(`items[${index}].${name} is not an https address of at most ${ADDRESS_LIMIT} characters`);
+      }
+      return field;
+    };
+    return {
+      id,
+      title,
+      ...(item.subtitle === undefined ? {} : { subtitle: text(item.subtitle, limits.itemSubtitle, 'subtitle') }),
+      ...(item.icon === undefined ? {} : { icon: address(item.icon, 'icon') }),
+      ...(item.url === undefined ? {} : { url: address(item.url, 'url') }),
+    };
   });
 }
 

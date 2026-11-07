@@ -66,8 +66,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   private val wallpaperColorsChanged = WallpaperManager.OnColorsChangedListener { _, which -> if (which and WallpaperManager.FLAG_SYSTEM != 0) refreshTheme() }
   /** `Recents` of protocol.ts: the last [RecentApps.read], for launcher panes only. */
   private var recents: JSONObject = RecentApps.NO_ACCESS
-  /** Search providers ([Request.SearchProvider]): their names by pane id, until the page says hello again. */
-  private val providers = mutableMapOf<String, String>()
+  /** Search providers ([Request.SearchProvider]): their names and icons by pane id, until the page says hello again. */
+  private val providers = mutableMapOf<String, Request.SearchProvider>()
   /** Open searches ([Request.AskProviders]): the pane that asked, by query id. Only the newest [OPEN_SEARCHES] stay. */
   private val searches =
     object : LinkedHashMap<Int, String>() {
@@ -407,17 +407,24 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       }
       is Request.RequestContacts -> requestContacts()
       is Request.AskProviders -> return askProviders(pane, request)
-      is Request.SearchProvider -> providers[pane.id] = request.name
+      is Request.SearchProvider -> providers[pane.id] = request
       is Request.SearchResults -> {
-        val name = providers[pane.id] ?: throw Refused(request.id, "This pane is not a search provider: send searchProvider first")
+        val provider = providers[pane.id] ?: throw Refused(request.id, "This pane is not a search provider: send searchProvider first")
         val asker = searches[request.queryId] ?: throw Refused(request.id, "That search is over")
         views[asker]?.bridge?.send(
           BridgeMessages.event("providerResults")
             .put("queryId", request.queryId)
             .put("paneId", pane.id)
-            .put("name", name)
+            .put("name", provider.name)
+            .also { event -> provider.icon?.let { event.put("icon", it) } }
             .put("items", JSONArray(request.items.map { it.toJson() }))
         )
+      }
+      is Request.OpenLinkTile -> {
+        val address =
+          BridgeMessages.linkTileAddress(config.appData[Pane.LAUNCHER_ORIGIN], pane.id, request.itemId)
+            ?: throw Refused(request.id, "This grid has no link tile ${request.itemId}")
+        start(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
       }
       is Request.OpenProviderItem -> {
         if (request.paneId !in providers) throw Refused(request.id, "That pane is not a search provider")

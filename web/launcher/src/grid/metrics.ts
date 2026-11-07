@@ -44,13 +44,31 @@ export function metrics(grid: GridSettings, width: number, height: number, inset
 
 export type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 
-/** Height of a folder's name under its box (`.label` line height and the `.folder-wrap` gap). */
-export const FOLDER_LABEL_H = 18;
+/** The size of one cell and of an app icon in it. `Metrics` has these, and so has a folder tile. */
+export type CellGeometry = { readonly cellW: number; readonly cellH: number; readonly iconSize: number };
 
-/** The box of a folder larger than 1 × 1 inside its cells (FolderTile.tsx): 6 pixels in at the sides, the name below. */
-export function folderBox(cells: Box, showLabels: boolean): Box {
-  const labelH = showLabels ? FOLDER_LABEL_H : 0;
-  return { x: cells.x + 6, y: cells.y + 5, width: cells.width - 12, height: cells.height - labelH - 10 };
+/**
+ * The icon of an app tile in its cell, relative to the cell (`.tile`): centred across, and centred down together with
+ * its name when the name fits.
+ */
+export function cellIcon(cell: CellGeometry, showLabels: boolean): { x: number; y: number; size: number; label: boolean } {
+  const { size, label } = scaledIcon(cell.iconSize, 1, cell.cellW, cell.cellH, showLabels);
+  const content = label ? size + LABEL_SPACE : size;
+  return { x: (cell.cellW - size) / 2, y: (cell.cellH - content) / 2, size, label };
+}
+
+/**
+ * The box of a folder (README R48): the union of the app icon boxes of the cells that it spans, like the stock
+ * launcher. A 1 × 1 folder is one icon; a 2 × 1 folder runs from the left edge of the first cell's icon to the right
+ * edge of the second's, one icon high. `labelY`: the top of the folder's name, where an app's name sits in the last
+ * row, so the names of one row line up. Null when apps show no name.
+ */
+export function folderBox(cells: Box, cell: CellGeometry, showLabels: boolean): Box & { readonly labelY: number | null } {
+  const icon = cellIcon(cell, showLabels);
+  const w = Math.max(1, Math.round(cells.width / cell.cellW));
+  const h = Math.max(1, Math.round(cells.height / cell.cellH));
+  const box = { x: cells.x + icon.x, y: cells.y + icon.y, width: (w - 1) * cell.cellW + icon.size, height: (h - 1) * cell.cellH + icon.size };
+  return { ...box, labelY: icon.label ? box.y + box.height + LABEL_GAP : null };
 }
 
 export function cellBox(m: Metrics, item: Pick<GridItem, 'col' | 'row' | 'w' | 'h'>): Box {
@@ -71,8 +89,10 @@ export function translate(x: number, y: number): string {
   return `translate3d(${x}px, ${y}px, 0)`;
 }
 
+/** The gap between an icon and its name (`.tile` gap). */
+const LABEL_GAP = 4;
 /** Height of a label under an icon with its gap (`.label` line height and `.tile` gap). */
-const LABEL_SPACE = 19;
+const LABEL_SPACE = 15 + LABEL_GAP;
 /** Padding of a tile on each side (`.tile`). */
 const TILE_PAD = 4;
 

@@ -1,9 +1,9 @@
 /** The stored data of the launcher pages as typed values, and the actions that both pages use. */
 import { useMemo } from 'preact/hooks';
 import { InvalidActionError } from './actions';
-import { addApp } from './grid';
+import { addTile } from './grid';
 import { gridSettingsEntries } from './reflow';
-import { InvalidDataError, KEYS, parseLauncherData, toJson, type GridPaneData, type GridSettings, type LauncherData } from './model';
+import { InvalidDataError, KEYS, parseLauncherData, toJson, type GridPaneData, type GridSettings, type IconTile, type LauncherData } from './model';
 import type { AppEntry, Json, LauncherState } from './protocol';
 import { call, getState, notify, setData } from './store';
 
@@ -63,7 +63,8 @@ export function homePaneId(state: LauncherState): string | null {
   return state.panes.find(pane => pane.x === 0 && pane.y === 0 && pane.sameOrigin && pane.kind === 'grid')?.id ?? null;
 }
 
-export function addToHome(state: LauncherState, data: LauncherData, packageName: string): void {
+/** Adds the tile at the first free cell of Home: an app, or a search result (README R47). */
+export function addToHome(state: LauncherState, data: LauncherData, tile: IconTile): void {
   const home = homePaneId(state);
   if (home === null) {
     notify('Home is not an app grid.');
@@ -71,7 +72,7 @@ export function addToHome(state: LauncherState, data: LauncherData, packageName:
   }
   // Always a new copy: the same app can be on Home any number of times (README R43).
   const items = data.panes[home]?.items ?? [];
-  const next = addApp(items, packageName, data.grid);
+  const next = addTile(items, tile, data.grid);
   if (next === null) {
     notify('Home is full. Make room, or add a pane in the launcher settings.');
     return;
