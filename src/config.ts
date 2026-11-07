@@ -3,7 +3,7 @@
  * panes. It is the one source of truth; the native side reads the panes and the stored data from it (LauncherConfig.kt). It is
  * stored as JSON through `Florb.setConfig`, and the sync server keeps the same document (docs/remote.md).
  *
- * A pane is a web page in one cell of the page map: a website, a widget, the bundled app grid or the bundled app list. The app grids and the app list are the bundled launcher web app (web/launcher), on
+ * A pane fills one cell of the page map: a website, a widget, an Android widget pane, the bundled app grid or the bundled app list. The app grids and the app list are the bundled launcher web app (web/launcher), on
  * `LAUNCHER_ORIGIN`. A pane with `launcher: true` gets the launcher bridge (web/launcher/src/protocol.ts).
  */
 import { DATA_LIMITS, DRAWER_URL, GRID_URL, LAUNCHER_ORIGIN, SEARCH_URL, isDataKey, type Json } from '../web/launcher/src/protocol';
@@ -19,11 +19,22 @@ type PaneBase = {
 };
 
 /** A pane that shows a widget: HTML from the layout, with no bridge and no network outside `widget.hosts` (README R38). */
-export type WidgetPaneSpec = PaneBase & { readonly widget: Widget };
+export type WidgetPaneSpec = PaneBase & { readonly widget: Widget; readonly appWidgets?: undefined };
+
+/**
+ * An Android widget pane (README R44): real Android app widgets in a native column, no web page. `appWidgets` holds only
+ * the provider names (`package/class`), top to bottom. Widget ids belong to one phone, so the phone keeps them
+ * (AppWidgetStore.kt). A provider with no widget on this phone shows "Tap to add … again".
+ */
+export type AndroidWidgetPaneSpec = PaneBase & { readonly widget?: undefined; readonly appWidgets: ReadonlyArray<string> };
+
+/** Providers in `AndroidWidgetPaneSpec.appWidgets`. The same as `AppWidgetSlots.LIMIT` in AppWidgetSlots.kt. */
+export const APP_WIDGETS_LIMIT = 20;
 
 /** A pane that shows a website, or a bundled launcher page. */
 export type SitePaneSpec = PaneBase & {
   readonly widget?: undefined;
+  readonly appWidgets?: undefined;
   /** Start page: https, on one of `appHosts`. */
   readonly url: string;
   /** Host names or `*.domain` patterns whose pages load in the pane. */
@@ -50,15 +61,24 @@ export type SitePaneSpec = PaneBase & {
   readonly script?: string;
 };
 
-export type PaneSpec = SitePaneSpec | WidgetPaneSpec;
+export type PaneSpec = SitePaneSpec | WidgetPaneSpec | AndroidWidgetPaneSpec;
 
 export function isWidgetPane(pane: PaneSpec): pane is WidgetPaneSpec {
   return pane.widget !== undefined;
 }
 
+export function isAndroidWidgetPane(pane: PaneSpec): pane is AndroidWidgetPaneSpec {
+  return pane.appWidgets !== undefined;
+}
+
+/** True for a website or a bundled launcher page: a pane with a start page. */
+export function isSitePane(pane: PaneSpec): pane is SitePaneSpec {
+  return !isWidgetPane(pane) && !isAndroidWidgetPane(pane);
+}
+
 /** True for a pane that gets the launcher bridge. */
 export function isLauncherPane(pane: PaneSpec): boolean {
-  return !isWidgetPane(pane) && pane.launcher;
+  return isSitePane(pane) && pane.launcher;
 }
 
 /** Characters of `PaneSpec.css` and of `PaneSpec.script`. The same as `Pane.CODE_LIMIT` in Pane.kt. */
@@ -190,6 +210,16 @@ function code(value: unknown, what: string): string {
   return value;
 }
 
+/**
+ * `ComponentName.flattenToString()`: `package/class`, with Java name characters only. The same rule as
+ * `AppWidgetSlots.isProviderName` in AppWidgetSlots.kt.
+ */
+export function isProviderName(value: string): boolean {
+  const parts = value.split('/');
+  const nameChar = (char: string) => (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char === '.' || char === '_' || char === '$';
+  return value.length <= 300 && parts.length === 2 && parts.every(part => part.length > 0 && [...part].every(nameChar));
+}
+
 function parsePane(value: unknown, what: string): PaneSpec {
   if (!isObject(value) || !isObject(value.at)) {
     fail(`${what} is not a pane`);
@@ -204,6 +234,27 @@ function parsePane(value: unknown, what: string): PaneSpec {
       at: { x: int(value.at.x, `${what}.at.x`), y: int(value.at.y, `${what}.at.y`) },
       label: str(value.label, `${what}.label`),
       widget: parseWidget(value.widget, `${what}.widget`, fail),
+    };
+  }
+  if (value.appWidgets !== undefined) {
+    const extra = Object.keys(value).find(key => !['id', 'at', 'label', 'appWidgets'].includes(key));
+    if (extra !== undefined) {
+      fail(`${what} is an Android widget pane, so it has no ${extra}`);
+    }
+    const providers = strings(value.appWidgets, `${what}.appWidgets`);
+    if (providers.length > APP_WIDGETS_LIMIT) {
+      fail(`${what}.appWidgets has more than ${APP_WIDGETS_LIMIT} widgets`);
+    }
+    providers.forEach((provider, index) => {
+      if (!isProviderName(provider)) {
+        fail(`${what}.appWidgets[${index}] is not an Android component name (package/class)`);
+      }
+    });
+    return {
+      id: str(value.id, `${what}.id`),
+      at: { x: int(value.at.x, `${what}.at.x`), y: int(value.at.y, `${what}.at.y`) },
+      label: str(value.label, `${what}.label`),
+      appWidgets: providers,
     };
   }
   const pane: SitePaneSpec = withCode(
@@ -539,7 +590,7 @@ export function launcherPane(kind: LauncherPaneKind, at: MapCell, id: string): S
 
 /** Which bundled launcher pane this is, or null for any other website. */
 export function launcherPaneKind(pane: PaneSpec): LauncherPaneKind | null {
-  if (isWidgetPane(pane)) {
+  if (!isSitePane(pane)) {
     return null;
   }
   const address = pane.url.split('#')[0].split('?')[0];
@@ -574,6 +625,11 @@ export function paneAt(config: Config, at: MapCell): PaneSpec | undefined {
 /** A new widget pane with `widget`. */
 export function newWidgetPane(widget: Widget, at: MapCell, id: string): WidgetPaneSpec {
   return { id, at, label: 'Widget', widget };
+}
+
+/** A new Android widget pane with no widgets. The person adds them on the phone. */
+export function newAndroidWidgetPane(at: MapCell, id: string): AndroidWidgetPaneSpec {
+  return { id, at, label: 'Android widgets', appWidgets: [] };
 }
 
 export function newId(prefix: string): string {

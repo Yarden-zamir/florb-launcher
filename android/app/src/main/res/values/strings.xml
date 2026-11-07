@@ -16,4 +16,18 @@
     <string name="picker_bigger">Bigger</string>
     <string name="picker_hide">Hide</string>
     <string name="picker_done">Done</string>
+    <string name="app_widgets_empty">Long-press to add a widget</string>
+    <string name="app_widgets_restore">Tap to add %1$s again</string>
+    <string name="app_widgets_not_installed">%1$s is not installed. Long-press to remove.</string>
+    <string name="app_widgets_no_room">No room for %1$s: it needs %2$d dp, and %3$d dp are free</string>
+    <string name="app_widgets_full">This pane holds %1$d widgets at most</string>
+    <string name="app_widgets_pick_title">Add a widget</string>
+    <string name="app_widgets_none">No app on this phone has widgets</string>
+    <string name="app_widgets_taller">Taller</string>
+    <string name="app_widgets_shorter">Shorter</string>
+    <string name="app_widgets_reconfigure">Reconfigure</string>
+    <string name="app_widgets_remove">Remove</string>
+    <string name="app_widgets_pin_added">Added %1$s to %2$s</string>
+    <string name="app_widgets_pin_no_pane">Add an Android widget pane in Florb settings first</string>
+    <string name="app_widgets_pin_not_running">Open Florb Launcher, then try again</string>
 </resources>

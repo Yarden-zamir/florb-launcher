@@ -1,6 +1,6 @@
 # Florb Launcher
 
-An Android home screen with app grids, resizable folders, an app list, widgets and full websites, on a map of pages that you design. Each cell of the map holds a pane: a web page. The app grids and the app list are a local web app in the APK (`web/launcher`, Preact and TypeScript). Any website that you trust can act as a launcher in the same way. A native layer pages between the panes and gives launcher panes the installed apps. React Native 0.88 runs the settings screen and the sync.
+An Android home screen with app grids, resizable folders, an app list, widgets and full websites, on a map of pages that you design. Each cell of the map holds a pane: a web page, or a column of real Android widgets. The app grids and the app list are a local web app in the APK (`web/launcher`, Preact and TypeScript). Any website that you trust can act as a launcher in the same way. A native layer pages between the panes and gives launcher panes the installed apps. React Native 0.88 runs the settings screen and the sync.
 
 It is a normal Home app: no kiosk mode, no lock task, no device admin.
 
@@ -10,7 +10,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 |---|---|
 | R1. Normal Home app, no lockdown | `android/app/src/main/AndroidManifest.xml` (HOME intent filter only) |
 | R2. A map of pages: each pane sits at x, y; Home is 0, 0 | `config.ts` (`PaneSpec.at`), `LauncherPager.kt` |
-| R3. Every pane is a web page: the bundled app grid, the bundled app list, a widget (R38) or a website | `config.ts` (`PaneSpec`, `launcherPane`), `Pane.kt` |
+| R3. Every pane is a web page: the bundled app grid, the bundled app list, a widget (R38) or a website. The one exception is the Android widget pane (R44), a native view | `config.ts` (`PaneSpec`, `launcherPane`), `Pane.kt` |
 | R4. Swipe along a row or a column; panes follow the finger and never stop halfway | `LauncherPager.kt`, `PagerGestures.kt` |
 | R5. App grid with icons and folders; folders span any size up to the grid (1 × 2, 2 × 1, 3 × 3, …) and scroll their apps when they overflow; the slots of a folder follow R40 | `web/launcher/src/grid/`, `web/launcher/src/grid.ts` |
 | R6. Long-press and drag: move tiles, drop an app on an app for a folder, drop on a folder to add, drag apps out of folders, the dock, remove | `web/launcher/src/grid/GridApp.tsx`, `web/launcher/src/drop.ts` |
@@ -51,6 +51,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R41. Icon size of one app: long-press an app or a dock app > Icon size… (0.75 to 1.75 times the grid icon size, a slider that shows each value on the app at once and stores it when the finger lifts), and in the layout editor. Each copy of an app on a grid has its own size (`GridItem.iconScale`); a dock app has one by package name (`dockIconScales`). The app keeps its cell. A larger icon takes the space of its name first, and never grows past its cell, so it never covers a neighbour | `web/launcher/src/grid/IconScaleBar.tsx`, `web/launcher/src/grid/metrics.ts` (`scaledIcon`) |
 | R42. A new column or row count moves the tiles of every grid and the dock by fixed rules: tiles that fit keep their place from the top left; a tile that does not fit goes to the nearest free place; a folder, the recent apps or a widget shrinks only when it fits nowhere at its size; apps that fit nowhere, and dock apps past the column count, go into a folder "Overflow" in the bottom-right cell (Home's for the dock). The old count gives the old layout back exactly, while no other change came between (`reflow` key). The grid behind the short Grid settings sheet shows each step at once | `web/launcher/src/reflow.ts` |
 | R43. The same app can be on Home any number of times: as app tiles, in several folders and in the dock at once. Add to Home always adds a new copy. Every grid item has its own id, so a move, a remove, Undo, gestures and the icon size act on one copy. A folder and the dock hold an app at most once: a drop that would put a second copy there does nothing, so no copy is lost | `web/launcher/src/data.ts` (`addToHome`), `web/launcher/src/drop.ts` |
+| R44. Android widget pane: real Android app widgets (`AppWidgetHost`) in a native pane, no WebView (`PaneSpec.appWidgets`; Settings > Panes > Android widgets, or the layout editor). A full-width column, top to bottom, with no scroll view: a widget takes its provider's default height (`targetCellHeight`, at least `minHeight`), and Florb refuses a widget that does not fit and says so. A long press on an empty part adds a widget: Android's picker when the phone has one, else Florb's list (name, app, preview); then Android's bind dialog when Florb may not bind at once, and the widget's setup screen when it needs one. A long press on a widget opens Taller, Shorter (one cell of 70 dp, within the widget's resize limits and the free space), Reconfigure and Remove; the widget's own buttons do not fire. A widget gets its size from the bind on (`updateAppWidgetSize` on a change). Lists and grids in a widget keep their swipes while they can scroll that way; a stack of cards keeps up and down swipes. Widget ids belong to the phone: the phone keeps them (`florb-app-widgets`), the layout keeps only the provider names, top to bottom. A provider without a widget on this phone (a new phone, a reinstall, the app was removed) shows "Tap to add … again" in its place, with the widget's height. An app's "Add to Home screen" for a widget (`requestPinAppWidget`, only while Florb is the Home app) goes to the end of the first Android widget pane when it fits. Back on the pane goes to Home | `MapPane.kt`, `AppWidgets.kt`, `AppWidgetPaneView.kt`, `AppWidgetSlots.kt`, `PinWidgetActivity.kt`, `config.ts` (`AndroidWidgetPaneSpec`) |
 
 ## Use
 
@@ -67,6 +68,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 - **Icons.** Settings > Icons: pick an icon pack, or import a Florb icon pack. Long-press an app > Change icon to pick one icon, or > Icon size… to make one app larger or smaller.
 - **Settings.** Long-press an empty area of an app grid: Grid settings (columns, rows, icons, dock) or Launcher settings. In the app list, tap ⚙.
 - **Remote control.** Settings > Remote control. Turn it on, then Sign in. If the server has another layout, pick the layout to keep. Change the layout from a computer in the layout editor at https://florb-sync.yarden-zamir.com/editor/, or with `bin/florb-remote.mjs` ([`docs/remote.md`](docs/remote.md)).
+- **Android widgets.** Settings > Panes > tap an empty cell > Android widgets. On that pane, long-press an empty part to add a widget. Long-press a widget for Taller, Shorter, Reconfigure and Remove.
 - **Websites.** In a browser, Share a page and pick "Add to Florb Launcher". Or tap an empty cell in Settings > Panes > Website.
 
 ## Websites
@@ -203,7 +205,7 @@ Gradle builds `web/launcher` with Vite (`npm run build:web`) into the APK assets
 
 How it fits together:
 
-- `MainActivity.kt` builds a `LauncherPager` with one `PaneView` per pane of the configuration. A launcher pane gets a `LauncherBridge`; `MainActivity` answers its requests (`LauncherHost`).
+- `MainActivity.kt` builds a `LauncherPager` with one `PaneView` per pane of the configuration, and an `AppWidgetPaneView` (`AppWidgets.kt`) per Android widget pane. A launcher pane gets a `LauncherBridge`; `MainActivity` answers its requests (`LauncherHost`).
 - The configuration (`src/config.ts`) is one JSON document stored by the native side (`FlorbModule.kt`). JavaScript owns its schema; the native side reads the panes and writes the stored data of launcher panes (`appData`).
 - React Native (`src/roots.tsx`) writes the starting layout, runs the sync, and sends the installed apps with their final icons to the native side (`src/launcherApps.ts`). The native side keeps the last list, so panes have it in their first paint.
 - `PagerGestures.kt` decides who owns a gesture after the touch slop. Web pages report their scroll areas ahead of time. A drag in a launcher pane holds the pager through the bridge (`holdPager`).
@@ -212,7 +214,10 @@ How it fits together:
 
 - The release APK is signed with the React Native debug keystore, which is fine for side-loading. A store release needs a private key.
 - arm64-v8a only. Remove `-PreactNativeArchitectures` to build all ABIs.
-- No Android app widgets (`AppWidgetHost`), by choice. Florb widgets (R38) are web pages from the layout.
+- Android widgets live only in an Android widget pane (R44), not on an app grid. Revisit if a grid needs a real widget.
+- An Android widget pane has no scroll: a widget that does not fit is refused. Revisit if a pane needs more widgets than one screen holds.
+- An Android widget does not get Florb's wallpaper colours (`setColorResources`). On Android 12 and later, widgets that use the system colours already follow the wallpaper. Revisit if a widget shows other colours than the grid with `colors: wallpaper`.
+- A swipe off the map on an Android widget pane does nothing (no notifications, no refresh).
 - A widget tile takes no touches. For a widget that takes touches, use a widget pane. Revisit if a tile needs a button.
 - The policy of a widget does not cover WebRTC. A widget has no private data to send, so this is accepted. Revisit if widgets get data from the launcher.
 - A signed bundle holds text files only (HTML, JavaScript, CSS). Revisit when the launcher pages need images or fonts.

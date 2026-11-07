@@ -1,14 +1,17 @@
 /** The page map: every pane at its position. Drag a pane to move it; a pane in the target cell takes its old place. */
 import { useState } from 'preact/hooks';
-import { isWidgetPane, launcherPane, launcherPaneKind, newId, newSitePane, newWidgetPane, paneAt, reachablePanes, type Config, type MapCell, type PaneSpec } from '../../../src/config';
+import { isAndroidWidgetPane, isWidgetPane, launcherPane, launcherPaneKind, newAndroidWidgetPane, newId, newSitePane, newWidgetPane, paneAt, reachablePanes, type Config, type MapCell, type PaneSpec } from '../../../src/config';
 import { EXAMPLE_WIDGET } from '../../launcher/src/widget';
 import { movePane, putPane } from './layout';
 import { Sticker } from './ui';
 
-const KIND_TEXT = { grid: 'Grid', drawer: 'App list', search: 'Search', site: 'Website', widget: 'Widget' } as const;
+const KIND_TEXT = { grid: 'Grid', drawer: 'App list', search: 'Search', site: 'Website', widget: 'Widget', appWidgets: 'Android widgets' } as const;
 
 export function paneKind(pane: PaneSpec): keyof typeof KIND_TEXT {
-  return isWidgetPane(pane) ? 'widget' : launcherPaneKind(pane) ?? 'site';
+  if (isWidgetPane(pane)) {
+    return 'widget';
+  }
+  return isAndroidWidgetPane(pane) ? 'appWidgets' : launcherPaneKind(pane) ?? 'site';
 }
 
 export function PaneMap({
@@ -110,6 +113,9 @@ export function PaneMap({
                     </button>
                     <button type="button" class="menu-item" role="menuitem" onClick={() => add(newWidgetPane(EXAMPLE_WIDGET, at, newId('widget')))}>
                       Widget
+                    </button>
+                    <button type="button" class="menu-item" role="menuitem" onClick={() => add(newAndroidWidgetPane(at, newId('appwidgets')))}>
+                      Android widgets
                     </button>
                   </div>
                 )}

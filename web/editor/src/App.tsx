@@ -1,6 +1,6 @@
 /** The layout editor page: the page map, the selected pane, its panels, and the save and sync controls (RC13 to RC17). */
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-import { InvalidConfigError, PAGE_DOTS_HOLD_MS, isWidgetPane, launcherPaneKind, validateConfig, type Config, type PaneSpec, type PageDots } from '../../../src/config';
+import { InvalidConfigError, PAGE_DOTS_HOLD_MS, isAndroidWidgetPane, isWidgetPane, launcherPaneKind, validateConfig, type Config, type PaneSpec, type PageDots } from '../../../src/config';
 import { packagesOn, removeItem } from '../../launcher/src/grid';
 import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
@@ -349,6 +349,25 @@ function PaneSummary({ pane, data, apps, installed }: { pane: PaneSpec; data: La
           <WidgetFrame src={widgetFrameSrc(pane.widget)} title={pane.label} />
         </div>
         <p class="muted small">The phone shows it on the wallpaper, between the bars, with the same limits: no bridge, no data, no network outside its hosts.</p>
+      </div>
+    );
+  }
+  if (isAndroidWidgetPane(pane)) {
+    return (
+      <div class="card summary">
+        <div class="section-label">Android widget pane · {pane.label}</div>
+        {pane.appWidgets.length === 0 ? (
+          <p>No widgets yet.</p>
+        ) : (
+          <ol>
+            {pane.appWidgets.map((provider, index) => (
+              <li key={index}>
+                <code>{provider}</code>
+              </li>
+            ))}
+          </ol>
+        )}
+        <p class="muted small">Real Android widgets draw only on the phone. Add, resize and remove them there: long-press the pane. A phone without one of these widgets shows "Tap to add … again" in its place.</p>
       </div>
     );
   }

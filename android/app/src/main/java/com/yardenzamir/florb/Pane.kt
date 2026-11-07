@@ -15,8 +15,8 @@ import java.net.URI
  * With [widget], the pane shows that widget (README R38) on its own origin ([widgetPane] makes such a pane).
  */
 data class Pane(
-  val id: String,
-  val label: String,
+  override val id: String,
+  override val label: String,
   /** Start page. It must be https and on one of [appHosts]. */
   val url: String,
   val appHosts: Set<String>,
@@ -25,14 +25,14 @@ data class Pane(
   val desktopMode: Boolean = false,
   /** CSS selectors of parts of the site to hide. */
   val hiddenElements: List<String> = emptyList(),
-  val launcher: Boolean = false,
+  override val launcher: Boolean = false,
   /** The person's own CSS (README R35), "" for none. */
   val css: String = "",
   /** The person's own script (README R35), "" for none. It runs with the site's rights. */
   val script: String = "",
   /** The widget that this pane shows, or null for a website or a bundled launcher page. */
   val widget: Widget? = null,
-) {
+) : MapPane {
   /** The origin that gets the bridge and owns the stored data. */
   val origin: String = requireNotNull(httpsOrigin(url)) { "Pane '$id' must start on an https page" }
 
@@ -41,11 +41,11 @@ data class Pane(
     get() = origin == LAUNCHER_ORIGIN
 
   /** True for a pane that draws on the wallpaper: a launcher pane or a widget. */
-  val onWallpaper: Boolean
+  override val onWallpaper: Boolean
     get() = launcher || widget != null
 
   /** `PaneKind` of protocol.ts: "grid", "drawer" and "search" for the bundled pages, "widget", else "site". */
-  val kind: String
+  override val kind: String
     get() =
       if (widget != null) "widget"
       else when (url.substringBefore('#').substringBefore('?')) {

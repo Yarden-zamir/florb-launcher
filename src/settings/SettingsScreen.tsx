@@ -17,6 +17,7 @@ import {
   PAGE_DOTS_HOLD_MS,
   launcherPane,
   launcherPaneKind,
+  newAndroidWidgetPane,
   newWidgetPane,
   newId,
   newSitePane,
@@ -122,6 +123,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
             { label: 'App list', onPress: () => putPane(launcherPane('drawer', at, newId('drawer'))) },
             { label: 'Search', onPress: () => putPane(launcherPane('search', at, newId('search'))) },
             { label: 'Widget…', onPress: () => setEditing({ isNew: true, pane: newWidgetPane(EXAMPLE_WIDGET, at, newId('widget')) }) },
+            { label: 'Android widgets', onPress: () => putPane(newAndroidWidgetPane(at, newId('appwidgets'))) },
             {
               label: 'Website…',
               onPress: () =>

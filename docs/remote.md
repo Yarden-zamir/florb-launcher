@@ -76,7 +76,8 @@ $R convert-1.9                  # write it
 ```text
 { version: 2,
   panes:    [{id, at: {x, y}, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher, css?, script?}
-             or {id, at: {x, y}, label, widget: {html, hosts}}],
+             or {id, at: {x, y}, label, widget: {html, hosts}}
+             or {id, at: {x, y}, label, appWidgets: ["<package>/<class>", ...]}],
   settings: {hiddenApps, appLabels, iconPack, iconOverrides, iconPackSources, pageDots?: {shown, holdMs}, launcherBundle?},
   appData:  {"<origin>": {"<key>": <JSON>}} }
 ```
@@ -92,6 +93,8 @@ $R get --out /tmp/f.json
 jq '.config.panes += [{"id": "clock", "at": {"x": 1, "y": 0}, "label": "Clock", "widget": {"html": "<p style=\"color:#fff\">Hello</p>", "hosts": []}}]' /tmp/f.json > /tmp/f2.json
 $R put /tmp/f2.json
 ```
+
+A pane with `appWidgets` is an Android widget pane (README R44): real Android widgets, drawn natively on the phone. `appWidgets` lists their providers top to bottom (`ComponentName` text, at most 20). It has no other fields. Widget ids belong to one phone, so the layout never holds them. A provider in the list without a widget on the phone shows "Tap to add … again" there. An agent can add an empty pane, or remove an entry; to add a widget, ask Yarden to long-press the pane.
 
 A pane is the web page in one cell of the page map. The app grids and the app list are panes of the bundled web app: `url` is `https://appassets.androidplatform.net/launcher/grid.html`, `.../drawer.html` or `.../search.html` (search, README R34), and `launcher` is `true`. Their data is `appData["https://appassets.androidplatform.net"]` (`web/launcher/src/model.ts`):
 

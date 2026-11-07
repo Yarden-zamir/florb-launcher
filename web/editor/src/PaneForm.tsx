@@ -1,5 +1,5 @@
 /** Edits one pane: its name, address, hosts and flags. The server checks the result with `validateConfig` (RC2). */
-import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, isWidgetPane, launcherPaneKind, withCode, type Config, type PaneSpec, type SitePaneSpec } from '../../../src/config';
+import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, isAndroidWidgetPane, isWidgetPane, launcherPaneKind, withCode, type Config, type PaneSpec, type SitePaneSpec } from '../../../src/config';
 import { putPane, removePane } from './layout';
 import { Button, CodeField, Field, SectionLabel, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
@@ -26,6 +26,8 @@ export function PaneForm({ pane, edit, onRemoved }: FormProps) {
       <Field label="Name" tip="The name in the settings and the page map." value={pane.label} onCommit={label => set({ ...pane, label: label.trim() })} />
       {isWidgetPane(pane) ? (
         <WidgetFields widget={pane.widget} onChange={widget => set({ ...pane, widget })} />
+      ) : isAndroidWidgetPane(pane) ? (
+        <p class="muted">An Android widget pane. Its widgets change only on the phone.</p>
       ) : (
         <SiteFields pane={pane} set={set} />
       )}
