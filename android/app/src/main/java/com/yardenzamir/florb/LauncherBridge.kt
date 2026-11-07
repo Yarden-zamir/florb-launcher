@@ -27,7 +27,8 @@ import org.json.JSONTokener
 class LauncherBridge(private val webView: WebView, private val pane: Pane, private val host: LauncherHost) {
 
   private var reply: JavaScriptReplyProxy? = null
-  private var initScript: ScriptHandler? = null
+  @SuppressLint("RequiresFeature")
+  private val initScript = ReplacedScript({ script -> WebViewCompat.addDocumentStartJavaScript(webView, script, setOf(pane.origin)) }, ScriptHandler::remove)
   private var initDirty = true
 
   init {
@@ -56,9 +57,8 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
   fun refreshInit() {
     if (!initDirty) return
     initDirty = false
-    initScript?.remove()
     val state = host.stateFor(pane).toString()
-    initScript = WebViewCompat.addDocumentStartJavaScript(webView, "window.__florbInit=JSON.parse(${JSONObject.quote(state)});", setOf(pane.origin))
+    initScript.replace("window.__florbInit=JSON.parse(${JSONObject.quote(state)});")
   }
 
   /** Sends an event to the page. Before the page said hello, it has nothing to send it to: its hello gets the state. */
@@ -110,6 +110,23 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
     fun supported(): Boolean =
       WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
         WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+  }
+}
+
+/**
+ * One document-start script that a newer one replaces. The new script goes in before the old one goes out, so a page
+ * that starts between the two calls still gets a script. While both are there, the newer one runs last and wins.
+ *
+ * Chromium sends script changes and navigation commits on different channels. With the remove first, a page that
+ * committed between the remove and the add got `window.florb` but no `__florbInit` ("half a bridge").
+ */
+class ReplacedScript<H : Any>(private val add: (String) -> H, private val remove: (H) -> Unit) {
+  private var current: H? = null
+
+  fun replace(script: String) {
+    val next = add(script)
+    current?.let(remove)
+    current = next
   }
 }
 
