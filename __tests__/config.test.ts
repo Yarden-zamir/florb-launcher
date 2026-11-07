@@ -1,4 +1,4 @@
-import { InvalidConfigError, DEFAULT_PAGE_DOTS, isSitePane, type SitePaneSpec, PANE_CODE_LIMIT, withCode, defaultAppHosts, PAGE_DOTS_HEIGHT, pageDotsHeight, hostMatches, httpsHost, httpsOrigin, launcherPane, launcherPaneKind, newSitePane, parseConfig, reachablePanes, siteDomain } from '../src/config';
+import { InvalidConfigError, DEFAULT_PAGE_DOTS, isSitePane, type SitePaneSpec, PANE_CODE_LIMIT, withCode, defaultAppHosts, PAGE_DOTS_HEIGHT, pageDotsHeight, hostMatches, httpsHost, httpsOrigin, launcherPane, launcherPaneKind, newAndroidWidgetPane, newSitePane, parseConfig, reachablePanes, siteDomain } from '../src/config';
 import { seedConfig } from '../src/seed';
 import type { LauncherApp } from '../src/apps';
 import { fits, tileApps } from '../web/launcher/src/grid';
@@ -25,6 +25,8 @@ describe('configuration', () => {
     expect(pageDotsHeight(column, DEFAULT_PAGE_DOTS)).toBe(PAGE_DOTS_HEIGHT);
     expect(PAGE_DOTS_HEIGHT).toBe(28);
     expect(pageDotsHeight([at(0, 0)], DEFAULT_PAGE_DOTS)).toBe(0);
+    // Off-map panes have no dot (README R56).
+    expect(pageDotsHeight([at(0, 0), { at: null }], DEFAULT_PAGE_DOTS)).toBe(0);
     expect(pageDotsHeight([at(0, 0), at(1, 0)], { ...DEFAULT_PAGE_DOTS, shown: false })).toBe(0);
   });
 
@@ -71,6 +73,20 @@ describe('configuration', () => {
     expect(() => parseConfig(JSON.stringify(tooLong))).toThrow('script');
     const notText = { ...config, panes: config.panes.map(pane => (pane.id === 'groceries' ? { ...pane, css: 7 } : pane)) };
     expect(() => parseConfig(JSON.stringify(notText))).toThrow(InvalidConfigError);
+  });
+
+  it('reads off-map panes: any number of them, never Home, never without at (R56)', () => {
+    const config = seedConfig(apps);
+    const offMap = [launcherPane('search', null, 'mini-search'), newAndroidWidgetPane(null, 'calendar')];
+    const parsed = parseConfig(JSON.stringify({ ...config, panes: [...config.panes, ...offMap] }));
+    expect(parsed.panes.filter(pane => pane.at === null).map(pane => pane.id)).toEqual(['mini-search', 'calendar']);
+    expect(reachablePanes(parsed).has('calendar')).toBe(false);
+    const withoutAt: Record<string, unknown> = { ...offMap[0] };
+    delete withoutAt.at;
+    expect(() => parseConfig(JSON.stringify({ ...config, panes: [...config.panes, withoutAt] }))).toThrow('is not a pane');
+    const homeOff = config.panes.map(pane => (pane.at?.x === 0 && pane.at.y === 0 ? { ...pane, at: null } : pane));
+    expect(() => parseConfig(JSON.stringify({ ...config, panes: homeOff }))).toThrow('no Home pane');
+    expect(() => parseConfig(JSON.stringify({ ...config, panes: [...config.panes, { ...offMap[0], at: { x: 0 } }] }))).toThrow('at.y');
   });
 
   it('keeps the bundled launcher panes launchers', () => {

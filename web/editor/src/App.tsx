@@ -1,6 +1,6 @@
 /** The layout editor page: the page map, the selected pane, its panels, and the save and sync controls (RC13 to RC17). */
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
-import { InvalidConfigError, PAGE_DOTS_HOLD_MS, isAndroidWidgetPane, isWidgetPane, launcherPaneKind, validateConfig, type Config, type PaneSpec, type PageDots } from '../../../src/config';
+import { InvalidConfigError, PAGE_DOTS_HOLD_MS, isAndroidWidgetPane, isHomePane, isWidgetPane, launcherPaneKind, validateConfig, type Config, type PaneSpec, type PageDots } from '../../../src/config';
 import { packagesOn, removeItem, tileApps } from '../../launcher/src/grid';
 import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
@@ -69,7 +69,7 @@ type SessionApi = Omit<ReturnType<typeof useSession>, 'session' | 'notices'>;
 
 function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, edit, undo, redo, reload, keep, save }: SessionApi & { draft: Draft }) {
   const config = draft.config;
-  const home = config.panes.find(pane => pane.at.x === 0 && pane.at.y === 0) ?? config.panes[0];
+  const home = config.panes.find(isHomePane) ?? config.panes[0];
   const [selectedPaneId, setSelectedPaneId] = useState(home.id);
   const [selection, setSelection] = useState<Selection>(null);
   const [tab, setTab] = useState<Tab>('tile');
@@ -171,7 +171,7 @@ function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, 
     <section class="card map-card">
       <div class="section-label">Page map</div>
       <PaneMap config={config} selectedId={pane.id} onSelect={selectPane} edit={edit} notify={notify} />
-      <p class="muted small">Swipe along a row or a column on the phone. Drag a pane to move it; drop it on a pane to swap the two.</p>
+      <p class="muted small">Swipe along a row or a column on the phone. Drag a pane to move it; drop it on a pane to swap the two. Drag a pane to Off the map, or back to a cell.</p>
       <PageDotsSettings dots={config.settings.pageDots} edit={edit} />
     </section>
   );

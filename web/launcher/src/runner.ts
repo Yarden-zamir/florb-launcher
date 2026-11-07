@@ -40,6 +40,13 @@ export function runAction(action: Action, data: LauncherData, page: PageActions,
     case 'pane':
       call({ type: 'showPane', x: action.x, y: action.y });
       return;
+    case 'miniPane': {
+      // The card opens next to the tile that the trigger touched (README R57).
+      const box = from?.getBoundingClientRect();
+      const anchor = box === undefined ? {} : { anchor: { x: box.x, y: box.y, width: box.width, height: box.height } };
+      call({ type: 'openMiniPane', paneId: action.paneId, width: action.width, height: action.height, ...anchor });
+      return;
+    }
     case 'drawer': {
       const drawer = getState().panes.find(pane => pane.kind === 'drawer');
       if (drawer === undefined) {

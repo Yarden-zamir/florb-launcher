@@ -87,8 +87,17 @@ export const PANE_KINDS = ['grid', 'drawer', 'search', 'site', 'widget', 'appWid
 /** `grid`, `drawer` and `search`: the bundled app grid, app list and search. `widget`: a widget pane. `appWidgets`: an Android widget pane. `site`: any other web page. */
 export type PaneKind = (typeof PANE_KINDS)[number];
 
-/** A pane on the page map. `sameOrigin` is true for panes that share this pane's stored data. */
-export type MapPane = { readonly id: string; readonly x: number; readonly y: number; readonly sameOrigin: boolean; readonly kind: PaneKind };
+/** A pane of the layout. `sameOrigin` is true for panes that share this pane's stored data. */
+export type PaneRef = { readonly id: string; readonly label: string; readonly sameOrigin: boolean; readonly kind: PaneKind };
+
+/** A pane on the page map. */
+export type MapPane = PaneRef & { readonly x: number; readonly y: number };
+
+/**
+ * The size of a mini pane (README R57) in dp, on each axis. The phone makes a mini pane smaller when the screen has no
+ * room. The same values as `BridgeMessages.MINI_PANE_SIZE`.
+ */
+export const MINI_PANE_SIZE = { min: 120, max: 1200 } as const;
 
 /** Finger directions of a swipe. */
 export type SwipeDirection = 'up' | 'down' | 'left' | 'right';
@@ -293,6 +302,8 @@ export type LauncherState = {
   /** The id of this pane. */
   readonly paneId: string;
   readonly panes: ReadonlyArray<MapPane>;
+  /** The panes without a map cell (README R56): they show only as a mini pane. */
+  readonly offMap: ReadonlyArray<PaneRef>;
   readonly apps: ReadonlyArray<AppEntry>;
   /** The stored data of this pane's origin, by key. */
   readonly data: Readonly<Record<string, Json>>;
@@ -344,6 +355,12 @@ export type Request =
   | { readonly type: 'expandNotifications' }
   /** Shows the pane at this map position. Fails when no pane is there. */
   | { readonly type: 'showPane'; readonly x: number; readonly y: number }
+  /**
+   * Shows the pane `paneId` in a floating card over the screen (README R57), `width` × `height` dp at most
+   * (`MINI_PANE_SIZE`), next to `anchor` (CSS pixels of this pane) when it is there, else in the middle. Fails when the
+   * pane is not in the layout, or is on screen.
+   */
+  | { readonly type: 'openMiniPane'; readonly paneId: string; readonly width: number; readonly height: number; readonly anchor?: Bounds }
   /** Answers true when the screen locked, false when the accessibility service is off. */
   | { readonly type: 'lockScreen' }
   /** `value` null removes the key. */
@@ -393,7 +410,7 @@ export type LauncherEvent =
   | { readonly type: 'reply'; readonly id: number; readonly ok: true; readonly value: Json }
   | { readonly type: 'reply'; readonly id: number; readonly ok: false; readonly error: string }
   | { readonly type: 'apps'; readonly apps: ReadonlyArray<AppEntry> }
-  | { readonly type: 'panes'; readonly panes: ReadonlyArray<MapPane> }
+  | { readonly type: 'panes'; readonly panes: ReadonlyArray<MapPane>; readonly offMap: ReadonlyArray<PaneRef> }
   /** Another pane or the sync server changed a key. `value` null: the key is gone. */
   | { readonly type: 'data'; readonly key: string; readonly value: Json }
   /** The Home button. `again`: the launcher was on screen on Home already. */

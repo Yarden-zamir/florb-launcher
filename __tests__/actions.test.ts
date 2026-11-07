@@ -30,6 +30,7 @@ describe('actions', () => {
       { kind: 'shortcut', packageName: 'com.whatsapp', shortcutId: 'chat-1', label: 'Mom' },
       { kind: 'folder', itemId: 'folder-1' },
       { kind: 'pane', x: -1, y: 2 },
+      { kind: 'miniPane', paneId: 'calendar', width: 340, height: 400 },
     ];
     for (const action of actions) {
       expect(parseAction(JSON.parse(JSON.stringify(action)), 'a')).toEqual(action);
@@ -44,6 +45,11 @@ describe('actions', () => {
       { kind: 'pane', x: 1.5, y: 0 },
       { kind: 'pane', x: 0, y: 1001 },
       { kind: 'folder' },
+      { kind: 'miniPane', paneId: 'calendar', width: 119, height: 400 },
+      { kind: 'miniPane', paneId: 'calendar', width: 340, height: 1201 },
+      { kind: 'miniPane', paneId: 'calendar', width: 340.5, height: 400 },
+      { kind: 'miniPane', paneId: '', width: 340, height: 400 },
+      { kind: 'miniPane', width: 340, height: 400 },
       'lock',
       null,
     ]) {

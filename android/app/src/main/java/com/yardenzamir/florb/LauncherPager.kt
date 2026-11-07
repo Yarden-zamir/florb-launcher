@@ -379,9 +379,11 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
   }
 
   private fun contentTakesSwipe(x: Float, y: Float, direction: Direction): Boolean {
-    val page = pageView(currentX, currentY) ?: return false
-    val pageX = x + scrollX - page.left
-    val pageY = y + scrollY - page.top
+    val cell = pageView(currentX, currentY) ?: return false
+    // A pane's view fills its slot, so both have the same coordinates.
+    val page = (cell as? PaneSlot)?.content ?: cell
+    val pageX = x + scrollX - cell.left
+    val pageY = y + scrollY - cell.top
     if (page is SwipeContent) return page.takesSwipe(pageX, pageY, direction)
     return scrollsAt(page, pageX, pageY, direction)
   }

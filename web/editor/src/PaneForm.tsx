@@ -1,5 +1,5 @@
 /** Edits one pane: its name, address, hosts and flags. The server checks the result with `validateConfig` (RC2). */
-import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, isAndroidWidgetPane, isWidgetPane, launcherPaneKind, withCode, type Config, type PaneSpec, type SitePaneSpec } from '../../../src/config';
+import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, isAndroidWidgetPane, isHomePane, isWidgetPane, launcherPaneKind, withCode, type Config, type PaneSpec, type SitePaneSpec } from '../../../src/config';
 import { putPane, removePane } from './layout';
 import { Button, CodeField, Field, SectionLabel, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
@@ -18,11 +18,11 @@ function withAddress(pane: SitePaneSpec, url: string): SitePaneSpec {
 type FormProps = { pane: PaneSpec; edit: (change: (config: Config) => Config | null) => void; onRemoved: () => void };
 
 export function PaneForm({ pane, edit, onRemoved }: FormProps) {
-  const home = pane.at.x === 0 && pane.at.y === 0;
+  const home = isHomePane(pane);
   const set = (next: PaneSpec) => edit(config => putPane(config, next));
   return (
     <div class="panel-body">
-      <SectionLabel>Pane at {pane.at.x}, {pane.at.y}</SectionLabel>
+      <SectionLabel>{pane.at === null ? 'Off-map pane: it opens only from a gesture' : `Pane at ${pane.at.x}, ${pane.at.y}`}</SectionLabel>
       <Field label="Name" tip="The name in the settings and the page map." value={pane.label} onCommit={label => set({ ...pane, label: label.trim() })} />
       {isWidgetPane(pane) ? (
         <WidgetFields widget={pane.widget} onChange={widget => set({ ...pane, widget })} />

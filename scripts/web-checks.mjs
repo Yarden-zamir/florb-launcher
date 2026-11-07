@@ -496,6 +496,46 @@ await check('shortcut, contact and link tiles go into folders and the dock, keep
   await context.close();
 });
 
+await check('the action editor sets "open a pane as a mini pane", and the gesture sends openMiniPane next to the icon (R57)', async () => {
+  const items = [appItem('cal', 1, 2, 'calendar'), { ...appItem('maps', 3, 2, 'maps'), gestures: { tap: { kind: 'miniPane', paneId: 'drawer', width: 280, height: 220 } } }];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
+  const requests = [];
+  page.on('console', async message => requests.push(await Promise.all(message.args().map(arg => arg.jsonValue()))));
+  const calendar = page.locator(iconSelector('.tile[aria-label="Calendar"]')).first();
+  const at = await centreOf(calendar);
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await page.mouse.up();
+  await page.locator('.menu').getByText('Gestures…', { exact: true }).click();
+  const sheet = page.locator('.sheet');
+  await sheet.getByText('Swipe up', { exact: true }).click();
+  await sheet.getByText('Open a pane as a mini pane…', { exact: true }).click();
+  // Panes on the map and off it, without this grid.
+  assert.equal(await sheet.getByText('Calendar widgets', { exact: true }).count(), 1);
+  assert.equal(await sheet.locator('.row-label').getByText('Apps', { exact: true }).count(), 1);
+  await sheet.getByText('Calendar widgets', { exact: true }).click();
+  await sheet.getByText('Medium', { exact: true }).click();
+  await sheet.getByText('Open Calendar widgets as a mini pane', { exact: true }).waitFor();
+  const cal = (await stored(page))['pane:home'].items.find(item => item.id === 'cal');
+  assert.deepEqual(cal.gestures, { swipeUp: { kind: 'miniPane', paneId: 'calendar', width: 340, height: 400 } });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  // A tap on Maps runs its gesture: the card opens next to the icon.
+  const maps = page.locator(iconSelector('.tile[aria-label="Maps"]')).first();
+  const box = await maps.boundingBox();
+  assert(box !== null);
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await page.waitForTimeout(300);
+  const sent = requests.map(args => args[1]).find(request => request?.type === 'openMiniPane');
+  assert(sent !== undefined, `no openMiniPane: ${JSON.stringify(requests)}`);
+  assert.equal(sent.paneId, 'drawer');
+  assert.deepEqual([sent.width, sent.height], [280, 220]);
+  assert(Math.abs(sent.anchor.x + sent.anchor.width / 2 - (box.x + box.width / 2)) < 2 && sent.anchor.width > 0, `the anchor is not the icon: ${JSON.stringify(sent.anchor)}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 await check('the recent apps look and act like a folder: the icon box, the density slots, a name; they open full screen (R31)', async () => {
   const items = [{ id: 'r', col: 0, row: 3, w: 2, h: 1, tile: { kind: 'recents', name: 'Recent' } }, folderItem('Office', 2, 3, 1, 1, NINE.slice(0, 4)), appItem('calc', 3, 3, 'clock')];
   const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });

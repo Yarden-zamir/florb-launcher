@@ -31,6 +31,18 @@ describe('editor layout changes', () => {
     expect(at(movePane(layout(), 'site', { x: 0, y: 1 }) as Config, 'site')).toEqual({ x: 0, y: 1 });
   });
 
+  it('takes a pane off the map and puts it back; an off-map pane dropped on a pane sends that pane off the map (R56)', () => {
+    const off = movePane(layout(), 'site', null) as Config;
+    expect(at(off, 'site')).toBeNull();
+    expect(() => validateConfig(off)).not.toThrow();
+    const swapped = movePane(off, 'site', { x: 1, y: 0 }) as Config;
+    expect(at(swapped, 'site')).toEqual({ x: 1, y: 0 });
+    expect(at(swapped, 'second')).toBeNull();
+    expect(movePane(layout(), 'home', null)).toBeNull();
+    expect(movePane(off, 'site', null)).toBeNull();
+    expect(at(movePane(off, 'site', { x: 0, y: 0 }) as Config, 'home')).toBeNull();
+  });
+
   it('removes the tiles of a removed grid pane, and only those', () => {
     const removed = removePane(layout(), 'second');
     expect(removed.panes.map(pane => pane.id)).toEqual(['home', 'site']);
