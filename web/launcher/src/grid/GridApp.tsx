@@ -1063,7 +1063,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           const box = cellBox(m, { ...item, w: resizing.w, h: resizing.h });
           // The frame follows the folder box (not its name), or the tile. The handle's arc sits just outside the frame's
           // bottom-right corner; its touch area is RESIZE_HIT pixels square around that corner, kept on the screen.
-          const frame = item.tile.kind === 'folder' ? folderBox(box, data.grid.showLabels) : { x: box.x + 4, y: box.y + 4, width: box.width - 8, height: box.height - 8 };
+          const frame = item.tile.kind === 'folder' ? folderBox(box, m, data.grid.showLabels) : { x: box.x + 4, y: box.y + 4, width: box.width - 8, height: box.height - 8 };
           const handleX = Math.min(frame.x + frame.width - RESIZE_HIT / 2, m.width - RESIZE_HIT);
           const handleY = Math.min(frame.y + frame.height - RESIZE_HIT / 2, m.dockTop - RESIZE_HIT);
           return (

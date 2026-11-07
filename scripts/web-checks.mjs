@@ -326,6 +326,51 @@ await check('Add to Home adds the same app again, and both copies show (R43)', a
   await context.close();
 });
 
+await check('a folder box covers the app icons of its cells, and its name lines up with app names (R48)', async () => {
+  for (const [columns, rows, folderDensity, showLabels] of [[5, 7, 1.5, true], [4, 6, 1, true], [6, 9, 2, true], [5, 7, 1.5, false]]) {
+    const items = [
+      appItem('one', 0, 0, 'camera'),
+      folderItem('wide', 1, 0, 2, 1, NINE.slice(0, 5)),
+      folderItem('small', 3, 0, 1, 1, NINE.slice(0, 4)),
+      folderItem('tall', 0, 1, 1, 3, NINE.slice(0, 4)),
+      appItem('beside', 1, 3, 'chrome'),
+    ];
+    const { page, context, errors } = await openPage('grid.html#pane=home', { grid: { ...GRID, columns, rows, folderDensity, showLabels, dockEnabled: false }, 'pane:home': { items } });
+    const rect = locator => locator.boundingBox();
+    const appIcon = await rect(page.locator('.tile[aria-label="Camera"] .icon, .tile[aria-label="Camera"] .icon-letter').first());
+    const nextIcon = await rect(page.locator('.tile[aria-label="Chrome"] .icon, .tile[aria-label="Chrome"] .icon-letter').first());
+    const cellW = (412 - 16) / columns;
+    const boxes = await page.locator('.folder-wrap > .folder-box').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
+    const [wide, tall] = boxes;
+    const small = await rect(page.locator('.tile[aria-label="Folder small"] .folder-box'));
+    const near = (a, b, what) => assert(Math.abs(a - b) < 1, `${columns}×${rows}, density ${folderDensity}: ${what} ${a} ≠ ${b}`);
+    near(small.width, appIcon.width, '1 × 1 width');
+    near(small.y, appIcon.y, '1 × 1 top');
+    near(wide.y, appIcon.y, '2 × 1 top');
+    near(wide.height, appIcon.height, '2 × 1 height');
+    near(wide.x, appIcon.x + cellW, '2 × 1 left');
+    near(wide.x + wide.width, appIcon.x + cellW * 2 + appIcon.width, '2 × 1 right');
+    near(tall.x, appIcon.x, '1 × 3 left');
+    near(tall.width, appIcon.width, '1 × 3 width');
+    near(tall.y + tall.height, nextIcon.y + nextIcon.height, '1 × 3 bottom');
+    if (showLabels) {
+      const labelTops = await page.locator('.label').evaluateAll(labels => Object.fromEntries(labels.map(label => [label.textContent, Math.round(label.getBoundingClientRect().top)])));
+      assert.equal(labelTops.wide, labelTops.Camera, `${columns}×${rows}: the 2 × 1 name is not on the app name line`);
+      assert.equal(labelTops.small, labelTops.Camera, `${columns}×${rows}: the 1 × 1 name is not on the app name line`);
+      assert.equal(labelTops.tall, labelTops.Chrome, `${columns}×${rows}: the 1 × 3 name is not on the name line of its last row`);
+    } else {
+      assert.equal(await page.locator('.label').count(), 0);
+    }
+    // The apps inside keep the density slots (R40): 2 × 1 at density d has floor(2d) slots across.
+    const across = await page.locator('.folder-wrap').first().evaluate(folder => new Set([...folder.querySelectorAll('.folder-slot')].map(slot => Math.round(slot.getBoundingClientRect().left))).size);
+    assert.equal(across, Math.min(5, Math.floor(2 * folderDensity)), 'slots across the 2 × 1 folder');
+    await page.screenshot({ path: join(SHOTS, `folder-box-${columns}x${rows}-${folderDensity}${showLabels ? '' : '-nolabels'}.png`), clip: { x: 0, y: 0, width: 412, height: 470 } });
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+
 // --- Search: recent results (R45), row icons (R46), Add to Home (R47) ------------------------------------------
 
 /** A 1 × 1 PNG: the phone's answer for a shortcut icon or a contact photo. */

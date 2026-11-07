@@ -1,7 +1,7 @@
 import { folderLayout } from '../grid';
 import type { FolderTile as Folder, GridSettings } from '../model';
 import type { AppEntry } from '../protocol';
-import { Badge, Icon } from '../ui/Icon';
+import { Badge, Icon, radius } from '../ui/Icon';
 import { folderBox } from './metrics';
 
 type PressHandler = (event: PointerEvent) => void;
@@ -9,7 +9,8 @@ type PressHandler = (event: PointerEvent) => void;
 /**
  * A folder on the grid. At 1 × 1 it shows a preview and opens on tap. Larger, it shows its apps in a dense grid. Apps
  * that do not fit go by the folder's overflow choice: a 2 × 2 preview in the last spot that opens the folder, or
- * scrolling sideways or up and down.
+ * scrolling sideways or up and down. The box covers the app icons of its cells, not the cells (`folderBox`, README
+ * R48), with the corner of an app icon, and the name sits where app names sit.
  */
 export function FolderTile({
   tile,
@@ -66,7 +67,7 @@ export function FolderTile({
     return (
       <div class="tile press" onPointerDown={pressFolder} aria-label={`Folder ${tile.name}`} data-florb-swipe={swipeAttribute}>
         <div class="icon-box" style={{ width: `${iconSize}px`, height: `${iconSize}px` }}>
-          <div class="folder-box mini-grid" style={{ width: `${iconSize}px`, height: `${iconSize}px`, borderRadius: `${iconSize * 0.28}px` }}>
+          <div class="folder-box mini-grid" style={{ width: `${iconSize}px`, height: `${iconSize}px`, borderRadius: `${radius(shape, iconSize)}px` }}>
             {tile.apps.slice(0, 4).map(packageName => (
               <Icon key={packageName} app={apps.get(packageName)} size={mini} shape={shape} />
             ))}
@@ -77,7 +78,8 @@ export function FolderTile({
       </div>
     );
   }
-  const { width: innerW, height: innerH } = folderBox({ x: 0, y: 0, width: w * cellW, height: h * cellH }, grid.showLabels);
+  const box = folderBox({ x: 0, y: 0, width: w * cellW, height: h * cellH }, { cellW, cellH, iconSize }, grid.showLabels);
+  const { width: innerW, height: innerH } = box;
   // Inside the padding (4 on each side) and the border, with a pixel to spare.
   const layout = folderLayout(innerW - 12, innerH - 12, iconSize, { w, h }, grid.folderDensity, tile.apps.length, tile.overflow);
   const slot = (packageName: string) => (
@@ -141,10 +143,17 @@ export function FolderTile({
   }
   return (
     <div class="folder-wrap" onPointerDown={pressFolder} data-florb-swipe={swipeAttribute}>
-      <div class="folder-box" style={{ width: `${innerW}px`, height: `${innerH}px`, borderRadius: '24px' }}>
+      <div
+        class="folder-box"
+        style={{ left: `${box.x}px`, top: `${box.y}px`, width: `${innerW}px`, height: `${innerH}px`, borderRadius: `${radius(shape, Math.min(iconSize, innerW, innerH))}px` }}
+      >
         {body}
       </div>
-      {grid.showLabels && <div class="label">{tile.name}</div>}
+      {box.labelY !== null && (
+        <div class="label folder-label" style={{ top: `${box.labelY}px` }}>
+          {tile.name}
+        </div>
+      )}
     </div>
   );
 }
