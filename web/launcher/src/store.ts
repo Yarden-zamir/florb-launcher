@@ -67,7 +67,7 @@ bridge.on(event => {
     case 'apps':
       return set({ ...state, apps: event.apps });
     case 'panes':
-      return set({ ...state, panes: event.panes });
+      return set({ ...state, panes: event.panes, offMap: event.offMap });
     case 'data': {
       const data = { ...state.data };
       if (event.value === null) {

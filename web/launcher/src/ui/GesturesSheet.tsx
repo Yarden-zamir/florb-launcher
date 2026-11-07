@@ -1,8 +1,8 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
-import { SIMPLE_ACTIONS, TRIGGER_LABELS, actionLabel, type Action, type GlobalTrigger, type ItemTrigger, type NameLookup, type SimpleActionKind } from '../actions';
+import { MINI_PANE_SIZES, SIMPLE_ACTIONS, TRIGGER_LABELS, actionLabel, type Action, type GlobalTrigger, type ItemTrigger, type NameLookup, type SimpleActionKind } from '../actions';
 import { press } from '../press';
-import type { AppEntry, MapPane, Shortcut } from '../protocol';
+import { MINI_PANE_SIZE, type AppEntry, type MapPane, type PaneRef, type Shortcut } from '../protocol';
 import { byLabel, searchApps } from '../search';
 import { call } from '../store';
 import { Icon } from './Icon';
@@ -14,6 +14,8 @@ type Trigger = ItemTrigger | GlobalTrigger;
 export type PickerSources = {
   readonly apps: ReadonlyArray<AppEntry>;
   readonly panes: ReadonlyArray<MapPane>;
+  /** Panes that this page can open as a mini pane: on the map and off it, without this pane. */
+  readonly miniPanes: ReadonlyArray<PaneRef>;
   /** Folders of this grid pane, for "Open a folder". */
   readonly folders: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   readonly names: NameLookup;
@@ -81,7 +83,23 @@ export function GesturesSheet<T extends Trigger>({
   );
 }
 
-type Stage = { readonly kind: 'root' } | { readonly kind: 'app'; readonly forShortcut: boolean } | { readonly kind: 'shortcut'; readonly packageName: string } | { readonly kind: 'folder' } | { readonly kind: 'pane' };
+type Stage =
+  | { readonly kind: 'root' }
+  | { readonly kind: 'app'; readonly forShortcut: boolean }
+  | { readonly kind: 'shortcut'; readonly packageName: string }
+  | { readonly kind: 'folder' }
+  | { readonly kind: 'pane' }
+  | { readonly kind: 'miniPane' }
+  | { readonly kind: 'miniSize'; readonly pane: PaneRef };
+
+const KIND_NAMES: Readonly<Record<PaneRef['kind'], string>> = {
+  grid: 'App grid',
+  drawer: 'App list',
+  search: 'Search',
+  site: 'Website',
+  widget: 'Widget',
+  appWidgets: 'Android widgets',
+};
 
 const SIMPLE_KINDS = Object.keys(SIMPLE_ACTIONS) as SimpleActionKind[];
 
@@ -116,6 +134,29 @@ export function ActionPicker({
           <Choice label="Open an app shortcut…" onPick={() => setStage({ kind: 'app', forShortcut: true })} />
           {sources.folders.length > 0 && <Choice label="Open a folder…" onPick={() => setStage({ kind: 'folder' })} />}
           {sources.panes.length > 1 && <Choice label="Go to a pane…" onPick={() => setStage({ kind: 'pane' })} />}
+          {sources.miniPanes.length > 0 && <Choice label="Open a pane as a mini pane…" onPick={() => setStage({ kind: 'miniPane' })} />}
+        </Sheet>
+      );
+    case 'miniPane':
+      return (
+        <Sheet title="Open which pane as a mini pane?" bottom={bottom} onClose={back}>
+          {sources.miniPanes.map(pane => (
+            <div key={pane.id} class="row" role="button" onPointerDown={tap(() => setStage({ kind: 'miniSize', pane }))}>
+              <span class="row-label">{pane.label === '' ? KIND_NAMES[pane.kind] : pane.label}</span>
+              <span class="row-value">{KIND_NAMES[pane.kind]}</span>
+            </div>
+          ))}
+        </Sheet>
+      );
+    case 'miniSize':
+      return (
+        <Sheet title={`Size of ${stage.pane.label === '' ? KIND_NAMES[stage.pane.kind] : stage.pane.label}`} bottom={bottom} onClose={() => setStage({ kind: 'miniPane' })}>
+          {MINI_PANE_SIZES.map(size => (
+            <div key={size.label} class="row" role="button" onPointerDown={tap(() => onPick({ kind: 'miniPane', paneId: stage.pane.id, width: size.width, height: size.height }))}>
+              <span class="row-label">{size.label}</span>
+              <span class="row-value">{size.width === MINI_PANE_SIZE.max ? '' : `${size.width} × ${size.height} dp`}</span>
+            </div>
+          ))}
         </Sheet>
       );
     case 'app':

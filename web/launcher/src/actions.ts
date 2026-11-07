@@ -12,7 +12,7 @@
  *
  * Plain TypeScript without DOM types: the tests use it.
  */
-import { isPackageName, type SwipeDirection } from './protocol';
+import { MINI_PANE_SIZE, isPackageName, type SwipeDirection } from './protocol';
 
 /** Actions without options, with their names. A new action without options is one entry here. */
 export const SIMPLE_ACTIONS = {
@@ -35,7 +35,9 @@ export type Action =
   /** A folder on the same grid pane, by item id. */
   | { readonly kind: 'folder'; readonly itemId: string }
   /** The pane at this map position. */
-  | { readonly kind: 'pane'; readonly x: number; readonly y: number };
+  | { readonly kind: 'pane'; readonly x: number; readonly y: number }
+  /** The pane `paneId`, on the map or off it, in a floating card of at most `width` × `height` dp (README R57). */
+  | { readonly kind: 'miniPane'; readonly paneId: string; readonly width: number; readonly height: number };
 
 export type ActionKind = Action['kind'];
 
@@ -111,7 +113,17 @@ export function boundSwipes(gestures: ItemGestures | undefined): string {
 export type NameLookup = {
   readonly app: (packageName: string) => string;
   readonly folder: (itemId: string) => string | null;
+  /** The name of a pane of the layout, or null when it is gone. */
+  readonly pane: (paneId: string) => string | null;
 };
+
+/** The sizes that the action picker offers for a mini pane, in dp. A size larger than the screen shrinks to fit. */
+export const MINI_PANE_SIZES = [
+  { label: 'Small', width: 280, height: 220 },
+  { label: 'Medium', width: 340, height: 400 },
+  { label: 'Tall', width: 360, height: 600 },
+  { label: 'As large as the screen allows', width: MINI_PANE_SIZE.max, height: MINI_PANE_SIZE.max },
+] as const;
 
 export function actionLabel(action: Action, names: NameLookup): string {
   switch (action.kind) {
@@ -125,6 +137,10 @@ export function actionLabel(action: Action, names: NameLookup): string {
     }
     case 'pane':
       return `Go to the pane at ${action.x}, ${action.y}`;
+    case 'miniPane': {
+      const name = names.pane(action.paneId);
+      return name === null ? 'Open a removed pane as a mini pane' : `Open ${name} as a mini pane`;
+    }
     default:
       return SIMPLE_ACTIONS[action.kind];
   }
@@ -163,8 +179,17 @@ function packageName(value: unknown, what: string): string {
   return value;
 }
 
+function miniSize(value: unknown, what: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < MINI_PANE_SIZE.min || value > MINI_PANE_SIZE.max) {
+    fail(`${what} is not a whole number of dp between ${MINI_PANE_SIZE.min} and ${MINI_PANE_SIZE.max}`);
+  }
+  return value;
+}
+
 /** Map positions of actions. The same limit as `BridgeMessages.MAP_LIMIT`. */
 export const MAP_LIMIT = 1000;
+/** Characters of a pane id. The same limit as `BridgeMessages.PANE_ID_LIMIT`. */
+export const PANE_ID_LIMIT = 100;
 
 export function parseAction(value: unknown, what: string): Action {
   if (!isObject(value) || typeof value.kind !== 'string') {
@@ -188,6 +213,13 @@ export function parseAction(value: unknown, what: string): Action {
       return { kind, itemId: text(value.itemId, 100, `${what}.itemId`) };
     case 'pane':
       return { kind, x: coordinate(value.x, `${what}.x`), y: coordinate(value.y, `${what}.y`) };
+    case 'miniPane':
+      return {
+        kind,
+        paneId: text(value.paneId, PANE_ID_LIMIT, `${what}.paneId`),
+        width: miniSize(value.width, `${what}.width`),
+        height: miniSize(value.height, `${what}.height`),
+      };
     default:
       fail(`${what}.kind is unknown`);
   }

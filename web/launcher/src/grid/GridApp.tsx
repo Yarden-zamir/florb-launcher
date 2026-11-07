@@ -974,8 +974,9 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const sources: PickerSources = {
     apps: state.apps,
     panes: state.panes,
+    miniPanes: [...state.panes, ...state.offMap].filter(pane => pane.id !== state.paneId),
     folders: items.flatMap(item => (item.tile.kind === 'folder' || item.tile.kind === 'recents' ? [{ id: item.id, name: item.tile.name }] : [])),
-    names: { app: labelOf, folder: folderName },
+    names: { app: labelOf, folder: folderName, pane: paneId => [...state.panes, ...state.offMap].find(pane => pane.id === paneId)?.label ?? null },
   };
 
   /** Items of this grid and the dock with gestures of their own, to find and reset them (a long press can hide the menu). */
