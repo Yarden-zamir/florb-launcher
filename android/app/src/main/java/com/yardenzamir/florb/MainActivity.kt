@@ -46,10 +46,15 @@ import org.json.JSONObject
  * grids and the app list are panes of the bundled web app; launcher panes reach the launcher through
  * [LauncherBridge], and this activity answers them ([LauncherHost]).
  */
-class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
+class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, MiniPane.Listener {
 
   private var pager: LauncherPager? = null
   private var dots: PageDotsView? = null
+  /** Where each pane's one view shows: its map cell, the park (off-map panes) or the mini pane (README R56, R57). */
+  private var host: PaneHost? = null
+  private var mini: MiniPane? = null
+  /** The map cells with a pixel on screen ([onPagesOnScreen]). */
+  private var onScreenCells: Set<Pair<Int, Int>> = emptySet()
   /** Replaced, never changed in place. Read on WebView network threads too ([widgetTile]). */
   @Volatile private var config = LauncherConfig.FALLBACK
   private val views = mutableMapOf<String, PaneView>()
@@ -83,6 +88,11 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   private val back =
     object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
+        // A mini pane: an open layer of its launcher page closes first, else the card.
+        mini?.paneId?.let { id ->
+          if (id in layers) views[id]?.bridge?.send(BridgeMessages.event("back")) else mini?.close(animate = true)
+          return
+        }
         val current = pager ?: return
         val entry = config.paneAt(current.currentX, current.currentY) ?: return
         // No PaneView: an Android widget pane, which goes to Home.
@@ -138,11 +148,20 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       pageDots.keyboardOpen = insets.isVisible(WindowInsetsCompat.Type.ime())
       insets
     }
+    // Off-map panes stay loaded in the park, which never shows.
+    val park = FrameLayout(this).apply { visibility = View.INVISIBLE }
+    val paneHost = PaneHost(this, park)
+    host = paneHost
+    val miniPane = MiniPane(this, paneHost, this)
+    mini = miniPane
+    val fill = { FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT) }
     val root =
       FrameLayout(this).apply {
         addView(view, FrameLayout.LayoutParams(0, 0))
-        addView(launcher, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        addView(pageDots, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        addView(park, fill())
+        addView(launcher, fill())
+        addView(pageDots, fill())
+        addView(miniPane, fill())
       }
     super.setContentView(root)
     applyConfig(
@@ -160,12 +179,15 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
    */
   fun applyConfig(newConfig: LauncherConfig) {
     val launcher = pager ?: return
+    val paneHost = host ?: return
     val old = config
     config = newConfig
-    val byId = newConfig.panes.associateBy { it.id }
+    val byId = newConfig.allPanes.associateBy { it.id }
+    mini?.paneId?.let { if (it !in byId) mini?.close(animate = false) }
     for ((id, view) in views.toMap()) {
-      val next = byId[id]?.pane as? Pane
+      val next = byId[id] as? Pane
       if (next == null || next.launcher != view.pane.launcher || next.origin != view.pane.origin) {
+        if (mini?.paneId == id) mini?.close(animate = false)
         view.destroy()
         views.remove(id)
         holds.remove(id)
@@ -174,38 +196,58 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       }
     }
     // A layout that could not be read never deletes widgets.
-    appWidgets.retain(newConfig.panes.filter { it.pane is AppWidgetPane }.map { it.id }.toSet(), deleteGone = newConfig !== LauncherConfig.FALLBACK)
-    val pages =
-      newConfig.panes.map { entry ->
-        when (val pane = entry.pane) {
-          is AppWidgetPane -> Triple(appWidgets.view(pane), entry.x, entry.y)
-          is Pane -> {
-            val view =
-              views[entry.id]?.also { it.update(pane) }
-                ?: PaneView(this, pane, this, ::onThemeColor, ::onAllowHost, ::onHideElement, ::onPickerDone)
-            views[entry.id] = view
-            view.setRefreshEnabled(newConfig.paneAt(entry.x, entry.y + 1) == null)
-            Triple(view, entry.x, entry.y)
+    appWidgets.retain(newConfig.allPanes.filterIsInstance<AppWidgetPane>().map { it.id }.toSet(), deleteGone = newConfig !== LauncherConfig.FALLBACK)
+    val all =
+      newConfig.allPanes.associate { pane ->
+        pane.id to
+          when (pane) {
+            is AppWidgetPane -> appWidgets.view(pane)
+            is Pane -> {
+              val view =
+                views[pane.id]?.also { it.update(pane) }
+                  ?: PaneView(this, pane, this, ::onThemeColor, ::onAllowHost, ::onHideElement, ::onPickerDone)
+              views[pane.id] = view
+              val entry = newConfig.entry(pane.id)
+              view.setRefreshEnabled(entry != null && newConfig.paneAt(entry.x, entry.y + 1) == null)
+              view
+            }
           }
-        }
       }
-    launcher.setPages(pages)
-    dots?.let { pageDots ->
-      pageDots.setMap(newConfig.panes.map { PageDotsView.Cell(it.x, it.y, it.pane.launcher) }, newConfig.pageDots.shown, newConfig.pageDots.holdMs)
-      val dotsHeight = pageDots.overlayHeight()
-      views.values.forEach { it.dotsHeight = dotsHeight }
-      appWidgets.paneViews.forEach { it.dotsHeight = dotsHeight }
-    }
-    val mapChanged = old.panes.map { Triple(it.id, it.x, it.y) } != newConfig.panes.map { Triple(it.id, it.x, it.y) }
+    val slots = paneHost.arrange(all, newConfig.panes.map { it.id }.toSet())
+    launcher.setPages(newConfig.panes.map { Triple(checkNotNull(slots[it.id]) { "Pane ${it.id} has no slot" }, it.x, it.y) })
+    dots?.setMap(newConfig.panes.map { PageDotsView.Cell(it.x, it.y, it.pane.launcher) }, newConfig.pageDots.shown, newConfig.pageDots.holdMs)
+    applyDotsHeight()
+    applyOnScreen()
+    val mapChanged = paneList(old) != paneList(newConfig)
     for (view in launcherViews()) {
       val origin = view.pane.origin
       for ((key, value) in BridgeMessages.changedKeys(old.appData[origin], newConfig.appData[origin])) {
         view.bridge?.send(BridgeMessages.event("data").put("key", key).put("value", value))
       }
-      if (mapChanged) view.bridge?.send(BridgeMessages.event("panes").put("panes", panesFor(view.pane)))
+      if (mapChanged) view.bridge?.send(BridgeMessages.event("panes").put("panes", panesFor(view.pane)).put("offMap", offMapFor(view.pane)))
       view.bridge?.stateChanged()
     }
     onPageShown(launcher.currentX, launcher.currentY)
+  }
+
+  /** What `panes` and `offMap` of the state hold: a change sends the `panes` event. */
+  private fun paneList(of: LauncherConfig): List<String> =
+    of.panes.map { "${it.id}@${it.x},${it.y}:${it.pane.kind}:${it.pane.label}" } + of.offMap.map { "${it.id}:${it.kind}:${it.label}" }
+
+  /** The page dots cover the bottom of a pane in its map cell; a pane in the mini pane or the park keeps no room for them. */
+  private fun applyDotsHeight() {
+    val height = dots?.overlayHeight() ?: 0
+    fun of(paneId: String) = if (config.entry(paneId) != null && mini?.paneId != paneId) height else 0
+    views.values.forEach { it.dotsHeight = of(it.pane.id) }
+    appWidgets.paneViews.forEach { it.dotsHeight = of(it.pane.id) }
+  }
+
+  /** Website panes run while a pixel of them is on screen: in a map cell on screen or in the mini pane (README R37). */
+  private fun applyOnScreen() {
+    for ((id, view) in views) {
+      val entry = config.entry(id)
+      view.setOnScreen(id == mini?.paneId || (entry != null && (entry.x to entry.y) in onScreenCells))
+    }
   }
 
   private fun launcherViews(): List<PaneView> = views.values.filter { it.bridge != null }
@@ -223,6 +265,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   override fun onPageChanged(x: Int, y: Int) {
     // The copy shows the page that left the screen: another page must show as it is.
     cover.hide()
+    // At once: the pane in the card may be the one that slides in, and its view must be in its cell.
+    mini?.close(animate = false)
     onPageShown(x, y)
   }
 
@@ -256,32 +300,83 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
 
   /** Website panes off screen pause; the ones that come on screen run again (README R37). */
   override fun onPagesOnScreen(cells: Set<Pair<Int, Int>>) {
-    for (entry in config.panes) views[entry.id]?.setOnScreen((entry.x to entry.y) in cells)
+    onScreenCells = cells
+    applyOnScreen()
+  }
+
+  // --- Mini pane ([MiniPane.Listener], README R57) ---------------------------------------------------------------
+
+  override fun onMiniPaneOpened(paneId: String) {
+    applyDotsHeight()
+    applyOnScreen()
+    views[paneId]?.bridge?.let {
+      it.send(BridgeMessages.event("visible").put("visible", true))
+      it.stateChanged()
+    }
+  }
+
+  override fun onMiniPaneClosed(paneId: String) {
+    applyDotsHeight()
+    applyOnScreen()
+    if (currentPane()?.id != paneId) {
+      views[paneId]?.bridge?.let {
+        it.send(BridgeMessages.event("visible").put("visible", false))
+        it.stateChanged()
+      }
+    }
+  }
+
+  override fun whenDrawn(view: View, done: () -> Unit) {
+    when (view) {
+      is PaneView -> view.whenDrawn(done)
+      // A native pane draws in the next frame.
+      else -> view.postOnAnimation(done)
+    }
+  }
+
+  /** Opens [paneId] in the mini pane. [anchor] is in CSS pixels of [sender]'s view. */
+  private fun openMiniPane(requestId: Int, sender: Pane?, paneId: String, widthDp: Int, heightDp: Int, anchor: BridgeMessages.Bounds?) {
+    val target = config.pane(paneId) ?: throw Refused(requestId, "The layout has no pane $paneId")
+    if (target.id == sender?.id) throw Refused(requestId, "A pane cannot open itself as a mini pane")
+    if (target.id == currentPane()?.id) throw Refused(requestId, "That pane is on screen already")
+    val density = resources.displayMetrics.density
+    val box =
+      anchor?.let { bounds ->
+        val origin = IntArray(2).also { at -> sender?.let { views[it.id] }?.getLocationInWindow(at) }
+        val left = origin[0] + (bounds.x * density).toInt()
+        val top = origin[1] + (bounds.y * density).toInt()
+        Box(left, top, left + (bounds.width * density).toInt(), top + (bounds.height * density).toInt())
+      }
+    val card = mini ?: throw Refused(requestId, "The launcher has no window yet")
+    if (!card.open(target.id, (widthDp * density).toInt(), (heightDp * density).toInt(), box, lightWallpaper)) {
+      throw Refused(requestId, "That pane has no view")
+    }
   }
 
   // --- Launcher panes ([LauncherHost]) ------------------------------------------------------------------------
 
-  private fun panesFor(pane: Pane): JSONArray =
-    JSONArray(
-      config.panes.map {
-        JSONObject()
-          .put("id", it.id)
-          .put("x", it.x)
-          .put("y", it.y)
-          .put("sameOrigin", (it.pane as? Pane)?.let { other -> other.launcher && other.origin == pane.origin } == true)
-          .put("kind", it.pane.kind)
-      }
-    )
+  /** `PaneRef` of protocol.ts: [other] as [pane] sees it. */
+  private fun paneRef(pane: Pane, other: MapPane): JSONObject =
+    JSONObject()
+      .put("id", other.id)
+      .put("label", other.label)
+      .put("sameOrigin", (other as? Pane)?.let { it.launcher && it.origin == pane.origin } == true)
+      .put("kind", other.kind)
+
+  private fun panesFor(pane: Pane): JSONArray = JSONArray(config.panes.map { paneRef(pane, it.pane).put("x", it.x).put("y", it.y) })
+
+  private fun offMapFor(pane: Pane): JSONArray = JSONArray(config.offMap.map { paneRef(pane, it) })
 
   override fun stateFor(pane: Pane): JSONObject =
     JSONObject()
       .put("protocol", BridgeMessages.PROTOCOL)
       .put("paneId", pane.id)
       .put("panes", panesFor(pane))
+      .put("offMap", offMapFor(pane))
       .put("apps", LauncherAppList.apps)
       .put("data", config.appData[pane.origin] ?: JSONObject())
       .put("insets", views[pane.id]?.insets ?: JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0).put("dots", 0))
-      .put("visible", currentPane()?.id == pane.id)
+      .put("visible", currentPane()?.id == pane.id || mini?.paneId == pane.id)
       .put("theme", theme)
       .put("recents", recents)
       .put("notifications", Notifications.state(this))
@@ -403,8 +498,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
         if (config.paneAt(request.x, request.y) == null) throw Refused(request.id, "No pane at ${request.x}, ${request.y}")
         showPage(request.x, request.y)
       }
+      is Request.OpenMiniPane -> openMiniPane(request.id, pane, request.paneId, request.widthDp, request.heightDp, request.anchor)
       is Request.SetData -> writeData(pane, request)
-      is Request.ShowKeyboard -> if (currentPane()?.id == pane.id) views[pane.id]?.showKeyboard()
+      is Request.ShowKeyboard -> if (currentPane()?.id == pane.id || mini?.paneId == pane.id) views[pane.id]?.showKeyboard()
       is Request.WebSearch -> start(Intent(Intent.ACTION_VIEW, Uri.parse(WEB_SEARCH + Uri.encode(request.query))).addCategory(Intent.CATEGORY_BROWSABLE))
       is Request.AllShortcuts -> return allShortcuts()
       is Request.SearchContacts -> {
@@ -450,9 +546,12 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
       }
       is Request.OpenProviderItem -> {
         if (request.paneId !in providers) throw Refused(request.id, "That pane is not a search provider")
-        val entry = config.panes.firstOrNull { it.id == request.paneId } ?: throw Refused(request.id, "That pane is gone")
-        showPage(entry.x, entry.y)
-        views[entry.id]?.bridge?.send(BridgeMessages.event("searchOpen").put("itemId", request.itemId))
+        val target = config.pane(request.paneId) ?: throw Refused(request.id, "That pane is gone")
+        val entry = config.entry(target.id)
+        // An off-map provider shows as a mini pane, as large as the screen allows.
+        if (entry != null) showPage(entry.x, entry.y)
+        else openMiniPane(request.id, null, target.id, BridgeMessages.MINI_PANE_SIZE.last, BridgeMessages.MINI_PANE_SIZE.last, null)
+        views[target.id]?.bridge?.send(BridgeMessages.event("searchOpen").put("itemId", request.itemId))
       }
     }
     return JSONObject.NULL
@@ -790,6 +889,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     if (intent.hasCategory(Intent.CATEGORY_HOME)) {
       // Like Launcher3: the window has focus and the intent did not bring the launcher to the front.
       val inFront = hasWindowFocus() && (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0
+      // Home closes an open mini pane first; on screen, that is all that it does.
+      val miniOpen = mini?.paneId != null
+      mini?.close(animate = inFront)
+      if (miniOpen && inFront) return
       val again = inFront && pager?.let { it.currentX == 0 && it.currentY == 0 } == true
       // Slide only while the launcher is on screen; coming back from another app shows Home at once.
       showPage(0, 0)
@@ -825,6 +928,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
   }
 
   override fun onPause() {
+    // Another screen covers the launcher: the mini pane closes, and the copy of R49 shows the launcher without it.
+    mini?.close(animate = false)
     pager?.let { cover.capture(it.currentX to it.currentY) }
     views.values.filter { it.picking }.forEach { it.stopPicker() }
     // A drag that an app switch or the screen turning off interrupts must not stay between two pages.

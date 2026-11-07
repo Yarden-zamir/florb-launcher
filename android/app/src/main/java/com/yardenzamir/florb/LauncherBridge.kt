@@ -140,6 +140,8 @@ object BridgeMessages {
   const val NOTIFICATION_KEY_LIMIT = 1000
   /** Map positions that a page can name. The same as `MAP_LIMIT` in web/launcher/src/actions.ts. */
   const val MAP_LIMIT = 1000
+  /** The size of a mini pane in dp, on each axis. The same as `MINI_PANE_SIZE` in protocol.ts. */
+  val MINI_PANE_SIZE = 120..1200
   /** Search limits. The same values as `SEARCH_MESSAGE_LIMITS` in protocol.ts. */
   const val QUERY_LIMIT = 500
   const val PROVIDER_NAME_LIMIT = 40
@@ -200,6 +202,8 @@ object BridgeMessages {
     data class ExpandNotifications(override val id: Int) : Request
     data class LockScreen(override val id: Int) : Request
     data class ShowPane(override val id: Int, val x: Int, val y: Int) : Request
+    /** A pane in a floating card of at most [widthDp] × [heightDp], next to [anchor] (CSS pixels of the sender) when it is there (README R57). */
+    data class OpenMiniPane(override val id: Int, val paneId: String, val widthDp: Int, val heightDp: Int, val anchor: Bounds?) : Request
     /** [value] is a JSON value (JSONObject, JSONArray, String, Number, Boolean); null removes the key. */
     data class SetData(override val id: Int, val key: String, val value: Any?) : Request
     data class ShowKeyboard(override val id: Int) : Request
@@ -343,6 +347,14 @@ object BridgeMessages {
       "expandNotifications" -> Request.ExpandNotifications(id)
       "lockScreen" -> Request.LockScreen(id)
       "showPane" -> Request.ShowPane(id, coordinate("x"), coordinate("y"))
+      "openMiniPane" -> {
+        fun size(name: String): Int {
+          val value = message.opt(name)
+          if (value !is Int || value !in MINI_PANE_SIZE) refuse("$name is not a whole number of dp from ${MINI_PANE_SIZE.first} to ${MINI_PANE_SIZE.last}")
+          return value
+        }
+        Request.OpenMiniPane(id, text("paneId", PANE_ID_LIMIT), size("width"), size("height"), bounds(message.opt("anchor"), ::refuse))
+      }
       "showKeyboard" -> Request.ShowKeyboard(id)
       "webSearch" -> Request.WebSearch(id, text("query", QUERY_LIMIT))
       "allShortcuts" -> Request.AllShortcuts(id)

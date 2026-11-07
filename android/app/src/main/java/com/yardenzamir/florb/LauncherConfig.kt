@@ -12,7 +12,10 @@ import org.json.JSONObject
  * [FlorbModule.setConfig]. [LauncherBridge] writes the stored data here directly.
  */
 data class LauncherConfig(
+  /** The panes on the page map. */
   val panes: List<PaneEntry>,
+  /** The panes without a map cell (README R56): they show only as a mini pane ([MiniPane]). */
+  val offMap: List<MapPane>,
   /** `settings.pageDots` of src/config.ts. */
   val pageDots: PageDots,
   /** `appData`: the stored data by origin. Each value is a JSON object of keys. Do not change these objects. */
@@ -26,6 +29,14 @@ data class LauncherConfig(
   }
 
   fun paneAt(x: Int, y: Int): PaneEntry? = panes.firstOrNull { it.x == x && it.y == y }
+
+  /** Every pane of the layout: on the map, then off it. */
+  val allPanes: List<MapPane>
+    get() = panes.map { it.pane } + offMap
+
+  fun pane(id: String): MapPane? = allPanes.firstOrNull { it.id == id }
+
+  fun entry(id: String): PaneEntry? = panes.firstOrNull { it.id == id }
 
   data class PageDots(val shown: Boolean, val holdMs: Long)
 
@@ -47,6 +58,7 @@ data class LauncherConfig(
             Pane("home", "Home", "${Pane.LAUNCHER_ORIGIN}/launcher/grid.html", setOf(Pane.LAUNCHER_HOST), emptySet(), launcher = true),
           )
         ),
+        offMap = emptyList(),
         pageDots = DEFAULT_PAGE_DOTS,
         appData = emptyMap(),
       )
@@ -69,32 +81,36 @@ data class LauncherConfig(
         val root = JSONObject(json)
         require(root.getInt("version") == VERSION) { "The configuration is not version $VERSION" }
         val list = root.getJSONArray("panes")
-        val entries = (0 until list.length()).map { parsePane(list.getJSONObject(it)) }
+        val parsed = (0 until list.length()).map { parsePane(list.getJSONObject(it)) }
+        val entries = parsed.mapNotNull { (cell, pane) -> cell?.let { PaneEntry(it.first, it.second, pane) } }
+        val offMap = parsed.filter { it.first == null }.map { it.second }
         require(entries.any { it.x == 0 && it.y == 0 }) { "The configuration has no Home pane at 0, 0" }
         require(entries.map { it.x to it.y }.toSet().size == entries.size) { "Two panes share a map position" }
-        require(entries.map { it.id }.toSet().size == entries.size) { "Two panes share an id" }
+        require(parsed.map { it.second.id }.toSet().size == parsed.size) { "Two panes share an id" }
         val data = root.getJSONObject("appData")
         val appData = data.keys().asSequence().associateWith { origin -> data.getJSONObject(origin) }
         val dots = root.getJSONObject("settings").optJSONObject("pageDots")
         val pageDots =
           if (dots == null) DEFAULT_PAGE_DOTS
           else PageDots(dots.getBoolean("shown"), dots.getLong("holdMs").also { require(it in HOLD_MS) { "settings.pageDots.holdMs is out of range" } })
-        return LauncherConfig(entries, pageDots, appData)
+        return LauncherConfig(entries, offMap, pageDots, appData)
       } catch (error: JSONException) {
         throw IllegalArgumentException("The configuration is not valid: ${error.message}", error)
       }
     }
 
-    private fun parsePane(value: JSONObject): PaneEntry {
-      val at = value.getJSONObject("at")
+    /** A pane and its map cell, or null for an off-map pane (`at: null`). A missing `at` is a broken layout. */
+    private fun parsePane(value: JSONObject): Pair<Pair<Int, Int>?, MapPane> {
+      require(value.has("at")) { "A pane has no at" }
+      val cell = if (value.isNull("at")) null else value.getJSONObject("at").let { it.getInt("x") to it.getInt("y") }
       val providers = value.optJSONArray("appWidgets")
       if (providers != null) {
-        return PaneEntry(at.getInt("x"), at.getInt("y"), AppWidgetPane(value.getString("id"), value.getString("label"), providers.strings()))
+        return cell to AppWidgetPane(value.getString("id"), value.getString("label"), providers.strings())
       }
       val widget = value.optJSONObject("widget")
       if (widget != null) {
         val parsed = Widget(widget.getString("html"), widget.getJSONArray("hosts").strings())
-        return PaneEntry(at.getInt("x"), at.getInt("y"), Pane.widgetPane(value.getString("id"), value.getString("label"), parsed))
+        return cell to Pane.widgetPane(value.getString("id"), value.getString("label"), parsed)
       }
       val pane =
         Pane(
@@ -109,7 +125,7 @@ data class LauncherConfig(
           css = if (value.has("css")) value.getString("css") else "",
           script = if (value.has("script")) value.getString("script") else "",
         )
-      return PaneEntry(at.getInt("x"), at.getInt("y"), pane)
+      return cell to pane
     }
 
     private fun JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
