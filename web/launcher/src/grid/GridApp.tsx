@@ -25,6 +25,7 @@ import { call, notify, onCommand, setData, useLauncher } from '../store';
 import { GesturesSheet, type PickerSources } from '../ui/GesturesSheet';
 import { Icon } from '../ui/Icon';
 import { Menu, type MenuRequest } from '../ui/Menu';
+import { MenuIcon } from '../ui/MenuIcon';
 import { SearchPanel } from '../ui/SearchPanel';
 import { Notices } from '../ui/Notices';
 import { FolderOverlay } from './FolderOverlay';
@@ -35,7 +36,7 @@ import { RecentsSheet } from './RecentsSheet';
 import { RecentsTile } from './RecentsTile';
 import { WidgetFrame } from '../ui/WidgetFrame';
 import { widgetTileSrc } from '../widget';
-import { cellBox, dockSlotX, metrics, scaledIcon, translate, type Box } from './metrics';
+import { cellBox, dockSlotX, folderBox, metrics, scaledIcon, translate, type Box } from './metrics';
 import { gridTarget } from './target';
 
 /** A drop target of the grid page: the layout targets, and the two drop zones that act on the app instead. */
@@ -67,6 +68,9 @@ const OWN_BEHAVIOUR: Record<TileKind, Record<ItemTrigger, string>> = {
   recents: { tap: 'Open the app under the finger', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   widget: { tap: 'Nothing', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
 };
+
+/** The touch area of the resize handle: larger than the arc that shows, and at least 44 pixels. */
+const RESIZE_HIT = 52;
 
 const RECENTS_NAME = 'Recent apps';
 const WIDGET_NAME = 'Widget';
@@ -199,11 +203,11 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const gridMenu = (at: Point): MenuRequest => ({
     anchor: { x: at.x, y: at.y, width: 0, height: 0 },
     entries: [
-      { label: 'Grid settings', run: () => setSheet(true) },
-      { label: 'Gestures…', run: () => setGesturesFor({ kind: 'global' }) },
-      ...(locked ? [] : [{ label: 'Add recent apps', run: addRecentsRow }]),
-      { label: 'Launcher settings', run: () => call({ type: 'openSettings' }) },
-      { label: 'Wallpaper', run: () => call({ type: 'pickWallpaper' }) },
+      { label: 'Grid settings', icon: 'grid' as const, run: () => setSheet(true) },
+      { label: 'Gestures…', icon: 'gestures' as const, run: () => setGesturesFor({ kind: 'global' }) },
+      ...(locked ? [] : [{ label: 'Add recent apps', icon: 'recents' as const, run: addRecentsRow }]),
+      { label: 'Launcher settings', icon: 'settings' as const, run: () => call({ type: 'openSettings' }) },
+      { label: 'Wallpaper', icon: 'wallpaper' as const, run: () => call({ type: 'pickWallpaper' }) },
     ],
   });
 
@@ -568,13 +572,14 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     return row !== undefined && row < data.grid.rows / 2 ? { bottom: m.height - m.dockTop + 8 } : { top: state.insets.top + 8 };
   };
 
-  const scaleEntry = (target: ScaleTarget) => ({ label: 'Icon size…', run: () => setScaling({ target, scale: storedScale(target) }) });
+  const scaleEntry = (target: ScaleTarget) => ({ label: 'Icon size…', icon: 'iconSize' as const, run: () => setScaling({ target, scale: storedScale(target) }) });
 
-  const gesturesEntry = (target: Exclude<GestureTarget, { kind: 'global' }>) => ({ label: 'Gestures…', run: () => setGesturesFor(target) });
+  const gesturesEntry = (target: Exclude<GestureTarget, { kind: 'global' }>) => ({ label: 'Gestures…', icon: 'gestures' as const, run: () => setGesturesFor(target) });
 
   const removeEntry = (item: GridItem, what: string) => ({
     label: item.tile.kind === 'app' ? 'Remove' : `Remove ${REMOVE_WHAT[item.tile.kind]}`,
     danger: item.tile.kind !== 'app',
+    icon: 'remove' as const,
     run: () => saveWithUndo({ ...live.current.layout, items: removeItem(live.current.layout.items, item.id) }, what),
   });
 
@@ -582,7 +587,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const itemMenu = (item: GridItem, element: HTMLElement): MenuRequest => {
     const tile = item.tile;
     const gestures = gesturesEntry({ kind: 'item', itemId: item.id });
-    const resize = { label: 'Resize', run: () => setResizing({ id: item.id, w: item.w, h: item.h }) };
+    const resize = { label: 'Resize', icon: 'resize' as const, run: () => setResizing({ id: item.id, w: item.w, h: item.h }) };
     switch (tile.kind) {
       case 'app':
         return {
@@ -596,18 +601,19 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           anchor: rectOf(element),
           title: tile.name,
           entries: [
-            { label: 'Open', run: () => setOpenFolder(item.id) },
+            { label: 'Open', icon: 'open' as const, run: () => setOpenFolder(item.id) },
             gestures,
             cover === null
-              ? { label: 'Show as its first app', run: () => saveItemGestures({ kind: 'item', itemId: item.id }, coverGestures(item.id, tile.apps[0], item.gestures)) }
-              : { label: 'Show as a folder', run: () => saveItemGestures({ kind: 'item', itemId: item.id }, withGesture(withGesture(item.gestures, 'tap', null), 'swipeUp', null)) },
+              ? { label: 'Show as its first app', icon: 'cover' as const, run: () => saveItemGestures({ kind: 'item', itemId: item.id }, coverGestures(item.id, tile.apps[0], item.gestures)) }
+              : { label: 'Show as a folder', icon: 'open' as const, run: () => saveItemGestures({ kind: 'item', itemId: item.id }, withGesture(withGesture(item.gestures, 'tap', null), 'swipeUp', null)) },
             ...(locked
               ? []
               : [
                   resize,
                   ...(item.w * item.h > 1
                     ? FOLDER_OVERFLOWS.map(overflow => ({
-                        label: `${tile.overflow === overflow ? '✓ ' : ''}${OVERFLOW_LABELS[overflow]}`,
+                        label: OVERFLOW_LABELS[overflow],
+                        ...(tile.overflow === overflow ? { icon: 'check' as const } : {}),
                         run: () => save({ ...live.current.layout, items: updateFolder(live.current.layout.items, item.id, folder => ({ ...folder, overflow })) }),
                       }))
                     : []),
@@ -620,7 +626,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         return {
           anchor: rectOf(element),
           title: RECENTS_NAME,
-          entries: [gestures, { label: 'Usage access…', run: allowUsageAccess }, ...(locked ? [] : [resize, removeEntry(item, RECENTS_NAME)])],
+          entries: [gestures, { label: 'Usage access…', icon: 'recents' as const, run: allowUsageAccess }, ...(locked ? [] : [resize, removeEntry(item, RECENTS_NAME)])],
         };
       case 'widget':
         return { anchor: rectOf(element), title: WIDGET_NAME, entries: [gestures, ...(locked ? [] : [resize, removeEntry(item, WIDGET_NAME)])] };
@@ -701,7 +707,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           entries: [
             ...(locked
               ? []
-              : [{ label: 'Remove from folder', run: () => saveWithUndo({ ...live.current.layout, items: removeFromFolder(live.current.layout.items, folderId, packageName) }, labelOf(packageName)) }]),
+              : [{ label: 'Remove from folder', icon: 'remove' as const, run: () => saveWithUndo({ ...live.current.layout, items: removeFromFolder(live.current.layout.items, folderId, packageName) }, labelOf(packageName)) }]),
             ...appEntries(packageName),
           ],
         }),
@@ -722,7 +728,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
               ...(locked
                 ? []
                 : [
-                    { label: 'Remove from dock', run: () => saveWithUndo({ ...live.current.layout, dock: live.current.layout.dock.filter(name => name !== packageName) }, labelOf(packageName)) },
+                    { label: 'Remove from dock', icon: 'remove' as const, run: () => saveWithUndo({ ...live.current.layout, dock: live.current.layout.dock.filter(name => name !== packageName) }, labelOf(packageName)) },
                     scaleEntry({ kind: 'dock', packageName }),
                   ]),
               gesturesEntry({ kind: 'dock', packageName }),
@@ -1024,14 +1030,15 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
             return null;
           }
           const box = cellBox(m, { ...item, w: resizing.w, h: resizing.h });
-          const handleX = Math.min(box.x + box.width - 22, m.width - 48);
-          const handleY = Math.min(box.y + box.height - 22, m.dockTop - 48);
+          // The frame follows the folder box (not its name), or the tile. The handle's arc sits just outside the frame's
+          // bottom-right corner; its touch area is RESIZE_HIT pixels square around that corner, kept on the screen.
+          const frame = item.tile.kind === 'folder' ? folderBox(box, data.grid.showLabels) : { x: box.x + 4, y: box.y + 4, width: box.width - 8, height: box.height - 8 };
+          const handleX = Math.min(frame.x + frame.width - RESIZE_HIT / 2, m.width - RESIZE_HIT);
+          const handleY = Math.min(frame.y + frame.height - RESIZE_HIT / 2, m.dockTop - RESIZE_HIT);
           return (
             <>
-              <div class="resize-frame" style={{ transform: translate(box.x + 2, box.y + 2), width: `${box.width - 4}px`, height: `${box.height - 4}px` }} />
-              <div class="resize-handle" style={{ transform: translate(handleX, handleY) }} {...resizeHandle}>
-                ⤡
-              </div>
+              <div class="resize-frame" style={{ transform: translate(frame.x, frame.y), width: `${frame.width}px`, height: `${frame.height}px` }} />
+              <div class="resize-handle" style={{ transform: translate(handleX, handleY), width: `${RESIZE_HIT}px`, height: `${RESIZE_HIT}px` }} aria-label="Resize handle" {...resizeHandle} />
               <div class="hint" style={{ top: `${state.insets.top + 8}px` }}>
                 <span>
                   {resizing.w} × {resizing.h} · drag the handle · tap outside when done
@@ -1073,9 +1080,22 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
 
       {drag !== null && !(drag.fromOverlay && !drag.leftOverlay) && (
         <div class="zones" style={{ height: `${m.zoneH}px` }}>
-          <div class={`zone${target?.kind === 'remove' ? ' active' : ''}`}>{zoneLabel}</div>
-          {draggedPackage !== null && <div class={`zone neutral${target?.kind === 'info' ? ' active' : ''}`}>App info</div>}
-          {draggedPackage !== null && <div class={`zone${target?.kind === 'uninstall' ? ' active' : ''}`}>Uninstall</div>}
+          <div class={`zone${target?.kind === 'remove' ? ' active' : ''}`}>
+            <MenuIcon name="remove" />
+            {zoneLabel}
+          </div>
+          {draggedPackage !== null && (
+            <div class={`zone neutral${target?.kind === 'info' ? ' active' : ''}`}>
+              <MenuIcon name="info" />
+              App info
+            </div>
+          )}
+          {draggedPackage !== null && (
+            <div class={`zone${target?.kind === 'uninstall' ? ' active' : ''}`}>
+              <MenuIcon name="uninstall" />
+              Uninstall
+            </div>
+          )}
         </div>
       )}
 

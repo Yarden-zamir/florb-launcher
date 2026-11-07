@@ -2,11 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { press } from '../press';
 import { parseNotifications, type NotificationEntry, type Shortcut } from '../protocol';
 import { call, getState } from '../store';
+import { MenuIcon, type MenuIconName } from './MenuIcon';
 
 export type MenuEntry = {
   readonly label: string;
   readonly run: () => void;
   readonly danger?: boolean;
+  /** The line icon before the label. Missing: an empty place, so the labels line up. */
+  readonly icon?: MenuIconName;
 };
 
 export type MenuRequest = {
@@ -26,7 +29,7 @@ export type MenuRequest = {
   readonly shortcutsOf?: string;
 };
 
-const WIDTH = 232;
+const WIDTH = 264;
 /** Notifications that the menu shows; the newest first. */
 const NOTES_SHOWN = 3;
 /**
@@ -224,10 +227,11 @@ export function Menu({
           {request.entries.map(entry => (
             <button
               key={entry.label}
-              class={`menu-entry${entry.danger === true ? ' danger' : ''}`}
+              class={`menu-entry with-icon${entry.danger === true ? ' danger' : ''}`}
               onPointerDown={choose(entry.run)}
             >
-              {entry.label}
+              <MenuIcon name={entry.icon} />
+              <span>{entry.label}</span>
             </button>
           ))}
         </div>

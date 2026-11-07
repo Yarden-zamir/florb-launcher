@@ -44,6 +44,15 @@ export function metrics(grid: GridSettings, width: number, height: number, inset
 
 export type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 
+/** Height of a folder's name under its box (`.label` line height and the `.folder-wrap` gap). */
+export const FOLDER_LABEL_H = 18;
+
+/** The box of a folder larger than 1 × 1 inside its cells (FolderTile.tsx): 6 pixels in at the sides, the name below. */
+export function folderBox(cells: Box, showLabels: boolean): Box {
+  const labelH = showLabels ? FOLDER_LABEL_H : 0;
+  return { x: cells.x + 6, y: cells.y + 5, width: cells.width - 12, height: cells.height - labelH - 10 };
+}
+
 export function cellBox(m: Metrics, item: Pick<GridItem, 'col' | 'row' | 'w' | 'h'>): Box {
   return { x: m.padX + item.col * m.cellW, y: m.top + item.row * m.cellH, width: item.w * m.cellW, height: item.h * m.cellH };
 }

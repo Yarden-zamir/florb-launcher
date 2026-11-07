@@ -83,9 +83,9 @@ export function addToHome(state: LauncherState, data: LauncherData, packageName:
 /** Menu entries that every app has, after its own entries. */
 export function appEntries(packageName: string) {
   return [
-    { label: 'Change icon…', run: () => call({ type: 'changeIcon', packageName }) },
-    { label: 'App info', run: () => call({ type: 'appInfo', packageName }) },
-    { label: 'Uninstall', run: () => call({ type: 'uninstall', packageName }), danger: true },
+    { label: 'Change icon…', icon: 'changeIcon' as const, run: () => call({ type: 'changeIcon', packageName }) },
+    { label: 'App info', icon: 'info' as const, run: () => call({ type: 'appInfo', packageName }) },
+    { label: 'Uninstall', icon: 'uninstall' as const, run: () => call({ type: 'uninstall', packageName }), danger: true },
   ];
 }
 

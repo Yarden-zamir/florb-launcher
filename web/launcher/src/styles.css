@@ -5,6 +5,8 @@
   --folder: rgba(255, 255, 255, 0.22);
   --folder-border: rgba(255, 255, 255, 0.28);
   --panel: rgba(28, 28, 32, 0.94);
+  /* Menus, drop zones and the icon size bar: a dark card like the stock launcher's menu. */
+  --card: rgba(46, 46, 50, 0.97);
   --panel-text: #f4f4f6;
   --panel-muted: #a7a7b0;
   --accent: #8fb8ff;
@@ -405,49 +407,65 @@ button {
 .zone {
   flex: 1;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  padding-bottom: 10px;
-  color: #fff;
+  gap: 8px;
+  margin: 6px 4px 6px;
+  border-radius: 16px;
+  color: var(--panel-text);
   font-size: 14px;
   font-weight: 600;
-  background: rgba(0, 0, 0, 0.3);
-  transition: background 120ms linear;
+  background: var(--card);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+  transition: background 120ms linear, color 120ms linear;
+}
+
+.zone .menu-icon {
+  width: 20px;
+  height: 20px;
 }
 
 .zone.active {
-  background: rgba(255, 90, 80, 0.6);
+  background: #d2463e;
+  color: #fff;
 }
 
 .zone.active.neutral {
-  background: rgba(143, 184, 255, 0.55);
+  background: var(--accent);
+  color: #10223f;
 }
 
+/* The tile that resizes: a light outline along the folder box's round corners (R7). */
 .resize-frame {
   position: absolute;
   left: 0;
   top: 0;
-  border-radius: 26px;
-  border: 2px solid var(--accent);
+  border-radius: 24px;
+  border: 3px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12), 0 2px 10px rgba(0, 0, 0, 0.2);
   pointer-events: none;
 }
 
+/* A touch area around the frame's bottom-right corner; it shows only a thick white arc that hugs the corner outside the edge. */
 .resize-handle {
   position: absolute;
   left: 0;
   top: 0;
-  width: 44px;
-  height: 44px;
-  border-radius: 22px;
-  background: var(--accent);
-  color: #10223f;
-  font-size: 22px;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.35);
   touch-action: none;
+}
+
+.resize-handle::after {
+  content: '';
+  position: absolute;
+  /* The arc's corner sits 4 pixels outside the frame's corner, which is the centre of the touch area. */
+  right: calc(50% - 4px - 7px);
+  bottom: calc(50% - 4px - 7px);
+  width: 30px;
+  height: 30px;
+  border-right: 7px solid #fff;
+  border-bottom: 7px solid #fff;
+  border-bottom-right-radius: 30px;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
 }
 
 .hint {
@@ -564,11 +582,11 @@ button {
 
 .menu {
   position: absolute;
-  width: 232px;
-  background: var(--panel);
-  border-radius: 18px;
-  padding: 6px 0;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+  width: 264px;
+  background: var(--card);
+  border-radius: 22px;
+  padding: 4px 0;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
   /* Menu places the menu after it measures it, then shows it. */
   visibility: hidden;
   animation: pop-in 140ms var(--ease);
@@ -587,9 +605,39 @@ button {
   display: block;
   width: 100%;
   text-align: left;
-  padding: 13px 18px;
+  padding: 14px 20px;
   color: var(--panel-text);
-  font-size: 15px;
+  font-size: 17px;
+}
+
+/* An entry with its line icon, like the stock launcher: icon, label, and a thin divider under the label only. */
+.menu-entry.with-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 56px;
+}
+
+.menu-entry.with-icon + .menu-entry.with-icon::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 60px;
+  right: 20px;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.menu-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .menu-entry.pressed {
@@ -689,10 +737,11 @@ button {
   z-index: 60;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  border-radius: 16px;
-  background: var(--panel);
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px 8px 20px;
+  border-radius: 22px;
+  background: var(--card);
   color: var(--panel-text);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
 }

@@ -12,7 +12,8 @@
 // playwright-core is a dev dependency. It starts chrome-headless-shell from the Playwright browser cache. Install that
 // browser once for the pinned version: npx playwright-core install --only-shell chromium
 import { strict as assert } from 'node:assert';
-import { readFileSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,10 +32,20 @@ const MAGENTA = [255, 0, 255];
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
 /** A test wallpaper. Same origin, so the page's own policy (`default-src 'self'`) allows it. */
 const WALLPAPER_CSS = 'html, body { background: rgb(255, 0, 255) !important; }';
+/** A light and a dark wallpaper for the screenshots of the controls. */
+const PLAIN_WALLPAPERS = { '/launcher/wallpaper-light.css': '#d9d4c7', '/launcher/wallpaper-dark.css': '#1d2340' };
+/** Screenshots of the checks, to look at the controls by eye. */
+const SHOTS = join(tmpdir(), 'florb-web-checks');
+mkdirSync(SHOTS, { recursive: true });
 const server = createServer((request, response) => {
   const path = normalize(decodeURIComponent(new URL(request.url ?? '/', 'http://x').pathname));
   if (path === '/launcher/test-wallpaper.css') {
     response.writeHead(200, { 'content-type': 'text/css' }).end(WALLPAPER_CSS);
+    return;
+  }
+  const plain = PLAIN_WALLPAPERS[path];
+  if (plain !== undefined) {
+    response.writeHead(200, { 'content-type': 'text/css' }).end(`html, body { background: ${plain} !important; }`);
     return;
   }
   const file = join(dist, path.slice('/launcher/'.length));
@@ -183,8 +194,8 @@ const appItem = (id, col, row, name) => ({ id, col, row, w: 1, h: 1, tile: { kin
 const folderItem = (id, col, row, w, h, apps) => ({ id, col, row, w, h, tile: { kind: 'folder', name: id, apps, overflow: 'preview' } });
 
 /** A launcher page with this stored data, in a phone-sized window. */
-async function openPage(file, data) {
-  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1 });
+async function openPage(file, data, colorScheme = 'dark') {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, colorScheme });
   await context.addInitScript(stored => {
     if (sessionStorage.getItem('florb.checks') === null) {
       sessionStorage.setItem('florb.checks', '1');
@@ -313,6 +324,32 @@ await check('Add to Home adds the same app again, and both copies show (R43)', a
   assert.deepEqual(errors, []);
   await context.close();
 });
+
+for (const scheme of ['light', 'dark']) {
+  await check(`resize handle: a white arc outside the corner, a large touch area, the dark card menu (${scheme} wallpaper)`, async () => {
+    const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items: [folderItem('square', 1, 1, 2, 2, NINE)] } }, scheme);
+    await page.addStyleTag({ url: `/launcher/wallpaper-${scheme}.css` });
+    await longPress(page, page.locator('.folder-wrap > .label'));
+    await page.locator('.menu .menu-icon').first().waitFor();
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(SHOTS, `menu-${scheme}.png`) });
+    await page.locator('.menu').getByText('Resize', { exact: true }).click();
+    const handle = page.locator('.resize-handle');
+    const hit = await handle.boundingBox();
+    const frame = await page.locator('.resize-frame').boundingBox();
+    assert(hit !== null && frame !== null);
+    assert(hit.width >= 44 && hit.height >= 44, `touch area ${hit.width} × ${hit.height}`);
+    const corner = { x: frame.x + frame.width, y: frame.y + frame.height };
+    assert(Math.abs(hit.x + hit.width / 2 - corner.x) < 1 && Math.abs(hit.y + hit.height / 2 - corner.y) < 1, 'the handle is not on the corner');
+    // The middle of the arc, on the corner's diagonal just outside the frame's round corner.
+    const arc = await pixel(page, Math.round(corner.x - 1), Math.round(corner.y - 1));
+    assert(arc.every(channel => channel > 225), `the arc is not white: ${arc}`);
+    await page.screenshot({ path: join(SHOTS, `resize-${scheme}.png`), clip: { x: frame.x - 30, y: frame.y - 30, width: frame.width + 80, height: frame.height + 80 } });
+    assert.deepEqual(errors, []);
+    await context.close();
+  });
+}
+console.log(`screenshots: ${SHOTS}`);
 
 await browser.close();
 server.close();

@@ -2,6 +2,7 @@ import { folderLayout } from '../grid';
 import type { FolderTile as Folder, GridSettings } from '../model';
 import type { AppEntry } from '../protocol';
 import { Badge, Icon } from '../ui/Icon';
+import { folderBox } from './metrics';
 
 type PressHandler = (event: PointerEvent) => void;
 
@@ -76,9 +77,7 @@ export function FolderTile({
       </div>
     );
   }
-  const labelH = grid.showLabels ? 18 : 0;
-  const innerW = w * cellW - 12;
-  const innerH = h * cellH - labelH - 10;
+  const { width: innerW, height: innerH } = folderBox({ x: 0, y: 0, width: w * cellW, height: h * cellH }, grid.showLabels);
   // Inside the padding (4 on each side) and the border, with a pixel to spare.
   const layout = folderLayout(innerW - 12, innerH - 12, iconSize, { w, h }, grid.folderDensity, tile.apps.length, tile.overflow);
   const slot = (packageName: string) => (
