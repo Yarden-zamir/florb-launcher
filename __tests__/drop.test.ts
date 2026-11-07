@@ -97,3 +97,45 @@ describe('the drop target under a point', () => {
     expect(gridTarget(m, layout, { ...settings, dockEnabled: false }, source, { x: 0, y: 0 }, { x: 150, y: 599 })).toBeNull();
   });
 });
+
+describe('the same app more than once (R43)', () => {
+  const copy = (id: string, col: number, row: number, packageName: string): GridItem => ({ id, col, row, w: 1, h: 1, tile: { kind: 'app', packageName } });
+  const one = copy('one', 0, 0, 'mail');
+  const two = copy('two', 1, 0, 'mail');
+  const inFolder = folder('f', 2, 0, ['mail', 'x']);
+  const layout: Layout = { items: [one, two, inFolder], dock: ['mail'] };
+  const removeOnly = (next: Layout | null, id: string) => next?.items.map(item => item.id).filter(other => other !== id);
+
+  it('keeps copies on the grid, in a folder and in the dock at once, and moves each copy alone', () => {
+    const next = applyDrop(layout, grid(two), { kind: 'cell', col: 0, row: 1 }, size, 3);
+    expect(next?.items.find(item => item.id === 'two')).toMatchObject({ col: 0, row: 1 });
+    expect(next?.items.find(item => item.id === 'one')).toMatchObject({ col: 0, row: 0 });
+    expect(next?.dock).toEqual(['mail']);
+  });
+
+  it('adds one more copy from the app list next to the others', () => {
+    const next = applyDrop(layout, { from: 'list', packageName: 'mail' }, { kind: 'cell', col: 1, row: 1 }, size, 3);
+    expect(next?.items.filter(item => item.tile.kind === 'app' && item.tile.packageName === 'mail')).toHaveLength(3);
+  });
+
+  it('refuses a copy on a copy, on a folder that holds the app, and in a dock that holds it, so no copy is lost', () => {
+    expect(applyDrop(layout, grid(two), { kind: 'merge', itemId: 'one' }, size, 3)).toBeNull();
+    expect(applyDrop(layout, grid(two), { kind: 'merge', itemId: 'f' }, size, 3)).toBeNull();
+    expect(applyDrop(layout, grid(two), { kind: 'dock', index: 0 }, size, 3)).toBeNull();
+    expect(applyDrop(layout, { from: 'dock', packageName: 'mail' }, { kind: 'merge', itemId: 'f' }, size, 3)).toBeNull();
+  });
+
+  it('removes only the copy that the person removes', () => {
+    expect(removeOnly(applyDrop(layout, grid(one), { kind: 'remove' }, size, 3), 'x')).toEqual(['two', 'f']);
+    const fromFolder = applyDrop(layout, { from: 'folder', folderId: 'f', packageName: 'mail' }, { kind: 'remove' }, size, 3);
+    expect(fromFolder?.items.filter(item => item.tile.kind === 'app' && item.tile.packageName === 'mail')).toHaveLength(2);
+    expect(fromFolder?.items.find(item => item.id === 'f')?.tile).toEqual({ kind: 'app', packageName: 'x' });
+  });
+
+  it('makes a folder of a copy and another app', () => {
+    const other = copy('other', 1, 1, 'chat');
+    const next = applyDrop({ ...layout, items: [...layout.items, other] }, grid(two), { kind: 'merge', itemId: 'other' }, size, 3);
+    expect(next?.items.find(item => item.col === 1 && item.row === 1)?.tile).toMatchObject({ kind: 'folder', apps: ['chat', 'mail'] });
+    expect(next?.items.find(item => item.id === 'one')).toBeDefined();
+  });
+});

@@ -2,7 +2,7 @@
  * What a drop does to a grid page and the dock. Pure rules, so tests cover them; GridApp.tsx only finds the target
  * under the finger and shows it.
  */
-import { addApp, dropAppOnItem, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, type GridSize } from './grid';
+import { addApp, dropAppOnItem, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, tileApps, type GridSize } from './grid';
 import { takesApps, type GridItem } from './model';
 
 /**
@@ -71,11 +71,12 @@ export function applyDrop(layout: Layout, source: DragSource, target: DropTarget
       if (source.from === 'dock') {
         return { ...layout, dock: moveInList(layout.dock, layout.dock.indexOf(packageName), target.index) };
       }
-      if (layout.dock.length >= dockLimit) {
+      // The dock holds an app once: a second copy goes back instead of taking the place of the first.
+      if (layout.dock.length >= dockLimit || layout.dock.includes(packageName)) {
         return null;
       }
       const lifted = lift(layout, source);
-      const dock = lifted.dock.filter(name => name !== packageName);
+      const dock = [...lifted.dock];
       dock.splice(Math.min(target.index, dock.length), 0, packageName);
       return { ...lifted, dock };
     }
@@ -98,6 +99,10 @@ export function applyDrop(layout: Layout, source: DragSource, target: DropTarget
         return layout;
       }
       if (packageName === null || onto === undefined || !takesApps(onto.tile) || (source.from === 'grid' && source.item.id === target.itemId)) {
+        return null;
+      }
+      // Two copies of one app make no folder, and a folder holds an app once: the dragged copy goes back.
+      if (tileApps(onto.tile).includes(packageName)) {
         return null;
       }
       const lifted = lift(layout, source);

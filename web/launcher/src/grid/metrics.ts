@@ -44,6 +44,15 @@ export function metrics(grid: GridSettings, width: number, height: number, inset
 
 export type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 
+/** Height of a folder's name under its box (`.label` line height and the `.folder-wrap` gap). */
+export const FOLDER_LABEL_H = 18;
+
+/** The box of a folder larger than 1 × 1 inside its cells (FolderTile.tsx): 6 pixels in at the sides, the name below. */
+export function folderBox(cells: Box, showLabels: boolean): Box {
+  const labelH = showLabels ? FOLDER_LABEL_H : 0;
+  return { x: cells.x + 6, y: cells.y + 5, width: cells.width - 12, height: cells.height - labelH - 10 };
+}
+
 export function cellBox(m: Metrics, item: Pick<GridItem, 'col' | 'row' | 'w' | 'h'>): Box {
   return { x: m.padX + item.col * m.cellW, y: m.top + item.row * m.cellH, width: item.w * m.cellW, height: item.h * m.cellH };
 }
@@ -60,4 +69,19 @@ export function dockSlotX(m: Metrics, count: number, index: number): number {
 
 export function translate(x: number, y: number): string {
   return `translate3d(${x}px, ${y}px, 0)`;
+}
+
+/** Height of a label under an icon with its gap (`.label` line height and `.tile` gap). */
+const LABEL_SPACE = 19;
+/** Padding of a tile on each side (`.tile`). */
+const TILE_PAD = 4;
+
+/**
+ * The icon of an app with its own scale (README R41) in a box of `boxW` × `boxH`. A larger icon takes the label's space
+ * first: the label goes away when both do not fit. The icon never grows past the box, so it never covers a neighbour.
+ */
+export function scaledIcon(iconSize: number, scale: number, boxW: number, boxH: number, labels: boolean): { size: number; label: boolean } {
+  const room = Math.min(boxW, boxH) - TILE_PAD * 2;
+  const size = Math.max(12, Math.round(Math.min(iconSize * scale, room)));
+  return { size, label: labels && size + LABEL_SPACE <= boxH - TILE_PAD * 2 };
 }

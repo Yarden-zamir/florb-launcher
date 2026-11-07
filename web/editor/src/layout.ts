@@ -4,7 +4,7 @@
  * moves tiles exactly like the phone.
  */
 import { launcherPaneKind, type Config, type MapCell, type PaneSpec } from '../../../src/config';
-import { gridSettingsEntries } from '../../launcher/src/grid';
+import { gridSettingsEntries } from '../../launcher/src/reflow';
 import {
   InvalidDataError,
   KEYS,
@@ -49,7 +49,8 @@ export function setGridPane(config: Config, paneId: string, pane: GridPaneData, 
 
 /** New grid settings, with the same rule as the phone (`gridSettingsEntries`). */
 export function setGridSettings(config: Config, data: LauncherData, grid: GridSettings): Config {
-  return setLauncherKeys(config, gridSettingsEntries(data, grid));
+  const home = config.panes.find(pane => pane.at.x === 0 && pane.at.y === 0)?.id ?? null;
+  return setLauncherKeys(config, gridSettingsEntries(data, grid, home));
 }
 
 export function putPane(config: Config, pane: PaneSpec): Config {

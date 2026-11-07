@@ -1,6 +1,6 @@
-import { KEYS, newId, toJson, type FolderTile, type GridItem, type GridSettings, type LauncherData, type Tile } from './model';
+import { newId, type FolderTile, type GridItem, type Tile } from './model';
 import type { Widget } from './widget';
-import type { AppEntry, Json, Recents } from './protocol';
+import type { AppEntry, Recents } from './protocol';
 
 /** Pure rules of an app grid: where tiles fit, moving, folders, resizing and making room. No DOM here, so tests cover it. */
 
@@ -159,6 +159,16 @@ export function removeFromFolder(
   });
 }
 
+/** The app with a new icon scale (README R41); no `iconScale` key at 1. */
+export function withIconScale(item: GridItem, scale: number): GridItem {
+  if (item.tile.kind !== 'app') {
+    throw new TypeError(`Only an app has an icon scale, not a ${item.tile.kind}`);
+  }
+  const next: { -readonly [K in keyof GridItem]: GridItem[K] } = { ...item };
+  delete next.iconScale;
+  return scale === 1 ? next : { ...next, iconScale: scale };
+}
+
 export function removeItem(items: ReadonlyArray<GridItem>, id: string): GridItem[] {
   return items.filter(item => item.id !== id);
 }
@@ -212,43 +222,8 @@ export function packagesOn(items: ReadonlyArray<GridItem>): Set<string> {
   return new Set(items.flatMap(item => tileApps(item.tile)));
 }
 
-/** Keeps the items that fit a smaller grid. Items that no longer fit move to free cells, or go away when none is left. */
-/**
- * The data keys to write for new grid settings. A smaller grid moves the tiles of every grid pane that no longer fit,
- * and shortens the dock. The phone writes them through the bridge (data.ts), the layout editor into the layout.
- */
-export function gridSettingsEntries(data: LauncherData, grid: GridSettings): Record<string, Json> {
-  const entries: Record<string, Json> = { [KEYS.grid]: toJson(grid) };
-  if (grid.columns !== data.grid.columns || grid.rows !== data.grid.rows) {
-    const size = { columns: grid.columns, rows: grid.rows };
-    for (const [paneId, pane] of Object.entries(data.panes)) {
-      entries[KEYS.pane(paneId)] = toJson({ items: fitToSize(pane.items, size) });
-    }
-    entries[KEYS.dock] = toJson(data.dock.slice(0, grid.columns));
-  }
-  return entries;
-}
-
-export function fitToSize(items: ReadonlyArray<GridItem>, size: GridSize): GridItem[] {
-  const kept: GridItem[] = [];
-  const homeless: GridItem[] = [];
-  for (const item of items) {
-    (fits(kept, item, size) ? kept : homeless).push(item);
-  }
-  for (const item of homeless) {
-    const w = Math.min(item.w, size.columns);
-    const h = Math.min(item.h, size.rows);
-    const cell = firstFree(kept, w, h, size) ?? firstFree(kept, 1, 1, size);
-    if (cell !== null) {
-      const fitsFull = fits(kept, { ...cell, w, h }, size);
-      kept.push({ ...item, ...cell, w: fitsFull ? w : 1, h: fitsFull ? h : 1 });
-    }
-  }
-  return kept;
-}
-
 /** The free top-left cell for a w × h tile that is nearest to `from` (steps along rows and columns). */
-function nearestFree(items: ReadonlyArray<GridItem>, from: Rect, size: GridSize): { col: number; row: number } | null {
+export function nearestFree(items: ReadonlyArray<GridItem>, from: Rect, size: GridSize): { col: number; row: number } | null {
   let best: { col: number; row: number; distance: number } | null = null;
   for (let row = 0; row + from.h <= size.rows; row++) {
     for (let col = 0; col + from.w <= size.columns; col++) {
@@ -319,25 +294,36 @@ export type FolderLayout = {
 };
 
 /**
- * How a folder of w × h cells lays out its apps. It packs icons a little smaller than on the grid, so a 2 × 2
- * folder fits about 3 × 3 icons. `vertical` and `horizontal` keep one fixed side and scroll the other.
+ * App slots on one axis of a folder that spans `cells` cells: `floor(cells × density)`, at least `cells`. With 1.5:
+ * 1 → 1, 2 → 3, 3 → 4, 4 → 6. Only the span and the density count, never the grid size or the screen (README R40).
+ */
+export function folderSlots(cells: number, density: number): number {
+  if (!Number.isInteger(cells) || cells < 1 || !(density >= 1)) {
+    throw new RangeError(`No folder slots for ${cells} cells at density ${density}`);
+  }
+  return Math.max(cells, Math.floor(cells * density));
+}
+
+/**
+ * How a folder of w × h cells lays out its apps in its inner box: `folderSlots` per axis, icons as large as the
+ * grid icon at most and small enough for the slots. `vertical` and `horizontal` keep these slots and scroll the rest.
  */
 export function folderLayout(
   innerW: number,
   innerH: number,
   iconSize: number,
+  span: { readonly w: number; readonly h: number },
+  density: number,
   appCount: number,
   overflow: 'preview' | 'horizontal' | 'vertical',
 ): FolderLayout {
-  const wanted = Math.max(24, Math.round(iconSize * 0.82));
-  const gap = Math.max(6, Math.round(wanted * 0.15));
-  // Round, not floor: a folder two cells wide holds three icons, slightly smaller, like common launchers.
-  const columns = Math.max(1, Math.round(innerW / (wanted + gap)));
-  const rows = Math.max(1, Math.round(innerH / (wanted + gap)));
+  const columns = folderSlots(span.w, density);
+  const rows = folderSlots(span.h, density);
   // Whole pixels, so a row of slots never adds up to a hair more than the width and wraps.
   const slotW = Math.floor(innerW / columns);
   const slotH = Math.floor(innerH / rows);
-  const icon = Math.max(20, Math.min(wanted, slotW - gap, slotH - gap));
+  const gap = Math.max(4, Math.round(Math.min(slotW, slotH) * 0.16));
+  const icon = Math.max(12, Math.min(iconSize, slotW - gap, slotH - gap));
   const capacity = columns * rows;
   if (overflow !== 'preview' || appCount <= capacity) {
     return { columns, rows, slotW, slotH, icon, shown: appCount, preview: false };
