@@ -1,5 +1,5 @@
 import { saveGridSettings } from '../data';
-import { COLOR_SOURCES, GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type GridSettings, type LauncherData } from '../model';
+import { COLOR_SOURCES, FOLDER_DENSITY_STEP, GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type GridSettings, type LauncherData } from '../model';
 import { call, useLauncher } from '../store';
 import { Choice, Sheet, SheetButton, Stepper, Toggle } from '../ui/Sheet';
 
@@ -9,10 +9,13 @@ export function GridSettingsSheet({ data, bottom, onClose, onGestures }: { data:
   const access = useLauncher().notifications.access;
   const change = <K extends keyof GridSettings>(key: K, value: GridSettings[K]) => saveGridSettings(data, { ...grid, [key]: value });
   return (
-    <Sheet title="Grid settings" bottom={bottom} onClose={onClose}>
+    // A short sheet that leaves the top of the grid in sight: a change of columns or rows shows there at once (R42).
+    <Sheet title="Grid settings" bottom={bottom} onClose={onClose} short>
       <Stepper label="Columns" value={grid.columns} range={GRID_LIMITS.columns} onChange={value => change('columns', value)} />
       <Stepper label="Rows" value={grid.rows} range={GRID_LIMITS.rows} onChange={value => change('rows', value)} />
       <Stepper label="Icon size" value={grid.iconSize} range={GRID_LIMITS.iconSize} step={2} onChange={value => change('iconSize', value)} />
+      <Stepper label="Folder density" value={grid.folderDensity} range={GRID_LIMITS.folderDensity} step={FOLDER_DENSITY_STEP} onChange={value => change('folderDensity', value)} />
+      <div class="row-detail">App slots of a folder per cell on each axis. At 1.5 a folder two cells wide holds three apps across.</div>
       <Choice label="Icon shape" options={ICON_SHAPES} value={grid.iconShape} onChange={value => change('iconShape', value)} />
       <Toggle label="App names under icons" value={grid.showLabels} onChange={value => change('showLabels', value)} />
       <Toggle label="Dock" value={grid.dockEnabled} onChange={value => change('dockEnabled', value)} />

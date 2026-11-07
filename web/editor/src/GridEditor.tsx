@@ -14,7 +14,7 @@ import { FolderTile } from '../../launcher/src/grid/FolderTile';
 import { RecentsTile } from '../../launcher/src/grid/RecentsTile';
 import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
 import { widgetFrameSrc } from '../../launcher/src/widget';
-import { cellBox, dockSlotX, metrics, type Metrics } from '../../launcher/src/grid/metrics';
+import { cellBox, dockSlotX, metrics, scaledIcon, type Metrics } from '../../launcher/src/grid/metrics';
 import { gridTarget } from '../../launcher/src/grid/target';
 import type { GridItem, LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
@@ -271,10 +271,15 @@ export function GridEditor({
                   style={{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` }}
                 >
                   {tile.kind === 'app' ? (
-                    <div class="tile" data-tip={`${labelOf(tile.packageName)} · ${tile.packageName}`} onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
-                      <Icon app={apps.get(tile.packageName)} size={m.iconSize} shape={grid.iconShape} />
-                      {grid.showLabels && <div class="label">{labelOf(tile.packageName)}</div>}
-                    </div>
+                    (() => {
+                      const icon = scaledIcon(m.iconSize, item.iconScale ?? 1, box.width, box.height, grid.showLabels);
+                      return (
+                        <div class="tile" data-tip={`${labelOf(tile.packageName)} · ${tile.packageName}`} onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
+                          <Icon app={apps.get(tile.packageName)} size={icon.size} shape={grid.iconShape} />
+                          {icon.label && <div class="label">{labelOf(tile.packageName)}</div>}
+                        </div>
+                      );
+                    })()
                   ) : tile.kind === 'recents' ? (
                     <RecentsTile
                       w={item.w}
@@ -355,11 +360,13 @@ export function GridEditor({
                       data-tip={`${labelOf(packageName)} in the dock`}
                       onPointerDown={press({ from: 'dock', packageName }, false, () => onSelect({ kind: 'dock', packageName }))}
                     >
-                      <Icon app={apps.get(packageName)} size={m.iconSize} shape={grid.iconShape} />
+                      <Icon app={apps.get(packageName)} size={scaledIcon(m.iconSize, data.dockIconScales[packageName] ?? 1, m.cellW, m.dockH, false).size} shape={grid.iconShape} />
                     </div>
                   );
                 })}
-                {target?.kind === 'dock' && drag?.preview === null && <div class="dock-full">Dock full</div>}
+                {target?.kind === 'dock' && drag?.preview === null && (
+                  <div class="dock-full">{draggedPackage !== null && layout.dock.includes(draggedPackage) && drag.source.from !== 'dock' ? 'In the dock already' : 'Dock full'}</div>
+                )}
               </div>
             )}
           </div>

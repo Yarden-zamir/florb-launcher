@@ -1,17 +1,33 @@
 /** The side panels of a grid pane: the selected tile or dock app, and the grid settings (R25). */
 import type { Config } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
-import { addRecents, addWidget, firstFree, moveInList, removeItem, resizeItem, updateFolder } from '../../launcher/src/grid';
-import { COLOR_SOURCES, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type LauncherData } from '../../launcher/src/model';
+import { addRecents, addWidget, firstFree, moveInList, removeItem, resizeItem, updateFolder, withIconScale } from '../../launcher/src/grid';
+import { COLOR_SOURCES, FOLDER_DENSITY_STEP, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SCALE, ICON_SHAPES, KEYS, NOTIFICATION_DOTS, toJson, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
 import type { Selection } from './GridEditor';
-import { setGridPane, setGridSettings } from './layout';
+import { setGridPane, setGridSettings, setLauncherKeys } from './layout';
 import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
 import { EXAMPLE_WIDGET } from '../../launcher/src/widget';
 
 type Edit = (change: (config: Config) => Config | null) => void;
+
+/** The icon scale of one app (README R41) in percent, in steps of 5 like the slider on the phone. */
+function IconScaleStepper({ value, onChange }: { value: number; onChange: (scale: number) => void }) {
+  const [low, high] = ICON_SCALE;
+  return (
+    <Stepper
+      label="Icon size %"
+      tip="The icon size of this app, relative to the grid icon size. A larger icon takes the space of the name first, and never covers the next cell."
+      value={Math.round(value * 100)}
+      min={Math.round(low * 100)}
+      max={Math.round(high * 100)}
+      step={5}
+      onChange={percent => onChange(percent / 100)}
+    />
+  );
+}
 
 const OVERFLOW_TEXT: Record<FolderOverflow, { text: string; tip: string }> = {
   preview: { text: 'Preview', tip: 'Apps that do not fit show as a small 2 × 2 grid in the last spot.' },
@@ -92,6 +108,14 @@ export function TilePanel({
       <div class="panel-body">
         <SectionLabel>Dock app</SectionLabel>
         <AppLine packageName={selection.packageName} apps={apps} shape={data.grid.iconShape} />
+        <IconScaleStepper
+          value={data.dockIconScales[selection.packageName] ?? 1}
+          onChange={scale => {
+            const next = { ...data.dockIconScales };
+            delete next[selection.packageName];
+            edit(config => setLauncherKeys(config, { [KEYS.dockIconScales]: toJson(scale === 1 ? next : { ...next, [selection.packageName]: scale }) }));
+          }}
+        />
         <div class="button-row">
           <Button tip="Move this app one place to the left in the dock." disabled={index === 0} onClick={() => save({ ...layout, dock: moveInList(layout.dock, index, index - 1) })}>
             ← Left
@@ -128,6 +152,10 @@ export function TilePanel({
       <div class="panel-body">
         <SectionLabel>App at column {item.col + 1}, row {item.row + 1}</SectionLabel>
         <AppLine packageName={item.tile.packageName} apps={apps} shape={data.grid.iconShape} />
+        <IconScaleStepper
+          value={item.iconScale ?? 1}
+          onChange={scale => save({ ...layout, items: layout.items.map(other => (other.id === item.id ? withIconScale(other, scale) : other)) })}
+        />
         <div class="button-row">
           <Button danger tip="Remove this app from the grid. It stays installed and in the app list." onClick={remove}>
             Remove
@@ -267,10 +295,19 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
   const [iconLow, iconHigh] = GRID_LIMITS.iconSize;
   return (
     <div class="panel-body">
-      <p class="muted">These settings hold for every app grid. A smaller grid moves tiles that no longer fit, like on the phone.</p>
+      <p class="muted">These settings hold for every app grid. A new column or row count moves tiles that no longer fit, like on the phone, and the old count gives the old layout back.</p>
       <Stepper label="Columns" tip="Columns of every app grid, and places in the dock." value={grid.columns} min={columnsLow} max={columnsHigh} onChange={columns => set({ ...grid, columns })} />
       <Stepper label="Rows" tip="Rows of every app grid." value={grid.rows} min={rowsLow} max={rowsHigh} onChange={rows => set({ ...grid, rows })} />
       <Stepper label="Icon size" tip="Icon size in CSS pixels. The cells limit the size that shows." value={grid.iconSize} min={iconLow} max={iconHigh} onChange={iconSize => set({ ...grid, iconSize })} />
+      <Stepper
+        label="Folder density"
+        tip="App slots of a folder per cell that it spans, on each axis: floor(cells × density), at least one per cell. At 1.5 a folder of 2 cells holds 3 apps across, of 4 cells 6."
+        value={grid.folderDensity}
+        min={GRID_LIMITS.folderDensity[0]}
+        max={GRID_LIMITS.folderDensity[1]}
+        step={FOLDER_DENSITY_STEP}
+        onChange={folderDensity => set({ ...grid, folderDensity })}
+      />
       <Segmented label="Icon shape" value={grid.iconShape} options={ICON_SHAPES.map(value => ({ value, text: value, tip: SHAPE_TIP[value] }))} onChange={iconShape => set({ ...grid, iconShape })} />
       <Switch label="App names" tip="Show the name under each icon." checked={grid.showLabels} onChange={showLabels => set({ ...grid, showLabels })} />
       <Switch label="Dock" tip="Show the dock row at the bottom of every grid." checked={grid.dockEnabled} onChange={dockEnabled => set({ ...grid, dockEnabled })} />

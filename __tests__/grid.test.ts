@@ -1,9 +1,10 @@
-import type { GridItem } from '../web/launcher/src/model';
+import { scaledIcon } from '../web/launcher/src/grid/metrics';
+import { DEFAULT_GRID, parseGridSettings, parseItem, type GridItem } from '../web/launcher/src/model';
 import {
   addApp,
   dropAppOnItem,
   firstFree,
-  fitToSize,
+  folderSlots,
   folderLayout,
   fits,
   makeRoom,
@@ -59,10 +60,6 @@ describe('grid rules', () => {
     expect(addApp(full, 'n', { columns: 2, rows: 2 })).toBeNull();
   });
 
-  it('keeps items when the grid shrinks, moving the ones that no longer fit', () => {
-    const shrunk = fitToSize([app('a', 0, 0), app('b', 3, 3)], { columns: 2, rows: 2 });
-    expect(shrunk.map(item => [item.id, item.col, item.row])).toEqual([['a', 0, 0], ['b', 1, 0]]);
-  });
 });
 
 describe('making room while a tile drags', () => {
@@ -92,16 +89,50 @@ describe('making room while a tile drags', () => {
   });
 });
 
-describe('folder layout', () => {
-  it('packs three icons across a folder two cells wide and keeps the last spot for the preview', () => {
-    const layout = folderLayout(138, 150, 54, 14, 'preview');
-    expect([layout.columns, layout.rows]).toEqual([3, 3]);
-    expect(layout.icon).toBeLessThanOrEqual(layout.slotW);
-    expect(layout).toMatchObject({ shown: 8, preview: true });
+describe('folder layout (R40)', () => {
+  it('gives floor(cells × density) slots per axis, at least one per cell', () => {
+    expect([1, 2, 3, 4].map(cells => folderSlots(cells, 1.5))).toEqual([1, 3, 4, 6]);
+    expect([1, 2, 3].map(cells => folderSlots(cells, 1))).toEqual([1, 2, 3]);
+    expect([1, 2, 3].map(cells => folderSlots(cells, 2))).toEqual([2, 4, 6]);
+    expect(() => folderSlots(0, 1.5)).toThrow(RangeError);
   });
 
-  it('shows every app when they fit, and when the folder scrolls', () => {
-    expect(folderLayout(138, 150, 54, 9, 'preview')).toMatchObject({ shown: 9, preview: false });
-    expect(folderLayout(160, 190, 54, 30, 'vertical')).toMatchObject({ shown: 30, preview: false });
+  it('counts slots by the span only: the cell size changes the icons, never the slots', () => {
+    const tall = folderLayout(140, 260, 54, { w: 2, h: 2 }, 1.5, 9, 'preview');
+    const short = folderLayout(140, 130, 54, { w: 2, h: 2 }, 1.5, 9, 'preview');
+    expect([tall.columns, tall.rows]).toEqual([3, 3]);
+    expect([short.columns, short.rows]).toEqual([3, 3]);
+    expect(short.icon).toBeLessThanOrEqual(Math.min(short.slotW, short.slotH));
+    expect(folderLayout(70, 260, 54, { w: 1, h: 2 }, 1.5, 3, 'vertical')).toMatchObject({ columns: 1, rows: 3 });
+  });
+
+  it('keeps the last spot for the preview, and shows every app when they fit or the folder scrolls', () => {
+    expect(folderLayout(138, 150, 54, { w: 2, h: 2 }, 1.5, 14, 'preview')).toMatchObject({ shown: 8, preview: true });
+    expect(folderLayout(138, 150, 54, { w: 2, h: 2 }, 1.5, 9, 'preview')).toMatchObject({ shown: 9, preview: false });
+    expect(folderLayout(160, 190, 54, { w: 2, h: 2 }, 1.5, 30, 'vertical')).toMatchObject({ shown: 30, preview: false });
+  });
+});
+
+describe('folder density and icon scale in the stored data (R40, R41)', () => {
+  const withoutDensity = Object.fromEntries(Object.entries(DEFAULT_GRID).filter(([key]) => key !== 'folderDensity'));
+
+  it('reads folder density in steps of 0.25 from 1 to 2, and 1.5 when missing', () => {
+    expect(parseGridSettings(withoutDensity).folderDensity).toBe(1.5);
+    expect(parseGridSettings({ ...DEFAULT_GRID, folderDensity: 1.75 }).folderDensity).toBe(1.75);
+    expect(() => parseGridSettings({ ...DEFAULT_GRID, folderDensity: 1.3 })).toThrow('folderDensity');
+    expect(() => parseGridSettings({ ...DEFAULT_GRID, folderDensity: 2.25 })).toThrow('folderDensity');
+  });
+
+  it('reads an icon scale from 0.75 to 1.75 on apps only', () => {
+    expect(parseItem({ ...app('a', 0, 0), iconScale: 1.25 }, 'item').iconScale).toBe(1.25);
+    expect(() => parseItem({ ...app('a', 0, 0), iconScale: 3 }, 'item')).toThrow('iconScale');
+    expect(() => parseItem({ ...folder('f', 0, 0, 2, 2, ['x']), iconScale: 1.25 }, 'item')).toThrow('icon scale');
+  });
+
+  it('grows an icon into the label space first, and never past its cell', () => {
+    expect(scaledIcon(54, 1, 80, 90, true)).toEqual({ size: 54, label: true });
+    expect(scaledIcon(54, 1.5, 80, 90, true)).toEqual({ size: 72, label: false });
+    expect(scaledIcon(54, 1.75, 80, 90, true).size).toBe(72);
+    expect(scaledIcon(54, 0.75, 80, 90, true)).toEqual({ size: 41, label: true });
   });
 });

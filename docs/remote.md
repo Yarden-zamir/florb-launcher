@@ -38,7 +38,7 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC14. The editor asks `GET /api/status` every 4 seconds while the page is visible, and loads the configuration when the revision changes. Without local edits, the new version replaces the draft. With local edits, the editor shows the new version and offers "Reload" (drop the edits) and "Keep my edit" (the draft starts from the new version, so the next save replaces it and the server keeps it in the history).
 - RC15. The editor saves through `PUT /api/config` with `client: "editor"`, the revision that the draft started from and the time of the last edit (RC3). A save that loses the conflict rule shows the server version with the same two choices. The server's `validateConfig` is the only gate for a write; the editor runs the same check to show a problem before the save.
 - RC16. `GET /api/icon-pack/<id>` answers the Florb pack at the address that the stored configuration names for `<id>` in `settings.iconPackSources`. The server fetches no other address, and uses the checks of `downloadPack` (https only, no cookies, the size and time limits, the pack format, the pack id). The editor checks the pack again with `parseIconPack`.
-- RC17. The editor draws grid panes with the launcher's code (`metrics`, `FolderTile`, `Icon`) and changes them with the launcher's rules (`applyDrop`, `resizeItem`, `fitToSize`), so a change in the editor is the same change as on the phone. History > Restore loads a kept version into the draft; Save writes it as a new revision.
+- RC17. The editor draws grid panes with the launcher's code (`metrics`, `FolderTile`, `Icon`) and changes them with the launcher's rules (`applyDrop`, `resizeItem`, `gridSettingsEntries` in `reflow.ts`), so a change in the editor is the same change as on the phone. History > Restore loads a kept version into the draft; Save writes it as a new revision.
 
 `__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16 and the Access check. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
 
@@ -97,11 +97,15 @@ A pane is the web page in one cell of the page map. The app grids and the app li
 
 | Key | Value |
 |---|---|
-| `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, lockLayout, notificationDots?, colors?}`; `notificationDots` is `off`, `dot` (when missing) or `count`; `colors` is `fixed` (when missing) or `wallpaper` |
+| `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, lockLayout, notificationDots?, colors?, folderDensity?}`; `notificationDots` is `off`, `dot` (when missing) or `count`; `colors` is `fixed` (when missing) or `wallpaper`; `folderDensity` is 1 to 2 in steps of 0.25 (1.5 when missing, README R40) |
 | `dock` | package names, left to right |
-| `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?}]}`; `tile` is `{kind: "app", packageName}`, `{kind: "folder", name, apps, overflow}`, `{kind: "recents"}` (the recent apps, any size; the phone fills it, the layout never holds the list) or `{kind: "widget", widget: {html, hosts}}` (a widget of any size, README R38; it takes no touches) |
+| `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?, iconScale?}]}`; `iconScale` (apps only, 0.75 to 1.75, README R41) is the icon size relative to the grid icon size; `tile` is `{kind: "app", packageName}`, `{kind: "folder", name, apps, overflow}`, `{kind: "recents"}` (the recent apps, any size; the phone fills it, the layout never holds the list) or `{kind: "widget", widget: {html, hosts}}` (a widget of any size, README R38; it takes no touches) |
 | `gestures` | `{tap, doubleTap, swipeUp, swipeDown, swipeLeft, swipeRight, home}`: one action each. Missing key: a swipe down expands the notifications, a swipe up and Home on Home open search |
 | `dockGestures` | `{"<package name>": <item gestures>}` |
+| `dockIconScales` | `{"<package name>": <icon scale, 0.75 to 1.75>}` |
+| `reflow` | `{columns, rows, panes: {"<pane id>": [items]}, dock}`: the layout before the last change of columns or rows (README R42). Leave it as it is: the launcher uses it only while the grids still match it, so a change of a `pane:<id>` key or the dock makes it unused |
+| `drawer` | `{columns}` |
+| `known` | package names that are not new any more |
 
 Item gestures (`gestures` of an item, and the values of `dockGestures`) are `{tap?, longPress?, swipeUp?, swipeDown?}`. A missing trigger keeps the item's own behaviour. An action is one of (`web/launcher/src/actions.ts`):
 
@@ -114,8 +118,8 @@ Item gestures (`gestures` of an item, and the values of `dockGestures`) are `{ta
 ```
 
 A folder cover: `{"tap": {"kind": "app", "packageName": "<first app>"}, "swipeUp": {"kind": "folder", "itemId": "<the folder's id>"}}`.
-| `drawer` | `{columns}` |
-| `known` | package names that are not new any more |
+
+The same app can be on a grid any number of times, as app tiles and in several folders (README R43). Give each item its own `id`. A folder lists an app at most once, and the dock lists an app at most once.
 
 Limits: the data of one origin is at most 240 000 characters of JSON with at most 200 keys; at most 20 origins. A pane on the phone can write at most 200 000 characters.
 

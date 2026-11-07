@@ -15,8 +15,9 @@ import {
 import { badgeFor } from '../badges';
 import { appEntries, launch, savePane, useApps, useData } from '../data';
 import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
-import { addRecents, recentApps, removeFromFolder, removeItem, resizeItem, updateFolder } from '../grid';
+import { addRecents, recentApps, removeFromFolder, removeItem, resizeItem, updateFolder, withIconScale } from '../grid';
 import { FOLDER_OVERFLOWS, KEYS, toJson, type FolderOverflow, type GridItem, type LauncherData, type Tile, type TileKind } from '../model';
+import { IconScaleBar, roundScale } from './IconScaleBar';
 import { press, type Point } from '../press';
 import type { LauncherState } from '../protocol';
 import { runAction } from '../runner';
@@ -34,7 +35,7 @@ import { RecentsSheet } from './RecentsSheet';
 import { RecentsTile } from './RecentsTile';
 import { WidgetFrame } from '../ui/WidgetFrame';
 import { widgetTileSrc } from '../widget';
-import { cellBox, dockSlotX, metrics, translate, type Box } from './metrics';
+import { cellBox, dockSlotX, metrics, scaledIcon, translate, type Box } from './metrics';
 import { gridTarget } from './target';
 
 /** A drop target of the grid page: the layout targets, and the two drop zones that act on the app instead. */
@@ -76,6 +77,9 @@ const allowUsageAccess = () => call({ type: 'openUsageAccess' });
 /** Whose gestures the gestures sheet shows. */
 type GestureTarget = { readonly kind: 'item'; readonly itemId: string } | { readonly kind: 'dock'; readonly packageName: string } | { readonly kind: 'global' };
 
+/** Whose icon size the icon size bar changes (README R41): a grid app by item id, a dock app by package name. */
+type ScaleTarget = { readonly kind: 'item'; readonly itemId: string } | { readonly kind: 'dock'; readonly packageName: string };
+
 /** The item with new gestures; no `gestures` key when none are left. */
 function itemWithGestures(item: GridItem, gestures: ItemGestures | undefined): GridItem {
   const next: { -readonly [K in keyof GridItem]: GridItem[K] } = { ...item };
@@ -90,6 +94,10 @@ const OVERFLOW_LABELS: Record<FolderOverflow, string> = {
   horizontal: 'Scroll sideways',
   vertical: 'Scroll down',
 };
+
+function sameTarget(a: ScaleTarget, b: ScaleTarget): boolean {
+  return a.kind === 'item' ? b.kind === 'item' && a.itemId === b.itemId : b.kind === 'dock' && a.packageName === b.packageName;
+}
 
 function useWindowSize(): { width: number; height: number } {
   const [size, setSize] = useState({ width: innerWidth, height: innerHeight });
@@ -143,6 +151,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const [gesturesFor, setGesturesFor] = useState<GestureTarget | null>(null);
   const [recentsOpen, setRecentsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  /** The icon size bar: the app and the scale that shows while the slider moves. */
+  const [scaling, setScaling] = useState<{ target: ScaleTarget; scale: number } | null>(null);
   const [held, setHeld] = useState(false);
   const [drag, setDragState] = useState<Drag | null>(null);
   /** The tile that just landed: it shows at its new place at once, without sliding there. */
@@ -164,8 +174,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const live = useRef({ m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId });
   live.current = { m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId };
 
-  const layer = menu !== null || openFolder !== null || resizing !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen;
-  const hold = openFolder !== null || resizing !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen || held || drag !== null;
+  const layer = menu !== null || openFolder !== null || resizing !== null || scaling !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen;
+  const hold = openFolder !== null || resizing !== null || scaling !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen || held || drag !== null;
   useEffect(() => {
     call({ type: 'holdPager', hold });
   }, [hold]);
@@ -177,6 +187,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     setMenu(null);
     setOpenFolder(null);
     setResizing(null);
+    setScaling(null);
     setSheet(false);
     setGesturesFor(null);
     setRecentsOpen(false);
@@ -280,11 +291,13 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           setSheet(false);
         } else if (resizing !== null) {
           setResizing(null);
+        } else if (scaling !== null) {
+          setScaling(null);
         } else {
           setOpenFolder(null);
         }
       }),
-    [menu, sheet, resizing, gesturesFor, recentsOpen, searchOpen, state.panes, state.paneId],
+    [menu, sheet, resizing, scaling, gesturesFor, recentsOpen, searchOpen, state.panes, state.paneId],
   );
 
   const dragging = drag !== null;
@@ -520,6 +533,43 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     };
   };
 
+  /** The stored icon scale of a grid app or a dock app. */
+  const storedScale = (target: ScaleTarget): number => {
+    const current = live.current;
+    if (target.kind === 'dock') {
+      return current.data.dockIconScales[target.packageName] ?? 1;
+    }
+    return current.layout.items.find(item => item.id === target.itemId)?.iconScale ?? 1;
+  };
+
+  /** The scale that shows: the slider's while the bar is open for this app, else the stored one. */
+  const shownScale = (target: ScaleTarget): number => {
+    if (scaling !== null && sameTarget(scaling.target, target)) {
+      return scaling.scale;
+    }
+    return target.kind === 'dock' ? data.dockIconScales[target.packageName] ?? 1 : items.find(item => item.id === target.itemId)?.iconScale ?? 1;
+  };
+
+  const saveScale = (target: ScaleTarget, value: number) => {
+    const scale = roundScale(value);
+    const current = live.current;
+    if (target.kind === 'item') {
+      save({ ...current.layout, items: current.layout.items.map(item => (item.id === target.itemId ? withIconScale(item, scale) : item)) });
+      return;
+    }
+    const next = { ...current.data.dockIconScales };
+    delete next[target.packageName];
+    setData({ [KEYS.dockIconScales]: toJson(scale === 1 ? next : { ...next, [target.packageName]: scale }) });
+  };
+
+  /** Away from the app: at the bottom for an app in the top half of the grid, else at the top (a dock app). */
+  const scaleBarAt = (target: ScaleTarget): { top: number } | { bottom: number } => {
+    const row = target.kind === 'item' ? items.find(item => item.id === target.itemId)?.row : undefined;
+    return row !== undefined && row < data.grid.rows / 2 ? { bottom: m.height - m.dockTop + 8 } : { top: state.insets.top + 8 };
+  };
+
+  const scaleEntry = (target: ScaleTarget) => ({ label: 'Icon size…', run: () => setScaling({ target, scale: storedScale(target) }) });
+
   const gesturesEntry = (target: Exclude<GestureTarget, { kind: 'global' }>) => ({ label: 'Gestures…', run: () => setGesturesFor(target) });
 
   const removeEntry = (item: GridItem, what: string) => ({
@@ -538,7 +588,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         return {
           anchor: rectOf(element),
           shortcutsOf: tile.packageName,
-          entries: [...(locked ? [] : [removeEntry(item, labelOf(tile.packageName))]), gestures, ...appEntries(tile.packageName)],
+          entries: [...(locked ? [] : [removeEntry(item, labelOf(tile.packageName)), scaleEntry({ kind: 'item', itemId: item.id })]), gestures, ...appEntries(tile.packageName)],
         };
       case 'folder': {
         const cover = coverApp(item.gestures);
@@ -669,7 +719,12 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
             anchor: rectOf(element),
             shortcutsOf: packageName,
             entries: [
-              ...(locked ? [] : [{ label: 'Remove from dock', run: () => saveWithUndo({ ...live.current.layout, dock: live.current.layout.dock.filter(name => name !== packageName) }, labelOf(packageName)) }]),
+              ...(locked
+                ? []
+                : [
+                    { label: 'Remove from dock', run: () => saveWithUndo({ ...live.current.layout, dock: live.current.layout.dock.filter(name => name !== packageName) }, labelOf(packageName)) },
+                    scaleEntry({ kind: 'dock', packageName }),
+                  ]),
               gesturesEntry({ kind: 'dock', packageName }),
               ...appEntries(packageName),
             ],
@@ -840,6 +895,12 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const folderOrder =
     previewFolder?.tile.kind === 'folder' ? previewFolder.tile.apps : folderOpen?.tile.kind === 'folder' ? folderOpen.tile.apps : [];
   const target = drag?.target ?? null;
+  const ghostIcon =
+    drag?.source.from === 'grid'
+      ? scaledIcon(m.iconSize, drag.source.item.iconScale ?? 1, m.cellW, m.cellH, false).size
+      : drag?.source.from === 'dock'
+        ? scaledIcon(m.iconSize, data.dockIconScales[drag.source.packageName] ?? 1, m.cellW, m.dockH, false).size
+        : m.iconSize;
   const zoneLabel = drag?.source.from === 'folder' ? 'Remove from folder' : drag?.source.from === 'dock' ? 'Remove from dock' : 'Remove';
 
   return (
@@ -858,10 +919,15 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
             style={{ transform: translate(box.x, box.y), width: `${box.width}px`, height: `${box.height}px` }}
           >
             {tile.kind === 'app' ? (
-              <div class="tile press" onPointerDown={pressItem(item)} aria-label={labelOf(tile.packageName)} data-florb-swipe={boundSwipes(item.gestures) || undefined}>
-                <Icon app={apps.get(tile.packageName)} size={m.iconSize} shape={data.grid.iconShape} badge={badgeOf([tile.packageName])} />
-                {data.grid.showLabels && <div class="label">{labelOf(tile.packageName)}</div>}
-              </div>
+              (() => {
+                const icon = scaledIcon(m.iconSize, shownScale({ kind: 'item', itemId: item.id }), box.width, box.height, data.grid.showLabels);
+                return (
+                  <div class="tile press" onPointerDown={pressItem(item)} aria-label={labelOf(tile.packageName)} data-florb-swipe={boundSwipes(item.gestures) || undefined}>
+                    <Icon app={apps.get(tile.packageName)} size={icon.size} shape={data.grid.iconShape} badge={badgeOf([tile.packageName])} />
+                    {icon.label && <div class="label">{labelOf(tile.packageName)}</div>}
+                  </div>
+                );
+              })()
             ) : tile.kind === 'recents' ? (
               <RecentsTile
                 w={w}
@@ -944,7 +1010,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
               }}
             >
               <div class="press" onPointerDown={pressDockApp(packageName)} aria-label={labelOf(packageName)} data-florb-swipe={boundSwipes(data.dockGestures[packageName]) || undefined}>
-                <Icon app={apps.get(packageName)} size={m.iconSize} shape={data.grid.iconShape} badge={badgeOf([packageName])} />
+                <Icon app={apps.get(packageName)} size={scaledIcon(m.iconSize, shownScale({ kind: 'dock', packageName }), m.cellW, m.dockH, false).size} shape={data.grid.iconShape} badge={badgeOf([packageName])} />
               </div>
             </div>
           ))}
@@ -974,6 +1040,16 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
             </>
           );
         })()}
+
+      {scaling !== null && (
+        <IconScaleBar
+          scale={scaling.scale}
+          at={scaleBarAt(scaling.target)}
+          onInput={scale => setScaling({ ...scaling, scale })}
+          onCommit={scale => saveScale(scaling.target, scale)}
+          onDone={() => setScaling(null)}
+        />
+      )}
 
       {folderOpen !== undefined && folderOpen.tile.kind === 'folder' && (
         <FolderOverlay
@@ -1006,7 +1082,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       {drag !== null && (
         <div ref={ghostRef} class="ghost" style={{ width: `${drag.box.width}px`, height: `${drag.box.height}px` }}>
           {draggedPackage !== null ? (
-            <Icon app={apps.get(draggedPackage)} size={m.iconSize * 1.08} shape={data.grid.iconShape} />
+            <Icon app={apps.get(draggedPackage)} size={ghostIcon * 1.08} shape={data.grid.iconShape} />
           ) : (
             <div class="folder-box" style={{ width: `${drag.box.width - 12}px`, height: `${drag.box.height - 12}px`, borderRadius: '24px' }} />
           )}

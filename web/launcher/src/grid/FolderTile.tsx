@@ -80,7 +80,7 @@ export function FolderTile({
   const innerW = w * cellW - 12;
   const innerH = h * cellH - labelH - 10;
   // Inside the padding (4 on each side) and the border, with a pixel to spare.
-  const layout = folderLayout(innerW - 12, innerH - 12, iconSize, tile.apps.length, tile.overflow);
+  const layout = folderLayout(innerW - 12, innerH - 12, iconSize, { w, h }, grid.folderDensity, tile.apps.length, tile.overflow);
   const slot = (packageName: string) => (
     <div
       key={packageName}

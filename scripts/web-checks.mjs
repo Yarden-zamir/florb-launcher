@@ -175,6 +175,145 @@ await check('widget tile: long press menu, one "Nothing" in the tap picker, resi
   await context.close();
 });
 
+// --- App grid: folder slots (R40), live reflow (R42), icon size of one app (R41), the same app twice (R43) ---------
+
+const GRID = { columns: 5, rows: 7, iconSize: 54, showLabels: true, iconShape: 'rounded', dockEnabled: true, lockLayout: false, folderDensity: 1.5 };
+const NINE = ['camera', 'chrome', 'clock', 'calendar', 'maps', 'photos', 'messages', 'phone', 'settings'].map(name => `sample.${name}`);
+const appItem = (id, col, row, name) => ({ id, col, row, w: 1, h: 1, tile: { kind: 'app', packageName: `sample.${name}` } });
+const folderItem = (id, col, row, w, h, apps) => ({ id, col, row, w, h, tile: { kind: 'folder', name: id, apps, overflow: 'preview' } });
+
+/** A launcher page with this stored data, in a phone-sized window. */
+async function openPage(file, data) {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1 });
+  await context.addInitScript(stored => {
+    if (sessionStorage.getItem('florb.checks') === null) {
+      sessionStorage.setItem('florb.checks', '1');
+      localStorage.setItem('florb.launcher.data', stored);
+    }
+  }, JSON.stringify(data));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(`http://127.0.0.1:${address.port}/launcher/${file}`);
+  await page.locator('.item, .drawer-slot').first().waitFor();
+  return { page, context, errors };
+}
+
+const stored = page => page.evaluate(() => JSON.parse(localStorage.getItem('florb.launcher.data') ?? '{}'));
+
+async function longPressAt(page, x, y) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await page.mouse.up();
+}
+
+async function longPress(page, locator) {
+  const box = await locator.boundingBox();
+  assert(box !== null, 'nothing to press');
+  await longPressAt(page, box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/** Slots per row and per column of each folder tile: the distinct left and top edges of its app slots. */
+const folderSlotCounts = page =>
+  page.locator('.folder-wrap').evaluateAll(folders =>
+    folders.map(folder => {
+      const rects = [...folder.querySelectorAll('.folder-slot')].map(slot => slot.getBoundingClientRect());
+      return [new Set(rects.map(rect => Math.round(rect.left))).size, new Set(rects.map(rect => Math.round(rect.top))).size];
+    }),
+  );
+
+await check('folder slots follow the span and the density, at every row count (R40)', async () => {
+  for (const rows of [4, 7, 10]) {
+    const { page, context, errors } = await openPage('grid.html#pane=home', {
+      grid: { ...GRID, rows },
+      'pane:home': { items: [folderItem('square', 0, 0, 2, 2, NINE), folderItem('tall', 3, 0, 1, 2, NINE.slice(0, 3))] },
+    });
+    assert.deepEqual(await folderSlotCounts(page), [[3, 3], [1, 3]], `${rows} rows`);
+    const icons = await page.locator('.folder-wrap .icon, .folder-wrap .icon-letter').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().width));
+    assert(icons.every(width => width > 0 && width <= 54), `icons of ${rows} rows: ${icons}`);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+  const { page, context } = await openPage('grid.html#pane=home', { grid: { ...GRID, folderDensity: 2 }, 'pane:home': { items: [folderItem('square', 0, 0, 2, 2, NINE)] } });
+  assert.deepEqual(await folderSlotCounts(page), [[4, 3]], 'density 2: 4 × 4 slots, 9 apps fill 3 rows');
+  await context.close();
+});
+
+await check('fewer rows move the bottom app at once, with the sheet open; the old count gives the layout back (R42)', async () => {
+  const items = [appItem('low', 1, 6, 'camera'), appItem('top', 0, 0, 'chrome'), folderItem('pair', 3, 5, 2, 2, NINE.slice(2, 6))];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, dock: ['sample.phone'], 'pane:home': { items } });
+  const before = await stored(page);
+  await longPressAt(page, 206, 300);
+  await page.locator('.menu').getByText('Grid settings', { exact: true }).click();
+  const low = page.locator('.tile[aria-label="Camera"]');
+  const lowBefore = await low.boundingBox();
+  await page.getByLabel('Less Rows').click();
+  await page.waitForTimeout(300);
+  const lowAfter = await low.boundingBox();
+  assert(await page.locator('.sheet').isVisible(), 'the sheet closed');
+  assert(lowBefore !== null && lowAfter !== null && lowAfter.y < lowBefore.y, 'the bottom app did not move up at once');
+  const smaller = await stored(page);
+  assert.equal(smaller.grid.rows, 6);
+  assert.deepEqual(smaller['pane:home'].items.find(item => item.id === 'low'), { ...items[0], row: 5 });
+  assert.deepEqual(smaller['pane:home'].items.find(item => item.id === 'pair'), { ...items[2], row: 4 });
+  assert(smaller.reflow !== undefined, 'no reflow base');
+  await page.getByLabel('More Rows').click();
+  const back = await stored(page);
+  assert.equal(back.grid.rows, 7);
+  assert.deepEqual([back['pane:home'], back.dock, back.reflow], [before['pane:home'], before.dock, undefined]);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('icon size of one app: live while the slider moves, stored on release, inside its cell (R41)', async () => {
+  const items = [appItem('big', 1, 1, 'camera'), appItem('next', 2, 1, 'chrome'), appItem('below', 1, 2, 'clock')];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, dock: ['sample.phone'], 'pane:home': { items } });
+  const tile = page.locator('.tile[aria-label="Camera"]');
+  const icon = tile.locator('.icon, .icon-letter').first();
+  const neighbours = async () => Promise.all(['Chrome', 'Clock'].map(label => page.locator(`.tile[aria-label="${label}"]`).boundingBox()));
+  const around = await neighbours();
+  const start = await icon.boundingBox();
+  await longPress(page, tile);
+  await page.locator('.menu').getByText('Icon size…', { exact: true }).click();
+  const slider = page.locator('.scale-bar input');
+  await slider.evaluate(input => {
+    input.value = '1.5';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const live = await icon.boundingBox();
+  assert(start !== null && live !== null && live.width > start.width * 1.2, `no live change: ${start?.width} → ${live?.width}`);
+  assert.equal((await stored(page))['pane:home'].items[0].iconScale, undefined, 'stored before release');
+  await slider.evaluate(input => input.dispatchEvent(new Event('change', { bubbles: true })));
+  assert.equal((await stored(page))['pane:home'].items[0].iconScale, 1.5);
+  const cell = await page.locator('.item', { has: tile }).boundingBox();
+  assert(cell !== null && live.x >= cell.x && live.x + live.width <= cell.x + cell.width && live.y + live.height <= cell.y + cell.height, 'the icon leaves its cell');
+  assert.deepEqual(await neighbours(), around, 'a neighbour moved');
+  await page.locator('.scale-bar').getByText('Done', { exact: true }).click();
+  await longPress(page, page.locator('.dock [aria-label="Phone"]'));
+  await page.locator('.menu').getByText('Icon size…', { exact: true }).click();
+  await slider.fill('0.75');
+  assert.deepEqual((await stored(page)).dockIconScales, { 'sample.phone': 0.75 });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('Add to Home adds the same app again, and both copies show (R43)', async () => {
+  const { page, context, errors } = await openPage('drawer.html', { grid: GRID, 'pane:home': { items: [appItem('first', 0, 0, 'camera')] } });
+  for (let copy = 0; copy < 2; copy++) {
+    await longPress(page, page.locator('.drawer-slot[aria-label="Camera"]'));
+    await page.locator('.menu').getByText('Add to Home', { exact: true }).click();
+  }
+  const copies = (await stored(page))['pane:home'].items.filter(item => item.tile.packageName === 'sample.camera');
+  assert.equal(copies.length, 3);
+  assert.equal(new Set(copies.map(item => `${item.col},${item.row}`)).size, 3);
+  await page.goto(`http://127.0.0.1:${address.port}/launcher/grid.html#pane=home`);
+  await page.locator('.item').first().waitFor();
+  assert.equal(await page.locator('.tile[aria-label="Camera"]').count(), 3);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 await browser.close();
 server.close();
 if (failures.length > 0) {

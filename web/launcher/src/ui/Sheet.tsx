@@ -2,9 +2,22 @@ import type { ComponentChildren } from 'preact';
 import { press } from '../press';
 
 /** A panel from the bottom of the screen. A tap above it closes it. */
-export function Sheet({ title, bottom, onClose, children }: { title: string; bottom: number; onClose: () => void; children: ComponentChildren }) {
+export function Sheet({
+  title,
+  bottom,
+  onClose,
+  short = false,
+  children,
+}: {
+  title: string;
+  bottom: number;
+  onClose: () => void;
+  /** At most half the screen high, with a lighter dim, so the page above stays in sight. */
+  short?: boolean;
+  children: ComponentChildren;
+}) {
   return (
-    <div class="sheet-layer" onPointerDown={event => press(event, { onTap: onClose })}>
+    <div class={`sheet-layer${short ? ' short' : ''}`} onPointerDown={event => press(event, { onTap: onClose })}>
       <div class="sheet" style={{ paddingBottom: `${bottom + 18}px` }} onPointerDown={event => event.stopPropagation()}>
         <h2>{title}</h2>
         {children}

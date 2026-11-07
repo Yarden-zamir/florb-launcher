@@ -1,7 +1,8 @@
 /** The stored data of the launcher pages as typed values, and the actions that both pages use. */
 import { useMemo } from 'preact/hooks';
 import { InvalidActionError } from './actions';
-import { addApp, gridSettingsEntries, packagesOn } from './grid';
+import { addApp } from './grid';
+import { gridSettingsEntries } from './reflow';
 import { InvalidDataError, KEYS, parseLauncherData, toJson, type GridPaneData, type GridSettings, type LauncherData } from './model';
 import type { AppEntry, Json, LauncherState } from './protocol';
 import { call, getState, notify, setData } from './store';
@@ -36,7 +37,7 @@ export function savePane(paneId: string, pane: GridPaneData, dock?: ReadonlyArra
 
 /** New grid settings (`gridSettingsEntries`). */
 export function saveGridSettings(data: LauncherData, grid: GridSettings): void {
-  setData(gridSettingsEntries(data, grid));
+  setData(gridSettingsEntries(data, grid, homePaneId(getState())));
 }
 
 /** Marks an app as not new any more. */
@@ -57,9 +58,9 @@ export function launch(data: LauncherData, packageName: string, element: Element
   markKnown(data, packageName);
 }
 
-/** The id of the Home pane when it is a grid of this origin. */
+/** The id of the Home pane when it is an app grid of this origin. */
 export function homePaneId(state: LauncherState): string | null {
-  return state.panes.find(pane => pane.x === 0 && pane.y === 0 && pane.sameOrigin)?.id ?? null;
+  return state.panes.find(pane => pane.x === 0 && pane.y === 0 && pane.sameOrigin && pane.kind === 'grid')?.id ?? null;
 }
 
 export function addToHome(state: LauncherState, data: LauncherData, packageName: string): void {
@@ -68,11 +69,8 @@ export function addToHome(state: LauncherState, data: LauncherData, packageName:
     notify('Home is not an app grid.');
     return;
   }
+  // Always a new copy: the same app can be on Home any number of times (README R43).
   const items = data.panes[home]?.items ?? [];
-  if (packagesOn(items).has(packageName) || data.dock.includes(packageName)) {
-    notify('This app is on Home already.');
-    return;
-  }
   const next = addApp(items, packageName, data.grid);
   if (next === null) {
     notify('Home is full. Make room, or add a pane in the launcher settings.');

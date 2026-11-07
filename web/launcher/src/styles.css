@@ -681,6 +681,48 @@ button {
   overflow-y: auto;
 }
 
+/* The icon size bar of one app (R41): over the grid, away from the app, so the app shows each value. */
+.scale-bar {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  background: var(--panel);
+  color: var(--panel-text);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+}
+
+.scale-bar input {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.scale-label,
+.scale-value {
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.scale-value {
+  width: 42px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-layer.short {
+  background: rgba(0, 0, 0, 0.12);
+}
+
+.sheet-layer.short .sheet {
+  max-height: 50%;
+}
+
 .sheet h2 {
   font-size: 17px;
   font-weight: 600;

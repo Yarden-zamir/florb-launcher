@@ -61,3 +61,18 @@ export function dockSlotX(m: Metrics, count: number, index: number): number {
 export function translate(x: number, y: number): string {
   return `translate3d(${x}px, ${y}px, 0)`;
 }
+
+/** Height of a label under an icon with its gap (`.label` line height and `.tile` gap). */
+const LABEL_SPACE = 19;
+/** Padding of a tile on each side (`.tile`). */
+const TILE_PAD = 4;
+
+/**
+ * The icon of an app with its own scale (README R41) in a box of `boxW` × `boxH`. A larger icon takes the label's space
+ * first: the label goes away when both do not fit. The icon never grows past the box, so it never covers a neighbour.
+ */
+export function scaledIcon(iconSize: number, scale: number, boxW: number, boxH: number, labels: boolean): { size: number; label: boolean } {
+  const room = Math.min(boxW, boxH) - TILE_PAD * 2;
+  const size = Math.max(12, Math.round(Math.min(iconSize * scale, room)));
+  return { size, label: labels && size + LABEL_SPACE <= boxH - TILE_PAD * 2 };
+}
