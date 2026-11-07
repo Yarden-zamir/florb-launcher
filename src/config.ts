@@ -8,6 +8,7 @@
  */
 import { DATA_LIMITS, DRAWER_URL, GRID_URL, LAUNCHER_ORIGIN, SEARCH_URL, isDataKey, type Json } from '../web/launcher/src/protocol';
 import { WIDGET_DOMAIN, parseWidget, type Widget } from '../web/launcher/src/widget';
+import { DEFAULT_APP_WIDGET_GRID, parseAppWidgetGrid, type AppWidgetGrid } from './appWidgetGrid';
 
 /** A position on the page map. Home is 0, 0; x grows to the right, y grows up. */
 export type MapCell = { readonly x: number; readonly y: number };
@@ -43,14 +44,11 @@ export function mapPanes(config: Pick<Config, 'panes'>): OnMapPane[] {
 export type WidgetPaneSpec = PaneBase & { readonly widget: Widget; readonly appWidgets?: undefined };
 
 /**
- * An Android widget pane (README R44): real Android app widgets in a native column, no web page. `appWidgets` holds only
- * the provider names (`package/class`), top to bottom. Widget ids belong to one phone, so the phone keeps them
- * (AppWidgetStore.kt). A provider with no widget on this phone shows "Tap to add … again".
+ * An Android widget pane (README R44, R59): real Android app widgets on a native cell grid, no web page. `appWidgets`
+ * holds the grid and, per box, only the provider names (src/appWidgetGrid.ts). Widget ids belong to one phone, so the
+ * phone keeps them (AppWidgets.kt). A provider with no widget on this phone shows "Tap to add … again".
  */
-export type AndroidWidgetPaneSpec = PaneBase & { readonly widget?: undefined; readonly appWidgets: ReadonlyArray<string> };
-
-/** Providers in `AndroidWidgetPaneSpec.appWidgets`. The same as `AppWidgetSlots.LIMIT` in AppWidgetSlots.kt. */
-export const APP_WIDGETS_LIMIT = 20;
+export type AndroidWidgetPaneSpec = PaneBase & { readonly widget?: undefined; readonly appWidgets: AppWidgetGrid };
 
 /** A pane that shows a website, or a bundled launcher page. */
 export type SitePaneSpec = PaneBase & {
@@ -230,16 +228,6 @@ function code(value: unknown, what: string): string {
   return value;
 }
 
-/**
- * `ComponentName.flattenToString()`: `package/class`, with Java name characters only. The same rule as
- * `AppWidgetSlots.isProviderName` in AppWidgetSlots.kt.
- */
-export function isProviderName(value: string): boolean {
-  const parts = value.split('/');
-  const nameChar = (char: string) => (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z') || (char >= '0' && char <= '9') || char === '.' || char === '_' || char === '$';
-  return value.length <= 300 && parts.length === 2 && parts.every(part => part.length > 0 && [...part].every(nameChar));
-}
-
 /** `at` of a pane: a cell, or null for an off-map pane. A missing `at` is a broken write, not an off-map pane. */
 function parseAt(value: unknown, what: string): MapCell | null {
   if (value === null) {
@@ -272,20 +260,11 @@ function parsePane(value: unknown, what: string): PaneSpec {
     if (extra !== undefined) {
       fail(`${what} is an Android widget pane, so it has no ${extra}`);
     }
-    const providers = strings(value.appWidgets, `${what}.appWidgets`);
-    if (providers.length > APP_WIDGETS_LIMIT) {
-      fail(`${what}.appWidgets has more than ${APP_WIDGETS_LIMIT} widgets`);
-    }
-    providers.forEach((provider, index) => {
-      if (!isProviderName(provider)) {
-        fail(`${what}.appWidgets[${index}] is not an Android component name (package/class)`);
-      }
-    });
     return {
       id: str(value.id, `${what}.id`),
       at: parseAt(value.at, `${what}.at`),
       label: str(value.label, `${what}.label`),
-      appWidgets: providers,
+      appWidgets: parseAppWidgetGrid(value.appWidgets, `${what}.appWidgets`, fail),
     };
   }
   const pane: SitePaneSpec = withCode(
@@ -661,7 +640,7 @@ export function newWidgetPane(widget: Widget, at: MapCell | null, id: string): W
 
 /** A new Android widget pane with no widgets. The person adds them on the phone. */
 export function newAndroidWidgetPane(at: MapCell | null, id: string): AndroidWidgetPaneSpec {
-  return { id, at, label: 'Android widgets', appWidgets: [] };
+  return { id, at, label: 'Android widgets', appWidgets: DEFAULT_APP_WIDGET_GRID };
 }
 
 export function newId(prefix: string): string {

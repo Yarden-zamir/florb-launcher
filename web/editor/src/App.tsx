@@ -13,6 +13,7 @@ import { HistoryPanel } from './HistoryPanel';
 import { packNote, useAppEntries, usePack } from './icons';
 import { launcherData, setGridPane, setLauncherKeys } from './layout';
 import { PaneForm } from './PaneForm';
+import { WidgetGridEditor } from './WidgetGridEditor';
 import { PaneMap, paneKind } from './PaneMap';
 import { POLL_MS, useSession, type Draft } from './session';
 import { ago, Button, Sticker, Stepper, Switch, TooltipLayer } from './ui';
@@ -238,7 +239,7 @@ function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, 
         ) : (
           <div class="pane-view">
             <div class="side-column">{map}</div>
-            <PaneSummary pane={pane} data={data.kind === 'ok' ? data.data : null} apps={apps} installed={installed} />
+            <PaneSummary pane={pane} data={data.kind === 'ok' ? data.data : null} apps={apps} installed={installed} edit={edit} />
           </div>
         )}
 
@@ -321,7 +322,19 @@ function DrawerSettings({ data, edit }: { data: LauncherData; edit: (change: (co
 }
 
 /** The middle of the page for a pane that is not an app grid: what the phone shows there. */
-function PaneSummary({ pane, data, apps, installed }: { pane: PaneSpec; data: LauncherData | null; apps: ReadonlyMap<string, AppEntry>; installed: ReadonlyArray<string> }) {
+function PaneSummary({
+  pane,
+  data,
+  apps,
+  installed,
+  edit,
+}: {
+  pane: PaneSpec;
+  data: LauncherData | null;
+  apps: ReadonlyMap<string, AppEntry>;
+  installed: ReadonlyArray<string>;
+  edit: (change: (config: Config) => Config | null) => void;
+}) {
   if (launcherPaneKind(pane) === 'drawer' && data !== null) {
     const shown = installed.filter(name => apps.get(name)?.hidden !== true);
     return (
@@ -353,23 +366,7 @@ function PaneSummary({ pane, data, apps, installed }: { pane: PaneSpec; data: La
     );
   }
   if (isAndroidWidgetPane(pane)) {
-    return (
-      <div class="card summary">
-        <div class="section-label">Android widget pane · {pane.label}</div>
-        {pane.appWidgets.length === 0 ? (
-          <p>No widgets yet.</p>
-        ) : (
-          <ol>
-            {pane.appWidgets.map((provider, index) => (
-              <li key={index}>
-                <code>{provider}</code>
-              </li>
-            ))}
-          </ol>
-        )}
-        <p class="muted small">Real Android widgets draw only on the phone. Add, resize and remove them there: long-press the pane. A phone without one of these widgets shows "Tap to add … again" in its place.</p>
-      </div>
-    );
+    return <WidgetGridEditor pane={pane} edit={edit} />;
   }
   if (launcherPaneKind(pane) === 'search') {
     return (

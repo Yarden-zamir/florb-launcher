@@ -2,8 +2,9 @@ import React, { useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { PANE_CODE_LIMIT, defaultAppHosts, httpsHost, hostMatches, isAndroidWidgetPane, isWidgetPane, launcherPaneKind, withCode, type AndroidWidgetPaneSpec, type PaneSpec, type SitePaneSpec, type WidgetPaneSpec } from '../config';
 import { WIDGET_LIMITS, isWidgetHost } from '../../web/launcher/src/widget';
+import { APP_WIDGET_GRID_LIMITS, resizeGrid, type AppWidgetGrid } from '../appWidgetGrid';
 import Florb from '../../specs/NativeFlorb';
-import { Button, palette } from './controls';
+import { Button, Section, Stepper, Toggle, palette } from './controls';
 
 function hostsFromText(value: string): string[] {
   return value
@@ -30,16 +31,28 @@ export function PaneEditor({ pane, ...props }: EditorProps<PaneSpec>) {
   return <SitePaneEditor pane={pane} {...props} />;
 }
 
-/** An Android widget pane (README R44): only its name here. The widgets themselves change on the pane. */
+/** An Android widget pane (README R44, R59): its name and its grid. The widgets themselves change on the pane. */
 function AndroidWidgetPaneEditor({ pane, onSave, onDelete, onCancel }: EditorProps<AndroidWidgetPaneSpec>) {
   const [label, setLabel] = useState(pane.label);
+  const [grid, setGrid] = useState<AppWidgetGrid>(pane.appWidgets);
   const [error, setError] = useState<string | null>(null);
+  const limits = APP_WIDGET_GRID_LIMITS;
+
+  const resize = (columns: number, rows: number) => {
+    const next = resizeGrid(grid, columns, rows);
+    if (next === null) {
+      setError('The widgets do not fit in that grid. Make some smaller or remove some on the pane first.');
+    } else {
+      setError(null);
+      setGrid(next);
+    }
+  };
 
   const save = () => {
     if (label.trim() === '') {
       setError('Give the pane a name.');
     } else {
-      onSave({ ...pane, label: label.trim() });
+      onSave({ ...pane, label: label.trim(), appWidgets: grid });
     }
   };
 
@@ -47,7 +60,20 @@ function AndroidWidgetPaneEditor({ pane, onSave, onDelete, onCancel }: EditorPro
     <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.heading}>Android widget pane</Text>
       <Field label="Name" value={label} onChange={setLabel} />
-      <Text style={styles.hint}>Add a widget: long-press an empty part of the pane. Long-press a widget to make it taller or shorter, set it up again or remove it.</Text>
+      <Section title="Grid" hint="The cell size comes from the pane size. More rows than one screen holds scroll.">
+        <Stepper label="Columns" value={grid.columns} min={limits.columns[0]} max={limits.columns[1]} onChange={columns => resize(columns, grid.rows)} />
+        <Stepper label="Rows" value={grid.rows} min={limits.rows[0]} max={limits.rows[1]} onChange={rows => resize(grid.columns, rows)} />
+        <Stepper label="Rows on one screen" value={grid.screenRows} min={1} max={grid.rows} onChange={screenRows => setGrid({ ...grid, screenRows })} />
+        <Stepper label="Gap between cells (dp)" value={grid.gap} min={limits.gap[0]} max={limits.gap[1]} step={2} onChange={gap => setGrid({ ...grid, gap })} />
+        <Stepper label="Margin around the grid (dp)" value={grid.margin} min={limits.margin[0]} max={limits.margin[1]} step={2} onChange={margin => setGrid({ ...grid, margin })} />
+      </Section>
+      <Section title="Widgets" hint="Long-press a widget for its own padding and corners.">
+        <Toggle label="Widget padding" detail="Android's default space around each widget. Off: widgets fill their cells." value={grid.padding} onChange={padding => setGrid({ ...grid, padding })} />
+        <Stepper label="Corner radius (dp)" value={grid.radius} min={limits.radius[0]} max={limits.radius[1]} step={4} onChange={radius => setGrid({ ...grid, radius })} />
+      </Section>
+      <Text style={styles.hint}>
+        Add a widget: long-press an empty cell of the pane. Long-press a widget to move it, resize it, add a widget to its stack, change its padding and corners, set it up again or remove it. Swipe a stack sideways for its next widget.
+      </Text>
       {error !== null && <Text style={styles.error}>{error}</Text>}
       <View style={styles.buttons}>
         <Button label="Save" onPress={save} primary />

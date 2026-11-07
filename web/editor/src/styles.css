@@ -1130,3 +1130,82 @@ textarea.field.code {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* The grid of an Android widget pane (README R59): the phone screen with its cells and one labelled box per place. */
+.widget-grid-phone {
+  max-width: 100%;
+}
+.widget-grid-area {
+  position: absolute;
+  left: 0;
+  right: 0;
+}
+.widget-grid-cell {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+}
+.widget-grid-fold {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 2px dashed rgba(255, 255, 255, 0.45);
+}
+.widget-grid-box {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 2px;
+  padding: 6px;
+  overflow: hidden;
+  text-align: center;
+  background: rgba(0, 0, 0, 0.42);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+  cursor: grab;
+}
+.widget-grid-box.selected {
+  box-shadow: inset 0 0 0 3px var(--yellow);
+}
+.widget-grid-label {
+  font-weight: 700;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.widget-grid-stack,
+.widget-grid-size {
+  font-size: 0.7rem;
+  opacity: 0.75;
+}
+.widget-grid-handle {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--yellow);
+  border: var(--bw) solid #000000;
+  z-index: 5;
+}
+.widget-grid-handle.left,
+.widget-grid-handle.right {
+  cursor: ew-resize;
+}
+.widget-grid-handle.top,
+.widget-grid-handle.bottom {
+  cursor: ns-resize;
+}
+.widget-grid-handle.top-left,
+.widget-grid-handle.bottom-right {
+  cursor: nwse-resize;
+}
+.widget-grid-handle.top-right,
+.widget-grid-handle.bottom-left {
+  cursor: nesw-resize;
+}
