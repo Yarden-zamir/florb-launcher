@@ -77,9 +77,10 @@ $R convert-2.6                  # write it; update the phone to 2.6 first
 
 ```text
 { version: 2,
-  panes:    [{id, at: {x, y}, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher, css?, script?}
-             or {id, at: {x, y}, label, widget: {html, hosts}}
-             or {id, at: {x, y}, label, appWidgets: ["<package>/<class>", ...]}],
+  panes:    [{id, at, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher, css?, script?}
+             or {id, at, label, widget: {html, hosts}}
+             or {id, at, label, appWidgets: ["<package>/<class>", ...]}],
+             at: {x, y}, or null for an off-map pane
   settings: {hiddenApps, appLabels, iconPack, iconOverrides, iconPackSources, pageDots?: {shown, holdMs}, launcherBundle?},
   appData:  {"<origin>": {"<key>": <JSON>}} }
 ```
@@ -97,6 +98,8 @@ $R put /tmp/f2.json
 ```
 
 A pane with `appWidgets` is an Android widget pane (README R44): real Android widgets, drawn natively on the phone. `appWidgets` lists their providers top to bottom (`ComponentName` text, at most 20). It has no other fields. Widget ids belong to one phone, so the layout never holds them. A provider in the list without a widget on the phone shows "Tap to add … again" there. An agent can add an empty pane, or remove an entry; to add a widget, ask Yarden to long-press the pane.
+
+A pane with `at: null` is off the map (README R56): it has no cell, no page dot and no swipe reaches it. It shows only through an action, as a mini pane (`{kind: "miniPane", paneId, width, height}`). Any kind of pane can be off the map; Home (0, 0) cannot. Phones with Florb 2.8 or earlier cannot read a layout with an off-map pane.
 
 A pane is the web page in one cell of the page map. The app grids and the app list are panes of the bundled web app: `url` is `https://appassets.androidplatform.net/launcher/grid.html`, `.../drawer.html` or `.../search.html` (search, README R34), and `launcher` is `true`. Their data is `appData["https://appassets.androidplatform.net"]` (`web/launcher/src/model.ts`):
 
@@ -119,6 +122,7 @@ Item gestures (`gestures` of a grid item or a dock entry) are `{tap?, longPress?
 {kind: "shortcut", packageName, shortcutId, label}
 {kind: "folder", itemId}          a folder on the same grid pane
 {kind: "pane", x, y}              -1000 to 1000
+{kind: "miniPane", paneId, width, height}   the pane in a floating card (README R57); width and height in dp, 120 to 1200
 ```
 
 A folder cover: `{"tap": {"kind": "app", "packageName": "<first app>"}, "swipeUp": {"kind": "folder", "itemId": "<the folder's id>"}}`.
@@ -160,6 +164,7 @@ HTTP API, for other clients. Each call needs the Access login. Send `x-florb-cli
 Open https://florb-sync.yarden-zamir.com/editor/ in a browser. Access asks for the same sign-in as the phone.
 
 - **Page map.** Click a pane to edit it. Drag a pane to another cell; drop it on a pane to swap the two. Click `+` in an empty cell to add an app grid, the app list or a website. Under the map: the page dots switch and the hold time of the quick map (`settings.pageDots`).
+- **Off-map panes.** Under the map, Off the map lists the panes without a cell (README R56). Drag a pane there to take it off the map, or an off-map pane to a cell to put it on the map; a pane in that cell goes off the map. Click `+` there to add a pane off the map.
 - **Phone preview.** The grid uses the bars of a common phone with gesture navigation, and draws the collapsed page dots over its bottom like the phone (`pageDotsHeight` in `src/config.ts`), so the dock sits where it sits on the phone.
 - **Grid panes.** Drag tiles to move them; the tiles under the drop place make room, and the drop place has the shape of the tile (README R51). Drop a tile of one cell on the centre of another for a folder, or on a folder to add it; shortcuts, contacts and links go into folders and the dock too. Drag apps from the app list to the grid, a folder or the dock. Drag a tile to Remove, or press Delete.
 - **Folders.** Click a folder: name, size, overflow and the order of its apps are in the panel. Drag the corner handle to resize it.
