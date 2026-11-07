@@ -66,7 +66,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   /** A picture of the window for the return from another app (README R49). */
   private val cover by lazy { ReturnCover(window, checkNotNull(pager?.parent as? View) { "The cover needs the launcher views" }) }
   /** Android widget panes (README R44). Made on first use: [setContentView] runs inside `super.onCreate`. */
-  private val appWidgets by lazy { AppWidgets(this, ::storeAppWidgetProviders).also { lifecycle.addObserver(it) } }
+  private val appWidgets by lazy { AppWidgets(this, ::storeAppWidgetGrid).also { lifecycle.addObserver(it) } }
   /** Launcher panes that hold the pager (a drag, an open folder) and that have a layer open for Back, by pane id. */
   private val holds = mutableSetOf<String>()
   private val layers = mutableSetOf<String>()
@@ -820,9 +820,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     }
   }
 
-  /** Writes the providers of an Android widget pane to the stored configuration, and tells JavaScript (README R44). */
-  private fun storeAppWidgetProviders(paneId: String, providers: List<String>) {
-    changePane(paneId) { pane -> pane.put("appWidgets", JSONArray(providers)) }
+  /** Writes the grid of an Android widget pane to the stored configuration, and tells JavaScript (README R59). */
+  private fun storeAppWidgetGrid(paneId: String, grid: AppWidgetGrid) {
+    changePane(paneId) { pane -> pane.put("appWidgets", grid.toJson()) }
   }
 
   /** An app's request to add a widget ([PinWidgetActivity]). Returns what to tell the person. */

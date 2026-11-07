@@ -6,6 +6,8 @@ import type { AppEntry, Recents } from './protocol';
 
 export type Rect = { readonly col: number; readonly row: number; readonly w: number; readonly h: number };
 export type GridSize = { readonly columns: number; readonly rows: number };
+/** Anything with an id that takes cells: a grid item, or a box of an Android widget pane (src/appWidgetGrid.ts). */
+export type Placed = Rect & { readonly id: string };
 
 export function overlaps(a: Rect, b: Rect): boolean {
   return a.col < b.col + b.w && b.col < a.col + a.w && a.row < b.row + b.h && b.row < a.row + a.h;
@@ -27,7 +29,7 @@ export function itemAt(
 
 /** True when the rectangle is inside the grid and covers no item other than `ignoreId`. */
 export function fits(
-  items: ReadonlyArray<GridItem>,
+  items: ReadonlyArray<Placed>,
   rect: Rect,
   size: GridSize,
   ignoreId?: string,
@@ -37,7 +39,7 @@ export function fits(
 
 /** The first free top-left cell for a w × h tile, row by row. */
 export function firstFree(
-  items: ReadonlyArray<GridItem>,
+  items: ReadonlyArray<Placed>,
   w: number,
   h: number,
   size: GridSize,
@@ -228,7 +230,7 @@ export function packagesOn(items: ReadonlyArray<GridItem>): Set<string> {
 }
 
 /** The free top-left cell for a w × h tile that is nearest to `from` (steps along rows and columns). */
-export function nearestFree(items: ReadonlyArray<GridItem>, from: Rect, size: GridSize): { col: number; row: number } | null {
+export function nearestFree(items: ReadonlyArray<Placed>, from: Rect, size: GridSize): { col: number; row: number } | null {
   let best: { col: number; row: number; distance: number } | null = null;
   for (let row = 0; row + from.h <= size.rows; row++) {
     for (let col = 0; col + from.w <= size.columns; col++) {

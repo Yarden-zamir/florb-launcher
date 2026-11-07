@@ -103,9 +103,9 @@ data class LauncherConfig(
     private fun parsePane(value: JSONObject): Pair<Pair<Int, Int>?, MapPane> {
       require(value.has("at")) { "A pane has no at" }
       val cell = if (value.isNull("at")) null else value.getJSONObject("at").let { it.getInt("x") to it.getInt("y") }
-      val providers = value.optJSONArray("appWidgets")
-      if (providers != null) {
-        return cell to AppWidgetPane(value.getString("id"), value.getString("label"), providers.strings())
+      val grid = value.optJSONObject("appWidgets")
+      if (grid != null) {
+        return cell to AppWidgetPane(value.getString("id"), value.getString("label"), AppWidgetGrid.fromJson(grid))
       }
       val widget = value.optJSONObject("widget")
       if (widget != null) {

@@ -1,7 +1,8 @@
 /** Edits one pane: its name, address, hosts and flags. The server checks the result with `validateConfig` (RC2). */
 import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, isAndroidWidgetPane, isHomePane, isWidgetPane, launcherPaneKind, withCode, type Config, type PaneSpec, type SitePaneSpec } from '../../../src/config';
 import { putPane, removePane } from './layout';
-import { Button, CodeField, Field, SectionLabel, Switch } from './ui';
+import { APP_WIDGET_GRID_LIMITS, resizeGrid, type AppWidgetGrid } from '../../../src/appWidgetGrid';
+import { Button, CodeField, Field, SectionLabel, Stepper, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
 
 function hostList(text: string): string[] {
@@ -27,7 +28,7 @@ export function PaneForm({ pane, edit, onRemoved }: FormProps) {
       {isWidgetPane(pane) ? (
         <WidgetFields widget={pane.widget} onChange={widget => set({ ...pane, widget })} />
       ) : isAndroidWidgetPane(pane) ? (
-        <p class="muted">An Android widget pane. Its widgets change only on the phone.</p>
+        <AppWidgetGridFields grid={pane.appWidgets} onChange={appWidgets => set({ ...pane, appWidgets })} />
       ) : (
         <SiteFields pane={pane} set={set} />
       )}
@@ -126,6 +127,29 @@ function SiteFields({ pane, set }: { pane: SitePaneSpec; set: (pane: PaneSpec) =
           : 'The script runs inside this site with your rights there: it can read what the site shows, act as you and send it anywhere. It gets no launcher bridge.'}{' '}
         Paste only a script that you understand. The phone applies both when the pane loads again.
       </p>
+    </>
+  );
+}
+
+/** The grid of an Android widget pane (README R59), as in the phone's pane settings. */
+function AppWidgetGridFields({ grid, onChange }: { grid: AppWidgetGrid; onChange: (grid: AppWidgetGrid) => void }) {
+  const limits = APP_WIDGET_GRID_LIMITS;
+  const blocked = (columns: number, rows: number) => resizeGrid(grid, columns, rows) === null;
+  const resize = (columns: number, rows: number) => {
+    const next = resizeGrid(grid, columns, rows);
+    if (next !== null) {
+      onChange(next);
+    }
+  };
+  return (
+    <>
+      <Stepper label="Columns" tip="Columns of the grid. Fewer columns move the boxes that no longer fit. Less stays off when they find no room." value={grid.columns} min={blocked(grid.columns - 1, grid.rows) ? grid.columns : limits.columns[0]} max={limits.columns[1]} onChange={columns => resize(columns, grid.rows)} />
+      <Stepper label="Rows" tip="All rows of the grid. More rows than one screen holds scroll on the phone." value={grid.rows} min={blocked(grid.columns, grid.rows - 1) ? grid.rows : limits.rows[0]} max={limits.rows[1]} onChange={rows => resize(grid.columns, rows)} />
+      <Stepper label="Rows on one screen" tip="The cell height comes from this: the screen height holds this many rows." value={grid.screenRows} min={1} max={grid.rows} onChange={screenRows => onChange({ ...grid, screenRows })} />
+      <Stepper label="Gap (dp)" tip="The space between two cells." value={grid.gap} min={limits.gap[0]} max={limits.gap[1]} step={2} onChange={gap => onChange({ ...grid, gap })} />
+      <Stepper label="Margin (dp)" tip="The space between the grid and the edges of the pane." value={grid.margin} min={limits.margin[0]} max={limits.margin[1]} step={2} onChange={margin => onChange({ ...grid, margin })} />
+      <Switch label="Widget padding" tip="Android's default space around each widget. Off: widgets fill their boxes. A box can override it." checked={grid.padding} onChange={padding => onChange({ ...grid, padding })} />
+      <Stepper label="Corner radius (dp)" tip="The radius that clips each box. 0: square. A box can override it." value={grid.radius} min={limits.radius[0]} max={limits.radius[1]} step={4} onChange={radius => onChange({ ...grid, radius })} />
     </>
   );
 }

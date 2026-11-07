@@ -71,6 +71,8 @@ $R convert-1.9 --dry-run        # print a 1.8 layout in the shape of 1.9 (gestur
 $R convert-1.9                  # write it
 $R convert-2.6 --dry-run        # print a 2.5 layout in the shape of 2.6 (tiles with ids in folders and the dock)
 $R convert-2.6                  # write it; update the phone to 2.6 first
+$R convert-widget-grid --dry-run  # print a 2.9 layout with each Android widget pane as a cell grid (README R59)
+$R convert-widget-grid          # write it; update the phone first
 ```
 
 ### The layout (version 2)
@@ -79,7 +81,7 @@ $R convert-2.6                  # write it; update the phone to 2.6 first
 { version: 2,
   panes:    [{id, at, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher, css?, script?}
              or {id, at, label, widget: {html, hosts}}
-             or {id, at, label, appWidgets: ["<package>/<class>", ...]}],
+             or {id, at, label, appWidgets: {columns, rows, screenRows, gap, margin, padding, radius, items}}],
              at: {x, y}, or null for an off-map pane
   settings: {hiddenApps, appLabels, iconPack, iconOverrides, iconPackSources, pageDots?: {shown, holdMs}, launcherBundle?},
   appData:  {"<origin>": {"<key>": <JSON>}} }
@@ -97,9 +99,22 @@ jq '.config.panes += [{"id": "clock", "at": {"x": 1, "y": 0}, "label": "Clock", 
 $R put /tmp/f2.json
 ```
 
-A pane with `appWidgets` is an Android widget pane (README R44): real Android widgets, drawn natively on the phone. `appWidgets` lists their providers top to bottom (`ComponentName` text, at most 20). It has no other fields. Widget ids belong to one phone, so the layout never holds them. A provider in the list without a widget on the phone shows "Tap to add … again" there. An agent can add an empty pane, or remove an entry; to add a widget, ask Yarden to long-press the pane.
+A pane with `appWidgets` is an Android widget pane (README R44, R59): real Android widgets on a cell grid, drawn natively on the phone. It has no other fields. `appWidgets` holds:
 
-A pane with `at: null` is off the map (README R56): it has no cell, no page dot and no swipe reaches it. It shows only through an action, as a mini pane (`{kind: "miniPane", paneId, width, height}`). Any kind of pane can be off the map; Home (0, 0) cannot. Phones with Florb 2.8 or earlier cannot read a layout with an off-map pane.
+| Key | Value |
+|---|---|
+| `columns`, `rows` | The grid, 1 to 12 columns and 1 to 40 rows |
+| `screenRows` | The rows on one screen height, 1 to `rows`. The cell height comes from it; more rows scroll |
+| `gap`, `margin` | The space between cells (0 to 32 dp) and around the grid (0 to 48 dp) |
+| `padding` | `true` for Android's default widget padding; `false` (the default of a new pane) lets each widget fill its box |
+| `radius` | The corner radius that clips each box, 0 to 48 dp; 0 for square corners |
+| `items` | At most 20 boxes: `{id, col, row, w, h, widgets, padding?, radius?}`. `id` is 1 to 40 characters and unique in the pane. `col`, `row` (0 is the top left), `w` and `h` are cells; a box stays inside the grid and covers no other box. `widgets` lists 1 to 6 providers (`ComponentName` text): more than one is a stack, the first on top. `padding` and `radius` override the pane's values for this box |
+
+Widget ids belong to one phone, so the layout never holds them: the phone keeps each widget with its box `id`. A box that moves or resizes keeps its widget. A provider without a widget on the phone shows "Tap to add … again" in its box. An agent can add an empty pane, move, resize or remove a box, or change the grid; a removed box takes its widgets off the phone. To add a widget, ask Yarden to long-press an empty cell of the pane. The phone does not check a size that an agent sets against the widget's own limits.
+
+A layout of Florb 2.9 or earlier holds `appWidgets: ["<package>/<class>", ...]`. Convert it once with `$R convert-widget-grid` (each provider becomes a box of 4 × 2 cells, top to bottom). Update the phone first: an older phone cannot read the grid.
+
+A pane with `at: null` is off the map (README R56): it has no cell, no page dot and no swipe reaches it. It shows only through an action, as a mini pane (`{kind: "miniPane", paneId, width, height}`). Any kind of pane can be off the map; Home (0, 0) cannot. Phones with Florb 2.9 or earlier cannot read a layout with an off-map pane.
 
 A pane is the web page in one cell of the page map. The app grids and the app list are panes of the bundled web app: `url` is `https://appassets.androidplatform.net/launcher/grid.html`, `.../drawer.html` or `.../search.html` (search, README R34), and `launcher` is `true`. Their data is `appData["https://appassets.androidplatform.net"]` (`web/launcher/src/model.ts`):
 

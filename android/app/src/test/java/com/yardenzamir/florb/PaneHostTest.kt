@@ -82,7 +82,7 @@ class PaneHostTest {
   @Test
   fun `an off-map pane is in the layout but not on the map`() {
     val home = site("home", JSONObject().put("x", 0).put("y", 0))
-    val calendar = JSONObject().put("id", "calendar").put("at", JSONObject.NULL).put("label", "Calendar").put("appWidgets", listOf<String>())
+    val calendar = JSONObject().put("id", "calendar").put("at", JSONObject.NULL).put("label", "Calendar").put("appWidgets", AppWidgetGrid(4, 6, 6, 8, 8, padding = false, radiusDp = 0, boxes = emptyList()).toJson())
     val config = LauncherConfig.parse(layout(home, calendar))
     assertEquals(listOf("home"), config.panes.map { it.id })
     assertEquals(listOf("calendar"), config.offMap.map { it.id })

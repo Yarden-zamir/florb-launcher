@@ -13,11 +13,11 @@ sealed interface MapPane {
 }
 
 /**
- * An Android widget pane (README R44): real Android app widgets in a native column ([AppWidgetPaneView]). [providers]
- * is the layout's hint of what the column holds (`package/class`, top to bottom). The widget ids belong to this phone
- * ([AppWidgets] keeps them).
+ * An Android widget pane (README R44, R59): real Android app widgets on a native cell grid ([AppWidgetPaneView]).
+ * [grid] holds the boxes with their providers (`package/class`). The widget ids belong to this phone ([AppWidgets]
+ * keeps them).
  */
-data class AppWidgetPane(override val id: String, override val label: String, val providers: List<String>) : MapPane {
+data class AppWidgetPane(override val id: String, override val label: String, val grid: AppWidgetGrid) : MapPane {
   override val launcher: Boolean
     get() = false
 
@@ -26,9 +26,4 @@ data class AppWidgetPane(override val id: String, override val label: String, va
 
   override val kind: String
     get() = "appWidgets"
-
-  init {
-    require(providers.size <= AppWidgetSlots.LIMIT) { "Pane '$id' has more than ${AppWidgetSlots.LIMIT} Android widgets" }
-    providers.forEach { require(AppWidgetSlots.isProviderName(it)) { "Pane '$id' has a bad Android widget provider name" } }
-  }
 }
