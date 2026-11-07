@@ -16,6 +16,8 @@ export interface Spec extends TurboModule {
    */
   setLauncherApps(json: string): void;
   openSettings(): void;
+  /** Launcher settings > Search settings: shows the search pane, or Home's search, with Search settings open. */
+  openSearchSettings(): void;
   /** Shows the page at map position x, y (Home is 0, 0). */
   showPage(x: number, y: number): void;
   /** Shows a website pane in picker mode: tap parts of the page to hide them. */

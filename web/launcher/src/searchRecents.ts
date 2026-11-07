@@ -40,7 +40,8 @@ export type RecentResult =
   | { readonly kind: 'web'; readonly query: string }
   | { readonly kind: 'provider'; readonly paneId: string; readonly providerName: string; readonly providerIcon?: string; readonly item: ProviderItem };
 
-export const RECENT_RESULTS_LIMIT = 40;
+/** The most recent results that the list holds; Search settings keep fewer (`recents.keep`, README R64). */
+export const RECENT_RESULTS_LIMIT = 100;
 /** The localStorage key of the list. */
 export const RECENT_RESULTS_KEY = 'florb.search.recents';
 
@@ -145,6 +146,11 @@ export function resultOf(recent: RecentResult, apps: ReadonlyMap<string, AppEntr
 export function remember(list: ReadonlyArray<RecentResult>, recent: RecentResult): RecentResult[] {
   const key = recentKey(recent);
   return [recent, ...list.filter(other => recentKey(other) !== key)].slice(0, RECENT_RESULTS_LIMIT);
+}
+
+/** The list with at most `keep` results, the newest. */
+export function keepRecent(list: ReadonlyArray<RecentResult>, keep: number): RecentResult[] {
+  return list.slice(0, keep);
 }
 
 export function forget(list: ReadonlyArray<RecentResult>, key: string): RecentResult[] {

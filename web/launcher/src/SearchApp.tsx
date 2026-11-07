@@ -16,6 +16,8 @@ export function SearchApp() {
   useLayoutEffect(() => applyTheme(state.theme, colors), [state.theme, colors]);
   // A new panel on Home, Back or when the pane leaves the screen: the query is gone.
   const [round, setRound] = useState(0);
+  // Launcher settings > Search settings: the next panel opens with them.
+  const [settingsAtStart, setSettingsAtStart] = useState(false);
   const data = result.kind === 'ok' ? result.data : null;
 
   useEffect(
@@ -28,6 +30,7 @@ export function SearchApp() {
           }
           return;
         }
+        setSettingsAtStart(command.type === 'searchSettings');
         setRound(value => value + 1);
       }),
     [data],
@@ -38,7 +41,7 @@ export function SearchApp() {
   }
   return (
     <>
-      <SearchPanel key={round} state={state} data={data} overlay={false} onDone={() => setRound(value => value + 1)} onQuery={open => call({ type: 'backLayer', open })} />
+      <SearchPanel key={round} state={state} data={data} overlay={false} settingsAtStart={settingsAtStart} onDone={() => setRound(value => value + 1)} onQuery={open => call({ type: 'backLayer', open })} />
       <Notices />
     </>
   );

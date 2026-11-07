@@ -2,7 +2,8 @@ import { addTile, resizeItem } from '../web/launcher/src/grid';
 import { parseItem, type GridItem } from '../web/launcher/src/model';
 import { isHttpsAddress, parseProviderItems, type AppEntry } from '../web/launcher/src/protocol';
 import { RECENT_RESULTS_LIMIT, forget, parseRecentResults, recentKey, recentOf, remember, resultOf, type RecentResult } from '../web/launcher/src/searchRecents';
-import { detailResult, tileOf, webSearchAddress, type SearchResult } from '../web/launcher/src/searchSources';
+import { webSearchAddress } from '../web/launcher/src/searchSettings';
+import { detailResult, tileOf, type SearchResult } from '../web/launcher/src/searchSources';
 
 const camera: AppEntry = { label: 'Camera', packageName: 'com.example.camera', icon: '', ownIcon: '', hidden: false };
 const apps = new Map([[camera.packageName, camera]]);

@@ -22,6 +22,7 @@ function set(next: LauncherState): void {
 /** Launcher events for the page's own layers and gestures. `hidden`: the pane left the screen. */
 export type Command =
   | { readonly type: 'home'; readonly again: boolean }
+  | { readonly type: 'searchSettings' }
   | { readonly type: 'back' }
   | { readonly type: 'hidden' }
   | { readonly type: 'swipe'; readonly direction: SwipeDirection }
@@ -112,6 +113,7 @@ bridge.on(event => {
     case 'home':
     case 'back':
     case 'swipe':
+    case 'searchSettings':
       commandListeners.forEach(listener => listener(event));
       return;
     case 'sitePreview':
