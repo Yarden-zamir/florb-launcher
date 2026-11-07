@@ -185,9 +185,12 @@ Requires Node 22.11 or later, JDK 17 or later, and the Android SDK (platform 37,
 ```sh
 npm ci
 npm run typecheck && npx eslint . && npx jest
+npm run test:web
 cd android && ANDROID_HOME=~/Library/Android/sdk ./gradlew :app:testDebugUnitTest :app:assembleRelease -PreactNativeArchitectures=arm64-v8a && cd ..
 scripts/check-apk.sh
 ```
+
+`npm run test:web` checks the built launcher pages in headless Chromium (`scripts/web-checks.mjs`): page logic and layout that need no phone. Prefer it to the emulator. Use the emulator only for native views, WebView security headers, the bundle loader and touches across native and web views. It loads `playwright-core` from `FLORB_PLAYWRIGHT_CORE` (default: `~/Github/tick3d/dev-api-proxy/node_modules/playwright-core`).
 
 `scripts/check-apk.sh` fails when the APK misses the native side of a codegen module. If it fails, delete `android/app/.cxx` and build again. A stale `.cxx` cache once shipped a build that crashed on startup.
 

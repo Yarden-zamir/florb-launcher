@@ -8,6 +8,7 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
+    "test:web": "npm run build:web && node scripts/web-checks.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p server && tsc --noEmit -p web/launcher && tsc --noEmit -p web/editor",
     "sync-dev": "node scripts/sync-dev-server.mjs",
     "build:web": "vite build web/launcher",
