@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
@@ -182,7 +183,8 @@ class MiniPane(context: Context, private val host: PaneHost, private val listene
   private val card = PaneFrame(context, CORNER_DP * density).apply { elevation = ELEVATION_DP * density }
   /** The size and anchor of the open card, to place it again when the room changes (the keyboard). */
   private var request: Triple<Int, Int, Box?>? = null
-  private var insets = Box(0, 0, 0, 0)
+  /** The bars, the cutout and the keyboard: the card stays out of them. */
+  private var insets = Insets.NONE
   /** Counts opens and closes, so a late callback of an earlier card does nothing. */
   private var generation = 0
   /** A pane whose card fades out: it goes home at the end of the fade, or at once when another card opens. */
@@ -197,7 +199,7 @@ class MiniPane(context: Context, private val host: PaneHost, private val listene
     addView(card, LayoutParams(0, 0))
     ViewCompat.setOnApplyWindowInsetsListener(this) { _, windowInsets ->
       val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-      insets = Box(bars.left, bars.top, bars.right, bars.bottom)
+      insets = bars
       place()
       windowInsets
     }
