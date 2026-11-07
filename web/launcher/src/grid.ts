@@ -1,4 +1,4 @@
-import { isIconTile, newId, type FolderTile, type GridItem, type IconTile, type Tile } from './model';
+import { RECENTS_NAME, isIconTile, newId, type DockEntry, type FolderTile, type GridItem, type IconTile, type Tile } from './model';
 import type { Widget } from './widget';
 import type { AppEntry, Recents } from './protocol';
 
@@ -100,81 +100,70 @@ export function addTile(
   return [...items, { id: newId(tile.kind), ...cell, w: 1, h: 1, tile }];
 }
 
-/** Places a new app tile at the cell, or at the first free cell. Returns null when the grid is full. */
-export function addApp(
-  items: ReadonlyArray<GridItem>,
-  packageName: string,
-  size: GridSize,
-  at?: { col: number; row: number },
-): GridItem[] | null {
-  return addTile(items, { kind: 'app', packageName }, size, at);
+/** The tile of one cell as an entry of a folder or the dock: it keeps its id, gestures and icon scale. */
+export function entryOfItem(item: GridItem): DockEntry {
+  if (!isIconTile(item.tile)) {
+    throw new TypeError(`A ${item.tile.kind} cannot go into a folder or the dock`);
+  }
+  return { id: item.id, tile: item.tile, ...(item.gestures === undefined ? {} : { gestures: item.gestures }), ...(item.iconScale === undefined ? {} : { iconScale: item.iconScale }) };
+}
+
+/** An entry of a folder or the dock as a grid item of one cell at a cell. */
+export function itemOfEntry(entry: DockEntry, col: number, row: number): GridItem {
+  return { ...entry, col, row, w: 1, h: 1 };
 }
 
 /**
- * Drops an app on another tile: on an app it makes a folder of both at the target's place, on a folder it joins the
- * folder. The dragged tile, if it was on this grid, leaves its old place.
+ * Drops a tile of one cell on another tile: on a tile of one cell it makes a folder of both at the target's place, on
+ * a folder it joins the folder. Both tiles keep their ids, gestures and icon scales inside the folder.
  */
-export function dropAppOnItem(
-  items: ReadonlyArray<GridItem>,
-  packageName: string,
-  targetId: string,
-  draggedId?: string,
-): GridItem[] {
-  const rest = items.filter(item => item.id !== draggedId);
-  return rest.map(item => {
+export function dropOnItem(items: ReadonlyArray<GridItem>, entry: DockEntry, targetId: string): GridItem[] {
+  return items.map(item => {
     if (item.id !== targetId) {
       return item;
     }
-    if (item.tile.kind === 'app') {
-      if (item.tile.packageName === packageName) {
-        return item;
-      }
-      // A new kind of tile: the app's gestures do not carry over.
+    if (isIconTile(item.tile)) {
+      // A new tile: the gestures of the target go with it into the folder.
       return {
         id: newId('folder'),
         col: item.col,
         row: item.row,
         w: item.w,
         h: item.h,
-        tile: { kind: 'folder', name: 'Folder', apps: [item.tile.packageName, packageName], overflow: 'preview' },
+        tile: { kind: 'folder', name: 'Folder', tiles: [entryOfItem(item), entry], overflow: 'preview' },
       };
     }
     if (item.tile.kind !== 'folder') {
-      throw new TypeError(`An app cannot drop on a ${item.tile.kind} tile (applyDrop refuses it)`);
+      throw new TypeError(`A tile cannot drop on a ${item.tile.kind} tile (applyDrop refuses it)`);
     }
-    return item.tile.apps.includes(packageName)
-      ? item
-      : { ...item, tile: { ...item.tile, apps: [...item.tile.apps, packageName] } };
+    return { ...item, tile: { ...item.tile, tiles: [...item.tile.tiles, entry] } };
   });
 }
 
-/** Takes an app out of a folder. A folder with one app left becomes that app; an empty folder goes away. */
-export function removeFromFolder(
-  items: ReadonlyArray<GridItem>,
-  folderId: string,
-  packageName: string,
-): GridItem[] {
+/** Takes a tile out of a folder. A folder with one tile left becomes that tile; an empty folder goes away. */
+export function removeFromFolder(items: ReadonlyArray<GridItem>, folderId: string, entryId: string): GridItem[] {
   return items.flatMap(item => {
     if (item.id !== folderId || item.tile.kind !== 'folder') {
       return [item];
     }
-    const apps = item.tile.apps.filter(app => app !== packageName);
-    if (apps.length === 0) {
+    const tiles = item.tile.tiles.filter(entry => entry.id !== entryId);
+    const [last] = tiles;
+    if (last === undefined) {
       return [];
     }
-    if (apps.length === 1) {
-      return [{ id: item.id, col: item.col, row: item.row, w: 1, h: 1, tile: { kind: 'app', packageName: apps[0] } as Tile }];
+    if (tiles.length === 1) {
+      return [itemOfEntry(last, item.col, item.row)];
     }
-    return [{ ...item, tile: { ...item.tile, apps } }];
+    return [{ ...item, tile: { ...item.tile, tiles } }];
   });
 }
 
-/** The app with a new icon scale (README R41); no `iconScale` key at 1. */
-export function withIconScale(item: GridItem, scale: number): GridItem {
+/** The app with a new icon scale (README R41); no `iconScale` key at 1. A grid item or a dock entry. */
+export function withIconScale<T extends GridItem | DockEntry>(item: T, scale: number): T {
   if (item.tile.kind !== 'app') {
     throw new TypeError(`Only an app has an icon scale, not a ${item.tile.kind}`);
   }
-  const next: { -readonly [K in keyof GridItem]: GridItem[K] } = { ...item };
+  const next: { -readonly [K in keyof T]: T[K] } = { ...item };
   delete next.iconScale;
   return scale === 1 ? next : { ...next, iconScale: scale };
 }
@@ -194,15 +183,15 @@ export function updateFolder(
 }
 
 /**
- * The apps that a tile places on the grid. The recent apps place none: they only show apps. A shortcut is not its
- * app: an app with a shortcut on the grid is not on the grid.
+ * The apps that a tile places on the grid, in folders too. The recent apps place none: they only show apps. A
+ * shortcut is not its app: an app with a shortcut on the grid is not on the grid.
  */
 export function tileApps(tile: Tile): ReadonlyArray<string> {
   switch (tile.kind) {
     case 'app':
       return [tile.packageName];
     case 'folder':
-      return tile.apps;
+      return tile.tiles.flatMap(entry => tileApps(entry.tile));
     case 'shortcut':
     case 'contact':
     case 'link':
@@ -225,7 +214,7 @@ function addWide(items: ReadonlyArray<GridItem>, size: GridSize, tile: Tile, h: 
 
 /** A full-width row of recent apps at the first free row, or null when no row is free. */
 export function addRecents(items: ReadonlyArray<GridItem>, size: GridSize): GridItem[] | null {
-  return addWide(items, size, { kind: 'recents' }, 1);
+  return addWide(items, size, { kind: 'recents', name: RECENTS_NAME }, 1);
 }
 
 /** A widget tile two rows high at the first free place, else one row high, or null when no row is free. */
@@ -304,7 +293,7 @@ export type FolderLayout = {
   readonly slotW: number;
   readonly slotH: number;
   readonly icon: number;
-  /** Apps shown as full icons. With `preview`, the rest go into a 2 × 2 grid in the last spot. */
+  /** Tiles shown as full icons. With `preview`, the rest go into a 2 × 2 grid in the last spot. */
   readonly shown: number;
   readonly preview: boolean;
 };
@@ -330,7 +319,7 @@ export function folderLayout(
   iconSize: number,
   span: { readonly w: number; readonly h: number },
   density: number,
-  appCount: number,
+  count: number,
   overflow: 'preview' | 'horizontal' | 'vertical',
 ): FolderLayout {
   const columns = folderSlots(span.w, density);
@@ -341,8 +330,8 @@ export function folderLayout(
   const gap = Math.max(4, Math.round(Math.min(slotW, slotH) * 0.16));
   const icon = Math.max(12, Math.min(iconSize, slotW - gap, slotH - gap));
   const capacity = columns * rows;
-  if (overflow !== 'preview' || appCount <= capacity) {
-    return { columns, rows, slotW, slotH, icon, shown: appCount, preview: false };
+  if (overflow !== 'preview' || count <= capacity) {
+    return { columns, rows, slotW, slotH, icon, shown: count, preview: false };
   }
   return { columns, rows, slotW, slotH, icon, shown: capacity - 1, preview: true };
 }

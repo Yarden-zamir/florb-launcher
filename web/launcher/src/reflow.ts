@@ -6,15 +6,15 @@
  *    a tie goes to the place that comes first, row by row). Items move in reading order of their old places.
  * 3. A folder, the recent apps or a widget shrinks only when it fits nowhere at its size: the largest size that fits,
  *    at the free place nearest to its old place.
- * 4. Items that fit nowhere, also at 1 × 1, go into a folder "Overflow" in the bottom-right cell (an app alone stays an
- *    app there). The item that was in that cell moves by rule 2. A folder in Overflow gives its apps, each app once; a
- *    widget or the recent apps that fit nowhere stay out until the grid grows. Dock apps past the new column count go
- *    into the Overflow folder of Home.
+ * 4. Items that fit nowhere, also at 1 × 1, go into a folder "Overflow" in the bottom-right cell (a tile alone stays a
+ *    tile there). The item that was in that cell moves by rule 2. A folder in Overflow gives its tiles; a widget or
+ *    the recent apps that fit nowhere stay out until the grid grows. Dock tiles past the new column count go into the
+ *    Overflow folder of Home.
  * 5. Every size comes from the layout before the first change (`ReflowBase`), so a return to that size gives that
  *    layout back exactly. Any other change of the layout makes the current layout the new base.
  */
-import { fits, nearestFree, tileApps, type GridSize } from './grid';
-import { KEYS, toJson, type GridItem, type GridSettings, type LauncherData, type ReflowBase } from './model';
+import { entryOfItem, fits, itemOfEntry, nearestFree, type GridSize } from './grid';
+import { KEYS, isIconTile, toJson, type DockEntry, type GridItem, type GridSettings, type LauncherData, type ReflowBase } from './model';
 import type { Json } from './protocol';
 
 export const OVERFLOW_NAME = 'Overflow';
@@ -68,33 +68,37 @@ function overflowId(items: ReadonlyArray<GridItem>): string {
   return id;
 }
 
-/** The items of one grid at a new size (rules 1 to 4). `extraApps` also go into Overflow: the dock apps that left. */
-export function reflowItems(items: ReadonlyArray<GridItem>, size: GridSize, extraApps: ReadonlyArray<string> = []): GridItem[] {
+/** The tiles of one cell that homeless items give to Overflow: a folder gives its tiles; a widget or the recent apps none. */
+function entriesOf(homeless: ReadonlyArray<GridItem>): DockEntry[] {
+  return homeless.flatMap(item => (item.tile.kind === 'folder' ? item.tile.tiles : isIconTile(item.tile) ? [entryOfItem(item)] : []));
+}
+
+/** The items of one grid at a new size (rules 1 to 4). `extra` also goes into Overflow: the dock tiles that left. */
+export function reflowItems(items: ReadonlyArray<GridItem>, size: GridSize, extra: ReadonlyArray<DockEntry> = []): GridItem[] {
   const order = new Map(items.map((item, index) => [item.id, index]));
   const inOrder = (placed: ReadonlyArray<GridItem>) => [...placed].sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-  const appsOf = (homeless: ReadonlyArray<GridItem>) => [...new Set([...homeless.flatMap(item => tileApps(item.tile)), ...extraApps])];
 
   const first = place(items, size, null);
-  if (appsOf(first.homeless).length === 0) {
+  if (entriesOf(first.homeless).length + extra.length === 0) {
     return inOrder(first.placed);
   }
   const corner = { col: size.columns - 1, row: size.rows - 1, w: 1, h: 1 };
   const reserved: GridItem = { id: '', ...corner, tile: { kind: 'app', packageName: '' } };
   const second = place(items, size, reserved);
   const placed = inOrder(second.placed);
-  const apps = appsOf(second.homeless);
-  const id = overflowId(items);
-  const [app] = apps;
-  if (apps.length === 1 && app !== undefined) {
-    return [...placed, { id, ...corner, tile: { kind: 'app', packageName: app } }];
+  const tiles = [...entriesOf(second.homeless), ...extra];
+  const [single] = tiles;
+  if (tiles.length === 1 && single !== undefined) {
+    return [...placed, itemOfEntry(single, corner.col, corner.row)];
   }
-  return [...placed, { id, ...corner, tile: { kind: 'folder', name: OVERFLOW_NAME, apps, overflow: 'preview' } }];
+  const id = overflowId([...items, ...tiles.map(entry => itemOfEntry(entry, 0, 0))]);
+  return [...placed, { id, ...corner, tile: { kind: 'folder', name: OVERFLOW_NAME, tiles, overflow: 'preview' } }];
 }
 
-export type Reflowed = { readonly panes: Readonly<Record<string, ReadonlyArray<GridItem>>>; readonly dock: ReadonlyArray<string> };
+export type Reflowed = { readonly panes: Readonly<Record<string, ReadonlyArray<GridItem>>>; readonly dock: ReadonlyArray<DockEntry> };
 
 /**
- * The grids and the dock at a new size. Dock apps past the column count go into the Overflow folder of the grid
+ * The grids and the dock at a new size. Dock tiles past the column count go into the Overflow folder of the grid
  * `dockPane`; with no such grid, only the base keeps them.
  */
 export function reflow(base: ReflowBase, size: GridSize, dockPane: string | null): Reflowed {

@@ -69,6 +69,8 @@ $R convert-v1 --dry-run         # print the version 2 form of a version 1 layout
 $R convert-v1                   # write it; the version 1 layout stays in the history
 $R convert-1.9 --dry-run        # print a 1.8 layout in the shape of 1.9 (gestures, settings.pageDots)
 $R convert-1.9                  # write it
+$R convert-2.6 --dry-run        # print a 2.5 layout in the shape of 2.6 (tiles with ids in folders and the dock)
+$R convert-2.6                  # write it; update the phone to 2.6 first
 ```
 
 ### The layout (version 2)
@@ -101,16 +103,14 @@ A pane is the web page in one cell of the page map. The app grids and the app li
 | Key | Value |
 |---|---|
 | `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, lockLayout, notificationDots?, colors?, folderDensity?}`; `notificationDots` is `off`, `dot` (when missing) or `count`; `colors` is `fixed` (when missing) or `wallpaper`; `folderDensity` is 1 to 2 in steps of 0.25 (1.5 when missing, README R40) |
-| `dock` | package names, left to right |
-| `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?, iconScale?}]}`; `iconScale` (apps only, 0.75 to 1.75, README R41) is the icon size relative to the grid icon size; `tile` is `{kind: "app", packageName}`, `{kind: "folder", name, apps, overflow}`, `{kind: "recents"}` (the recent apps, any size; the phone fills it, the layout never holds the list), `{kind: "widget", widget: {html, hosts}}` (a widget of any size, README R38; it takes no touches), or one cell (README R47): `{kind: "shortcut", packageName, shortcutId, label}`, `{kind: "contact", lookupKey, label}`, `{kind: "link", url, label}` (`url` https, at most 2000 characters; `label` 1 to 200 characters). Phones with Florb 2.3 or earlier cannot read these three |
+| `dock` | `[{id, tile, gestures?, iconScale?}]`, left to right: tiles of one cell (`app`, `shortcut`, `contact` or `link`, see `pane:<pane id>`), each with its own `id`, item gestures and, for an app, `iconScale` (README R41, R50) |
+| `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?, iconScale?}]}`; `iconScale` (apps only, 0.75 to 1.75, README R41) is the icon size relative to the grid icon size; `tile` is `{kind: "app", packageName}`, `{kind: "folder", name, tiles, overflow}` (`tiles` like the `dock` entries, README R50), `{kind: "recents", name}` (the recent apps, any size, `name` 1 to 40 characters; the phone fills it, the layout never holds the list), `{kind: "widget", widget: {html, hosts}}` (a widget of any size, README R38; it takes no touches), or one cell (README R47): `{kind: "shortcut", packageName, shortcutId, label}`, `{kind: "contact", lookupKey, label}`, `{kind: "link", url, label}` (`url` https, at most 2000 characters; `label` 1 to 200 characters). Phones with Florb 2.3 or earlier cannot read these three |
 | `gestures` | `{tap, doubleTap, swipeUp, swipeDown, swipeLeft, swipeRight, home}`: one action each. Missing key: a swipe down expands the notifications, a swipe up and Home on Home open search |
-| `dockGestures` | `{"<package name>": <item gestures>}` |
-| `dockIconScales` | `{"<package name>": <icon scale, 0.75 to 1.75>}` |
 | `reflow` | `{columns, rows, panes: {"<pane id>": [items]}, dock}`: the layout before the last change of columns or rows (README R42). Leave it as it is: the launcher uses it only while the grids still match it, so a change of a `pane:<id>` key or the dock makes it unused |
 | `drawer` | `{columns}` |
 | `known` | package names that are not new any more |
 
-Item gestures (`gestures` of an item, and the values of `dockGestures`) are `{tap?, longPress?, swipeUp?, swipeDown?}`. A missing trigger keeps the item's own behaviour. An action is one of (`web/launcher/src/actions.ts`):
+Item gestures (`gestures` of a grid item or a dock entry) are `{tap?, longPress?, swipeUp?, swipeDown?}`. A missing trigger keeps the item's own behaviour. An action is one of (`web/launcher/src/actions.ts`):
 
 ```text
 {kind: "none" | "drawer" | "notifications" | "lock" | "settings" | "gridMenu" | "recents" | "search"}
@@ -122,7 +122,7 @@ Item gestures (`gestures` of an item, and the values of `dockGestures`) are `{ta
 
 A folder cover: `{"tap": {"kind": "app", "packageName": "<first app>"}, "swipeUp": {"kind": "folder", "itemId": "<the folder's id>"}}`.
 
-The same app can be on a grid any number of times, as app tiles and in several folders (README R43). Give each item its own `id`. A folder lists an app at most once, and the dock lists an app at most once.
+The same tile can be on a grid any number of times: on the grid, in folders and in the dock (README R43). Give each grid item, folder tile and dock tile its own `id`; on one grid pane, the ids of the items and of their folder tiles are all different.
 
 Limits: the data of one origin is at most 240 000 characters of JSON with at most 200 keys; at most 20 origins. A pane on the phone can write at most 200 000 characters.
 
@@ -160,10 +160,10 @@ Open https://florb-sync.yarden-zamir.com/editor/ in a browser. Access asks for t
 
 - **Page map.** Click a pane to edit it. Drag a pane to another cell; drop it on a pane to swap the two. Click `+` in an empty cell to add an app grid, the app list or a website. Under the map: the page dots switch and the hold time of the quick map (`settings.pageDots`).
 - **Phone preview.** The grid uses the bars of a common phone with gesture navigation, plus the page dots bar of the phone (`pageDotsBand` in `src/config.ts`), so the dock sits where it sits on the phone.
-- **Grid panes.** Drag tiles to move them; the tiles under the drop place make room. Drop an app on the centre of an app for a folder, or on a folder to add it. Drag apps from the app list to the grid, a folder or the dock. Drag a tile to Remove, or press Delete.
+- **Grid panes.** Drag tiles to move them; the tiles under the drop place make room, and the drop place has the shape of the tile (README R51). Drop a tile of one cell on the centre of another for a folder, or on a folder to add it; shortcuts, contacts and links go into folders and the dock too. Drag apps from the app list to the grid, a folder or the dock. Drag a tile to Remove, or press Delete.
 - **Folders.** Click a folder: name, size, overflow and the order of its apps are in the panel. Drag the corner handle to resize it.
 - **Widgets.** Click `+` in an empty map cell > Widget for a widget pane; the middle of the page previews it. With no tile selected, the Tile tab has Add widget for a widget tile. Both start with an example clock; edit the HTML and the hosts in the panel. The preview runs the widget with the phone's limits.
-- **Recent apps.** With no tile selected, the Tile tab has Add recent apps. The editor shows the tile as empty rings: the list stays on the phone.
+- **Recent apps.** With no tile selected, the Tile tab has Add recent apps. The editor shows the tile as an empty folder box with its name: the list stays on the phone. The panel changes the name.
 - **Grid settings.** The Grid tab. They hold for every app grid. Notification dots need notification access on the phone; the editor never gets the notifications.
 - **Save.** Save or Ctrl+S (⌘S). Undo and Redo work until you leave the page. The phone takes the change within 60 seconds while the launcher is in front.
 - **Phone.** The top bar shows when the phone last called the server.

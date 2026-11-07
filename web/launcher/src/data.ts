@@ -3,7 +3,7 @@ import { useMemo } from 'preact/hooks';
 import { InvalidActionError } from './actions';
 import { addTile } from './grid';
 import { gridSettingsEntries } from './reflow';
-import { InvalidDataError, KEYS, parseLauncherData, toJson, type GridPaneData, type GridSettings, type IconTile, type LauncherData } from './model';
+import { InvalidDataError, KEYS, parseLauncherData, toJson, type DockEntry, type GridPaneData, type GridSettings, type IconTile, type LauncherData } from './model';
 import type { AppEntry, Json, LauncherState } from './protocol';
 import { call, getState, notify, setData } from './store';
 
@@ -27,7 +27,7 @@ export function useApps(apps: LauncherState['apps']): ReadonlyMap<string, AppEnt
   return useMemo(() => new Map(apps.map(app => [app.packageName, app])), [apps]);
 }
 
-export function savePane(paneId: string, pane: GridPaneData, dock?: ReadonlyArray<string>): void {
+export function savePane(paneId: string, pane: GridPaneData, dock?: ReadonlyArray<DockEntry>): void {
   const entries: Record<string, Json> = { [KEYS.pane(paneId)]: toJson(pane) };
   if (dock !== undefined) {
     entries[KEYS.dock] = toJson(dock);

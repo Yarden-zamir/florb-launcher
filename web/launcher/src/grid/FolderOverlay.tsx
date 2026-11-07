@@ -1,73 +1,153 @@
-import { useEffect, useState } from 'preact/hooks';
-import type { FolderTile, GridSettings } from '../model';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { tileApps } from '../grid';
+import { NAME_LIMIT, type GridSettings } from '../model';
 import { press } from '../press';
 import type { AppEntry } from '../protocol';
-import { Icon } from '../ui/Icon';
-import { OVERLAY_COLUMNS, OVERLAY_ROWS, PER_PAGE, type OverlayGeometry } from './overlayGeometry';
+import { call } from '../store';
+import { TileIcon } from '../ui/TileIcon';
+import { iconRadius } from './metrics';
+import type { Slot } from './FolderTile';
+import { OVERLAY_ROWS, PER_PAGE, overlaySlotAt, type OverlayGeometry } from './overlayGeometry';
 
 /**
- * An open folder, full screen over a dimmed launcher: its name (tap to rename) and its apps in pages of 3 × 4, with
- * dots. Swipe sideways between pages. A tap that is not on an app closes it.
+ * An open folder or the open recent apps, full screen over a dimmed launcher: the name and the tiles in pages of
+ * 3 × 4, with dots. Swipe sideways between pages. A tap that is not on a tile closes it.
+ *
+ * Rename: a tap on the name turns it into a text field at the same place and size, and opens the keyboard. Enter or
+ * a tap outside keeps the new name; Back (GridApp ends `editing`) keeps the old one; an empty name keeps the old one.
  */
 export function FolderOverlay({
-  tile,
-  order,
+  name,
+  slots,
   apps,
   grid,
   geometry,
-  locked,
+  renamable,
+  editing,
   hidden,
+  dropAt,
   leaving,
+  note,
   onPage,
-  pressApp,
+  pressSlot,
   onClose,
+  onEditing,
   onRename,
   badgeOf,
 }: {
-  tile: FolderTile;
-  /** The apps in the order to show; while an app drags, the order with the gap where it would land. */
-  order: ReadonlyArray<string>;
+  name: string;
+  /** The tiles in the order to show; while a tile drags, the order with the gap where it would land. */
+  slots: ReadonlyArray<Slot>;
   apps: ReadonlyMap<string, AppEntry>;
   grid: GridSettings;
   geometry: OverlayGeometry;
-  locked: boolean;
+  /** False with Lock layout, and for the recent apps of the action. */
+  renamable: boolean;
+  /** The name is a text field. GridApp keeps this, so Back can end it. */
+  editing: boolean;
   hidden: string | null;
-  /** The dragged app left the folder: fade out, but keep the elements until the drag ends. */
+  /** The place in `slots` where the dragged tile lands: it shows the drop place there. */
+  dropAt: number | null;
+  /** The dragged tile left the folder: fade out, but keep the elements until the drag ends. */
   leaving: boolean;
+  /** A text and a button in place of the tiles (the recent apps without usage access). */
+  note?: { readonly text: string; readonly action?: { readonly label: string; readonly run: () => void } };
   onPage: (page: number) => void;
-  pressApp: (packageName: string) => (event: PointerEvent) => void;
+  pressSlot: (id: string) => (event: PointerEvent) => void;
   onClose: () => void;
+  onEditing: (editing: boolean) => void;
   onRename: (name: string) => void;
   badgeOf: (packageNames: ReadonlyArray<string>) => string | null;
 }) {
-  const [draft, setDraft] = useState(tile.name);
+  const [draft, setDraft] = useState(name);
   const [page, setPage] = useState(0);
-  useEffect(() => setDraft(tile.name), [tile.name]);
-  const g = geometry;
-  const pages = Array.from({ length: Math.max(1, Math.ceil(order.length / PER_PAGE)) }, (_, index) => index);
-  const finishRename = () => {
-    const name = draft.trim();
-    if (name !== '' && name !== tile.name) {
-      onRename(name.slice(0, 40));
-    } else {
-      setDraft(tile.name);
+  const field = useRef<HTMLInputElement>(null);
+  const selectAll = useRef(false);
+  useEffect(() => {
+    if (!editing) {
+      setDraft(name);
     }
+  }, [name, editing]);
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (input === null) {
+      return;
+    }
+    if (editing) {
+      input.focus();
+      input.select();
+      // A focus from script alone shows no keyboard in a WebView (PaneView.showKeyboard).
+      call({ type: 'showKeyboard' });
+    } else if (document.activeElement === input) {
+      // Back ended the edit: `editing` is false in this render, so the blur keeps nothing, and the draft resets above.
+      input.blur();
+    }
+  }, [editing]);
+  const g = geometry;
+  const pages = Array.from({ length: Math.max(1, Math.ceil(slots.length / PER_PAGE)) }, (_, index) => index);
+  const commit = () => {
+    if (!editing) {
+      return;
+    }
+    const next = draft.trim().slice(0, NAME_LIMIT);
+    if (next !== '' && next !== name) {
+      onRename(next);
+    } else {
+      setDraft(name);
+    }
+    onEditing(false);
   };
+  const labelOf = (slot: Slot) => (slot.tile.kind === 'app' ? (apps.get(slot.tile.packageName)?.label ?? slot.tile.packageName) : slot.tile.label);
+  const dropTile = dropAt === null ? undefined : slots[dropAt]?.tile;
+  const drop = dropAt === null || dropTile === undefined ? null : { ...overlaySlotAt(g, dropAt), radius: iconRadius(dropTile, grid.iconShape, g.icon) };
   return (
-    <div class={`overlay${leaving ? ' leaving' : ''}`} onPointerDown={event => press(event, { onTap: onClose })}>
+    <div
+      class={`overlay${leaving ? ' leaving' : ''}`}
+      onPointerDown={event => {
+        // A tap outside the field during an edit only ends the edit (the blur keeps the name); the folder stays open.
+        const wasEditing = editing;
+        press(event, { onTap: wasEditing ? () => field.current?.blur() : onClose });
+      }}
+    >
+      {/* One element for the name and the field: it never moves or changes its size when the edit starts. */}
       <input
-        class="overlay-title"
+        ref={field}
+        class={`overlay-title${editing ? ' editing' : ''}`}
         style={{ position: 'absolute', top: `${g.titleTop}px` }}
-        value={draft}
-        readOnly={locked}
-        maxLength={40}
+        value={editing ? draft : name}
+        readOnly={!editing}
+        tabIndex={renamable ? 0 : -1}
+        maxLength={NAME_LIMIT}
         enterKeyHint="done"
-        onPointerDown={event => event.stopPropagation()}
+        onPointerDown={event => {
+          event.stopPropagation();
+          if (renamable && !editing) {
+            selectAll.current = true;
+            onEditing(true);
+          }
+        }}
+        onClick={event => {
+          // The click puts the caret where the finger lifted: the whole name stays selected, ready to type over.
+          if (selectAll.current) {
+            selectAll.current = false;
+            event.currentTarget.select();
+          }
+        }}
         onInput={event => setDraft(event.currentTarget.value)}
-        onBlur={finishRename}
+        onBlur={commit}
         onKeyDown={event => event.key === 'Enter' && event.currentTarget.blur()}
-        aria-label="Folder name"
+        aria-label={renamable ? `Name: ${name}. Tap to rename` : name}
       />
+      {note !== undefined && slots.length === 0 && (
+        <div class="overlay-note" style={{ position: 'absolute', top: `${g.gridTop}px`, left: `${g.left}px`, width: `${g.gridW}px` }}>
+          <div>{note.text}</div>
+          {note.action !== undefined && (
+            <button class="overlay-note-action" onPointerDown={event => press(event, { onTap: note.action?.run })}>
+              {note.action.label}
+            </button>
+          )}
+        </div>
+      )}
       <div
         class="overlay-pages"
         style={{ position: 'absolute', overflowY: 'hidden', top: `${g.gridTop}px`, left: `${g.left}px`, width: `${g.gridW}px`, height: `${g.slotH * OVERLAY_ROWS}px` }}
@@ -79,33 +159,36 @@ export function FolderOverlay({
           }
         }}
       >
-        {/* Snap points, one per folder page. The apps sit above them at fixed places, so a reorder slides. */}
+        {/* Snap points, one per folder page. The tiles sit above them at fixed places, so a reorder slides. */}
         {pages.map((_, pageIndex) => (
           <div key={pageIndex} class="overlay-page" style={{ width: `${g.gridW}px`, height: '100%' }} />
         ))}
-        {order.map((packageName, index) => {
-          const pageIndex = Math.floor(index / PER_PAGE);
-          const spot = index % PER_PAGE;
-          const x = pageIndex * g.gridW + (spot % OVERLAY_COLUMNS) * g.slotW;
-          const y = Math.floor(spot / OVERLAY_COLUMNS) * g.slotH;
+        {drop !== null && (
+          <div
+            class="drop-slot"
+            style={{ transform: `translate3d(${drop.icon.x}px, ${drop.icon.y}px, 0)`, width: `${g.icon}px`, height: `${g.icon}px`, borderRadius: `${drop.radius}px` }}
+          />
+        )}
+        {slots.map((slot, index) => {
+          const at = overlaySlotAt(g, index);
           return (
             <div
-              key={packageName}
+              key={slot.id}
               class="overlay-slot press"
               style={{
                 position: 'absolute',
                 left: 0,
                 top: 0,
-                transform: `translate3d(${x}px, ${y}px, 0)`,
+                transform: `translate3d(${at.x}px, ${at.y}px, 0)`,
                 width: `${g.slotW}px`,
                 height: `${g.slotH}px`,
-                opacity: packageName === hidden ? 0 : 1,
+                opacity: slot.id === hidden ? 0 : 1,
               }}
-              onPointerDown={pressApp(packageName)}
-              aria-label={apps.get(packageName)?.label ?? packageName}
+              onPointerDown={pressSlot(slot.id)}
+              aria-label={labelOf(slot)}
             >
-              <Icon app={apps.get(packageName)} size={g.icon} shape={grid.iconShape} badge={badgeOf([packageName])} />
-              <div class="label">{apps.get(packageName)?.label ?? packageName}</div>
+              <TileIcon tile={slot.tile} apps={apps} size={g.icon} shape={grid.iconShape} privateImages badge={badgeOf(tileApps(slot.tile))} />
+              <div class="label">{labelOf(slot)}</div>
             </div>
           );
         })}

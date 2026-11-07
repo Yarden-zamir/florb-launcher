@@ -1,7 +1,7 @@
 import { InvalidConfigError, DEFAULT_PAGE_DOTS, isSitePane, type SitePaneSpec, PANE_CODE_LIMIT, withCode, defaultAppHosts, pageDotsBand, hostMatches, httpsHost, httpsOrigin, launcherPane, launcherPaneKind, newSitePane, parseConfig, reachablePanes, siteDomain } from '../src/config';
 import { seedConfig } from '../src/seed';
 import type { LauncherApp } from '../src/apps';
-import { fits } from '../web/launcher/src/grid';
+import { fits, tileApps } from '../web/launcher/src/grid';
 import { KEYS, parseLauncherData } from '../web/launcher/src/model';
 import { DATA_LIMITS, LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 
@@ -41,10 +41,9 @@ describe('configuration', () => {
     items.forEach((item, index) => {
       expect(fits(items.slice(0, index), item, size)).toBe(true);
     });
-    expect(items.find(item => item.tile.kind === 'folder' && item.tile.name === 'Chat')?.tile).toMatchObject({
-      apps: ['pkg.discord', 'pkg.slack'],
-    });
-    expect(data.dock).toEqual(['pkg.camera', 'pkg.chrome']);
+    const chat = items.find(item => item.tile.kind === 'folder' && item.tile.name === 'Chat');
+    expect(chat === undefined ? [] : tileApps(chat.tile)).toEqual(['pkg.discord', 'pkg.slack']);
+    expect(data.dock.flatMap(entry => tileApps(entry.tile))).toEqual(['pkg.camera', 'pkg.chrome']);
   });
 
   it('checks the stored data of launcher panes: origins, keys and size', () => {

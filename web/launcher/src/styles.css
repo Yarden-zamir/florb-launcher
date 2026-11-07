@@ -213,75 +213,38 @@ button {
   pointer-events: none;
 }
 
-/* Recent apps (Pixel style): no folder box; each icon sits in a soft ring, an empty place shows only the ring. */
-.recents {
-  display: grid;
-  width: 100%;
-  height: 100%;
-}
-
-.recent-ring {
-  position: relative;
-  flex: none;
-  outline: 1px solid rgba(255, 255, 255, 0.32);
-  outline-offset: 3px;
-}
-
-.recent.empty .recent-ring {
-  outline: 1px dashed rgba(255, 255, 255, 0.2);
-}
-
-:root.light-wallpaper .recent-ring {
-  outline-color: rgba(20, 20, 24, 0.3);
-}
-
-.recent-label {
-  max-width: 100%;
-  opacity: 0.85;
-}
-
-.sheet-recents {
-  row-gap: 10px;
-  padding: 8px 0;
-  height: auto;
-}
-
-.recents-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
-  width: calc(100% - 12px);
-  height: calc(100% - 10px);
-  padding: 10px 14px;
-  border-radius: 24px;
-  outline: 1.5px dashed rgba(255, 255, 255, 0.4);
-  outline-offset: -1.5px;
-  color: var(--label);
-  text-shadow: var(--label-shadow);
-  overflow: hidden;
-}
-
-.recents-title {
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.recents-text {
-  font-size: 12px;
-  line-height: 16px;
-  opacity: 0.85;
-}
-
-.recents-allow {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--accent);
-}
-
 .folder-box {
   background: var(--folder);
   border: 1px solid var(--folder-border);
+  overflow: hidden;
+}
+
+/* A 1 × 1 folder cover (R28): the app's own icon with the folder mark, no box. */
+.folder-box.cover {
+  background: none;
+  border: 0;
+  overflow: visible;
+}
+
+/* The sum of the apps of a 1 × 1 folder or recent apps, over the box's corner. */
+.folder-badge {
+  position: absolute;
+  pointer-events: none;
+}
+
+/* A text in an empty box: the recent apps without usage access. */
+.folder-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 4px 8px;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  text-shadow: var(--label-shadow);
   overflow: hidden;
 }
 
@@ -347,25 +310,44 @@ button {
   gap: 4px;
 }
 
+/*
+ * The drop place: the box and the corner of what lands there (tileShape in grid/metrics.ts), so an app shows its icon
+ * shape and a folder its folder box. The inner outline keeps the box exactly the size of the tile.
+ */
 .drop-slot {
   position: absolute;
   left: 0;
   top: 0;
-  border-radius: 18px;
-  border: 2px solid var(--drop);
-  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 2px var(--drop);
+  background: rgba(255, 255, 255, 0.1);
   pointer-events: none;
-  transition: transform 120ms var(--ease), width 120ms var(--ease), height 120ms var(--ease);
+  transition: transform 120ms var(--ease), width 120ms var(--ease), height 120ms var(--ease), border-radius 120ms var(--ease);
 }
 
 .drop-slot.blocked {
-  opacity: 0.35;
-  border-style: dashed;
+  opacity: 0.4;
+  box-shadow: none;
+  outline: 2px dashed var(--drop);
+  outline-offset: -2px;
 }
 
+/* A drop that makes a folder or joins one: the folder box that it makes, as a folder looks, behind the target. */
 .drop-slot.merge {
-  border-color: var(--accent);
-  background: rgba(143, 184, 255, 0.2);
+  background: var(--folder);
+  box-shadow: inset 0 0 0 1px var(--folder-border);
+}
+
+/* The target of a new folder: its icon shrinks into the folder box; a folder that takes the tile lights its edge. */
+.item .tile > :first-child {
+  transition: transform 150ms var(--ease);
+}
+
+.item.merge-target .tile > :first-child {
+  transform: scale(0.72);
+}
+
+.item.merge-target .folder-box {
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.7);
 }
 
 .dock {
@@ -394,6 +376,20 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* The ghost lifts a little over its own shape; the scale is around the centre, so the finger keeps its spot. */
+.ghost-lift {
+  transform: scale(1.08);
+}
+
+.ghost .folder-box {
+  position: relative;
+}
+
+/* A widget drags as its cells, with the folder look: its frame never runs twice. */
+.ghost .widget-ghost {
+  border-style: dashed;
 }
 
 /* A shadow drawn once into the ghost's own layer; a CSS filter would run on the GPU in every frame of the drag. */
@@ -445,12 +441,11 @@ button {
   color: #10223f;
 }
 
-/* The tile that resizes: a light outline along the folder box's round corners (R7). */
+/* The tile that resizes: a light outline along its box and corners (tileShape, R7). */
 .resize-frame {
   position: absolute;
   left: 0;
   top: 0;
-  border-radius: 24px;
   border: 3px solid rgba(255, 255, 255, 0.78);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12), 0 2px 10px rgba(0, 0, 0, 0.2);
   pointer-events: none;
@@ -528,8 +523,35 @@ button {
   border-bottom: 1px solid transparent;
 }
 
-.overlay-title:focus {
+.overlay-title[readonly] {
+  caret-color: transparent;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The name as a field: only the underline shows, the text keeps its place and size. */
+.overlay-title.editing {
   border-bottom-color: rgba(255, 255, 255, 0.5);
+}
+
+.overlay-note {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  color: var(--panel-text);
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.overlay-note-action {
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #10223f;
+  font-weight: 600;
 }
 
 .overlay-pages {

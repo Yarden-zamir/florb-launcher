@@ -2,12 +2,13 @@
 import type { Config } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
 import { addRecents, addWidget, firstFree, moveInList, removeItem, resizeItem, updateFolder, withIconScale } from '../../launcher/src/grid';
-import { COLOR_SOURCES, FOLDER_DENSITY_STEP, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SCALE, ICON_SHAPES, KEYS, NOTIFICATION_DOTS, toJson, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type LauncherData } from '../../launcher/src/model';
+import { COLOR_SOURCES, FOLDER_DENSITY_STEP, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SCALE, ICON_SHAPES, NAME_LIMIT, NOTIFICATION_DOTS, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type IconTile, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
-import type { ContactTile, LinkTile, ShortcutTile } from '../../launcher/src/model';
+import type { ContactTile, DockEntry, LinkTile, ShortcutTile } from '../../launcher/src/model';
 import { Icon } from '../../launcher/src/ui/Icon';
+import { TileIcon } from '../../launcher/src/ui/TileIcon';
 import type { Selection } from './GridEditor';
-import { setGridPane, setGridSettings, setLauncherKeys } from './layout';
+import { setGridPane, setGridSettings } from './layout';
 import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
 import { EXAMPLE_WIDGET } from '../../launcher/src/widget';
@@ -101,34 +102,33 @@ export function TilePanel({
   }
 
   if (selection.kind === 'dock') {
-    const index = layout.dock.indexOf(selection.packageName);
-    if (index === -1) {
-      return <p class="muted">This app is not in the dock any more.</p>;
+    const index = layout.dock.findIndex(entry => entry.id === selection.entryId);
+    const entry = layout.dock[index];
+    if (entry === undefined) {
+      return <p class="muted">This tile is not in the dock any more.</p>;
     }
     return (
       <div class="panel-body">
-        <SectionLabel>Dock app</SectionLabel>
-        <AppLine packageName={selection.packageName} apps={apps} shape={data.grid.iconShape} />
-        <IconScaleStepper
-          value={data.dockIconScales[selection.packageName] ?? 1}
-          onChange={scale => {
-            const next = { ...data.dockIconScales };
-            delete next[selection.packageName];
-            edit(config => setLauncherKeys(config, { [KEYS.dockIconScales]: toJson(scale === 1 ? next : { ...next, [selection.packageName]: scale }) }));
-          }}
-        />
+        <SectionLabel>Dock tile</SectionLabel>
+        <TileLine tile={entry.tile} apps={apps} shape={data.grid.iconShape} />
+        {entry.tile.kind === 'app' && (
+          <IconScaleStepper
+            value={entry.iconScale ?? 1}
+            onChange={scale => save({ ...layout, dock: layout.dock.map(other => (other.id === entry.id ? withIconScale(other, scale) : other)) })}
+          />
+        )}
         <div class="button-row">
-          <Button tip="Move this app one place to the left in the dock." disabled={index === 0} onClick={() => save({ ...layout, dock: moveInList(layout.dock, index, index - 1) })}>
+          <Button tip="Move this tile one place to the left in the dock." disabled={index === 0} onClick={() => save({ ...layout, dock: moveInList(layout.dock, index, index - 1) })}>
             ← Left
           </Button>
-          <Button tip="Move this app one place to the right in the dock." disabled={index === layout.dock.length - 1} onClick={() => save({ ...layout, dock: moveInList(layout.dock, index, index + 1) })}>
+          <Button tip="Move this tile one place to the right in the dock." disabled={index === layout.dock.length - 1} onClick={() => save({ ...layout, dock: moveInList(layout.dock, index, index + 1) })}>
             Right →
           </Button>
           <Button
             danger
-            tip="Take this app out of the dock."
+            tip="Take this tile out of the dock."
             onClick={() => {
-              save({ ...layout, dock: layout.dock.filter(name => name !== selection.packageName) });
+              save({ ...layout, dock: layout.dock.filter(other => other.id !== entry.id) });
               onSelect(null);
             }}
           >
@@ -222,7 +222,18 @@ export function TilePanel({
         <SectionLabel>
           Recent apps at column {item.col + 1}, row {item.row + 1}
         </SectionLabel>
-        <p class="muted">The phone shows the apps that you used last here, one per cell, newest first. It needs usage access on the phone. The editor never gets that list.</p>
+        <Field
+          label="Name"
+          tip="The name under the recent apps."
+          value={item.tile.name}
+          onCommit={name => {
+            const trimmed = name.trim().slice(0, NAME_LIMIT);
+            if (trimmed !== '') {
+              save({ ...layout, items: layout.items.map(other => (other.id === item.id && other.tile.kind === 'recents' ? { ...other, tile: { ...other.tile, name: trimmed } } : other)) });
+            }
+          }}
+        />
+        <p class="muted">The phone shows the apps that you used last here, like a folder, newest first. It needs usage access on the phone. The editor never gets that list.</p>
         {sizeSteppers}
         <div class="button-row">
           <Button danger tip="Remove the recent apps from the grid." onClick={remove}>
@@ -233,11 +244,11 @@ export function TilePanel({
     );
   }
   const folder = item.tile;
-  /** Takes an app out of the folder to the first free cell, through the same drop rule as a drag out of the folder. */
-  const takeOut = (packageName: string) => {
-    const lifted = applyDrop(layout, { from: 'folder', folderId: item.id, packageName }, { kind: 'remove' }, size, size.columns);
+  /** Takes a tile out of the folder to the first free cell, through the same drop rule as a drag out of the folder. */
+  const takeOut = (entry: DockEntry) => {
+    const lifted = applyDrop(layout, { from: 'folder', folderId: item.id, entry }, { kind: 'remove' }, size, size.columns);
     const cell = lifted === null ? null : firstFree(lifted.items, 1, 1, size);
-    const next = cell === null ? null : applyDrop(layout, { from: 'folder', folderId: item.id, packageName }, { kind: 'cell', ...cell }, size, size.columns);
+    const next = cell === null ? null : applyDrop(layout, { from: 'folder', folderId: item.id, entry }, { kind: 'cell', ...cell }, size, size.columns);
     if (next !== null) {
       save(next);
     }
@@ -256,28 +267,28 @@ export function TilePanel({
         options={FOLDER_OVERFLOWS.map(value => ({ value, ...OVERFLOW_TEXT[value] }))}
         onChange={overflow => save({ ...layout, items: updateFolder(layout.items, item.id, tile => ({ ...tile, overflow })) })}
       />
-      <SectionLabel>Apps, in order</SectionLabel>
+      <SectionLabel>Tiles, in order</SectionLabel>
       <ul class="plain-list">
-        {folder.apps.map((packageName, index) => (
-          <li key={packageName}>
-            <Icon app={apps.get(packageName)} size={26} shape={data.grid.iconShape} />
-            <span class="app-name">{labelOf(packageName)}</span>
+        {folder.tiles.map((entry, index) => (
+          <li key={entry.id}>
+            <TileIcon tile={entry.tile} apps={apps} size={26} shape={data.grid.iconShape} privateImages={false} />
+            <span class="app-name">{entry.tile.kind === 'app' ? labelOf(entry.tile.packageName) : entry.tile.label}</span>
             <span class="icon-buttons">
               <Button
-                tip="Move this app one place up in the folder."
+                tip="Move this tile one place up in the folder."
                 disabled={index === 0}
-                onClick={() => save(applyDrop(layout, { from: 'folder', folderId: item.id, packageName }, { kind: 'folder', index: index - 1 }, size, size.columns) ?? layout)}
+                onClick={() => save(applyDrop(layout, { from: 'folder', folderId: item.id, entry }, { kind: 'folder', index: index - 1 }, size, size.columns) ?? layout)}
               >
                 ↑
               </Button>
               <Button
-                tip="Move this app one place down in the folder."
-                disabled={index === folder.apps.length - 1}
-                onClick={() => save(applyDrop(layout, { from: 'folder', folderId: item.id, packageName }, { kind: 'folder', index: index + 1 }, size, size.columns) ?? layout)}
+                tip="Move this tile one place down in the folder."
+                disabled={index === folder.tiles.length - 1}
+                onClick={() => save(applyDrop(layout, { from: 'folder', folderId: item.id, entry }, { kind: 'folder', index: index + 1 }, size, size.columns) ?? layout)}
               >
                 ↓
               </Button>
-              <Button tip="Take this app out of the folder, to the first free cell of the grid." onClick={() => takeOut(packageName)}>
+              <Button tip="Take this tile out of the folder, to the first free cell of the grid." onClick={() => takeOut(entry)}>
                 Out
               </Button>
             </span>
@@ -285,9 +296,25 @@ export function TilePanel({
         ))}
       </ul>
       <div class="button-row">
-        <Button danger tip="Remove the folder and its apps from the grid. The apps stay installed." onClick={remove}>
+        <Button danger tip="Remove the folder and its tiles from the grid. The apps stay installed." onClick={remove}>
           Remove folder
         </Button>
+      </div>
+    </div>
+  );
+}
+
+/** A tile of one cell in the dock panel: its icon, name and what it is. */
+function TileLine({ tile, apps, shape }: { tile: IconTile; apps: ReadonlyMap<string, AppEntry>; shape: IconShape }) {
+  if (tile.kind === 'app') {
+    return <AppLine packageName={tile.packageName} apps={apps} shape={shape} />;
+  }
+  return (
+    <div class="app-line">
+      <TileIcon tile={tile} apps={apps} size={40} shape={shape} privateImages={false} />
+      <div>
+        <div class="strong">{tile.label}</div>
+        <code>{tile.kind}</code>
       </div>
     </div>
   );

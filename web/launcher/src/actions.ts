@@ -3,8 +3,8 @@
  * (`runner.ts`) serve every trigger: app icons, folders, dock apps, the empty grid area, and Home.
  *
  * Storage, in the data of the launcher origin (model.ts):
- * - `GridItem.gestures`: the gestures of one app or folder on a grid.
- * - `dockGestures`: the gestures of dock apps, by package name.
+ * - `GridItem.gestures`: the gestures of one tile on a grid.
+ * - `DockEntry.gestures`: the gestures of one dock tile.
  * - `gestures`: the global gestures (`GlobalGestures`).
  *
  * A trigger that an item does not bind keeps the item's own behaviour: a tap opens the app or the folder, a long press
@@ -213,13 +213,6 @@ export function parseGlobalGestures(value: unknown, what = 'gestures'): GlobalGe
     fail(`${what} is not an object`);
   }
   return Object.fromEntries(GLOBAL_TRIGGERS.map(trigger => [trigger, parseAction(value[trigger], `${what}.${trigger}`)])) as GlobalGestures;
-}
-
-export function parseDockGestures(value: unknown, what = 'dockGestures'): Readonly<Record<string, ItemGestures>> {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
-  return Object.fromEntries(Object.entries(value).map(([name, gestures]) => [packageName(name, `${what} key`), parseItemGestures(gestures, `${what}.${name}`)]));
 }
 
 /** The gestures without `trigger`; undefined when none are left, so the item stores nothing. */

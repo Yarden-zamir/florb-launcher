@@ -882,20 +882,30 @@ textarea.field.code {
   cursor: grab;
 }
 /* Recent apps, as on the phone (web/launcher/src/styles.css): the editor shows only the empty rings. */
-.recents {
-  display: grid;
-  width: 100%;
-  height: 100%;
-  cursor: grab;
-}
-.recent-ring {
-  flex: none;
-  outline: 1.5px dashed rgba(255, 255, 255, 0.45);
-  outline-offset: 3px;
-}
 .folder-box {
   background: rgba(255, 255, 255, 0.22);
   border: 1px solid rgba(255, 255, 255, 0.28);
+  overflow: hidden;
+}
+.folder-box.cover {
+  background: none;
+  border: 0;
+  overflow: visible;
+}
+.folder-badge {
+  position: absolute;
+  pointer-events: none;
+}
+.folder-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 4px 8px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
   overflow: hidden;
 }
 .mini-grid {
@@ -954,21 +964,20 @@ textarea.field.code {
   grid-template-columns: 1fr 1fr;
   gap: 4px;
 }
+/* The box and the corner of the tile that lands there (tileShape), like on the phone; the outline stays inside. */
 .drop-slot {
   position: absolute;
-  border-radius: 18px;
-  border: 2px solid rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55);
   background: rgba(255, 255, 255, 0.1);
   pointer-events: none;
 }
 .drop-slot.blocked {
   opacity: 0.5;
-  border-style: dashed;
-  border-color: var(--error);
+  box-shadow: inset 0 0 0 2px var(--error);
 }
 .drop-slot.merge {
-  border-color: var(--yellow);
-  background: rgba(255, 225, 77, 0.2);
+  background: rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 0 0 2px var(--yellow);
 }
 .resize-handle {
   position: absolute;
@@ -1033,6 +1042,10 @@ textarea.field.code {
 .dot.current {
   background: #ffffff;
   transform: scale(1.25);
+}
+.ghost-shape {
+  position: absolute;
+  transform: scale(1.08);
 }
 .ghost {
   position: fixed;

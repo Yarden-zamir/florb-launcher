@@ -1,3 +1,4 @@
+import { convert26 } from '../bin/convert-2.6.mjs';
 import { convertV1 } from '../bin/convert-v1.mjs';
 import { isLauncherPane, launcherPaneKind, validateConfig } from '../src/config';
 import { parseLauncherData } from '../web/launcher/src/model';
@@ -30,7 +31,7 @@ const v1 = {
 
 describe('version 1 to 2', () => {
   it('makes a valid version 2 layout with the grids as stored data of the launcher panes', () => {
-    const v2 = validateConfig(convertV1(v1));
+    const v2 = validateConfig(convert26(convertV1(v1)));
     expect(v2.panes.map(pane => [pane.id, launcherPaneKind(pane), isLauncherPane(pane)])).toEqual([
       ['home', 'grid', true],
       ['second', 'grid', true],
@@ -40,10 +41,10 @@ describe('version 1 to 2', () => {
     const data = parseLauncherData(v2.appData[LAUNCHER_ORIGIN]);
     expect(data.panes.home.items.map(item => item.tile)).toEqual([
       { kind: 'app', packageName: 'com.a' },
-      { kind: 'folder', name: 'Chat', apps: ['com.b', 'com.c'], overflow: 'preview' },
-      { kind: 'folder', name: 'Tools', apps: ['com.d', 'com.e'], overflow: 'vertical' },
+      { kind: 'folder', name: 'Chat', tiles: [{ id: 'f:com.b', tile: { kind: 'app', packageName: 'com.b' } }, { id: 'f:com.c', tile: { kind: 'app', packageName: 'com.c' } }], overflow: 'preview' },
+      { kind: 'folder', name: 'Tools', tiles: [{ id: 'g:com.d', tile: { kind: 'app', packageName: 'com.d' } }, { id: 'g:com.e', tile: { kind: 'app', packageName: 'com.e' } }], overflow: 'vertical' },
     ]);
-    expect(data.dock).toEqual(['com.x', 'com.y']);
+    expect(data.dock.map(entry => entry.tile)).toEqual([{ kind: 'app', packageName: 'com.x' }, { kind: 'app', packageName: 'com.y' }]);
     expect(data.drawer.columns).toBe(4);
     expect(data.grid).toMatchObject({ columns: 5, rows: 7 });
     expect(data.gestures).toMatchObject({ doubleTap: { kind: 'lock' }, swipeDown: { kind: 'notifications' } });
@@ -52,5 +53,53 @@ describe('version 1 to 2', () => {
 
   it('refuses a layout that is not version 1', () => {
     expect(() => convertV1(convertV1(v1))).toThrow('not a version 1');
+  });
+});
+
+/** Launcher data in the shape of 2.5, like Yarden's layout: folders of package names, a recent apps row, the dock as package names with its gestures and icon scales by package name, and a kept reflow base. */
+const data25 = {
+  grid: { columns: 5, rows: 7, iconSize: 54, showLabels: true, iconShape: 'rounded', dockEnabled: true, lockLayout: false },
+  dock: ['com.phone', 'com.chrome'],
+  dockGestures: { 'com.chrome': { swipeUp: { kind: 'search' } } },
+  dockIconScales: { 'com.phone': 1.25 },
+  'pane:home': {
+    items: [
+      { id: 'office', col: 0, row: 0, w: 1, h: 1, tile: { kind: 'folder', name: 'Office', apps: ['com.docs', 'com.sheets'], overflow: 'preview' }, gestures: { swipeUp: { kind: 'folder', itemId: 'office' } } },
+      { id: 'r1', col: 0, row: 1, w: 2, h: 1, tile: { kind: 'recents' } },
+      { id: 's1', col: 2, row: 1, w: 1, h: 1, tile: { kind: 'shortcut', packageName: 'com.chrome', shortcutId: 'incognito', label: 'Incognito' } },
+      { id: 'a1', col: 3, row: 1, w: 1, h: 1, tile: { kind: 'app', packageName: 'com.camera' }, iconScale: 1.5 },
+    ],
+  },
+  'pane:second': { items: [] },
+  reflow: { columns: 6, rows: 7, panes: { home: [{ id: 'x', col: 0, row: 0, w: 2, h: 2, tile: { kind: 'folder', name: 'X', apps: ['com.x1', 'com.x2'], overflow: 'vertical' } }] }, dock: ['com.phone'] },
+};
+const layout25 = { version: 2, panes: [], settings: {}, appData: { [LAUNCHER_ORIGIN]: data25 } };
+
+describe('2.5 to 2.6', () => {
+  it('gives folders and the dock tiles with ids, moves dock gestures and icon scales into the dock, names the recent apps', () => {
+    const converted = convert26(layout25);
+    const stored = converted.appData[LAUNCHER_ORIGIN];
+    expect(stored.dockGestures).toBeUndefined();
+    expect(stored.dockIconScales).toBeUndefined();
+    const data = parseLauncherData(stored);
+    expect(data.dock).toEqual([
+      { id: 'dock:com.phone', tile: { kind: 'app', packageName: 'com.phone' }, iconScale: 1.25 },
+      { id: 'dock:com.chrome', tile: { kind: 'app', packageName: 'com.chrome' }, gestures: { swipeUp: { kind: 'search' } } },
+    ]);
+    const [office, recents, shortcut, camera] = data.panes.home.items;
+    expect(office).toEqual({
+      ...data25['pane:home'].items[0],
+      tile: { kind: 'folder', name: 'Office', overflow: 'preview', tiles: [{ id: 'office:com.docs', tile: { kind: 'app', packageName: 'com.docs' } }, { id: 'office:com.sheets', tile: { kind: 'app', packageName: 'com.sheets' } }] },
+    });
+    expect(recents.tile).toEqual({ kind: 'recents', name: 'Recent' });
+    expect([shortcut, camera]).toEqual(data25['pane:home'].items.slice(2));
+    expect(data.reflow?.dock).toEqual([{ id: 'dock:com.phone', tile: { kind: 'app', packageName: 'com.phone' }, iconScale: 1.25 }]);
+    expect(data.reflow?.panes.home[0].tile).toMatchObject({ kind: 'folder', tiles: [{ id: 'x:com.x1' }, { id: 'x:com.x2' }] });
+  });
+
+  it('changes nothing in a layout of 2.6, and refuses a layout that is not version 2', () => {
+    const once = convert26(layout25);
+    expect(convert26(once)).toBe(once);
+    expect(() => convert26({ version: 1 })).toThrow('not a version 2');
   });
 });

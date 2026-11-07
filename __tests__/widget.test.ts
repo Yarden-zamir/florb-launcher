@@ -61,8 +61,9 @@ describe('widgets', () => {
     expect(items).toEqual([expect.objectContaining({ col: 0, row: 0, w: 4, h: 2, tile: { kind: 'widget', widget: EXAMPLE_WIDGET } })]);
     expect(parseGridPane({ items }).items).toEqual(items);
     expect(() => parseGridPane({ items: [{ ...items?.[0], tile: { kind: 'widget', widget: { html: 1, hosts: [] } } }] })).toThrow(InvalidDataError);
-    const layout = { items: items ?? [], dock: ['a.b'] };
+    const dockEntry = { id: 'd', tile: { kind: 'app', packageName: 'a.b' } } as const;
+    const layout = { items: items ?? [], dock: [dockEntry] };
     const widgetId = items?.[0].id ?? '';
-    expect(applyDrop(layout, { from: 'dock', packageName: 'a.b' }, { kind: 'merge', itemId: widgetId }, size, 5)).toBeNull();
+    expect(applyDrop(layout, { from: 'dock', entry: dockEntry }, { kind: 'merge', itemId: widgetId }, size, 5)).toBeNull();
   });
 });

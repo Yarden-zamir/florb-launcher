@@ -4,12 +4,9 @@ import { useLiveIconsVisible } from './liveVisibility';
 import type { IconShape } from '../model';
 import type { AppEntry, LiveIcon } from '../protocol';
 
-/** Corner radius of an icon shape, as a part of the icon size. */
-const RADIUS: Record<IconShape, number> = { circle: 0.5, squircle: 0.32, rounded: 0.22, square: 0.06 };
+import { radius } from '../grid/metrics';
 
-export function radius(shape: IconShape, size: number): number {
-  return RADIUS[shape] * size;
-}
+export { radius };
 
 /** The notification dot over the top-right corner of an icon or a folder: '' for a dot, else a count (badges.ts). */
 export function Badge({ text, size }: { text: string; size: number }) {

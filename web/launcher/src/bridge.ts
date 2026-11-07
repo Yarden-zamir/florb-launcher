@@ -148,6 +148,12 @@ function browserBridge(): Bridge {
       }
     }
   });
+  // Escape stands in for the Back button of the phone.
+  addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      listeners.forEach(listener => listener({ type: 'back' }));
+    }
+  });
   return {
     native: false,
     initial,

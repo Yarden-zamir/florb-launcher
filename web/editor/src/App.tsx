@@ -1,7 +1,7 @@
 /** The layout editor page: the page map, the selected pane, its panels, and the save and sync controls (RC13 to RC17). */
 import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
 import { InvalidConfigError, PAGE_DOTS_HOLD_MS, isAndroidWidgetPane, isWidgetPane, launcherPaneKind, validateConfig, type Config, type PaneSpec, type PageDots } from '../../../src/config';
-import { packagesOn, removeItem } from '../../launcher/src/grid';
+import { packagesOn, removeItem, tileApps } from '../../launcher/src/grid';
 import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
@@ -95,7 +95,7 @@ function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, 
     if (data.kind !== 'ok') {
       return [];
     }
-    return [...new Set([...Object.values(data.data.panes).flatMap(gridPane => [...packagesOn(gridPane.items)]), ...data.data.dock])];
+    return [...new Set([...Object.values(data.data.panes).flatMap(gridPane => [...packagesOn(gridPane.items)]), ...data.data.dock.flatMap(entry => tileApps(entry.tile))])];
   }, [data]);
   const pack = usePack(config.settings);
   const apps = useAppEntries(installedApps, placed, config.settings, pack);

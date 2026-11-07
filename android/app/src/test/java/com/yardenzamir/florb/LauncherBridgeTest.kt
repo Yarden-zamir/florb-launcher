@@ -142,18 +142,24 @@ class LauncherBridgeTest {
   }
 
   @Test
-  fun `finds the address of a link tile in the layout, and nothing else`() {
+  fun `finds the address of a link tile on the grid, in its folders and in the dock, and nothing else`() {
     val data =
       JSONObject(
         """{"pane:home":{"items":[
           {"id":"l1","col":0,"row":0,"w":1,"h":1,"tile":{"kind":"link","url":"https://example.com/x","label":"X"}},
           {"id":"a1","col":1,"row":0,"w":1,"h":1,"tile":{"kind":"app","packageName":"com.a.b"}},
-          {"id":"l2","col":2,"row":0,"w":1,"h":1,"tile":{"kind":"link","url":"intent://x","label":"Y"}}]}}"""
+          {"id":"l2","col":2,"row":0,"w":1,"h":1,"tile":{"kind":"link","url":"intent://x","label":"Y"}},
+          {"id":"f1","col":3,"row":0,"w":1,"h":1,"tile":{"kind":"folder","name":"F","overflow":"preview","tiles":[
+            {"id":"l3","tile":{"kind":"link","url":"https://example.com/folder","label":"Z"}}]}}]},
+         "dock":[{"id":"l4","tile":{"kind":"link","url":"https://example.com/dock","label":"D"}}]}"""
       )
     assertEquals("https://example.com/x", BridgeMessages.linkTileAddress(data, "home", "l1"))
     assertNull(BridgeMessages.linkTileAddress(data, "home", "a1"))
     assertNull(BridgeMessages.linkTileAddress(data, "home", "l2"))
     assertNull(BridgeMessages.linkTileAddress(data, "second", "l1"))
+    assertEquals("https://example.com/folder", BridgeMessages.linkTileAddress(data, "home", "l3"))
+    assertEquals("https://example.com/dock", BridgeMessages.linkTileAddress(data, "second", "l4"))
+    assertNull(BridgeMessages.linkTileAddress(data, "second", "l3"))
     assertNull(BridgeMessages.linkTileAddress(null, "home", "l1"))
   }
 

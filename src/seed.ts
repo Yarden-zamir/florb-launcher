@@ -1,6 +1,6 @@
 import type { LauncherApp } from './apps';
 import { COMMON_SIGN_IN_HOSTS, CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from './config';
-import { DEFAULT_DRAWER, DEFAULT_GRID, KEYS, newId, toJson, type GridItem, type Tile } from '../web/launcher/src/model';
+import { DEFAULT_DRAWER, DEFAULT_GRID, KEYS, newId, toJson, type DockEntry, type GridItem, type Tile } from '../web/launcher/src/model';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 
 /**
@@ -107,7 +107,12 @@ export function findApp(
   return undefined;
 }
 
-export function seedHome(apps: ReadonlyArray<LauncherApp>): { items: GridItem[]; dock: string[] } {
+/** A new app tile for a folder or the dock. */
+function appEntry(packageName: string): DockEntry {
+  return { id: newId('seed'), tile: { kind: 'app', packageName } };
+}
+
+export function seedHome(apps: ReadonlyArray<LauncherApp>): { items: GridItem[]; dock: DockEntry[] } {
   const taken = new Set<string>();
   const take = (names: ReadonlyArray<string>) => {
     const app = findApp(apps, names, taken);
@@ -116,7 +121,7 @@ export function seedHome(apps: ReadonlyArray<LauncherApp>): { items: GridItem[];
     }
     return app?.packageName;
   };
-  const dock = DOCK.map(take).filter((name): name is string => name !== undefined);
+  const dock = DOCK.map(take).flatMap(name => (name === undefined ? [] : [appEntry(name)]));
   const items: GridItem[] = [];
   for (const seed of HOME) {
     let tile: Tile | undefined;
@@ -125,7 +130,7 @@ export function seedHome(apps: ReadonlyArray<LauncherApp>): { items: GridItem[];
       tile = packageName ? { kind: 'app', packageName } : undefined;
     } else {
       const folderApps = seed.apps.map(take).filter((name): name is string => name !== undefined);
-      tile = folderApps.length > 0 ? { kind: 'folder', name: seed.folder, apps: folderApps, overflow: 'preview' } : undefined;
+      tile = folderApps.length > 0 ? { kind: 'folder', name: seed.folder, tiles: folderApps.map(appEntry), overflow: 'preview' } : undefined;
     }
     if (tile) {
       items.push({ id: newId('seed'), col: seed.col, row: seed.row, w: seed.w, h: seed.h, tile });

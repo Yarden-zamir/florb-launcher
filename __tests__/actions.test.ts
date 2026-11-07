@@ -12,7 +12,7 @@ import {
   withGesture,
   type Action,
 } from '../web/launcher/src/actions';
-import { dropAppOnItem, removeFromFolder } from '../web/launcher/src/grid';
+import { dropOnItem, removeFromFolder } from '../web/launcher/src/grid';
 import { parseLauncherData, type GridItem } from '../web/launcher/src/model';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 
@@ -65,14 +65,14 @@ describe('actions', () => {
     const data = parseLauncherData({});
     expect(data.gestures.swipeDown).toEqual({ kind: 'notifications' });
     expect(data.gestures.doubleTap).toEqual({ kind: 'none' });
-    expect(data.dockGestures).toEqual({});
+    expect(data.dock).toEqual([]);
   });
 
   it('reads item gestures on grid items and in the dock, and refuses broken ones', () => {
     const item = { id: 'a', col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: 'com.a' }, gestures: { swipeUp: { kind: 'drawer' } } };
-    const data = parseLauncherData({ 'pane:home': { items: [item] }, dockGestures: { 'com.b': { tap: { kind: 'lock' } } } });
+    const data = parseLauncherData({ 'pane:home': { items: [item] }, dock: [{ id: 'd', tile: { kind: 'app', packageName: 'com.b' }, gestures: { tap: { kind: 'lock' } } }] });
     expect(data.panes.home.items[0].gestures).toEqual({ swipeUp: { kind: 'drawer' } });
-    expect(data.dockGestures['com.b'].tap).toEqual({ kind: 'lock' });
+    expect(data.dock[0].gestures?.tap).toEqual({ kind: 'lock' });
     expect(() => parseLauncherData({ 'pane:home': { items: [{ ...item, gestures: { tap: { kind: 'nope' } } }] } })).toThrow(InvalidActionError);
   });
 
@@ -90,15 +90,14 @@ describe('actions', () => {
     expect(boundSwipes(undefined)).toBe('');
   });
 
-  it('drops the gestures when an app becomes a folder or a folder becomes an app', () => {
+  it('keeps the gestures of a tile in a folder, and drops the gestures of a folder that becomes its last tile', () => {
     const app: GridItem = { id: 'a', col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: 'com.a' }, gestures: { tap: { kind: 'lock' } } };
-    const [folder] = dropAppOnItem([app], 'com.b', 'a');
+    const [folder] = dropOnItem([app], { id: 'b', tile: { kind: 'app', packageName: 'com.b' } }, 'a');
     expect(folder.tile.kind).toBe('folder');
     expect(folder.gestures).toBeUndefined();
     const cover: GridItem = { ...folder, gestures: coverGestures(folder.id, 'com.a', undefined) };
-    const [single] = removeFromFolder([cover], folder.id, 'com.b');
-    expect(single.tile).toEqual({ kind: 'app', packageName: 'com.a' });
-    expect(single.gestures).toBeUndefined();
+    const [single] = removeFromFolder([cover], folder.id, 'b');
+    expect(single).toEqual(app);
   });
 });
 
