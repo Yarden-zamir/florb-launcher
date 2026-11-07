@@ -122,7 +122,7 @@ describe('tiles from a list (the recent apps, the app list of the layout editor)
 
 describe('the drop target under a point', () => {
   const settings = { ...DEFAULT_GRID, columns: 3, rows: 2, showLabels: false };
-  const m = metrics(settings, 300, 600, { top: 24, bottom: 16, left: 0, right: 0, ime: 0 });
+  const m = metrics(settings, 300, 600, { top: 24, bottom: 16, left: 0, right: 0, ime: 0, dots: 0 });
   const layout: Layout = { items: [app('a', 0, 0), { id: 'r', col: 2, row: 0, w: 1, h: 1, tile: { kind: 'recents', name: 'Recent' } }], dock: [] };
   const centre = (col: number, row: number) => {
     const box = cellBox(m, { col, row, w: 1, h: 1 });

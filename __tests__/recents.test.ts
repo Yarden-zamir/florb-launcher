@@ -37,7 +37,7 @@ describe('recent apps tile', () => {
     const layout = { items: [recents(0, 0, 4, 1)], dock: [] };
     const x = { from: 'list', entry: { id: 'x', tile: { kind: 'app', packageName: 'x' } } } as const;
     expect(applyDrop(layout, x, { kind: 'merge', itemId: 'r' }, size, 4)).toBeNull();
-    const m = metrics({ ...DEFAULT_GRID, ...size }, 400, 800, { top: 24, bottom: 16, left: 0, right: 0, ime: 0 });
+    const m = metrics({ ...DEFAULT_GRID, ...size }, 400, 800, { top: 24, bottom: 16, left: 0, right: 0, ime: 0, dots: 0 });
     const centre = { x: m.padX + m.cellW / 2, y: m.top + m.cellH / 2 - 10 };
     expect(gridTarget(m, layout, { ...DEFAULT_GRID, ...size }, x, { x: 0, y: 0 }, centre)).toEqual({ kind: 'cell', col: 0, row: 0 });
   });

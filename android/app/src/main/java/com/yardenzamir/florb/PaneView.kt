@@ -109,8 +109,11 @@ class PaneView(
   /** A launcher pane loads once it knows the bar sizes, so its first paint has them. */
   private var waitingForInsets = pane.launcher
 
-  /** The height of the page dots bar above the navigation bar, in pixels ([PageDotsView.bandHeight]). */
-  var dotsBand: Int = 0
+  /**
+   * The height that the collapsed page dots cover above the navigation bar, in pixels ([PageDotsView.overlayHeight]).
+   * The dots float over the pane: a launcher pane gets it as `insets.dots` to keep clear of it; a website gets nothing.
+   */
+  var dotsHeight: Int = 0
     set(value) {
       if (field != value) {
         field = value
@@ -119,7 +122,7 @@ class PaneView(
     }
 
   /** The bar and keyboard sizes in CSS pixels (`Insets` of protocol.ts), for launcher panes. */
-  var insets: JSONObject = JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0)
+  var insets: JSONObject = JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0).put("dots", 0)
     private set
 
   /** Areas that scroll, in WebView pixels. Written on the JavaScript thread, read on the UI thread. */
@@ -255,10 +258,10 @@ class PaneView(
       if (this.pane.launcher) {
         onLauncherInsets(windowInsets)
       } else {
-        // The page ends above the dots bar, or above the keyboard when that is higher.
+        // The page ends at the navigation bar, or above the keyboard when that is higher. The dots float over it.
         val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
         val keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
-        view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom + dotsBand, keyboard.bottom))
+        view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, keyboard.bottom))
       }
       windowInsets
     }
@@ -303,7 +306,7 @@ class PaneView(
     val density = resources.displayMetrics.density
     val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
     val keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
-    val bottom = bars.bottom + dotsBand
+    val bottom = bars.bottom
     val next =
       JSONObject()
         .put("top", bars.top / density)
@@ -311,6 +314,7 @@ class PaneView(
         .put("left", bars.left / density)
         .put("right", bars.right / density)
         .put("ime", maxOf(0, keyboard.bottom - bottom) / density)
+        .put("dots", dotsHeight / density)
     if (next.toString() == insets.toString() && !waitingForInsets) return
     insets = next
     val bridge = bridge ?: return

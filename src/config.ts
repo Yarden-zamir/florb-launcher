@@ -125,16 +125,15 @@ export const PAGE_DOTS_HOLD_MS = [200, 1500] as const;
 export const DEFAULT_PAGE_DOTS: PageDots = { shown: true, holdMs: 400 };
 
 /**
- * The height of the page dots bar above the navigation bar, in CSS pixels; 0 without dots. A copy of
- * `PageDotsView.bandHeight` (6 px dots, 5 px gaps, 6 px padding above and below): change both together.
+ * The height that the collapsed page dots cover above the navigation bar, in CSS pixels, the same for every map. A copy
+ * of `PageDotsView.overlayHeight`: the current row (6 px dots), half of each neighbour row past a 5 px gap, and 3 px
+ * above and below. Change both together.
  */
-export function pageDotsBand(panes: ReadonlyArray<Pick<PaneSpec, 'at'>>, dots: PageDots): number {
-  if (!dots.shown || panes.length < 2) {
-    return 0;
-  }
-  const ys = panes.map(pane => pane.at.y);
-  const rows = Math.max(...ys) - Math.min(...ys) + 1;
-  return rows * 6 + (rows - 1) * 5 + 2 * 6;
+export const PAGE_DOTS_HEIGHT = 6 + 2 * (5 + 3) + 2 * 3;
+
+/** `PAGE_DOTS_HEIGHT` when the phone draws the dots (README R30), else 0: the phone's `insets.dots`. */
+export function pageDotsHeight(panes: ReadonlyArray<Pick<PaneSpec, 'at'>>, dots: PageDots): number {
+  return dots.shown && panes.length > 1 ? PAGE_DOTS_HEIGHT : 0;
 }
 
 /** Stored data of launcher panes: by origin (`https://host`), then by key. Each origin is one shared store. */

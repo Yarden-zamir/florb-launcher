@@ -159,7 +159,7 @@ HTTP API, for other clients. Each call needs the Access login. Send `x-florb-cli
 Open https://florb-sync.yarden-zamir.com/editor/ in a browser. Access asks for the same sign-in as the phone.
 
 - **Page map.** Click a pane to edit it. Drag a pane to another cell; drop it on a pane to swap the two. Click `+` in an empty cell to add an app grid, the app list or a website. Under the map: the page dots switch and the hold time of the quick map (`settings.pageDots`).
-- **Phone preview.** The grid uses the bars of a common phone with gesture navigation, plus the page dots bar of the phone (`pageDotsBand` in `src/config.ts`), so the dock sits where it sits on the phone.
+- **Phone preview.** The grid uses the bars of a common phone with gesture navigation, and draws the collapsed page dots over its bottom like the phone (`pageDotsHeight` in `src/config.ts`), so the dock sits where it sits on the phone.
 - **Grid panes.** Drag tiles to move them; the tiles under the drop place make room, and the drop place has the shape of the tile (README R51). Drop a tile of one cell on the centre of another for a folder, or on a folder to add it; shortcuts, contacts and links go into folders and the dock too. Drag apps from the app list to the grid, a folder or the dock. Drag a tile to Remove, or press Delete.
 - **Folders.** Click a folder: name, size, overflow and the order of its apps are in the panel. Drag the corner handle to resize it.
 - **Widgets.** Click `+` in an empty map cell > Widget for a widget pane; the middle of the page previews it. With no tile selected, the Tile tab has Add widget for a widget tile. Both start with an example clock; edit the HTML and the hosts in the panel. The preview runs the widget with the phone's limits.

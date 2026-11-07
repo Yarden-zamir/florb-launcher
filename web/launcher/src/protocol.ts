@@ -34,9 +34,9 @@ export const DATA_LIMITS = {
 } as const;
 
 /**
- * CSS pixels. `bottom` includes the page dots bar that the launcher draws over every pane (0 without dots), so a pane
- * that keeps clear of `bottom` never sits under the dots. `ime` is the keyboard height above `bottom`, 0 when it is
- * closed.
+ * CSS pixels. `bottom` is the navigation bar. `dots` is the height above it that the page dots cover: the launcher
+ * draws them over every pane (0 without dots), so a pane that keeps clear of `bottom + dots` never sits under them.
+ * `ime` is the keyboard height above `bottom`, 0 when it is closed.
  */
 export type Insets = {
   readonly top: number;
@@ -44,6 +44,7 @@ export type Insets = {
   readonly left: number;
   readonly right: number;
   readonly ime: number;
+  readonly dots: number;
 };
 
 /** An installed app. `icon` comes from the active icon pack (or the app's own icon); `ownIcon` shows when it fails. */

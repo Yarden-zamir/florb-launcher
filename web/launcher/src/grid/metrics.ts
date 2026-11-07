@@ -30,7 +30,8 @@ export function metrics(grid: GridSettings, width: number, height: number, inset
   const zoneH = Math.max(insets.top, 40) + 8;
   const top = zoneH;
   const dockH = grid.dockEnabled ? grid.iconSize + 28 : 0;
-  const bottom = insets.bottom + 6;
+  // The page dots float over the bottom (`insets.dots`): the dock or the last row ends above them.
+  const bottom = insets.bottom + Math.max(6, insets.dots);
   const gridH = Math.max(1, height - top - dockH - bottom);
   const cellW = (width - padX * 2) / grid.columns;
   const cellH = gridH / grid.rows;

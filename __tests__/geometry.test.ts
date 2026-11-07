@@ -2,9 +2,18 @@ import { insideOverlay, overlayGeometry, overlayRows } from '../web/launcher/src
 import { metrics } from '../web/launcher/src/grid/metrics';
 import { DEFAULT_GRID } from '../web/launcher/src/model';
 
-const insets = (top: number) => ({ top, bottom: 24, left: 0, right: 0, ime: 0 });
+const insets = (top: number) => ({ top, bottom: 24, left: 0, right: 0, ime: 0, dots: 0 });
 
 describe('grid page geometry', () => {
+  it('ends the dock, or the last row, above the page dots that float over the bottom', () => {
+    const withDots = metrics(DEFAULT_GRID, 412, 915, { ...insets(24), dots: 28 });
+    expect(withDots.dockTop + withDots.dockH).toBe(915 - 24 - 28);
+    const noDock = metrics({ ...DEFAULT_GRID, dockEnabled: false }, 412, 915, { ...insets(24), dots: 28 });
+    expect(noDock.top + noDock.cellH * DEFAULT_GRID.rows).toBeCloseTo(915 - 24 - 28);
+    const noDots = metrics(DEFAULT_GRID, 412, 915, insets(24));
+    expect(noDots.dockTop + noDots.dockH).toBe(915 - 24 - 6);
+  });
+
   it('keeps the drop zones above the grid, so a drop on the top row never removes the app', () => {
     for (const top of [0, 24, 52]) {
       const m = metrics(DEFAULT_GRID, 411, 914, insets(top));

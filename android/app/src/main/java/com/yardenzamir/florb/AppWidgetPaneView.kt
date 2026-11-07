@@ -61,8 +61,8 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
   private var barTop = 0
   private var barBottom = 0
 
-  /** The height of the page dots bar above the navigation bar, in pixels ([PageDotsView.bandHeight]). */
-  var dotsBand: Int = 0
+  /** The height that the collapsed page dots cover above the navigation bar, in pixels ([PageDotsView.overlayHeight]). */
+  var dotsHeight: Int = 0
     set(value) {
       if (field != value) {
         field = value
@@ -98,7 +98,8 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
   }
 
   private fun applyPadding() {
-    column.setPadding(dp(SIDE_DP), barTop + dp(TOP_DP), dp(SIDE_DP), barBottom + dotsBand)
+    // The widgets end above the collapsed dots, which float over the pane.
+    column.setPadding(dp(SIDE_DP), barTop + dp(TOP_DP), dp(SIDE_DP), barBottom + dotsHeight)
   }
 
   /** The width of the column for a widget, in dp. Before the first layout: the window width. */
