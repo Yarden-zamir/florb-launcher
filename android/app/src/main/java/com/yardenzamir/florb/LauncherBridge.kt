@@ -120,6 +120,9 @@ interface LauncherHost {
 
   /** Does what the request asks. Returns the reply value; throws [BridgeMessages.Refused] with a reason. */
   fun handle(pane: Pane, request: BridgeMessages.Request): Any
+
+  /** The widget of the tile [itemId] on the grid pane [paneId] (README R38), or null. Called on a WebView network thread. */
+  fun widgetTile(paneId: String, itemId: String): Widget?
 }
 
 /** The messages of the bridge and their checks. No Android types, so JVM tests cover it (LauncherBridgeTest.kt). */

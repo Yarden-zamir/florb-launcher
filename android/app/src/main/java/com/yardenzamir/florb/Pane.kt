@@ -11,6 +11,8 @@ import java.net.URI
  * address opens outside.
  *
  * With [launcher], the origin of [url] gets the launcher bridge ([LauncherBridge]).
+ *
+ * With [widget], the pane shows that widget (README R38) on its own origin ([widgetPane] makes such a pane).
  */
 data class Pane(
   val id: String,
@@ -28,6 +30,8 @@ data class Pane(
   val css: String = "",
   /** The person's own script (README R35), "" for none. It runs with the site's rights. */
   val script: String = "",
+  /** The widget that this pane shows, or null for a website or a bundled launcher page. */
+  val widget: Widget? = null,
 ) {
   /** The origin that gets the bridge and owns the stored data. */
   val origin: String = requireNotNull(httpsOrigin(url)) { "Pane '$id' must start on an https page" }
@@ -36,10 +40,15 @@ data class Pane(
   val bundled: Boolean
     get() = origin == LAUNCHER_ORIGIN
 
-  /** `PaneKind` of protocol.ts: "grid", "drawer" and "search" for the bundled pages, else "site". */
+  /** True for a pane that draws on the wallpaper: a launcher pane or a widget. */
+  val onWallpaper: Boolean
+    get() = launcher || widget != null
+
+  /** `PaneKind` of protocol.ts: "grid", "drawer" and "search" for the bundled pages, "widget", else "site". */
   val kind: String
     get() =
-      when (url.substringBefore('#').substringBefore('?')) {
+      if (widget != null) "widget"
+      else when (url.substringBefore('#').substringBefore('?')) {
         "$LAUNCHER_ORIGIN/launcher/grid.html" -> "grid"
         "$LAUNCHER_ORIGIN/launcher/drawer.html" -> "drawer"
         "$LAUNCHER_ORIGIN/launcher/search.html" -> "search"
@@ -50,6 +59,10 @@ data class Pane(
     require(destination(url) == Destination.PAGE) { "Pane '$id' must start on an https page of its app hosts" }
     require(!bundled || launcher) { "Pane '$id' is a bundled launcher pane, so launcher must be true" }
     require(css.length <= CODE_LIMIT && script.length <= CODE_LIMIT) { "Pane '$id' has CSS or a script longer than $CODE_LIMIT characters" }
+    require(widget == null || (url == "${Widget.origin(id)}/" && !launcher && css.isEmpty() && script.isEmpty() && hiddenElements.isEmpty())) {
+      "Pane '$id' is a widget pane, so it must come from widgetPane"
+    }
+    require(widget != null || httpsHost(url)?.endsWith(".${Widget.DOMAIN}") != true) { "Pane '$id' starts on a widget address but has no widget" }
   }
 
   /**
@@ -98,6 +111,12 @@ data class Pane(
       val uri = parse(url) ?: return null
       val host = httpsHost(url) ?: return null
       return if (uri.port == -1 || uri.port == 443) "https://$host" else "https://$host:${uri.port}"
+    }
+
+    /** A pane that shows [widget] on its own origin, with no bridge. */
+    fun widgetPane(id: String, label: String, widget: Widget): Pane {
+      val origin = Widget.origin(id)
+      return Pane(id, label, "$origin/", setOf(origin.removePrefix("https://")), emptySet(), widget = widget)
     }
 
     private fun parse(url: String): URI? =

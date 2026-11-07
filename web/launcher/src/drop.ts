@@ -3,7 +3,7 @@
  * under the finger and shows it.
  */
 import { addApp, dropAppOnItem, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, type GridSize } from './grid';
-import type { GridItem } from './model';
+import { takesApps, type GridItem } from './model';
 
 /**
  * What a long press picked up. An app can come from the grid, a folder or the dock, or from a list of apps outside
@@ -97,7 +97,7 @@ export function applyDrop(layout: Layout, source: DragSource, target: DropTarget
         // Back into the folder that it came from: the app stays where it was.
         return layout;
       }
-      if (packageName === null || onto === undefined || onto.tile.kind === 'recents' || (source.from === 'grid' && source.item.id === target.itemId)) {
+      if (packageName === null || onto === undefined || !takesApps(onto.tile) || (source.from === 'grid' && source.item.id === target.itemId)) {
         return null;
       }
       const lifted = lift(layout, source);

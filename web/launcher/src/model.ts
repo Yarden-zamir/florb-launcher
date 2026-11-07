@@ -17,6 +17,7 @@
  */
 import { DEFAULT_GLOBAL_GESTURES, parseDockGestures, parseGlobalGestures, parseItemGestures, type GlobalGestures, type ItemGestures } from './actions';
 import type { Json } from './protocol';
+import { parseWidget, type Widget } from './widget';
 
 export type FolderTile = {
   readonly kind: 'folder';
@@ -27,8 +28,15 @@ export type FolderTile = {
 };
 /** The apps that the person used last, newest first (`LauncherState.recents`), one app per cell. */
 export type RecentsTile = { readonly kind: 'recents' };
-export type Tile = { readonly kind: 'app'; readonly packageName: string } | FolderTile | RecentsTile;
+/** A widget (widget.ts, README R38) of any size. It shows only: the tile takes the taps, long presses and drags. */
+export type WidgetTile = { readonly kind: 'widget'; readonly widget: Widget };
+export type Tile = { readonly kind: 'app'; readonly packageName: string } | FolderTile | RecentsTile | WidgetTile;
 export type TileKind = Tile['kind'];
+
+/** True for a tile that an app can drop on: an app makes a folder, a folder takes the app. */
+export function takesApps(tile: Tile): boolean {
+  return tile.kind === 'app' || tile.kind === 'folder';
+}
 
 export const FOLDER_OVERFLOWS = ['preview', 'horizontal', 'vertical'] as const;
 /**
@@ -186,6 +194,9 @@ function parseTile(value: unknown, what: string): Tile {
   }
   if (value.kind === 'recents') {
     return { kind: 'recents' };
+  }
+  if (value.kind === 'widget') {
+    return { kind: 'widget', widget: parseWidget(value.widget, `${what}.widget`, fail) };
   }
   fail(`${what}.kind is unknown`);
 }

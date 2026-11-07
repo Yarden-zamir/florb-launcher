@@ -32,6 +32,8 @@ import { FolderTile } from './FolderTile';
 import { GridSettingsSheet } from './GridSettingsSheet';
 import { RecentsSheet } from './RecentsSheet';
 import { RecentsTile } from './RecentsTile';
+import { WidgetFrame } from '../ui/WidgetFrame';
+import { widgetTileSrc } from '../widget';
 import { cellBox, dockSlotX, metrics, translate, type Box } from './metrics';
 import { gridTarget } from './target';
 
@@ -62,9 +64,11 @@ const OWN_BEHAVIOUR: Record<TileKind, Record<ItemTrigger, string>> = {
   app: { tap: 'Open the app', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   folder: { tap: 'Open the folder', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   recents: { tap: 'Open the app under the finger', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
+  widget: { tap: 'Nothing', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
 };
 
 const RECENTS_NAME = 'Recent apps';
+const WIDGET_NAME = 'Widget';
 
 /** Opens Android's usage access settings for the recent apps. */
 const allowUsageAccess = () => call({ type: 'openUsageAccess' });
@@ -78,6 +82,8 @@ function itemWithGestures(item: GridItem, gestures: ItemGestures | undefined): G
   delete next.gestures;
   return gestures === undefined ? next : { ...next, gestures };
 }
+
+const REMOVE_WHAT: Record<Exclude<TileKind, 'app'>, string> = { folder: 'folder', recents: 'recent apps', widget: 'widget' };
 
 const OVERFLOW_LABELS: Record<FolderOverflow, string> = {
   preview: 'Last spot opens folder',
@@ -318,6 +324,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         return `Folder ${tile.name}`;
       case 'recents':
         return RECENTS_NAME;
+      case 'widget':
+        return WIDGET_NAME;
     }
   };
 
@@ -515,7 +523,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const gesturesEntry = (target: Exclude<GestureTarget, { kind: 'global' }>) => ({ label: 'Gestures…', run: () => setGesturesFor(target) });
 
   const removeEntry = (item: GridItem, what: string) => ({
-    label: item.tile.kind === 'app' ? 'Remove' : `Remove ${item.tile.kind === 'folder' ? 'folder' : 'recent apps'}`,
+    label: item.tile.kind === 'app' ? 'Remove' : `Remove ${REMOVE_WHAT[item.tile.kind]}`,
     danger: item.tile.kind !== 'app',
     run: () => saveWithUndo({ ...live.current.layout, items: removeItem(live.current.layout.items, item.id) }, what),
   });
@@ -564,6 +572,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           title: RECENTS_NAME,
           entries: [gestures, { label: 'Usage access…', run: allowUsageAccess }, ...(locked ? [] : [resize, removeEntry(item, RECENTS_NAME)])],
         };
+      case 'widget':
+        return { anchor: rectOf(element), title: WIDGET_NAME, entries: [gestures, ...(locked ? [] : [resize, removeEntry(item, WIDGET_NAME)])] };
     }
   };
 
@@ -578,6 +588,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         setOpenFolder(item.id);
         return;
       case 'recents':
+      case 'widget':
         return;
     }
   };
@@ -869,6 +880,10 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                   press(event, { onTap: allowUsageAccess, onLongPress: () => longPress(itemMenu(item, tile)), ...dragHandlers({ from: 'grid', item }, tile) });
                 }}
               />
+            ) : tile.kind === 'widget' ? (
+              <div class="tile widget press" onPointerDown={pressItem(item)} aria-label={WIDGET_NAME} data-florb-swipe={boundSwipes(item.gestures) || undefined}>
+                <WidgetFrame src={widgetTileSrc(state.paneId, item.id, tile.widget)} title={WIDGET_NAME} />
+              </div>
             ) : (
               <FolderTile
                 tile={tile}

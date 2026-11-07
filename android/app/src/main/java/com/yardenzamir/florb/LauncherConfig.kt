@@ -86,6 +86,11 @@ data class LauncherConfig(
 
     private fun parsePane(value: JSONObject): PaneEntry {
       val at = value.getJSONObject("at")
+      val widget = value.optJSONObject("widget")
+      if (widget != null) {
+        val parsed = Widget(widget.getString("html"), widget.getJSONArray("hosts").strings())
+        return PaneEntry(at.getInt("x"), at.getInt("y"), Pane.widgetPane(value.getString("id"), value.getString("label"), parsed))
+      }
       val pane =
         Pane(
           id = value.getString("id"),

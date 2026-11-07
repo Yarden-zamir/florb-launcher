@@ -50,7 +50,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
 
   private var pager: LauncherPager? = null
   private var dots: PageDotsView? = null
-  private var config = LauncherConfig.FALLBACK
+  /** Replaced, never changed in place. Read on WebView network threads too ([widgetTile]). */
+  @Volatile private var config = LauncherConfig.FALLBACK
   private val views = mutableMapOf<String, PaneView>()
   /** Launcher panes that hold the pager (a drag, an open folder) and that have a layer open for Back, by pane id. */
   private val holds = mutableSetOf<String>()
@@ -625,6 +626,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     emit("florbConfigChanged")
   }
 
+  override fun widgetTile(paneId: String, itemId: String): Widget? = Widget.tile(config.appData[Pane.LAUNCHER_ORIGIN], paneId, itemId)
+
   /** Stores one key of the pane's origin. Other panes of the origin get the new value at once. */
   private fun writeData(pane: Pane, request: Request.SetData) {
     changeStored(request.id) { root ->
@@ -698,11 +701,11 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     if (currentPane()?.id == view.pane.id) updateBars()
   }
 
-  /** Dark bar icons on light websites, light icons on dark ones. Launcher panes follow the wallpaper. */
+  /** Dark bar icons on light websites, light icons on dark ones. Launcher panes and widgets follow the wallpaper. */
   private fun updateBars() {
     val entry = currentPane()
     val light =
-      if (entry == null || entry.pane.launcher) {
+      if (entry == null || entry.pane.onWallpaper) {
         lightWallpaper
       } else {
         ColorUtils.calculateLuminance(views[entry.id]?.themeColor ?: Color.WHITE) > 0.5

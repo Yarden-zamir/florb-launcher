@@ -1,6 +1,6 @@
 import { packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
 import { insideGrid, itemAt } from '../grid';
-import type { GridSettings } from '../model';
+import { takesApps, type GridSettings } from '../model';
 import { cellAt, cellBox, dockSlotX, type Metrics } from './metrics';
 
 /** CSS pixels. Not press.ts's `Point`: this file has no DOM types, so the tests and the editor use it. */
@@ -29,7 +29,7 @@ export function gridTarget(m: Metrics, layout: Layout, grid: GridSettings, sourc
       return null;
     }
     const occupant = itemAt(layout.items, col, row, source.from === 'grid' ? source.item.id : undefined);
-    if (occupant !== undefined && occupant.tile.kind !== 'recents') {
+    if (occupant !== undefined && takesApps(occupant.tile)) {
       if (occupant.tile.kind === 'folder') {
         return { kind: 'merge', itemId: occupant.id };
       }

@@ -75,12 +75,21 @@ $R convert-1.9                  # write it
 
 ```text
 { version: 2,
-  panes:    [{id, at: {x, y}, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher, css?, script?}],
+  panes:    [{id, at: {x, y}, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher, css?, script?}
+             or {id, at: {x, y}, label, widget: {html, hosts}}],
   settings: {hiddenApps, appLabels, iconPack, iconOverrides, iconPackSources, pageDots?: {shown, holdMs}},
   appData:  {"<origin>": {"<key>": <JSON>}} }
 ```
 
 `css` and `script` are the pane's own CSS and script (README R35), at most 50 000 characters each; an empty one is left out. A script that an agent writes runs on the phone in that site with Yarden's rights there: write one only when Yarden asks for it.
+
+A pane with `widget` is a widget pane (README R38): `html` is the whole page (at most 50 000 characters), `hosts` the host names or `*.domain` patterns that it can load from over https (at most 20; empty for no network). It has no other fields. It never gets the launcher bridge or the layout's data. Example: add a clock right of Home.
+
+```sh
+$R get --out /tmp/f.json
+jq '.config.panes += [{"id": "clock", "at": {"x": 1, "y": 0}, "label": "Clock", "widget": {"html": "<p style=\"color:#fff\">Hello</p>", "hosts": []}}]' /tmp/f.json > /tmp/f2.json
+$R put /tmp/f2.json
+```
 
 A pane is the web page in one cell of the page map. The app grids and the app list are panes of the bundled web app: `url` is `https://appassets.androidplatform.net/launcher/grid.html`, `.../drawer.html` or `.../search.html` (search, README R34), and `launcher` is `true`. Their data is `appData["https://appassets.androidplatform.net"]` (`web/launcher/src/model.ts`):
 
@@ -88,7 +97,7 @@ A pane is the web page in one cell of the page map. The app grids and the app li
 |---|---|
 | `grid` | `{columns, rows, iconSize, showLabels, iconShape, dockEnabled, lockLayout, notificationDots?, colors?}`; `notificationDots` is `off`, `dot` (when missing) or `count`; `colors` is `fixed` (when missing) or `wallpaper` |
 | `dock` | package names, left to right |
-| `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?}]}`; `tile` is `{kind: "app", packageName}`, `{kind: "folder", name, apps, overflow}` or `{kind: "recents"}` (the recent apps, any size; the phone fills it, the layout never holds the list) |
+| `pane:<pane id>` | `{items: [{id, col, row, w, h, tile, gestures?}]}`; `tile` is `{kind: "app", packageName}`, `{kind: "folder", name, apps, overflow}`, `{kind: "recents"}` (the recent apps, any size; the phone fills it, the layout never holds the list) or `{kind: "widget", widget: {html, hosts}}` (a widget of any size, README R38; it takes no touches) |
 | `gestures` | `{tap, doubleTap, swipeUp, swipeDown, swipeLeft, swipeRight, home}`: one action each. Missing key: a swipe down expands the notifications, a swipe up and Home on Home open search |
 | `dockGestures` | `{"<package name>": <item gestures>}` |
 
@@ -144,6 +153,7 @@ Open https://florb-sync.yarden-zamir.com/editor/ in a browser. Access asks for t
 - **Phone preview.** The grid uses the bars of a common phone with gesture navigation, plus the page dots bar of the phone (`pageDotsBand` in `src/config.ts`), so the dock sits where it sits on the phone.
 - **Grid panes.** Drag tiles to move them; the tiles under the drop place make room. Drop an app on the centre of an app for a folder, or on a folder to add it. Drag apps from the app list to the grid, a folder or the dock. Drag a tile to Remove, or press Delete.
 - **Folders.** Click a folder: name, size, overflow and the order of its apps are in the panel. Drag the corner handle to resize it.
+- **Widgets.** Click `+` in an empty map cell > Widget for a widget pane; the middle of the page previews it. With no tile selected, the Tile tab has Add widget for a widget tile. Both start with an example clock; edit the HTML and the hosts in the panel. The preview runs the widget with the phone's limits.
 - **Recent apps.** With no tile selected, the Tile tab has Add recent apps. The editor shows the tile as empty rings: the list stays on the phone.
 - **Grid settings.** The Grid tab. They hold for every app grid. Notification dots need notification access on the phone; the editor never gets the notifications.
 - **Save.** Save or Ctrl+S (⌘S). Undo and Redo work until you leave the page. The phone takes the change within 60 seconds while the launcher is in front.

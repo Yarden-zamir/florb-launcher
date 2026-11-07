@@ -106,6 +106,9 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
     requestLayout()
     if (hasPage(currentX, currentY)) moveTo(currentX, currentY, animate = false, notify = false)
     else moveTo(0, 0, animate = false)
+    // A new or moved pane must hear whether it is on screen, also when the cells on screen stay the same (README R37).
+    onScreen = emptySet()
+    reportOnScreen()
   }
 
   private fun scrollXOf(x: Int) = (x - minX) * width

@@ -1,6 +1,6 @@
 # Florb Launcher
 
-An Android home screen with app grids, resizable folders, an app list and full websites, on a map of pages that you design. Each cell of the map holds a pane: a web page. The app grids and the app list are a local web app in the APK (`web/launcher`, Preact and TypeScript). Any website that you trust can act as a launcher in the same way. A native layer pages between the panes and gives launcher panes the installed apps. React Native 0.88 runs the settings screen and the sync.
+An Android home screen with app grids, resizable folders, an app list, widgets and full websites, on a map of pages that you design. Each cell of the map holds a pane: a web page. The app grids and the app list are a local web app in the APK (`web/launcher`, Preact and TypeScript). Any website that you trust can act as a launcher in the same way. A native layer pages between the panes and gives launcher panes the installed apps. React Native 0.88 runs the settings screen and the sync.
 
 It is a normal Home app: no kiosk mode, no lock task, no device admin.
 
@@ -10,7 +10,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 |---|---|
 | R1. Normal Home app, no lockdown | `android/app/src/main/AndroidManifest.xml` (HOME intent filter only) |
 | R2. A map of pages: each pane sits at x, y; Home is 0, 0 | `config.ts` (`PaneSpec.at`), `LauncherPager.kt` |
-| R3. Every pane is a web page: the bundled app grid, the bundled app list, or a website | `config.ts` (`PaneSpec`, `launcherPane`), `Pane.kt` |
+| R3. Every pane is a web page: the bundled app grid, the bundled app list, a widget (R38) or a website | `config.ts` (`PaneSpec`, `launcherPane`), `Pane.kt` |
 | R4. Swipe along a row or a column; panes follow the finger and never stop halfway | `LauncherPager.kt`, `PagerGestures.kt` |
 | R5. App grid with icons and folders; folders span any size up to the grid (1 × 2, 2 × 1, 3 × 3, …) and scroll their apps when they overflow | `web/launcher/src/grid/`, `web/launcher/src/grid.ts` |
 | R6. Long-press and drag: move tiles, drop an app on an app for a folder, drop on a folder to add, drag apps out of folders, the dock, remove | `web/launcher/src/grid/GridApp.tsx`, `web/launcher/src/drop.ts` |
@@ -45,6 +45,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R35. Own CSS and script per pane (`PaneSpec.css`, `PaneSpec.script`, at most 50 000 characters each): in Settings > Panes > a pane > Edit pane… (CSS and script… for a bundled pane), and in the layout editor. Florb adds them at document start, in that pane only, in every page and frame of the start page's origin; pages of other hosts in the pane get nothing. The CSS is a constructed style sheet, so the site's Content Security Policy does not block it. The script runs before the site's own scripts and with the site's rights; a website pane's script gets no launcher bridge. A change applies when the pane loads again (Florb loads it at once). Both editors warn that the script acts as you on that site | `config.ts` (`withCode`), `Pane.kt` (`codeScripts`), `PaneView.kt` (`applyCode`) |
 | R36. Live icons: an icon can show the date or the time (`AppEntry.live`). A Florb pack's `live` templates (SVG text, filled with the date and time; no code runs). An Android icon pack's Nova `<calendar component prefix>` (the drawables `<prefix>1` to `<prefix>31`) and `<dynamic-clock>` (a layer list with `RotateDrawable` hands that turn around their centre; the face and the hands render once, the page turns the hands like Launcher3). The launcher pages draw them and update them at midnight, or every minute when they show the time, only while the pane is on screen, with no blank frame. A Florb pack's `fallback.monochrome` colour draws an app's monochrome icon layer (Android 13 and later) in that colour instead of its full icon. Neo minimal has a live Calendar and Clock, and uses the monochrome layer for other apps | `web/launcher/src/liveIcons.ts`, `web/launcher/src/ui/Icon.tsx`, `IconPacks.kt` (`live`, `monochromeLayer`) |
 | R37. A website pane with no pixel on screen pauses: `WebView.onPause` and an invisible WebView, so Chromium draws nothing, runs no animation frames and slows its timers. It runs again at the first pixel of a drag or a slide, so it shows its page as it comes in. Launcher panes stay live | `LauncherPager.kt` (`onPagesOnScreen`), `PagerGestures.kt` (`onScreen`), `PaneView.kt` (`setOnScreen`) |
+| R38. Widgets: a small web page whose HTML lives in the layout (`Widget`: `html` of at most 50 000 characters, `hosts` of at most 20), so no site hosts it. A widget is a whole pane (`PaneSpec.widget`) or a tile of any size on an app grid (`{kind: "widget"}`). It never gets the launcher bridge, the stored data or other private data. It loads only inline code, and over the network only https addresses on its `hosts` (none when empty): a Content Security Policy enforces this, and for a widget pane also the native request filter. A widget pane runs on its own origin (`https://w<hash of the pane id>.widget.florb.invalid`), keeps its own storage, draws on the wallpaper between the bars, takes touches, pauses off screen like a website (R37), and opens a link outside only after a tap. A widget tile is a sandboxed `data:` frame with an opaque origin and no storage; it takes no touches, so the tile's tap, long press, drag, resize and gestures work as for other tiles. Add a widget pane in Settings > Panes or in the layout editor; add a widget tile in the layout editor (Tile tab > Add widget). Both start with an example clock. Agents write both through the sync server ([`docs/remote.md`](docs/remote.md)) | `web/launcher/src/widget.ts`, `Widget.kt`, `PaneView.kt`, `web/launcher/src/ui/WidgetFrame.tsx` |
 
 ## Use
 
@@ -184,9 +185,12 @@ Requires Node 22.11 or later, JDK 17 or later, and the Android SDK (platform 37,
 ```sh
 npm ci
 npm run typecheck && npx eslint . && npx jest
+npm run test:web
 cd android && ANDROID_HOME=~/Library/Android/sdk ./gradlew :app:testDebugUnitTest :app:assembleRelease -PreactNativeArchitectures=arm64-v8a && cd ..
 scripts/check-apk.sh
 ```
+
+`npm run test:web` checks the built launcher pages in headless Chromium (`scripts/web-checks.mjs`): page logic and layout that need no phone. Prefer it to the emulator. Use the emulator only for native views, WebView security headers, the bundle loader and touches across native and web views. It loads `playwright-core` from `FLORB_PLAYWRIGHT_CORE` (default: `~/Github/tick3d/dev-api-proxy/node_modules/playwright-core`).
 
 `scripts/check-apk.sh` fails when the APK misses the native side of a codegen module. If it fails, delete `android/app/.cxx` and build again. A stale `.cxx` cache once shipped a build that crashed on startup.
 
@@ -203,7 +207,10 @@ How it fits together:
 
 - The release APK is signed with the React Native debug keystore, which is fine for side-loading. A store release needs a private key.
 - arm64-v8a only. Remove `-PreactNativeArchitectures` to build all ABIs.
-- No widgets, by choice.
+- No Android app widgets (`AppWidgetHost`), by choice. Florb widgets (R38) are web pages from the layout.
+- A widget tile takes no touches. For a widget that takes touches, use a widget pane. Revisit if a tile needs a button.
+- The policy of a widget does not cover WebRTC. A widget has no private data to send, so this is accepted. Revisit if widgets get data from the launcher.
+- A widget tile keeps running while its grid is off screen, like the rest of the grid page. Revisit if a tile widget animates.
 - Icon packs are stored on the phone, not in the backup. The backup keeps the pack choice, the picked icons and the address of each pack that came from an address. After a restore, the phone downloads those packs again. Import a pasted pack again by hand.
 - Android icon packs: Florb reads `appfilter.xml`, `drawable.xml`, `iconback`, `iconmask`, `iconupon`, `scale`, `calendar` and `dynamic-clock` (R36). A dynamic clock whose drawable is not a layer list of centred `RotateDrawable` hands shows its static icon. A clock's second hand does not move. Revisit if a pack that Yarden uses has another clock shape.
 - Icons are dragged within one pane. To move an app to another grid, use the app list's "Add to Home", or remove it and add it there. Revisit if moving between grids is common.

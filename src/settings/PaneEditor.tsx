@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { PANE_CODE_LIMIT, defaultAppHosts, httpsHost, hostMatches, launcherPaneKind, withCode, type PaneSpec } from '../config';
+import { PANE_CODE_LIMIT, defaultAppHosts, httpsHost, hostMatches, isWidgetPane, launcherPaneKind, withCode, type PaneSpec, type SitePaneSpec, type WidgetPaneSpec } from '../config';
+import { WIDGET_LIMITS, isWidgetHost } from '../../web/launcher/src/widget';
 import Florb from '../../specs/NativeFlorb';
 import { Button, palette } from './controls';
 
@@ -11,21 +12,66 @@ function hostsFromText(value: string): string[] {
     .filter(host => host !== '');
 }
 
-/**
- * Edits one pane. A website: all fields; saving checks that the start address is https and on one of the app hosts. A
- * bundled launcher pane: its name, CSS and script only.
- */
-export function PaneEditor({
-  pane,
-  onSave,
-  onDelete,
-  onCancel,
-}: {
-  pane: PaneSpec;
+type EditorProps<P extends PaneSpec> = {
+  pane: P;
   onSave: (pane: PaneSpec) => void;
   onDelete: (() => void) | null;
   onCancel: () => void;
-}) {
+};
+
+/** Edits one pane: a widget, a website or a bundled launcher pane. */
+export function PaneEditor({ pane, ...props }: EditorProps<PaneSpec>) {
+  return isWidgetPane(pane) ? <WidgetPaneEditor pane={pane} {...props} /> : <SitePaneEditor pane={pane} {...props} />;
+}
+
+/** A widget pane (README R38): its name, its HTML and the hosts that it can load from. */
+function WidgetPaneEditor({ pane, onSave, onDelete, onCancel }: EditorProps<WidgetPaneSpec>) {
+  const [label, setLabel] = useState(pane.label);
+  const [html, setHtml] = useState(pane.widget.html);
+  const [hosts, setHosts] = useState(pane.widget.hosts.join(', '));
+  const [error, setError] = useState<string | null>(null);
+
+  const save = () => {
+    const list = hostsFromText(hosts);
+    const bad = list.find(host => !isWidgetHost(host));
+    if (label.trim() === '') {
+      setError('Give the pane a name.');
+    } else if (html.length > WIDGET_LIMITS.html) {
+      setError(`The HTML can have at most ${WIDGET_LIMITS.html} characters.`);
+    } else if (bad !== undefined) {
+      setError(`${bad} is not a host name or *.domain.`);
+    } else if (list.length > WIDGET_LIMITS.hosts) {
+      setError(`A widget can list at most ${WIDGET_LIMITS.hosts} hosts.`);
+    } else {
+      onSave({ ...pane, label: label.trim(), widget: { html, hosts: list } });
+    }
+  };
+
+  return (
+    <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <Text style={styles.heading}>Widget pane</Text>
+      <Field label="Name" value={label} onChange={setLabel} />
+      <View style={styles.field}>
+        <Text style={styles.label}>HTML</Text>
+        <TextInput style={[styles.input, styles.code]} value={html} onChangeText={setHtml} multiline autoCapitalize="none" autoCorrect={false} />
+        <Text style={styles.hint}>One page with its CSS and scripts inline. It gets no launcher bridge and none of your data.</Text>
+      </View>
+      <Field label="Hosts that it can load from" hint="Host names, comma separated. *.example.com covers every subdomain. Empty: no network." value={hosts} onChange={setHosts} />
+      {error !== null && <Text style={styles.error}>{error}</Text>}
+      <View style={styles.buttons}>
+        <Button label="Save" onPress={save} primary />
+        <Button label="Cancel" onPress={onCancel} />
+        {onDelete !== null && <Button label="Remove this pane" onPress={onDelete} danger />}
+      </View>
+    </ScrollView>
+  );
+}
+
+/**
+ * A website: all fields; saving checks that the start address is https and on one of the app hosts. A bundled launcher
+ * pane: its name, CSS and script only.
+ */
+function SitePaneEditor({ pane, onSave, onDelete, onCancel }: EditorProps<SitePaneSpec>) {
   const [label, setLabel] = useState(pane.label);
   const [url, setUrl] = useState(pane.url);
   const [appHosts, setAppHosts] = useState(pane.appHosts.join(', '));
