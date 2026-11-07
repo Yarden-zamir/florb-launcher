@@ -78,6 +78,38 @@ class LauncherBridgeTest {
   }
 
   @Test
+  fun `reads contact details, events, quick actions and settings pages, and refuses what does not fit`() {
+    assertEquals(
+      Request.OpenContact(1, "0r1", ContactDetails.Target(ContactDetails.Ref(ContactDetails.Kind.PHONE, "Mobile", 1), ContactDetails.Action.MESSAGE)),
+      BridgeMessages.parse("""{"id":1,"type":"openContact","key":"0r1","detail":{"kind":"phone","label":"Mobile","index":1},"action":"message"}"""),
+    )
+    assertEquals(Request.OpenContact(1, "0r1"), BridgeMessages.parse("""{"id":1,"type":"openContact","key":"0r1"}"""))
+    refusal("""{"id":1,"type":"openContact","key":"0r1","detail":{"kind":"email","label":"Home","index":0},"action":"call"}""")
+    refusal("""{"id":1,"type":"openContact","key":"0r1","detail":{"kind":"fax","label":"Home","index":0},"action":"call"}""")
+    refusal("""{"id":1,"type":"openContact","key":"0r1","detail":{"kind":"phone","label":"Home","index":-1},"action":"call"}""")
+    refusal("""{"id":1,"type":"openContact","key":"0r1","detail":{"kind":"phone","label":"Home","index":0}}""")
+    assertEquals(Request.OpenEvent(2, 7, 1_700_000_000_000, 1_700_003_600_000), BridgeMessages.parse("""{"id":2,"type":"openEvent","eventId":7,"begin":1700000000000,"end":1700003600000}"""))
+    refusal("""{"id":2,"type":"openEvent","eventId":-1,"begin":0,"end":0}""")
+    refusal("""{"id":2,"type":"openEvent","eventId":1.5,"begin":0,"end":0}""")
+    assertEquals(Request.QuickAction(3, SearchRules.QuickAction.CALL, "054-123-4567"), BridgeMessages.parse("""{"id":3,"type":"quickAction","action":"call","value":"054-123-4567"}"""))
+    refusal("""{"id":3,"type":"quickAction","action":"call","value":"tel:054"}""")
+    refusal("""{"id":3,"type":"quickAction","action":"browse","value":"intent://x"}""")
+    refusal("""{"id":3,"type":"quickAction","action":"launch","value":"x"}""")
+    assertEquals(Request.OpenSystemSettings(4, SearchRules.SettingsPage.WIFI), BridgeMessages.parse("""{"id":4,"type":"openSystemSettings","page":"wifi"}"""))
+    refusal("""{"id":4,"type":"openSystemSettings","page":"android.settings.WIFI_SETTINGS"}""")
+    assertEquals(Request.RequestPermission(5, BridgeMessages.Permission.CALENDAR), BridgeMessages.parse("""{"id":5,"type":"requestPermission","permission":"calendar"}"""))
+    refusal("""{"id":5,"type":"requestPermission","permission":"camera"}""")
+    // All of them hold or act on private data: only the bundled pages.
+    for (text in listOf(
+      """{"id":1,"type":"searchEvents","query":"x"}""",
+      """{"id":1,"type":"openEvent","eventId":7,"begin":0,"end":0}""",
+      """{"id":1,"type":"quickAction","action":"maps","value":"x"}""",
+      """{"id":1,"type":"openSystemSettings","page":"wifi"}""",
+      """{"id":1,"type":"requestPermission","permission":"contacts"}""",
+    )) assertTrue(text, BridgeMessages.bundledOnly(BridgeMessages.parse(text)))
+  }
+
+  @Test
   fun `keeps the stored data of an origin within its limits`() {
     val write = { key: String, value: Any? -> Request.SetData(1, key, value) }
     val first = BridgeMessages.applyWrite(null, write("dock", "a.b"), origins = 0)

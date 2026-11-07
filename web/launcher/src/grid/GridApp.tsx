@@ -16,7 +16,7 @@ import { badgeFor } from '../badges';
 import { appEntries, launch, savePane, useApps, useData } from '../data';
 import { applyDrop, entryOf, iconTileOf, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
 import { addRecents, removeFromFolder, removeItem, resizeItem, tileApps, updateFolder, withIconScale } from '../grid';
-import { FOLDER_OVERFLOWS, KEYS, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
+import { FOLDER_OVERFLOWS, KEYS, contactRequest, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
 import { IconScaleBar, roundScale } from './IconScaleBar';
 import { press, type Point } from '../press';
 import type { LauncherState } from '../protocol';
@@ -669,7 +669,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         call({ type: 'startShortcut', packageName: tile.packageName, shortcutId: tile.shortcutId });
         return;
       case 'contact':
-        call({ type: 'openContact', key: tile.lookupKey });
+        call(contactRequest(tile));
         return;
       case 'link':
         call({ type: 'openLinkTile', itemId: id });
@@ -752,6 +752,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       case 'folder':
         setOpenFolder(item.id);
         return;
+
       case 'recents':
         if (state.recents.access) {
           setOpenFolder(item.id);

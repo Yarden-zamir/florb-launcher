@@ -7,14 +7,36 @@
  *
  * Plain TypeScript without DOM types: the tests use it.
  */
-import type { SearchResult } from './searchSources';
-import { isHttpsAddress, isPackageName, parseProviderItems, type AppEntry, type ProviderItem } from './protocol';
+import { detailResult, SETTING_ENTRIES, type SearchResult } from './searchSources';
+import {
+  CONTACT_ACTIONS,
+  DETAIL_ACTIONS,
+  isHttpsAddress,
+  isPackageName,
+  parseContactDetail,
+  parseEvent,
+  parseProviderItems,
+  QUICK_ACTIONS,
+  type AppEntry,
+  type CalendarEvent,
+  type ContactAction,
+  type ContactDetail,
+  type ProviderItem,
+  type QuickAction,
+} from './protocol';
 
-/** A result as the list keeps it: enough to show it again with the icons and names of now. No sums or units. */
+/**
+ * A result as the list keeps it: enough to show it again with the icons and names of now. No sums, units, app actions
+ * or person rows. A contact detail keeps its number or address here, on the phone only (README R45, R53).
+ */
 export type RecentResult =
   | { readonly kind: 'app'; readonly packageName: string }
   | { readonly kind: 'shortcut'; readonly packageName: string; readonly shortcutId: string; readonly label: string }
   | { readonly kind: 'contact'; readonly key: string; readonly name: string }
+  | { readonly kind: 'detail'; readonly key: string; readonly name: string; readonly detail: ContactDetail; readonly action: ContactAction }
+  | { readonly kind: 'event'; readonly event: CalendarEvent }
+  | { readonly kind: 'setting'; readonly id: string }
+  | { readonly kind: 'quick'; readonly action: QuickAction; readonly value: string }
   | { readonly kind: 'web'; readonly query: string }
   | { readonly kind: 'provider'; readonly paneId: string; readonly providerName: string; readonly providerIcon?: string; readonly item: ProviderItem };
 
@@ -27,9 +49,19 @@ export function recentOf(result: SearchResult): RecentResult | null {
   switch (result.kind) {
     case 'calc':
     case 'convert':
+    case 'appAction':
+    case 'people':
       return null;
     case 'app':
       return { kind: 'app', packageName: result.app.packageName };
+    case 'detail':
+      return { kind: 'detail', key: result.contact.key, name: result.contact.name, detail: result.detail, action: result.action };
+    case 'event':
+      return { kind: 'event', event: result.event };
+    case 'setting':
+      return { kind: 'setting', id: result.setting.id };
+    case 'quick':
+      return { kind: 'quick', action: result.action, value: result.value };
     case 'shortcut':
       return { kind: 'shortcut', packageName: result.shortcut.packageName, shortcutId: result.shortcut.id, label: result.shortcut.label };
     case 'contact':
@@ -56,6 +88,14 @@ export function recentKey(recent: RecentResult): string {
       return `shortcut:${recent.packageName}/${recent.shortcutId}`;
     case 'contact':
       return `contact:${recent.key}`;
+    case 'detail':
+      return detailResult({ key: recent.key, name: recent.name }, recent.detail, recent.action).key;
+    case 'event':
+      return `event:${recent.event.id}`;
+    case 'setting':
+      return `setting:${recent.id}`;
+    case 'quick':
+      return `quick:${recent.action}:${recent.value}`;
     case 'web':
       return `web:${recent.query}`;
     case 'provider':
@@ -63,7 +103,7 @@ export function recentKey(recent: RecentResult): string {
   }
 }
 
-/** The row of an entry, or null when its app is not installed any more: then it does not show. */
+/** The row of an entry, or null when its app or settings page is not there any more: then it does not show. */
 export function resultOf(recent: RecentResult, apps: ReadonlyMap<string, AppEntry>): SearchResult | null {
   const key = recentKey(recent);
   switch (recent.kind) {
@@ -76,7 +116,17 @@ export function resultOf(recent: RecentResult, apps: ReadonlyMap<string, AppEntr
       return app === undefined ? null : { kind: 'shortcut', key, app, shortcut: { packageName: recent.packageName, id: recent.shortcutId, label: recent.label } };
     }
     case 'contact':
-      return { kind: 'contact', key, contact: { key: recent.key, name: recent.name } };
+      return { kind: 'contact', key, contact: { key: recent.key, name: recent.name, details: [] }, shortcuts: [] };
+    case 'detail':
+      return detailResult({ key: recent.key, name: recent.name }, recent.detail, recent.action);
+    case 'event':
+      return { kind: 'event', key, event: recent.event };
+    case 'setting': {
+      const entry = SETTING_ENTRIES.find(setting => setting.id === recent.id);
+      return entry === undefined ? null : { kind: 'setting', key, setting: { id: entry.id, title: entry.title, target: entry.target } };
+    }
+    case 'quick':
+      return { kind: 'quick', key, action: recent.action, value: recent.value };
     case 'web':
       return { kind: 'web', key, query: recent.query };
     case 'provider':
@@ -142,6 +192,23 @@ export function parseRecentResults(value: unknown): RecentResult[] {
         };
       case 'contact':
         return { kind: 'contact', key: text(entry.key, 1000, `${what}.key`), name: text(entry.name, 1000, `${what}.name`) };
+      case 'detail': {
+        const detail = parseContactDetail(entry.detail, `${what}.detail`);
+        const allowed: ReadonlyArray<string> = DETAIL_ACTIONS[detail.kind];
+        if (typeof entry.action !== 'string' || !(CONTACT_ACTIONS as ReadonlyArray<string>).includes(entry.action) || !allowed.includes(entry.action)) {
+          throw new TypeError(`${what}.action does not fit the detail`);
+        }
+        return { kind: 'detail', key: text(entry.key, 1000, `${what}.key`), name: text(entry.name, 1000, `${what}.name`), detail, action: entry.action as ContactAction };
+      }
+      case 'event':
+        return { kind: 'event', event: parseEvent(entry.event, `${what}.event`) };
+      case 'setting':
+        return { kind: 'setting', id: text(entry.id, 100, `${what}.id`) };
+      case 'quick':
+        if (typeof entry.action !== 'string' || !(QUICK_ACTIONS as ReadonlyArray<string>).includes(entry.action)) {
+          throw new TypeError(`${what}.action is not a quick action`);
+        }
+        return { kind: 'quick', action: entry.action as QuickAction, value: text(entry.value, 500, `${what}.value`) };
       case 'web':
         return { kind: 'web', query: text(entry.query, 500, `${what}.query`) };
       case 'provider': {

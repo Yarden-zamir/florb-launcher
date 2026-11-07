@@ -1,7 +1,7 @@
 import type { AppEntry } from './protocol';
 
 /** 0: the name starts with the query, 1: a word of the name does, 2: the name or package name holds it elsewhere. */
-function rank(app: AppEntry, needle: string): number | null {
+export function matchRank(app: AppEntry, needle: string): number | null {
   const label = app.label.toLocaleLowerCase();
   if (label.startsWith(needle)) {
     return 0;
@@ -22,7 +22,7 @@ export function searchApps(apps: ReadonlyArray<AppEntry>, query: string): Readon
     return apps;
   }
   return apps
-    .map(app => ({ app, rank: rank(app, needle) }))
+    .map(app => ({ app, rank: matchRank(app, needle) }))
     .filter((entry): entry is { app: AppEntry; rank: number } => entry.rank !== null)
     .sort((a, b) => a.rank - b.rank)
     .map(entry => entry.app);

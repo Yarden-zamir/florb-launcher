@@ -1,9 +1,10 @@
 /**
  * Search (README R34): the search pane, and the same panel over a grid or the app list (the `search` action).
  *
- * The sources that the page knows at once (searchSources.ts: the calculator, units, apps, shortcuts, web search) show in
- * the same frame as the key press. Contacts and the search providers of launcher panes answer later; their rows go
- * after all others, so a late answer never moves a row that shows.
+ * The sources that the page knows at once (searchSources.ts: typed numbers, emails and links, the calculator, units,
+ * apps, settings pages, shortcuts, web search, maps) show in the same frame as the key press. Contacts with their
+ * details and calendar events (README R53, R54) come from the phone as one answer, after all local rows; the search
+ * providers of launcher panes go last and show only after that answer, so a late answer never moves a row that shows.
  *
  * With an empty query, the panel shows the recent results (README R45, searchRecents.ts) in rows of the same shape, so
  * the first typed letter moves no row. Every row has an icon box of the same size from the first paint (README R46).
@@ -13,12 +14,42 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { addToHome, appEntries, launch, useApps } from '../data';
 import type { LauncherData } from '../model';
 import { press } from '../press';
-import { parseAppShortcuts, parseContacts, parseQueryId, type AppShortcut, type Contact, type LauncherState, type ProviderItem } from '../protocol';
-import { forget, parseRecentResults, recentOf, remember, resultOf, RECENT_RESULTS_KEY, type RecentResult } from '../searchRecents';
-import { SEARCH_LIMITS, localResults, stillMatching, tileOf, type SearchResult } from '../searchSources';
-import { call, notify, onProviderResults } from '../store';
+import {
+  parseAppShortcuts,
+  parseContacts,
+  parseEvents,
+  parseQueryId,
+  type AppEntry,
+  type AppShortcut,
+  type CalendarEvent,
+  type Contact,
+  type LauncherState,
+  type ProviderItem,
+  type SearchPermission,
+} from '../protocol';
+import { formatContactDate, formatEventTime } from '../searchFormat';
+import { forget, parseRecentResults, recentKey, recentOf, remember, resultOf, RECENT_RESULTS_KEY, type RecentResult } from '../searchRecents';
+import { ALL_SOURCES_ON, isOn, parseSearchSettings, SEARCH_SETTINGS_KEY, SEARCH_SOURCES, withSource, type SearchSettings } from '../searchSettings';
+import {
+  ACTION_GLYPHS,
+  buttonsOf,
+  contactText,
+  DETAIL_GLYPHS,
+  detailGlyph,
+  detailLabel,
+  localResults,
+  personShortcuts,
+  phoneRows,
+  SEARCH_LIMITS,
+  shortcutsByPerson,
+  stillMatching,
+  tileOf,
+  type SearchResult,
+} from '../searchSources';
+import { call, notify, onProviderResults, setData } from '../store';
 import { Icon } from './Icon';
 import { Menu, type MenuEntry, type MenuRequest } from './Menu';
+import { Sheet, SheetButton, Toggle } from './Sheet';
 import { ContactIcon, GlyphIcon, RemoteIcon, ShortcutIcon } from './TileIcon';
 
 type Answer<T> = { readonly query: string; readonly rows: ReadonlyArray<T> };
@@ -94,32 +125,48 @@ function useAllShortcuts(): ReadonlyArray<AppShortcut> | null {
   return shortcuts;
 }
 
-/** Contacts that match `query`, while the person allowed them. Rows of an older query stay while they still fit. */
-function useContacts(query: string, access: boolean): ReadonlyArray<Contact> {
-  const [answer, setAnswer] = useState<Answer<Contact>>({ query: '', rows: [] });
+type PhoneAnswer = { readonly query: string; readonly contacts: ReadonlyArray<Contact>; readonly events: ReadonlyArray<CalendarEvent> };
+
+/**
+ * Contacts and calendar events that match `query`, as one answer: the phone answers both at once, so neither moves the
+ * other. Rows of an older answer stay while they still fit. `settled`: the answer to this query is here, so the rows
+ * after these (providers) may show without a later move. `contacts` is null while contacts are off.
+ */
+function usePhoneSources(
+  query: string,
+  contactsOn: boolean,
+  eventsOn: boolean,
+): { readonly contacts: ReadonlyArray<Contact> | null; readonly events: ReadonlyArray<CalendarEvent>; readonly settled: boolean } {
+  const [answer, setAnswer] = useState<PhoneAnswer>({ query: '', contacts: [], events: [] });
+  const text = query.trim();
   useEffect(() => {
-    const text = query.trim();
-    if (!access || text === '') {
+    if (text === '' || (!contactsOn && !eventsOn)) {
       return;
     }
     let live = true;
-    call({ type: 'searchContacts', query: text }).then(value => {
-      if (live && value !== null) {
-        setAnswer({ query: text, rows: parseContacts(value).slice(0, SEARCH_LIMITS.contacts) });
+    Promise.all([
+      contactsOn ? call({ type: 'searchContacts', query: text }).then(value => (value === null ? [] : parseContacts(value).slice(0, SEARCH_LIMITS.contacts))) : [],
+      eventsOn ? call({ type: 'searchEvents', query: text }).then(value => (value === null ? [] : parseEvents(value).slice(0, SEARCH_LIMITS.events))) : [],
+    ]).then(([contacts, events]) => {
+      if (live) {
+        setAnswer({ query: text, contacts, events });
       }
     });
     return () => {
       live = false;
     };
-  }, [query, access]);
-  if (!access) {
-    return [];
+  }, [text, contactsOn, eventsOn]);
+  if (text === '' || (!contactsOn && !eventsOn)) {
+    return { contacts: contactsOn ? [] : null, events: [], settled: true };
   }
-  return answer.query === query.trim() ? answer.rows : stillMatching(answer.rows, query, contact => contact.name);
+  const current = answer.query === text;
+  const contacts = current ? answer.contacts : stillMatching(answer.contacts, query, contactText);
+  const events = current ? answer.events : stillMatching(answer.events, query, event => `${event.title} ${event.location ?? ''}`);
+  return { contacts: contactsOn ? contacts : null, events: eventsOn ? events : [], settled: current };
 }
 
 /** The answers of search providers, by pane id. Answers to an older query stay while their rows still fit. */
-function useProviders(query: string): ReadonlyArray<readonly [string, ProviderAnswer]> {
+function useProviders(query: string, on: boolean): ReadonlyArray<readonly [string, ProviderAnswer]> {
   const [answers, setAnswers] = useState<ReadonlyMap<string, ProviderAnswer>>(new Map());
   const asked = useRef<{ queryId: number; query: string } | null>(null);
   useEffect(
@@ -143,7 +190,7 @@ function useProviders(query: string): ReadonlyArray<readonly [string, ProviderAn
   useEffect(() => {
     const text = query.trim();
     asked.current = null;
-    if (text === '') {
+    if (text === '' || !on) {
       return;
     }
     let live = true;
@@ -155,13 +202,40 @@ function useProviders(query: string): ReadonlyArray<readonly [string, ProviderAn
     return () => {
       live = false;
     };
-  }, [query]);
+  }, [query, on]);
   const text = query.trim();
+  if (!on) {
+    return [];
+  }
   return [...answers]
     .map(([paneId, answer]) => [paneId, answer.query === text ? answer : { ...answer, rows: stillMatching(answer.rows, query, item => item.title) }] as const)
     .filter(([, answer]) => answer.rows.length > 0)
     .sort(([, a], [, b]) => a.name.localeCompare(b.name));
 }
+
+/** The stored source switches. Broken settings go back to all sources on, with a notice: search works on. */
+function useSearchSettings(state: LauncherState): SearchSettings {
+  const stored = state.data[SEARCH_SETTINGS_KEY];
+  return useMemo(() => {
+    try {
+      return parseSearchSettings(stored);
+    } catch (problem) {
+      if (problem instanceof TypeError) {
+        notify(`The search settings are broken, so every source is on: ${problem.message}`);
+        return ALL_SOURCES_ON;
+      }
+      throw problem;
+    }
+  }, [stored]);
+}
+
+const PERMISSION_NAMES: { readonly [P in SearchPermission]: { readonly button: string; readonly text: string } } = {
+  contacts: {
+    button: 'Allow contacts',
+    text: 'Search can show your contacts with their numbers, emails and addresses. They stay on this phone: Florb never sends them to websites or to the sync server, unless you add a contact to Home.',
+  },
+  calendar: { button: 'Allow calendar', text: 'Search can show your calendar events of the last 4 and the next 8 weeks. They stay on this phone.' },
+};
 
 export function SearchPanel({
   state,
@@ -181,14 +255,19 @@ export function SearchPanel({
 }) {
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<MenuRequest | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const settings = useSearchSettings(state);
   const shortcuts = useAllShortcuts();
-  const contacts = useContacts(query, state.contactsAccess);
-  const providers = useProviders(query);
+  const contactsOn = state.access.contacts && isOn(settings, 'contacts');
+  const eventsOn = state.access.calendar && isOn(settings, 'calendar');
+  const phone = usePhoneSources(query, contactsOn, eventsOn);
+  const providers = useProviders(query, isOn(settings, 'providers'));
   const [recents, updateRecents] = useRecents();
   const apps = useApps(state.apps);
+  const installed = useMemo(() => new Set(state.apps.map(app => app.packageName)), [state.apps]);
   const typed = query !== '';
-  const layered = typed || menu !== null;
+  const layered = typed || menu !== null || settingsOpen;
   // The newest callback, without a new call on every render of the parent.
   const onQueryNow = useRef(onQuery);
   onQueryNow.current = onQuery;
@@ -204,27 +283,39 @@ export function SearchPanel({
     }
   }, [overlay, state.visible]);
 
+  const people = useMemo(() => {
+    if (shortcuts === null || !isOn(settings, 'shortcuts')) {
+      return new Map();
+    }
+    return shortcutsByPerson(shortcuts, personShortcuts(shortcuts), apps);
+  }, [shortcuts, settings, apps]);
+
+  const recentKeys = useMemo(() => recents.map(recentKey), [recents]);
+
   const results = useMemo((): ReadonlyArray<SearchResult> => {
     if (shortcuts === null) {
       return [];
     }
     return [
-      ...localResults(query, state.apps, shortcuts),
-      ...contacts.map((contact): SearchResult => ({ kind: 'contact', key: `contact:${contact.key}`, contact })),
-      ...providers.flatMap(([paneId, answer]) =>
-        answer.rows.map(
-          (item): SearchResult => ({
-            kind: 'provider',
-            key: `provider:${paneId}/${item.id}`,
-            paneId,
-            providerName: answer.name,
-            ...(answer.icon === undefined ? {} : { providerIcon: answer.icon }),
-            item,
-          }),
-        ),
-      ),
+      ...localResults(query, state.apps, shortcuts, { settings, recentKeys }),
+      ...phoneRows(query, phone.contacts, people, phone.events, phone.settled),
+      // Providers wait for the phone's answer, so they never move down when it comes.
+      ...(phone.settled
+        ? providers.flatMap(([paneId, answer]) =>
+            answer.rows.map(
+              (item): SearchResult => ({
+                kind: 'provider',
+                key: `provider:${paneId}/${item.id}`,
+                paneId,
+                providerName: answer.name,
+                ...(answer.icon === undefined ? {} : { providerIcon: answer.icon }),
+                item,
+              }),
+            ),
+          )
+        : []),
     ];
-  }, [query, state.apps, shortcuts, contacts, providers]);
+  }, [query, state.apps, shortcuts, settings, recentKeys, phone, people, providers]);
 
   // Entries whose app is gone do not show; they stay stored until they fall off the end.
   const recentRows = useMemo(() => recents.flatMap(recent => resultOf(recent, apps) ?? []), [recents, apps]);
@@ -256,6 +347,36 @@ export function SearchPanel({
       case 'contact':
         call({ type: 'openContact', key: result.contact.key });
         break;
+      case 'detail': {
+        const { kind, label, index } = result.detail;
+        call({ type: 'openContact', key: result.contact.key, detail: { kind, label, index }, action: result.action });
+        break;
+      }
+      case 'people': {
+        // The row's own tap: the first app of the person. The buttons open the others.
+        const [first] = result.shortcuts;
+        open({ kind: 'shortcut', key: `shortcut:${first.shortcut.packageName}/${first.shortcut.id}`, shortcut: first.shortcut, app: first.app }, element);
+        return;
+      }
+      case 'event':
+        call({ type: 'openEvent', eventId: result.event.id, begin: result.event.begin, end: result.event.end });
+        break;
+      case 'setting': {
+        const target = result.setting.target;
+        if (target.kind === 'search') {
+          input.current?.blur();
+          setSettingsOpen(true);
+          return;
+        }
+        call(target.kind === 'florb' ? { type: 'openSettings' } : { type: 'openSystemSettings', page: target.page });
+        break;
+      }
+      case 'appAction':
+        call({ type: result.action === 'uninstall' ? 'uninstall' : 'appInfo', packageName: result.app.packageName });
+        break;
+      case 'quick':
+        call({ type: 'quickAction', action: result.action, value: result.value });
+        break;
       case 'provider':
         call({ type: 'openProviderItem', paneId: result.paneId, itemId: result.item.id });
         break;
@@ -271,7 +392,7 @@ export function SearchPanel({
 
   /** The menu of a long press on a row, or null when the row has no entries (a sum or a unit). */
   const rowMenu = (result: SearchResult, element: Element, recent: boolean): MenuRequest | null => {
-    const tile = tileOf(result);
+    const tile = tileOf(result, apps);
     const entries: MenuEntry[] = [
       ...(tile === null ? [] : [{ label: 'Add to Home', icon: 'home' as const, run: () => addToHome(state, data, tile) }]),
       ...(result.kind === 'app' ? appEntries(result.app.packageName) : []),
@@ -285,38 +406,61 @@ export function SearchPanel({
     if (entries.length === 0) {
       return null;
     }
-    return { anchor: rectOf(element), title: titleOf(result), entries, ...(result.kind === 'app' ? { shortcutsOf: result.app.packageName } : {}) };
+    return { anchor: rectOf(element), title: titleOf(result, apps, recent), entries, ...(result.kind === 'app' ? { shortcutsOf: result.app.packageName } : {}) };
   };
 
-  const row = (result: SearchResult, top: boolean, recent: boolean) => (
-    <div
-      key={result.key}
-      class={`search-row${top ? ' top' : ''}`}
-      onPointerDown={event => {
-        const element = event.currentTarget as HTMLElement;
-        press(event, {
-          onTap: () => open(result, element.querySelector('.icon, .icon-letter')),
-          onLongPress: () => {
-            const request = rowMenu(result, element, recent);
-            if (request !== null) {
-              call({ type: 'haptic', kind: 'pick' });
-              input.current?.blur();
-              setMenu(request);
-            }
-            return false;
-          },
-        });
-      }}
-    >
-      <span class="search-icon">
-        <ResultIcon result={result} data={data} />
-      </span>
-      <div class="search-words">
-        <div class="search-title">{titleOf(result)}</div>
-        <div class="search-subtitle">{subtitleOf(result)}</div>
+  const row = (result: SearchResult, top: boolean, recent: boolean) => {
+    const buttons = buttonsOf(result, installed);
+    const sub = result.kind === 'detail' && !recent;
+    return (
+      <div
+        key={result.key}
+        class={`search-row${top ? ' top' : ''}${sub ? ' sub' : ''}${result.kind === 'contact' ? ' group' : ''}`}
+        onPointerDown={event => {
+          const element = event.currentTarget as HTMLElement;
+          press(event, {
+            onTap: () => open(result, element.querySelector('.icon, .icon-letter')),
+            onLongPress: () => {
+              const request = rowMenu(result, element, recent);
+              if (request !== null) {
+                call({ type: 'haptic', kind: 'pick' });
+                input.current?.blur();
+                setMenu(request);
+              }
+              return false;
+            },
+          });
+        }}
+      >
+        <span class="search-icon">
+          <ResultIcon result={result} data={data} apps={apps} sub={sub} />
+        </span>
+        <div class="search-words">
+          <div class="search-title">{titleOf(result, apps, recent)}</div>
+          <div class="search-subtitle">{subtitleOf(result, apps, recent)}</div>
+        </div>
+        {buttons.length > 0 && (
+          <span class="search-buttons">
+            {buttons.map(button => (
+              <button
+                key={button.key}
+                class="search-button"
+                aria-label={button.label}
+                onPointerDown={event => {
+                  event.stopPropagation();
+                  press(event, { onTap: () => open(button.result, null) });
+                }}
+              >
+                {button.packageName !== undefined ? <Icon app={apps.get(button.packageName)} size={BUTTON_ICON} shape={data.grid.iconShape} badge={null} /> : button.glyph}
+              </button>
+            ))}
+          </span>
+        )}
       </div>
-    </div>
-  );
+    );
+  };
+
+  const missing = (['contacts', 'calendar'] as const).filter(permission => !state.access[permission] && isOn(settings, permission));
 
   return (
     <div class={`search-panel${overlay ? ' floating' : ''}`} onPointerDown={event => press(event, { onTap: () => input.current?.blur() })}>
@@ -345,36 +489,79 @@ export function SearchPanel({
           </button>
         )}
       </div>
-      <div class="search-results" style={{ paddingBottom: `${state.insets.bottom + state.insets.ime + 24}px` }}>
+      <div class="search-results" style={{ paddingBottom: `${state.insets.bottom + state.insets.dots + state.insets.ime + 24}px` }}>
         {query.trim() === '' ? (
           <>
             {recentRows.map(result => row(result, false, true))}
-            {(recentRows.length === 0 || !state.contactsAccess) && (
-              <div class="search-hint">
-                {recentRows.length === 0 && (
-                  <p>Apps, shortcuts, sums like 12*7, units like 5 km to mi{state.contactsAccess ? ', contacts' : ''}, and the web. Enter opens the first result. What you open shows here next time.</p>
-                )}
-                {!state.contactsAccess && (
-                  <>
-                    <p>Search can show your contacts. They stay on this phone: Florb never sends them to websites or to the sync server, unless you add a contact to Home.</p>
-                    <button class="search-allow" onPointerDown={event => press(event, { onTap: () => call({ type: 'requestContacts' }) })}>
-                      Allow contacts
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+            <div class="search-hint">
+              {recentRows.length === 0 && (
+                <p>
+                  Apps, shortcuts, settings, sums like 12*7, units like 5 km to mi{contactsOn ? ', contacts with their numbers, emails and addresses' : ''}
+                  {eventsOn ? ', calendar events' : ''}, numbers, emails and links that you type, maps, and the web. Enter opens the first result. What you open
+                  shows here next time.
+                </p>
+              )}
+              {missing.map(permission => (
+                <div key={permission}>
+                  <p>{PERMISSION_NAMES[permission].text}</p>
+                  <button class="search-allow" onPointerDown={event => press(event, { onTap: () => call({ type: 'requestPermission', permission }) })}>
+                    {PERMISSION_NAMES[permission].button}
+                  </button>
+                </div>
+              ))}
+              <button
+                class="search-settings-link"
+                onPointerDown={event => {
+                  event.stopPropagation();
+                  press(event, {
+                    onTap: () => {
+                      input.current?.blur();
+                      setSettingsOpen(true);
+                    },
+                  });
+                }}
+              >
+                Search settings
+              </button>
+            </div>
           </>
         ) : (
           results.map((result, index) => row(result, index === 0, false))
         )}
       </div>
       {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
+      {settingsOpen && (
+        <Sheet title="Search settings" bottom={state.insets.bottom + state.insets.dots} onClose={() => setSettingsOpen(false)}>
+          {SEARCH_SOURCES.map(source => (
+            <Toggle key={source.id} label={source.label} value={isOn(settings, source.id)} onChange={on => setData({ [SEARCH_SETTINGS_KEY]: withSource(settings, source.id, on) })} />
+          ))}
+          {missing.map(permission => (
+            <SheetButton key={permission} label={PERMISSION_NAMES[permission].button} onPress={() => call({ type: 'requestPermission', permission })} />
+          ))}
+        </Sheet>
+      )}
     </div>
   );
 }
 
-function titleOf(result: SearchResult): string {
+const ACTION_NAMES = {
+  call: 'Call',
+  message: 'Message',
+  email: 'Email',
+  navigate: 'Directions',
+  waze: 'Waze',
+  browse: 'Open',
+  open: 'Open',
+  whatsapp: 'WhatsApp',
+  maps: 'Search maps',
+} as const;
+
+/** The value of a detail for people: a date as a date. */
+function detailValue(result: Extract<SearchResult, { kind: 'detail' }>): string {
+  return result.detail.kind === 'event' ? formatContactDate(result.detail.value) : result.detail.value;
+}
+
+function titleOf(result: SearchResult, apps: ReadonlyMap<string, AppEntry>, recent: boolean): string {
   switch (result.kind) {
     case 'calc':
     case 'convert':
@@ -387,15 +574,27 @@ function titleOf(result: SearchResult): string {
       return result.query;
     case 'contact':
       return result.contact.name;
+    case 'detail':
+      // A recent detail shows outside its contact's group: the name leads.
+      return recent ? result.contact.name : detailValue(result);
+    case 'people':
+      return result.name;
+    case 'event':
+      return result.event.title;
+    case 'setting':
+      return result.setting.title;
+    case 'appAction':
+      return `${result.action === 'uninstall' ? 'Uninstall' : 'App info:'} ${result.app.label}`;
+    case 'quick':
+      return result.action === 'browse' ? result.value.slice('https://'.length) : result.value;
     case 'provider':
       return result.item.title;
   }
 }
 
-function subtitleOf(result: SearchResult): string {
+function subtitleOf(result: SearchResult, apps: ReadonlyMap<string, AppEntry>, recent: boolean): string {
   switch (result.kind) {
     case 'calc':
-      return `${result.title} · tap to copy`;
     case 'convert':
       return `${result.title} · tap to copy`;
     case 'app':
@@ -405,29 +604,73 @@ function subtitleOf(result: SearchResult): string {
     case 'web':
       return 'Search the web';
     case 'contact':
-      return 'Contact';
+      return [result.contact.organization, result.contact.nickname].filter(part => part !== undefined).join(' · ') || 'Contact';
+    case 'detail': {
+      const label = [detailLabel(result.detail, apps), ...(result.detail.primary ? ['Default'] : [])].join(' · ');
+      return recent ? `${ACTION_NAMES[result.action]} · ${label} · ${detailValue(result)}` : label;
+    }
+    case 'people':
+      return result.shortcuts.map(({ app }) => app.label).join(' · ');
+    case 'event':
+      return [formatEventTime(result.event, Date.now()), result.event.location].filter(part => part !== undefined).join(' · ');
+    case 'setting':
+      return result.setting.target.kind === 'android' ? 'Android settings' : 'Florb';
+    case 'appAction':
+      return 'App';
+    case 'quick':
+      return result.action === 'browse' ? 'Open in the browser' : ACTION_NAMES[result.action];
     case 'provider':
       return result.item.subtitle === undefined ? result.providerName : `${result.providerName} · ${result.item.subtitle}`;
   }
 }
 
-const GLYPHS = { calc: '=', convert: '⇄', web: '⌕' } as const;
+const GLYPHS = { calc: '=', convert: '⇄', web: '⌕', setting: '⚙' } as const;
+const QUICK_GLYPHS = { ...ACTION_GLYPHS, whatsapp: ACTION_GLYPHS.message, waze: ACTION_GLYPHS.navigate } as const;
 /** The icon size of a row. `.search-icon` in styles.css has the same size. */
 const ROW_ICON = 36;
+/** The icon of an app row of a contact, and of a button. */
+const SMALL_ICON = 24;
+const BUTTON_ICON = 22;
 
-function ResultIcon({ result, data }: { result: SearchResult; data: LauncherData }) {
+function ResultIcon({ result, data, apps, sub }: { result: SearchResult; data: LauncherData; apps: ReadonlyMap<string, AppEntry>; sub: boolean }) {
   const shape = data.grid.iconShape;
   switch (result.kind) {
     case 'app':
+    case 'appAction':
       return <Icon app={result.app} size={ROW_ICON} shape={shape} badge={null} />;
     case 'shortcut':
       return <ShortcutIcon packageName={result.shortcut.packageName} shortcutId={result.shortcut.id} app={result.app} size={ROW_ICON} shape={shape} privateImages />;
     case 'calc':
     case 'convert':
     case 'web':
+    case 'setting':
       return <GlyphIcon glyph={GLYPHS[result.kind]} size={ROW_ICON} shape="rounded" />;
+    case 'quick':
+      return <GlyphIcon glyph={QUICK_GLYPHS[result.action]} size={ROW_ICON} shape="rounded" />;
     case 'contact':
       return <ContactIcon lookupKey={result.contact.key} name={result.contact.name} size={ROW_ICON} privateImages />;
+    case 'detail': {
+      const { detail } = result;
+      if (!sub) {
+        // A recent detail: the contact's photo with the action's sign.
+        return <ContactIcon lookupKey={result.contact.key} name={result.contact.name} size={ROW_ICON} privateImages badge={detailGlyph(detail.kind, result.action)} />;
+      }
+      return detail.kind === 'app' ? (
+        <span class="detail-app">
+          <Icon app={detail.packageName === undefined ? undefined : apps.get(detail.packageName)} size={SMALL_ICON} shape={shape} badge={null} />
+        </span>
+      ) : (
+        <span class="detail-glyph">{DETAIL_GLYPHS[detail.kind]}</span>
+      );
+    }
+    case 'people':
+      return <GlyphIcon glyph={result.name.slice(0, 1).toLocaleUpperCase()} size={ROW_ICON} shape="round" />;
+    case 'event':
+      return (
+        <span class="event-icon" style={{ borderColor: result.event.color ?? 'currentColor' }}>
+          {new Date(result.event.begin).getDate()}
+        </span>
+      );
     case 'provider':
       return <RemoteIcon src={result.item.icon ?? result.providerIcon} letter={result.providerName.slice(0, 1).toLocaleUpperCase()} size={ROW_ICON} />;
   }

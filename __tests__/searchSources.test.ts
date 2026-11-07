@@ -45,9 +45,9 @@ describe('search results', () => {
   const shortcuts: AppShortcut[] = [{ packageName: 'com.android.chrome', id: 'incognito', label: 'New incognito tab' }];
 
   it('puts the sum first, then apps, then shortcuts, and web search last; Enter opens the first', () => {
-    expect(localResults('2+2', apps, shortcuts).map(result => result.kind)).toEqual(['calc', 'web']);
-    expect(localResults('cal', apps, shortcuts).map(result => result.key)).toEqual(['app:com.cal', 'app:com.calc', 'web']);
-    expect(localResults('incog', apps, shortcuts).map(result => result.kind)).toEqual(['shortcut', 'web']);
+    expect(localResults('2+2', apps, shortcuts).map(result => result.kind)).toEqual(['calc', 'web', 'quick']);
+    expect(localResults('cal', apps, shortcuts).map(result => result.key)).toEqual(['app:com.cal', 'app:com.calc', 'web', 'quick:maps:cal']);
+    expect(localResults('incog', apps, shortcuts).map(result => result.kind)).toEqual(['shortcut', 'web', 'quick']);
     expect(localResults('   ', apps, shortcuts)).toEqual([]);
   });
 

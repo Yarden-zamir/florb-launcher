@@ -72,7 +72,12 @@ const browser = await chromium.launch().catch(problem => {
   process.exit(1);
 });
 const failures = [];
+/** `CHECKS=<text>` runs only the checks whose name holds the text. */
+const only = process.env.CHECKS;
 async function check(name, run) {
+  if (only !== undefined && !name.includes(only)) {
+    return;
+  }
   try {
     await run();
     console.log(`ok: ${name}`);
@@ -653,7 +658,9 @@ await check('long press on a search result adds it to Home: app, shortcut, conta
     const row = page.locator('.search-row', { has: page.locator('.search-title', { hasText: new RegExp(`^${title}$`) }) });
     await row.first().waitFor();
     await longPress(page, row.first());
-    await page.locator('.menu').getByText('Add to Home', { exact: true }).click();
+    await page.locator('.menu').getByText('Add to Home', { exact: true }).click({ timeout: 3000 }).catch(problem => {
+      throw new Error(`${query}: ${problem.message}`);
+    });
   };
   await add('camera', 'Camera');
   await add('incog', 'New incognito tab');
@@ -701,6 +708,118 @@ await check('Add to Home from search on a full Home says so and adds nothing (R4
   await page.locator('.menu').getByText('Add to Home', { exact: true }).click();
   await page.locator('.notice', { hasText: 'Home is full' }).waitFor();
   assert.equal((await stored(page))['pane:home'].items.length, full.length);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+const rowOf = (page, title) => page.locator('.search-row', { has: page.locator('.search-title', { hasText: new RegExp(`^${title.replace(/[.+*?()[\]\\]/g, '\\$&')}$`) }) }).first();
+const subtitles = page => page.locator('.search-row .search-subtitle').allTextContents();
+const tap = async locator => {
+  await locator.dispatchEvent('pointerdown', { pointerId: 1, isPrimary: true, button: 0, buttons: 1 });
+  await locator.dispatchEvent('pointerup', { pointerId: 1, isPrimary: true, button: 0, buttons: 0 });
+};
+
+await check('a contact shows once, with each detail and its label, and buttons for Message, WhatsApp and Waze; late rows move no row (R53)', async () => {
+  const { page, context, errors, requests } = await openSearch({ grid: GRID }, []);
+  await page.locator('input.search').fill('dan');
+  await page.locator('.search-row.group').first().waitFor();
+  const webTop = await rowOf(page, 'dan').evaluate(row => row.getBoundingClientRect().top);
+  await page.locator('input.search').fill('dana');
+  // The local rows show in the frame of the key press: the web row keeps its place while the phone answers.
+  assert.equal(await rowOf(page, 'dana').evaluate(row => row.getBoundingClientRect().top), webTop, 'the web row moved');
+  await page.locator('.search-row.group').waitFor();
+  await page.waitForTimeout(50);
+  const titles = await rowTitles(page);
+  const group = titles.indexOf('Dana Levi');
+  assert.deepEqual(titles.slice(group), ['Dana Levi', '+972 54-123-4567', '03-555-0101', 'dana.levi@gmail.com', 'dana.levi@kindle.com', '12 Herzl St, Tel Aviv', '4 Mar', 'Dana birthday dinner']);
+  assert.deepEqual((await subtitles(page)).slice(group, group + 7), ['Acme · Designer', 'Mobile · Default', 'Work', 'Home · Default', 'kindle', 'Home', 'Birthday']);
+  assert.equal(titles.filter(title => title === 'Dana Levi').length, 1, 'the person shows twice');
+  // Messages, Phone and one Gmail (of two Gmail shortcuts) as buttons of the contact.
+  assert.deepEqual(await page.locator('.search-row.group .search-button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['Messages', 'Phone', 'Gmail']);
+  const mobile = rowOf(page, '+972 54-123-4567');
+  assert.deepEqual(await mobile.locator('.search-button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['Message', 'Message +972 54-123-4567']);
+  assert.equal(await rowOf(page, '12 Herzl St, Tel Aviv').locator('.search-button[aria-label="Waze"]').count(), 1);
+  const heights = await page.locator('.search-row.sub').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height));
+  assert(heights.length === 6 && heights.every(height => height === 50), `sub-row heights: ${heights}`);
+  await page.screenshot({ path: join(SHOTS, 'search-contact.png') });
+  await tap(mobile.locator('.search-button').nth(1));
+  await page.waitForTimeout(50);
+  assert(requests.some(text => text.includes('openContact') && text.includes('action: open')), `no WhatsApp: ${requests}`);
+  // The recent result keeps the detail: the contact's name, the action, the label and the value.
+  await page.waitForFunction(() => document.querySelector('input.search')?.value === '');
+  assert.deepEqual((await subtitles(page))[0], 'Open · WhatsApp · Message +972 54-123-4567');
+  assert.equal(await page.locator('.search-row').first().locator('.detail-badge').count(), 1);
+  await page.locator('input.search').fill('kindle');
+  await rowOf(page, 'dana.levi@kindle.com').waitFor();
+  await tap(rowOf(page, 'dana.levi@kindle.com'));
+  await page.waitForTimeout(50);
+  assert(requests.some(text => text.includes('openContact') && text.includes('action: email')), `no email: ${requests}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('typed numbers, emails, links, places and settings pages act at once; person shortcuts without a contact are one row (R54)', async () => {
+  const { page, context, errors, requests } = await openSearch({ grid: GRID }, []);
+  const first = async query => {
+    await page.locator('input.search').fill(query);
+    await page.locator('.search-row.top').waitFor();
+    return [(await rowTitles(page))[0], (await subtitles(page))[0]];
+  };
+  assert.deepEqual(await first('+972541234567'), ['+972541234567', 'Call']);
+  assert.deepEqual(await page.locator('.search-row.top .search-button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))), ['Message', 'WhatsApp']);
+  await page.screenshot({ path: join(SHOTS, 'search-number.png') });
+  await tap(page.locator('.search-row.top .search-button[aria-label="WhatsApp"]'));
+  await page.waitForTimeout(50);
+  assert(requests.some(text => text.includes('quickAction') && text.includes('whatsapp')), `no WhatsApp: ${requests}`);
+  assert.deepEqual(await first('dana@example.com'), ['dana@example.com', 'Email']);
+  assert.deepEqual(await first('florb.app'), ['florb.app', 'Open in the browser']);
+  assert.deepEqual(await first('navigate to Herzl 12'), ['Herzl 12', 'Directions']);
+  await page.locator('input.search').fill('wifi');
+  await tap(rowOf(page, 'Wi-Fi'));
+  await page.waitForTimeout(50);
+  assert(requests.some(text => text.includes('openSystemSettings') && text.includes('wifi')), `no settings: ${requests}`);
+  await page.locator('input.search').fill('dentist');
+  await rowOf(page, 'Dentist').waitFor();
+  assert((await rowOf(page, 'Dentist').locator('.search-subtitle').textContent()).startsWith('Tomorrow'), 'the event has no day');
+  assert.equal(await rowOf(page, 'Dentist').locator('.search-button[aria-label="Navigate"]').count(), 1);
+  await page.locator('input.search').fill('yoni');
+  await rowOf(page, 'Yoni Bar').waitFor();
+  assert.deepEqual(await rowOf(page, 'Yoni Bar').locator('.search-subtitle').textContent(), 'Messages');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('Add to Home of a contact detail stores its kind, label and place, never the number; the tile does that action (R55)', async () => {
+  const { page, context, errors, requests } = await openSearch({ grid: GRID, 'pane:home': { items: [] } }, []);
+  await page.locator('input.search').fill('dana');
+  await longPress(page, rowOf(page, '+972 54-123-4567'));
+  await page.locator('.menu').getByText('Add to Home', { exact: true }).click();
+  const [item] = (await stored(page))['pane:home'].items;
+  assert.deepEqual(item.tile, { kind: 'contact', lookupKey: 'sample-dana', label: 'Dana Levi · Mobile', detail: { kind: 'phone', label: 'Mobile', index: 0, action: 'call' } });
+  await page.goto(`http://127.0.0.1:${address.port}/launcher/grid.html#pane=home`);
+  await page.locator('.item').first().waitFor();
+  assert.equal(await page.locator('.tile[aria-label="Dana Levi · Mobile"] .detail-badge').count(), 1, 'the tile has no action sign');
+  await page.screenshot({ path: join(SHOTS, 'home-detail-tile.png') });
+  await page.locator('.tile[aria-label="Dana Levi · Mobile"]').click();
+  await page.waitForTimeout(100);
+  assert(requests.some(text => text.includes('openContact') && text.includes('action: call')), `no call: ${requests}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('Search settings turn a source off: with contacts off the person is one row of app shortcuts (R54)', async () => {
+  const { page, context, errors } = await openSearch({ grid: GRID }, []);
+  await tap(page.locator('.search-settings-link'));
+  await page.locator('.sheet h2', { hasText: 'Search settings' }).waitFor();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(SHOTS, 'search-settings.png') });
+  await tap(page.locator('.sheet .row', { hasText: 'Contacts and their details' }));
+  assert.deepEqual((await stored(page)).searchSettings, { off: ['contacts'] });
+  await page.mouse.click(200, 40);
+  await page.locator('input.search').fill('dana');
+  await rowOf(page, 'Dana Levi').waitFor();
+  assert.equal(await page.locator('.search-row.group').count(), 0, 'contacts show while off');
+  assert.equal(await rowOf(page, 'Dana Levi').locator('.search-button').count(), 3);
   assert.deepEqual(errors, []);
   await context.close();
 });

@@ -1129,6 +1129,77 @@ button {
   padding: 8px 12px;
 }
 
+/* A detail of a contact (README R53): under its contact, with a sign or the app's icon in the icon box. */
+.search-row.sub {
+  height: 50px;
+}
+
+.detail-glyph,
+.detail-app,
+.event-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+}
+
+.detail-glyph {
+  font-size: 18px;
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* A calendar event: its day in a ring of the calendar's colour. */
+.event-icon {
+  box-sizing: border-box;
+  border: 3px solid;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* The sign of a contact detail's action over a contact photo: a recent detail, a contact tile with a detail (R55). */
+.detail-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #10131a;
+  line-height: 1;
+}
+
+/* Other actions on the same thing, at the end of a row: Message, an app, Waze. Each takes its own tap. */
+.search-buttons {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+
+.search-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  font-size: 17px;
+}
+
+.search-button.pressed {
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.search-settings-link {
+  display: block;
+  margin-top: 12px;
+  padding: 8px 0;
+  color: var(--accent);
+  font-size: 14px;
+}
+
 .search-allow {
   height: 40px;
   padding: 0 18px;

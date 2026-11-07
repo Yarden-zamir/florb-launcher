@@ -148,6 +148,9 @@ object BridgeMessages {
   const val ITEM_TITLE_LIMIT = 100
   const val ITEM_SUBTITLE_LIMIT = 200
   const val CONTACT_KEY_LIMIT = 1000
+  /** A detail of a contact: its label (a type label or an app's MIME type) and its place among the same kind and label. */
+  const val DETAIL_LABEL_LIMIT = 200
+  const val DETAIL_INDEX_LIMIT = 99
   /** Characters of a pane id (`PaneSpec.id` in src/config.ts). */
   const val PANE_ID_LIMIT = 100
   /** Characters of a grid item id that a page names (`openLinkTile`). */
@@ -201,11 +204,17 @@ object BridgeMessages {
     data class SetData(override val id: Int, val key: String, val value: Any?) : Request
     data class ShowKeyboard(override val id: Int) : Request
     data class WebSearch(override val id: Int, val query: String) : Request
-    /** The next six serve search. [bundledOnly]: only the bundled pages may send it, because the answer holds private data. */
+    /** The next ones serve search. [bundledOnly]: only the bundled pages may send them, because the answers hold private data. */
     data class AllShortcuts(override val id: Int) : Request
     data class SearchContacts(override val id: Int, val query: String) : Request
-    data class OpenContact(override val id: Int, val key: String) : Request
-    data class RequestContacts(override val id: Int) : Request
+    /** The contact card, or with [target] a detail of the contact and what to do with it (README R53). */
+    data class OpenContact(override val id: Int, val key: String, val target: ContactDetails.Target? = null) : Request
+    data class SearchEvents(override val id: Int, val query: String) : Request
+    data class OpenEvent(override val id: Int, val eventId: Long, val begin: Long, val end: Long) : Request
+    /** A typed phone number, email address, https address or place ([SearchRules.valid]). */
+    data class QuickAction(override val id: Int, val action: SearchRules.QuickAction, val value: String) : Request
+    data class OpenSystemSettings(override val id: Int, val page: SearchRules.SettingsPage) : Request
+    data class RequestPermission(override val id: Int, val permission: Permission) : Request
     data class AskProviders(override val id: Int, val query: String) : Request
     data class OpenProviderItem(override val id: Int, val paneId: String, val itemId: String) : Request
     /** Opens the address of a link tile of the sender's grid (README R47). The address comes from the layout, never from the message. */
@@ -215,12 +224,26 @@ object BridgeMessages {
     data class SearchResults(override val id: Int, val queryId: Int, val items: List<ProviderItem>) : Request
   }
 
-  /** Requests that only the bundled pages may send ([Pane.bundled]): their answers hold contacts and shortcut names. */
+  /** Android permissions that search asks for, each after a tap on its Allow button. */
+  enum class Permission(val json: String) {
+    CONTACTS("contacts"),
+    CALENDAR("calendar");
+
+    companion object {
+      fun of(json: String): Permission? = entries.firstOrNull { it.json == json }
+    }
+  }
+
+  /** Requests that only the bundled pages may send ([Pane.bundled]): their answers hold contacts, events and shortcut names. */
   fun bundledOnly(request: Request): Boolean =
     request is Request.AllShortcuts ||
       request is Request.SearchContacts ||
       request is Request.OpenContact ||
-      request is Request.RequestContacts ||
+      request is Request.SearchEvents ||
+      request is Request.OpenEvent ||
+      request is Request.QuickAction ||
+      request is Request.OpenSystemSettings ||
+      request is Request.RequestPermission ||
       request is Request.AskProviders ||
       request is Request.OpenProviderItem ||
       request is Request.OpenLinkTile
@@ -275,6 +298,12 @@ object BridgeMessages {
       return value
     }
     fun bool(name: String): Boolean = message.opt(name) as? Boolean ?: refuse("$name is not true or false")
+    fun long(name: String, low: Long): Long {
+      val value = message.opt(name)
+      val number = (value as? Int)?.toLong() ?: value as? Long ?: refuse("$name is not a whole number")
+      if (number < low) refuse("$name is less than $low")
+      return number
+    }
     fun coordinate(name: String): Int {
       val value = message.opt(name)
       if (value !is Int || value < -MAP_LIMIT || value > MAP_LIMIT) refuse("$name is not a whole number between -$MAP_LIMIT and $MAP_LIMIT")
@@ -318,8 +347,17 @@ object BridgeMessages {
       "webSearch" -> Request.WebSearch(id, text("query", QUERY_LIMIT))
       "allShortcuts" -> Request.AllShortcuts(id)
       "searchContacts" -> Request.SearchContacts(id, text("query", QUERY_LIMIT))
-      "openContact" -> Request.OpenContact(id, text("key", CONTACT_KEY_LIMIT))
-      "requestContacts" -> Request.RequestContacts(id)
+      "openContact" -> Request.OpenContact(id, text("key", CONTACT_KEY_LIMIT), if (message.has("detail")) contactTarget(message, ::refuse) else null)
+      "searchEvents" -> Request.SearchEvents(id, text("query", QUERY_LIMIT))
+      "openEvent" -> Request.OpenEvent(id, long("eventId", 0), long("begin", Long.MIN_VALUE), long("end", Long.MIN_VALUE))
+      "quickAction" -> {
+        val action = SearchRules.QuickAction.of(text("action", 20)) ?: refuse("action is not a known quick action")
+        val value = text("value", QUERY_LIMIT)
+        if (!SearchRules.valid(action, value)) refuse("value does not fit the action ${action.json}")
+        Request.QuickAction(id, action, value)
+      }
+      "openSystemSettings" -> Request.OpenSystemSettings(id, SearchRules.SettingsPage.of(text("page", 40)) ?: refuse("page is not a known settings page"))
+      "requestPermission" -> Request.RequestPermission(id, Permission.of(text("permission", 20)) ?: refuse("permission is not contacts or calendar"))
       "askProviders" -> Request.AskProviders(id, text("query", QUERY_LIMIT))
       "openProviderItem" -> Request.OpenProviderItem(id, text("paneId", PANE_ID_LIMIT), text("itemId", ITEM_ID_LIMIT))
       "openLinkTile" -> Request.OpenLinkTile(id, text("itemId", ITEM_KEY_LIMIT))
@@ -336,6 +374,19 @@ object BridgeMessages {
       }
       else -> refuse("Unknown request type ${JSONObject.wrap(type).toString().take(40)}")
     }
+  }
+
+  /** `detail` and `action` of `openContact`: a known kind, a label, an index, and an action that the kind allows. */
+  private fun contactTarget(message: JSONObject, refuse: (String) -> Nothing): ContactDetails.Target {
+    val detail = message.opt("detail") as? JSONObject ?: refuse("detail is not an object")
+    val kind = (detail.opt("kind") as? String)?.let(ContactDetails.Kind::of) ?: refuse("detail.kind is not a known kind")
+    val label = detail.opt("label")
+    if (label !is String || label.length > DETAIL_LABEL_LIMIT) refuse("detail.label is not text of at most $DETAIL_LABEL_LIMIT characters")
+    val index = detail.opt("index")
+    if (index !is Int || index < 0 || index > DETAIL_INDEX_LIMIT) refuse("detail.index is not a whole number from 0 to $DETAIL_INDEX_LIMIT")
+    val action = (message.opt("action") as? String)?.let(ContactDetails.Action::of) ?: refuse("action is not a known action")
+    if (!ContactDetails.allowed(kind, action)) refuse("A ${kind.json} detail has no action ${action.json}")
+    return ContactDetails.Target(ContactDetails.Ref(kind, label, index), action)
   }
 
   /** The rules of `parseProviderItems` in protocol.ts. */
