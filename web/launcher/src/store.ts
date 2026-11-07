@@ -4,8 +4,9 @@
  */
 import { useEffect, useState } from 'preact/hooks';
 import { BridgeError, connect } from './bridge';
+import { parseAction, type Action } from './actions';
 import { setLiveIconsVisible } from './ui/liveVisibility';
-import type { Json, LauncherEvent, LauncherState, Request, SwipeDirection } from './protocol';
+import type { Json, LauncherEvent, LauncherState, Request, SitePreview, SwipeDirection } from './protocol';
 
 const bridge = connect();
 let state: LauncherState = bridge.initial;
@@ -23,7 +24,12 @@ export type Command =
   | { readonly type: 'home'; readonly again: boolean }
   | { readonly type: 'back' }
   | { readonly type: 'hidden' }
-  | { readonly type: 'swipe'; readonly direction: SwipeDirection };
+  | { readonly type: 'swipe'; readonly direction: SwipeDirection }
+  /** Another app asked for this action (README R60). */
+  | { readonly type: 'run'; readonly action: Action }
+  /** The add sheet only (README R61). */
+  | { readonly type: 'sitePreview'; readonly preview: SitePreview }
+  | { readonly type: 'clipboardUrl'; readonly url: string };
 const commandListeners = new Set<(command: Command) => void>();
 
 export type ProviderResults = Extract<LauncherEvent, { type: 'providerResults' }>;
@@ -105,6 +111,15 @@ bridge.on(event => {
     case 'swipe':
       commandListeners.forEach(listener => listener(event));
       return;
+    case 'sitePreview':
+    case 'clipboardUrl':
+      commandListeners.forEach(listener => listener(event));
+      return;
+    case 'action': {
+      const action = parseAction(event.action, 'action');
+      commandListeners.forEach(listener => listener({ type: 'run', action }));
+      return;
+    }
   }
 });
 

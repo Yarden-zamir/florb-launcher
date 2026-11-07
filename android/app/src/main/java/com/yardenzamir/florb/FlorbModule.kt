@@ -48,6 +48,16 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     UiThreadUtil.runOnUiThread { launcher?.pickElements(paneId) }
   }
 
+  override fun openAddSite(url: String) {
+    val address = url.takeIf { it.isNotEmpty() }
+    require(address == null || BridgeMessages.isHttpsAddress(address)) { "$url is not an https address" }
+    reactApplicationContext.startActivity(SheetActivity.intent(reactApplicationContext, SheetActivity.Mode.ADD_SITE, address).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+  }
+
+  override fun openFlorbActions() {
+    reactApplicationContext.startActivity(SheetActivity.intent(reactApplicationContext, SheetActivity.Mode.ACTIONS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+  }
+
   override fun openSignIn(url: String) {
     reactApplicationContext.startActivity(
       Intent(reactApplicationContext, SignInActivity::class.java)

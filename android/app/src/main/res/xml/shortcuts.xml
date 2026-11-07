@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The static shortcuts of Florb's own icon (README R60). Each one is a florb:// address for FlorbActionActivity. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="search" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_search">
+    <intent android:action="android.intent.action.VIEW" android:data="florb://action/search" android:targetPackage="com.yardenzamir.florb" android:targetClass="com.yardenzamir.florb.FlorbActionActivity" />
+  </shortcut>
+  <shortcut android:shortcutId="addSite" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_add_site">
+    <intent android:action="android.intent.action.VIEW" android:data="florb://add" android:targetPackage="com.yardenzamir.florb" android:targetClass="com.yardenzamir.florb.FlorbActionActivity" />
+  </shortcut>
+  <shortcut android:shortcutId="settings" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/shortcut_settings">
+    <intent android:action="android.intent.action.VIEW" android:data="florb://action/settings" android:targetPackage="com.yardenzamir.florb" android:targetClass="com.yardenzamir.florb.FlorbActionActivity" />
+  </shortcut>
+</shortcuts>

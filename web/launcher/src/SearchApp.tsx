@@ -21,10 +21,10 @@ export function SearchApp() {
   useEffect(
     () =>
       onCommand(command => {
-        if (command.type === 'swipe') {
+        if (command.type === 'swipe' || command.type === 'run') {
           // The global gestures of the app grids apply here too, like on the app list.
           if (data !== null) {
-            runAction(data.gestures[SWIPE_TRIGGERS[command.direction]], data, { openSearch: () => setRound(value => value + 1) });
+            runAction(command.type === 'run' ? command.action : data.gestures[SWIPE_TRIGGERS[command.direction]], data, { openSearch: () => setRound(value => value + 1) });
           }
           return;
         }

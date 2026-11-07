@@ -44,7 +44,105 @@
             <category android:name="android.intent.category.HOME" />
             <category android:name="android.intent.category.DEFAULT" />
         </intent-filter>
+        <!-- Search, Add site and Florb settings on Florb's own icon (README R60). -->
+        <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
       </activity>
+      <!-- Florb actions for other apps (README R60): florb:// addresses, and one alias per common action for apps that
+           list only activities (FNG, Nova's Activities). No BROWSABLE category: web pages cannot start them. -->
+      <activity
+        android:name=".FlorbActionActivity"
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:excludeFromRecents="true"
+        android:noHistory="true"
+        android:taskAffinity=""
+        android:exported="true">
+        <intent-filter>
+          <action android:name="android.intent.action.VIEW" />
+          <category android:name="android.intent.category.DEFAULT" />
+          <data android:scheme="florb" android:host="action" />
+          <data android:scheme="florb" android:host="add" />
+        </intent-filter>
+      </activity>
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.Search"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_search"
+        android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.Home"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_home"
+        android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.NextPane"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_next"
+        android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.PreviousPane"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_previous"
+        android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.AppList"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_drawer"
+        android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.RecentApps"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_recents"
+        android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.Notifications"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_notifications"
+        android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.LockScreen"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_lock"
+        android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.LastApp"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_last_app"
+        android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.AddSite"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_add_site"
+        android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.Settings"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_settings"
+        android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.Editor"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_editor"
+        android:exported="true" />
+      <!-- The add sheet (README R61) and the Florb actions list and picker. Over the current screen. -->
+      <activity
+        android:name=".SheetActivity"
+        android:theme="@style/SheetTheme"
+        android:excludeFromRecents="true"
+        android:taskAffinity="com.yardenzamir.florb.sheet"
+        android:windowSoftInputMode="adjustResize"
+        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
+        android:exported="false" />
+      <!-- Android's "create shortcut" flow: a launcher or an app asks for a shortcut, Florb's picker makes a florb:// one. -->
+      <activity-alias
+        android:name="com.yardenzamir.florb.CreateShortcut"
+        android:targetActivity=".SheetActivity"
+        android:label="@string/action_label_shortcut"
+        android:exported="true">
+        <intent-filter>
+          <action android:name="android.intent.action.CREATE_SHORTCUT" />
+          <category android:name="android.intent.category.DEFAULT" />
+        </intent-filter>
+      </activity-alias>
       <activity
         android:name=".SettingsActivity"
         android:label="@string/settings_label"
@@ -65,6 +163,8 @@
         android:label="@string/share_label"
         android:theme="@android:style/Theme.NoDisplay"
         android:excludeFromRecents="true"
+        android:taskAffinity=""
+        android:noHistory="true"
         android:exported="true">
         <intent-filter>
           <action android:name="android.intent.action.SEND" />

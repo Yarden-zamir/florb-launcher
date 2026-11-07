@@ -32,7 +32,7 @@ object LauncherBundles {
   const val SIZE_LIMIT = 8_000_000
   const val FILES_LIMIT = 300
   /** The pages that a bundle must have: the bundled launcher panes. */
-  val REQUIRED = setOf("grid.html", "drawer.html", "search.html")
+  val REQUIRED = setOf("grid.html", "drawer.html", "search.html", "sheet.html")
   private const val DIR = "launcher-bundle"
   private const val ACTIVE = "active.json"
   private const val PREFS = "florb"

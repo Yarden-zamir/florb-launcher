@@ -53,6 +53,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   /** Where each pane's one view shows: its map cell, the park (off-map panes) or the mini pane (README R56, R57). */
   private var host: PaneHost? = null
   private var mini: MiniPane? = null
+  private var undoBar: UndoBar? = null
   /**
    * True when [onPause] closed a mini pane. Android pauses the launcher before it delivers the Home button
    * ([onNewIntent]), so Home finds the card closed already; this tells it that Home closed a card.
@@ -131,6 +132,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     }
     // Added after React Native's own callback, so it runs first.
     onBackPressedDispatcher.addCallback(this, back)
+    takeAction(intent)
   }
 
   /**
@@ -159,6 +161,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     host = paneHost
     val miniPane = MiniPane(this, paneHost, this)
     mini = miniPane
+    val undo = UndoBar(this)
+    undoBar = undo
     val fill = { FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT) }
     val root =
       FrameLayout(this).apply {
@@ -167,6 +171,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         addView(launcher, fill())
         addView(pageDots, fill())
         addView(miniPane, fill())
+        val side = (16 * resources.displayMetrics.density).toInt()
+        addView(undo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM).apply { setMargins(side, 0, side, 0) })
       }
     super.setContentView(root)
     applyConfig(
@@ -283,6 +289,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       shownPane?.let { views[it]?.bridge?.send(BridgeMessages.event("visible").put("visible", false)) }
       id?.let { views[it]?.bridge?.send(BridgeMessages.event("visible").put("visible", true)) }
       shownPane = id
+      if (id != null && (x != 0 || y != 0)) PaneShortcuts.shown(this, id)
       launcherViews().forEach { it.bridge?.stateChanged() }
     }
     dots?.setCurrent(x, y)
@@ -559,6 +566,14 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
             ?: throw Refused(request.id, "This grid has no link tile ${request.itemId}")
         start(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
       }
+      is Request.OpenAddSite -> start(SheetActivity.intent(this, SheetActivity.Mode.ADD_SITE, request.url))
+      is Request.PreviewSite,
+      is Request.PreviewFrame,
+      is Request.AddSite,
+      is Request.CopyText,
+      is Request.RunFlorbAction,
+      is Request.ShortcutDone,
+      is Request.CloseSheet -> throw Refused(request.id, "Only the Florb sheet sends this request")
       is Request.OpenProviderItem -> {
         if (request.paneId !in providers) throw Refused(request.id, "That pane is not a search provider")
         val target = config.pane(request.paneId) ?: throw Refused(request.id, "That pane is gone")
@@ -901,6 +916,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   /** The Home button opens the launcher again: show Home, and tell the launcher panes so they close menus and folders. */
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    takeAction(intent)
     if (intent.hasCategory(Intent.CATEGORY_HOME)) {
       // Like Launcher3: the window has focus and the intent did not bring the launcher to the front.
       val inFront = hasWindowFocus() && (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0
@@ -915,6 +931,90 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     }
   }
 
+  // --- Florb actions of other apps (README R60) --------------------------------------------------------------------
+
+  /** An action of [FlorbActionActivity] that runs once the launcher is in front. */
+  private var pendingAction: FlorbAction? = null
+
+  /** True while the launcher shows, also under a translucent screen. */
+  fun isStartedNow(): Boolean = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+  /** Reads [EXTRA_ACTION]. This activity is exported (Home), so the address gets the same checks as from outside. */
+  private fun takeAction(intent: Intent?) {
+    val text = intent?.getStringExtra(EXTRA_ACTION) ?: return
+    intent.removeExtra(EXTRA_ACTION)
+    pendingAction =
+      try {
+        FlorbActions.parse(text)
+      } catch (error: FlorbActions.Refused) {
+        toast(getString(R.string.action_refused, error.message))
+        null
+      }
+  }
+
+  private fun toast(text: String) = android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_LONG).show()
+
+  /** Runs an action that needs the launcher on screen. The others run in [FlorbActionActivity.run]. */
+  private fun runAction(action: FlorbAction) {
+    val current = pager ?: return
+    when (action) {
+      FlorbAction.Home -> showPage(0, 0)
+      FlorbAction.NextPane, FlorbAction.PreviousPane -> {
+        val order = FlorbActions.readingOrder(config.panes.map { it.x to it.y })
+        val at = order.indexOf(current.currentX to current.currentY)
+        if (order.isEmpty()) return
+        val step = if (action == FlorbAction.NextPane) 1 else -1
+        val (x, y) = order[Math.floorMod((if (at == -1) 0 else at) + step, order.size)]
+        showPage(x, y)
+      }
+      is FlorbAction.Pane ->
+        if (config.paneAt(action.x, action.y) == null) toast(getString(R.string.action_no_pane_at, action.x, action.y)) else showPage(action.x, action.y)
+      FlorbAction.Drawer -> {
+        val drawer = config.panes.firstOrNull { it.pane.kind == "drawer" }
+        if (drawer == null) toast(getString(R.string.action_no_drawer)) else showPage(drawer.x, drawer.y)
+      }
+      is FlorbAction.MiniPane -> {
+        val target = config.pane(action.paneId)
+        when {
+          target == null -> toast(getString(R.string.action_no_pane, action.paneId))
+          target.id == currentPane()?.id -> Unit
+          else ->
+            try {
+              openMiniPane(0, null, target.id, action.size.width, action.size.height, null)
+            } catch (error: Refused) {
+              toast(error.message ?: "")
+            }
+        }
+      }
+      FlorbAction.Search -> pageAction(JSONObject().put("kind", "search"), launcherPageInFront(setOf("grid", "drawer", "search")))
+      FlorbAction.Recents -> pageAction(JSONObject().put("kind", "recents"), launcherPageInFront(setOf("grid")))
+      FlorbAction.GridMenu -> pageAction(JSONObject().put("kind", "gridMenu"), launcherPageInFront(setOf("grid")))
+      is FlorbAction.Folder -> {
+        val entry = config.entry(action.paneId)
+        if (entry == null || entry.pane.kind != "grid") toast(getString(R.string.action_no_grid, action.paneId))
+        else pageAction(JSONObject().put("kind", "folder").put("itemId", action.itemId), entry)
+      }
+      // Not launcher actions: FlorbActionActivity runs them.
+      FlorbAction.Notifications, FlorbAction.Lock, FlorbAction.Settings, FlorbAction.Editor, FlorbAction.ActionList, FlorbAction.LastApp, is FlorbAction.App, is FlorbAction.AddSite ->
+        FlorbActionActivity.run(this, action)
+    }
+  }
+
+  /** The bundled page in front when it is of one of [kinds], else Home. Null when Home is not a bundled page. */
+  private fun launcherPageInFront(kinds: Set<String>): LauncherConfig.PaneEntry? =
+    currentPane()?.takeIf { it.pane.kind in kinds } ?: config.paneAt(0, 0)?.takeIf { it.pane.kind in kinds }
+
+  /** Shows [entry] and has its page run [action] (`Action` of web/launcher/src/actions.ts), also a page that still loads. */
+  private fun pageAction(action: JSONObject, entry: LauncherConfig.PaneEntry?) {
+    val bridge = entry?.let { views[it.id]?.bridge }
+    if (entry == null || bridge == null) {
+      toast(getString(R.string.action_no_launcher_page))
+      return
+    }
+    showPage(entry.x, entry.y)
+    bridge.sendWhenReady(BridgeMessages.event("action").put("action", action))
+  }
+
   private fun emit(event: String) {
     (application as ReactApplication).reactHost?.currentReactContext?.emitDeviceEvent(event, Arguments.createMap())
   }
@@ -922,6 +1022,14 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   override fun onResume() {
     super.onResume()
     miniClosedOnPause = false
+    // After the first layout: a mini pane needs the window's size.
+    pendingAction?.let { action -> pager?.post { runAction(action) } }
+    pendingAction = null
+    LayoutStore.undo?.takeIf { it.fresh }?.let { undo ->
+      LayoutStore.undo = null
+      val bottom = (dots?.bottomInset ?: 0) + (dots?.overlayHeight() ?: 0) + (12 * resources.displayMetrics.density).toInt()
+      undoBar?.show(undo, lightWallpaper, bottom) { if (!LayoutStore.takeBack(this, it)) toast(getString(R.string.sheet_undo_changed)) }
+    }
     refreshTheme()
     applyHold()
     updateBars()
@@ -958,6 +1066,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   override fun onStop() {
     super.onStop()
     swapBundleIfHidden()
+    PaneShortcuts.publish(this, config)
   }
 
   /**
@@ -982,6 +1091,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   companion object {
     private var instance: WeakReference<MainActivity>? = null
+    /** A `florb://` address of [FlorbActionActivity] (README R60). */
+    const val EXTRA_ACTION = "florbAction"
     /** Web search in the browser. The launcher makes the address; a page gives only the words. */
     private const val WEB_SEARCH = "https://www.google.com/search?q="
     private const val OPEN_SEARCHES = 20

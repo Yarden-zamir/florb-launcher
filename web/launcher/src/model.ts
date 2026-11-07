@@ -64,7 +64,8 @@ export type ContactTile = {
   readonly detail?: DetailRef & { readonly action: ContactAction };
 };
 /** An https address (README R47). A tap opens it outside the launcher. */
-export type LinkTile = { readonly kind: 'link'; readonly url: string; readonly label: string };
+/** `icon`: an https image (the site's icon, README R61); missing: a link sign. */
+export type LinkTile = { readonly kind: 'link'; readonly url: string; readonly label: string; readonly icon?: string };
 /** A tile of one cell with an icon and a name. */
 export type IconTile = AppTile | ShortcutTile | ContactTile | LinkTile;
 export type Tile = IconTile | FolderTile | RecentsTile | WidgetTile;
@@ -371,7 +372,14 @@ function parseTile(value: unknown, what: string): Tile {
     if (!isHttpsAddress(value.url)) {
       fail(`${what}.url is not an https address of at most ${TILE_LIMITS.url} characters`);
     }
-    return { kind: 'link', url: value.url, label: boundedText(value.label, TILE_LIMITS.label, `${what}.label`) };
+    const tile = { kind: 'link', url: value.url, label: boundedText(value.label, TILE_LIMITS.label, `${what}.label`) } as const;
+    if (value.icon === undefined) {
+      return tile;
+    }
+    if (!isHttpsAddress(value.icon)) {
+      fail(`${what}.icon is not an https address of at most ${TILE_LIMITS.url} characters`);
+    }
+    return { ...tile, icon: value.icon };
   }
   if (value.kind === 'recents') {
     return { kind: 'recents', name: boundedText(value.name, NAME_LIMIT, `${what}.name`) };

@@ -335,6 +335,11 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   useEffect(
     () =>
       onCommand(command => {
+        if (command.type === 'run') {
+          closeAll();
+          runLive.current(command.action);
+          return;
+        }
         if (command.type === 'swipe') {
           // The launcher sends it only when no layer holds the pager.
           runLive.current(live.current.data.gestures[SWIPE_TRIGGERS[command.direction]]);
