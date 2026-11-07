@@ -77,9 +77,11 @@ $R convert-1.9                  # write it
 { version: 2,
   panes:    [{id, at: {x, y}, label, url, appHosts, signInHosts, desktopMode, hiddenElements, launcher, css?, script?}
              or {id, at: {x, y}, label, widget: {html, hosts}}],
-  settings: {hiddenApps, appLabels, iconPack, iconOverrides, iconPackSources, pageDots?: {shown, holdMs}},
+  settings: {hiddenApps, appLabels, iconPack, iconOverrides, iconPackSources, pageDots?: {shown, holdMs}, launcherBundle?},
   appData:  {"<origin>": {"<key>": <JSON>}} }
 ```
+
+`settings.launcherBundle` is the https address of a signed bundle of the launcher pages (README R39, [`bundles.md`](bundles.md)). Leave it out for the pages in the APK.
 
 `css` and `script` are the pane's own CSS and script (README R35), at most 50 000 characters each; an empty one is left out. A script that an agent writes runs on the phone in that site with Yarden's rights there: write one only when Yarden asks for it.
 

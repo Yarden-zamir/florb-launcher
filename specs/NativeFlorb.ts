@@ -35,6 +35,13 @@ export interface Spec extends TurboModule {
   listPackIcons(packId: string): Promise<string>;
   /** One icon of the pack as a PNG file address, or '' when it cannot render. */
   renderPackIcon(packId: string, name: string): Promise<string>;
+
+  // --- Signed bundles of the launcher pages (LauncherBundles.kt, README R39). Each answers the status JSON. ---
+  /** Checks the bundle file `text` from `address` natively, and stores it when it passes. */
+  installLauncherBundle(address: string, text: string): Promise<string>;
+  /** The layout names no bundle: the launcher goes back to the pages in the APK. */
+  clearLauncherBundle(): Promise<string>;
+  launcherBundleStatus(): Promise<string>;
 }
 
 export default TurboModuleRegistry.getEnforcing<Spec>('Florb');

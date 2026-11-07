@@ -56,38 +56,54 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     )
   }
 
-  // --- Icon packs (IconPacks.kt) ---------------------------------------------------------------------------------
-
-  /** Runs icon work off the JavaScript thread. Rendering a pack for every app takes a moment on first use. */
-  private fun iconWork(promise: Promise, work: () -> Any?) {
-    iconExecutor.execute {
+  /** Runs work off the JavaScript thread: rendering a pack for every app, or checking a bundle, takes a moment. */
+  private fun offThread(promise: Promise, work: () -> Any?) {
+    executor.execute {
       try {
         promise.resolve(work())
       } catch (error: Exception) {
-        promise.reject("icon_pack", error.message ?: error.toString(), error)
+        promise.reject("florb", error.message ?: error.toString(), error)
       }
     }
   }
 
-  override fun listIconPacks(promise: Promise) = iconWork(promise) { IconPacks.list(reactApplicationContext).toString() }
+  // --- Icon packs (IconPacks.kt) ---------------------------------------------------------------------------------
 
-  override fun saveIconPack(json: String, promise: Promise) = iconWork(promise) { IconPacks.save(reactApplicationContext, json); null }
+  override fun listIconPacks(promise: Promise) = offThread(promise) { IconPacks.list(reactApplicationContext).toString() }
+
+  override fun saveIconPack(json: String, promise: Promise) = offThread(promise) { IconPacks.save(reactApplicationContext, json); null }
 
   override fun removeIconPack(packId: String, promise: Promise) =
-    iconWork(promise) { IconPacks.remove(reactApplicationContext, packId); null }
+    offThread(promise) { IconPacks.remove(reactApplicationContext, packId); null }
 
   override fun loadIconPack(packId: String, promise: Promise) =
-    iconWork(promise) { IconPacks.load(reactApplicationContext, packId).toString() }
+    offThread(promise) { IconPacks.load(reactApplicationContext, packId).toString() }
 
   override fun listPackIcons(packId: String, promise: Promise) =
-    iconWork(promise) { IconPacks.names(reactApplicationContext, packId).toString() }
+    offThread(promise) { IconPacks.names(reactApplicationContext, packId).toString() }
 
   override fun renderPackIcon(packId: String, name: String, promise: Promise) =
-    iconWork(promise) { IconPacks.render(reactApplicationContext, packId, name) }
+    offThread(promise) { IconPacks.render(reactApplicationContext, packId, name) }
+
+  // --- Signed bundles of the launcher pages (LauncherBundles.kt, README R39) ---------------------------------------
+
+  override fun installLauncherBundle(address: String, text: String, promise: Promise) =
+    offThread(promise) {
+      LauncherBundles.install(reactApplicationContext, address, text).toString().also { swapWhenHidden() }
+    }
+
+  override fun clearLauncherBundle(promise: Promise) =
+    offThread(promise) { LauncherBundles.clear(reactApplicationContext).toString().also { swapWhenHidden() } }
+
+  override fun launcherBundleStatus(promise: Promise) = offThread(promise) { LauncherBundles.status(reactApplicationContext).toString() }
+
+  private fun swapWhenHidden() {
+    android.os.Handler(android.os.Looper.getMainLooper()).post { MainActivity.current?.swapBundleIfHidden() }
+  }
 
   companion object {
     const val NAME = "Florb"
-    private val iconExecutor = java.util.concurrent.Executors.newFixedThreadPool(3)
+    private val executor = java.util.concurrent.Executors.newFixedThreadPool(3)
   }
 }
 

@@ -88,6 +88,11 @@ export type Settings = {
   readonly iconPackSources: Readonly<Record<FlorbPackId, string>>;
   /** The page map dots over every pane (LauncherPager's PageDotsView). Missing: `DEFAULT_PAGE_DOTS`. */
   readonly pageDots: PageDots;
+  /**
+   * The https address of a signed bundle of the launcher pages (README R39, src/launcherBundle.ts). Missing: the pages in
+   * the APK.
+   */
+  readonly launcherBundle?: string;
 };
 
 export type PageDots = {
@@ -244,7 +249,16 @@ function parseSettings(value: unknown): Settings {
     ),
     ...parseIconSettings(value),
     pageDots: value.pageDots === undefined ? DEFAULT_PAGE_DOTS : parsePageDots(value.pageDots),
+    ...(value.launcherBundle === undefined ? {} : { launcherBundle: httpsAddress(value.launcherBundle, 'settings.launcherBundle') }),
   };
+}
+
+function httpsAddress(value: unknown, what: string): string {
+  const address = str(value, what);
+  if (httpsHost(address) === null) {
+    fail(`${what} must be an https address`);
+  }
+  return address;
 }
 
 function parsePageDots(value: unknown): PageDots {

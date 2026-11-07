@@ -764,6 +764,20 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost {
     super.onPause()
   }
 
+  override fun onStop() {
+    super.onStop()
+    swapBundleIfHidden()
+  }
+
+  /**
+   * A new signed bundle (README R39) takes over only while the launcher is not on screen, so no page changes in front
+   * of the person: the bundled launcher panes load again from it.
+   */
+  fun swapBundleIfHidden() {
+    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || !LauncherBundles.takeSwap()) return
+    views.values.filter { it.pane.bundled }.forEach { it.loadStart() }
+  }
+
   override fun onDestroy() {
     views.values.forEach { it.destroy() }
     views.clear()

@@ -3,6 +3,7 @@ import { BackHandler, StyleSheet, Text } from 'react-native';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import type { Config } from './config';
 import { startLauncherApps } from './launcherApps';
+import { watchLauncherBundle } from './launcherBundle';
 import { seedConfig } from './seed';
 import { startRemote } from './remote/runtime';
 import { SettingsScreen } from './settings/SettingsScreen';
@@ -22,6 +23,8 @@ let seeding = false;
 startRemote();
 // The app list with its icons for the launcher panes.
 startLauncherApps();
+// A signed bundle of the launcher pages, when the layout names one (README R39).
+watchLauncherBundle();
 
 /** Returns the configuration, and writes the starting layout on the first start, once the apps are known. */
 function useConfig(): { config: Config } | { message: string } | null {
