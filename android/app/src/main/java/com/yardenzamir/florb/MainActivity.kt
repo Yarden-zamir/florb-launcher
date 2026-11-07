@@ -53,6 +53,11 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   /** Where each pane's one view shows: its map cell, the park (off-map panes) or the mini pane (README R56, R57). */
   private var host: PaneHost? = null
   private var mini: MiniPane? = null
+  /**
+   * True when [onPause] closed a mini pane. Android pauses the launcher before it delivers the Home button
+   * ([onNewIntent]), so Home finds the card closed already; this tells it that Home closed a card.
+   */
+  private var miniClosedOnPause = false
   /** The map cells with a pixel on screen ([onPagesOnScreen]). */
   private var onScreenCells: Set<Pair<Int, Int>> = emptySet()
   /** Replaced, never changed in place. Read on WebView network threads too ([widgetTile]). */
@@ -329,8 +334,18 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   override fun whenDrawn(view: View, done: () -> Unit) {
     when (view) {
       is PaneView -> view.whenDrawn(done)
-      // A native pane draws in the next frame.
-      else -> view.postOnAnimation(done)
+      else -> whenSettled(view, done, quietFrames = 0, framesLeft = SETTLE_FRAMES)
+    }
+  }
+
+  /**
+   * Runs [done] once a native pane had no layout pass for [QUIET_FRAMES] frames, or after [framesLeft] frames. An
+   * Android widget pane lays out its widgets again at a new size, and the widgets can send new views after that.
+   */
+  private fun whenSettled(view: View, done: () -> Unit, quietFrames: Int, framesLeft: Int) {
+    view.postOnAnimation {
+      val quiet = if (view.isLayoutRequested) 0 else quietFrames + 1
+      if (quiet >= QUIET_FRAMES || framesLeft <= 0) done() else whenSettled(view, done, quiet, framesLeft - 1)
     }
   }
 
@@ -890,7 +905,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       // Like Launcher3: the window has focus and the intent did not bring the launcher to the front.
       val inFront = hasWindowFocus() && (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0
       // Home closes an open mini pane first; on screen, that is all that it does.
-      val miniOpen = mini?.paneId != null
+      val miniOpen = mini?.paneId != null || miniClosedOnPause
       mini?.close(animate = inFront)
       if (miniOpen && inFront) return
       val again = inFront && pager?.let { it.currentX == 0 && it.currentY == 0 } == true
@@ -906,6 +921,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun onResume() {
     super.onResume()
+    miniClosedOnPause = false
     refreshTheme()
     applyHold()
     updateBars()
@@ -929,6 +945,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun onPause() {
     // Another screen covers the launcher: the mini pane closes, and the copy of R49 shows the launcher without it.
+    miniClosedOnPause = mini?.paneId != null
     mini?.close(animate = false)
     pager?.let { cover.capture(it.currentX to it.currentY) }
     views.values.filter { it.picking }.forEach { it.stopPicker() }
@@ -968,6 +985,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     /** Web search in the browser. The launcher makes the address; a page gives only the words. */
     private const val WEB_SEARCH = "https://www.google.com/search?q="
     private const val OPEN_SEARCHES = 20
+    /** [whenSettled]: frames without a layout pass, and the most frames to wait. */
+    private const val QUIET_FRAMES = 3
+    private const val SETTLE_FRAMES = 30
     private const val CONTACTS_SHOWN = 8
     private const val SHORTCUTS_SHOWN = 500
     /** `ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION` (Android 11): a shortcut to a person's chat. */
