@@ -1054,24 +1054,40 @@ button {
   color: rgba(255, 255, 255, 0.65);
 }
 
-.search-glyph {
+/* The icon box of a search row (README R46): the same size for every kind, from the first paint. */
+.search-icon {
   flex: none;
+  display: block;
   width: 36px;
   height: 36px;
-  border-radius: 10px;
-  background: var(--search);
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
 }
 
-.search-glyph.round {
-  border-radius: 18px;
+.search-icon .glyph-icon {
+  background: var(--search);
+}
+
+.search-icon .glyph-icon.round {
   background: var(--accent);
   color: #10131a;
-  font-weight: 600;
+}
+
+/* The app of a shortcut icon (ui/TileIcon.tsx), over its bottom-right corner. */
+.shortcut-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: block;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45));
+}
+
+/* An image that loads over a letter: the letter shows until it comes, or when it fails. */
+.overlay-image {
+  position: absolute;
+  inset: 0;
+}
+
+.round-image {
+  border-radius: 50%;
 }
 
 .search-hint {

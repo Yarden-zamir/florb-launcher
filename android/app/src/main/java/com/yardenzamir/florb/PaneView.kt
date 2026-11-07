@@ -541,6 +541,12 @@ class PaneView(
       val url = request.url.toString()
       current.widget?.let { return it.respond(current.origin, url) }
       if (current.bundled && Pane.httpsOrigin(url) == Widget.TILE_ORIGIN) return widgetTile(request.url)
+      val segments = request.url.pathSegments
+      if (PrivateImages.isPrivate(request.url.host, segments)) {
+        // Shortcut icons and contact photos (README R46): only for the bundled pages.
+        val image = if (current.bundled) PrivateImages.parse(request.url.host, segments) else null
+        return if (image == null) PrivateImages.notFound() else PrivateImages.respond(context, image)
+      }
       return assets?.shouldInterceptRequest(request.url)
     }
 

@@ -20,7 +20,7 @@
  * Plain TypeScript without DOM types: React Native (src/seed.ts) and the tests use it too.
  */
 import { DEFAULT_GLOBAL_GESTURES, parseDockGestures, parseGlobalGestures, parseItemGestures, type GlobalGestures, type ItemGestures } from './actions';
-import type { Json } from './protocol';
+import { ADDRESS_LIMIT, isHttpsAddress, type Json } from './protocol';
 import { parseWidget, type Widget } from './widget';
 
 export type FolderTile = {
@@ -34,13 +34,32 @@ export type FolderTile = {
 export type RecentsTile = { readonly kind: 'recents' };
 /** A widget (widget.ts, README R38) of any size. It shows only: the tile takes the taps, long presses and drags. */
 export type WidgetTile = { readonly kind: 'widget'; readonly widget: Widget };
-export type Tile = { readonly kind: 'app'; readonly packageName: string } | FolderTile | RecentsTile | WidgetTile;
+export type AppTile = { readonly kind: 'app'; readonly packageName: string };
+/** An app shortcut (README R47). A tap starts it, like the `shortcut` action. */
+export type ShortcutTile = { readonly kind: 'shortcut'; readonly packageName: string; readonly shortcutId: string; readonly label: string };
+/** A contact (README R47): its lookup key and its name. The phone reads its photo when it shows it; the layout never holds the photo. */
+export type ContactTile = { readonly kind: 'contact'; readonly lookupKey: string; readonly label: string };
+/** An https address (README R47). A tap opens it outside the launcher. */
+export type LinkTile = { readonly kind: 'link'; readonly url: string; readonly label: string };
+/** A tile of one cell with an icon and a name. */
+export type IconTile = AppTile | ShortcutTile | ContactTile | LinkTile;
+export type Tile = IconTile | FolderTile | RecentsTile | WidgetTile;
 export type TileKind = Tile['kind'];
 
 /** True for a tile that an app can drop on: an app makes a folder, a folder takes the app. */
 export function takesApps(tile: Tile): boolean {
   return tile.kind === 'app' || tile.kind === 'folder';
 }
+
+const ICON_TILE_KINDS: ReadonlyArray<TileKind> = ['app', 'shortcut', 'contact', 'link'];
+
+/** True for a tile of one cell: it never resizes. */
+export function isIconTile(tile: Tile): tile is IconTile {
+  return ICON_TILE_KINDS.includes(tile.kind);
+}
+
+/** The limits of the fields of shortcut, contact and link tiles. The phone checks the same (`BridgeMessages`). */
+export const TILE_LIMITS = { label: 200, shortcutId: 500, lookupKey: 1000, url: ADDRESS_LIMIT } as const;
 
 export const FOLDER_OVERFLOWS = ['preview', 'horizontal', 'vertical'] as const;
 /**
@@ -202,6 +221,15 @@ function str(value: unknown, what: string): string {
   return value;
 }
 
+/** Text of 1 to `limit` characters. */
+function boundedText(value: unknown, limit: number, what: string): string {
+  const result = str(value, what);
+  if (result.length === 0 || result.length > limit) {
+    fail(`${what} is not text of 1 to ${limit} characters`);
+  }
+  return result;
+}
+
 function bool(value: unknown, what: string): boolean {
   if (typeof value !== 'boolean') {
     fail(`${what} is not true or false`);
@@ -239,6 +267,23 @@ function parseTile(value: unknown, what: string): Tile {
       overflow: oneOf(value.overflow, FOLDER_OVERFLOWS, `${what}.overflow`),
     };
   }
+  if (value.kind === 'shortcut') {
+    return {
+      kind: 'shortcut',
+      packageName: boundedText(value.packageName, 255, `${what}.packageName`),
+      shortcutId: boundedText(value.shortcutId, TILE_LIMITS.shortcutId, `${what}.shortcutId`),
+      label: boundedText(value.label, TILE_LIMITS.label, `${what}.label`),
+    };
+  }
+  if (value.kind === 'contact') {
+    return { kind: 'contact', lookupKey: boundedText(value.lookupKey, TILE_LIMITS.lookupKey, `${what}.lookupKey`), label: boundedText(value.label, TILE_LIMITS.label, `${what}.label`) };
+  }
+  if (value.kind === 'link') {
+    if (!isHttpsAddress(value.url)) {
+      fail(`${what}.url is not an https address of at most ${TILE_LIMITS.url} characters`);
+    }
+    return { kind: 'link', url: value.url, label: boundedText(value.label, TILE_LIMITS.label, `${what}.label`) };
+  }
   if (value.kind === 'recents') {
     return { kind: 'recents' };
   }
@@ -266,8 +311,8 @@ export function parseItem(value: unknown, what: string): GridItem {
   if (item.w < 1 || item.h < 1 || item.col < 0 || item.row < 0) {
     fail(`${what} has a negative position or an empty size`);
   }
-  if (tile.kind === 'app' && (item.w !== 1 || item.h !== 1)) {
-    fail(`${what} is an app larger than one cell`);
+  if (isIconTile(tile) && (item.w !== 1 || item.h !== 1)) {
+    fail(`${what} is a tile of one cell (${tile.kind}) but larger`);
   }
   if (tile.kind !== 'app' && item.iconScale !== undefined) {
     fail(`${what} has an icon scale but is not an app`);

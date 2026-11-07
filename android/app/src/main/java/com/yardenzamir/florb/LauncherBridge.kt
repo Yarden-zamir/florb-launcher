@@ -150,6 +150,10 @@ object BridgeMessages {
   const val CONTACT_KEY_LIMIT = 1000
   /** Characters of a pane id (`PaneSpec.id` in src/config.ts). */
   const val PANE_ID_LIMIT = 100
+  /** Characters of a grid item id that a page names (`openLinkTile`). */
+  const val ITEM_KEY_LIMIT = 200
+  /** Characters of an https address. The same as `ADDRESS_LIMIT` in protocol.ts. */
+  const val ADDRESS_LIMIT = 2000
   private const val PACKAGE_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_."
 
   val HAPTICS = setOf("pick", "drop", "tick")
@@ -158,9 +162,14 @@ object BridgeMessages {
 
   data class Bounds(val x: Double, val y: Double, val width: Double, val height: Double)
 
-  /** `ProviderItem` of protocol.ts. */
-  data class ProviderItem(val id: String, val title: String, val subtitle: String?) {
-    fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).also { if (subtitle != null) it.put("subtitle", subtitle) }
+  /** `ProviderItem` of protocol.ts. [icon] and [url] are https addresses ([isHttpsAddress]). */
+  data class ProviderItem(val id: String, val title: String, val subtitle: String?, val icon: String? = null, val url: String? = null) {
+    fun toJson(): JSONObject =
+      JSONObject().put("id", id).put("title", title).also { json ->
+        if (subtitle != null) json.put("subtitle", subtitle)
+        if (icon != null) json.put("icon", icon)
+        if (url != null) json.put("url", url)
+      }
   }
 
   sealed interface Request {
@@ -199,8 +208,10 @@ object BridgeMessages {
     data class RequestContacts(override val id: Int) : Request
     data class AskProviders(override val id: Int, val query: String) : Request
     data class OpenProviderItem(override val id: Int, val paneId: String, val itemId: String) : Request
-    /** Any launcher pane may send the next two. */
-    data class SearchProvider(override val id: Int, val name: String) : Request
+    /** Opens the address of a link tile of the sender's grid (README R47). The address comes from the layout, never from the message. */
+    data class OpenLinkTile(override val id: Int, val itemId: String) : Request
+    /** Any launcher pane may send the next two. [icon] is an https address ([isHttpsAddress]). */
+    data class SearchProvider(override val id: Int, val name: String, val icon: String? = null) : Request
     data class SearchResults(override val id: Int, val queryId: Int, val items: List<ProviderItem>) : Request
   }
 
@@ -211,10 +222,35 @@ object BridgeMessages {
       request is Request.OpenContact ||
       request is Request.RequestContacts ||
       request is Request.AskProviders ||
-      request is Request.OpenProviderItem
+      request is Request.OpenProviderItem ||
+      request is Request.OpenLinkTile
 
   fun isPackageName(value: String): Boolean =
     value.length in 3..255 && value.contains('.') && value.all { it in PACKAGE_CHARS }
+
+  /** The rule of `isHttpsAddress` in protocol.ts: https, a host, no user name, no spaces or control characters. */
+  fun isHttpsAddress(value: String): Boolean {
+    val scheme = "https://"
+    if (value.length > ADDRESS_LIMIT || !value.startsWith(scheme)) return false
+    val host = value.removePrefix(scheme).takeWhile { it != '/' && it != '?' && it != '#' }
+    return host.isNotEmpty() && '@' !in host && value.all { it > ' ' && it != '\u007f' }
+  }
+
+  /**
+   * The address of the link tile [itemId] on the grid pane [paneId] (`LinkTile` of web/launcher/src/model.ts), from
+   * the stored data of the bundled pages. Null when there is no such tile or its address is not https.
+   */
+  fun linkTileAddress(launcherData: JSONObject?, paneId: String, itemId: String): String? {
+    val items = launcherData?.optJSONObject("pane:$paneId")?.optJSONArray("items") ?: return null
+    for (index in 0 until items.length()) {
+      val item = items.optJSONObject(index) ?: continue
+      if (item.optString("id") != itemId) continue
+      val tile = item.optJSONObject("tile") ?: return null
+      val url = tile.opt("url")
+      return if (tile.optString("kind") == "link" && url is String && isHttpsAddress(url)) url else null
+    }
+    return null
+  }
 
   /** Throws [Refused] with the first problem. */
   fun parse(text: String): Request {
@@ -242,6 +278,12 @@ object BridgeMessages {
     fun packageName(): String {
       val value = text("packageName", 255)
       if (!isPackageName(value)) refuse("packageName is not a package name")
+      return value
+    }
+    fun address(name: String): String? {
+      if (!message.has(name)) return null
+      val value = message.opt(name)
+      if (value !is String || !isHttpsAddress(value)) refuse("$name is not an https address of at most $ADDRESS_LIMIT characters")
       return value
     }
     return when (val type = message.opt("type")) {
@@ -275,7 +317,8 @@ object BridgeMessages {
       "requestContacts" -> Request.RequestContacts(id)
       "askProviders" -> Request.AskProviders(id, text("query", QUERY_LIMIT))
       "openProviderItem" -> Request.OpenProviderItem(id, text("paneId", PANE_ID_LIMIT), text("itemId", ITEM_ID_LIMIT))
-      "searchProvider" -> Request.SearchProvider(id, text("name", PROVIDER_NAME_LIMIT))
+      "openLinkTile" -> Request.OpenLinkTile(id, text("itemId", ITEM_KEY_LIMIT))
+      "searchProvider" -> Request.SearchProvider(id, text("name", PROVIDER_NAME_LIMIT), address("icon"))
       "searchResults" -> {
         val queryId = message.opt("queryId")
         if (queryId !is Int || queryId < 1) refuse("queryId is not a search id")
@@ -301,7 +344,19 @@ object BridgeMessages {
           if (field !is String || field.isEmpty() || field.length > limit) refuse("items[$index].$name is not text of 1 to $limit characters")
           return field
         }
-        ProviderItem(text("id", ITEM_ID_LIMIT), text("title", ITEM_TITLE_LIMIT), if (item.has("subtitle")) text("subtitle", ITEM_SUBTITLE_LIMIT) else null)
+        fun address(name: String): String? {
+          if (!item.has(name)) return null
+          val field = item.opt(name)
+          if (field !is String || !isHttpsAddress(field)) refuse("items[$index].$name is not an https address of at most $ADDRESS_LIMIT characters")
+          return field
+        }
+        ProviderItem(
+          text("id", ITEM_ID_LIMIT),
+          text("title", ITEM_TITLE_LIMIT),
+          if (item.has("subtitle")) text("subtitle", ITEM_SUBTITLE_LIMIT) else null,
+          address("icon"),
+          address("url"),
+        )
       }
     if (items.map { it.id }.toSet().size != items.size) refuse("items has an id twice")
     return items

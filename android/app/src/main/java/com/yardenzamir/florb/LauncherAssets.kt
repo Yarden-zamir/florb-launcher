@@ -1,8 +1,19 @@
 package com.yardenzamir.florb
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import android.os.Process
+import android.provider.ContactsContract
+import android.webkit.WebResourceResponse
 import java.net.URI
 import androidx.webkit.WebViewAssetLoader
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -152,6 +163,113 @@ object LauncherAppList {
           .put("defaultHour", live.getInt("defaultHour"))
           .put("defaultMinute", live.getInt("defaultMinute"))
       else -> throw IllegalArgumentException("Unknown live icon kind $kind")
+    }
+  }
+}
+
+/**
+ * Images that only the bundled launcher pages get (README R46), on [Pane.LAUNCHER_ORIGIN]:
+ * - `/private/shortcut/<package name>/<shortcut id>`: the shortcut's own icon as PNG (`LauncherApps.getShortcutIconDrawable`);
+ * - `/private/contact/<lookup key>`: the contact's photo thumbnail (`PHOTO_THUMBNAIL_URI`), only with the Contacts permission.
+ * The phone reads each image when the page asks and keeps nothing. The page gets the image bytes only, never a content
+ * address that it could open. [PaneView] answers these addresses only in a bundled pane; every other pane gets 404.
+ */
+object PrivateImages {
+  const val PREFIX = "private"
+  /** Pixels of a rendered shortcut icon. */
+  private const val SHORTCUT_PX = 192
+  /** Bytes of a contact photo thumbnail that the phone reads at most. */
+  private const val PHOTO_LIMIT = 1024 * 1024
+
+  sealed interface Image {
+    data class ShortcutIcon(val packageName: String, val shortcutId: String) : Image
+    data class ContactPhoto(val lookupKey: String) : Image
+  }
+
+  /** True for any address under `/private/` of the launcher origin. */
+  fun isPrivate(host: String?, segments: List<String>): Boolean = host == Pane.LAUNCHER_HOST && segments.firstOrNull() == PREFIX
+
+  /** The image of a decoded path, or null for any other path. No Android types, so JVM tests cover it. */
+  fun parse(host: String?, segments: List<String>): Image? {
+    if (!isPrivate(host, segments)) return null
+    return when (segments.getOrNull(1)) {
+      "shortcut" ->
+        if (segments.size == 4 && BridgeMessages.isPackageName(segments[2]) && segments[3].length in 1..BridgeMessages.SHORTCUT_ID_LIMIT) {
+          Image.ShortcutIcon(segments[2], segments[3])
+        } else null
+      "contact" -> if (segments.size == 3 && segments[2].length in 1..BridgeMessages.CONTACT_KEY_LIMIT) Image.ContactPhoto(segments[2]) else null
+      else -> null
+    }
+  }
+
+  fun notFound(): WebResourceResponse = WebResourceResponse("text/plain", "utf-8", 404, "Not Found", NO_STORE, ByteArrayInputStream(ByteArray(0)))
+
+  /** Runs on a WebView network thread. */
+  fun respond(context: Context, image: Image): WebResourceResponse {
+    val (type, bytes) =
+      when (image) {
+        is Image.ShortcutIcon -> "image/png" to shortcutIcon(context, image)
+        is Image.ContactPhoto -> "image/jpeg" to contactPhoto(context, image)
+      }
+    return if (bytes == null) notFound() else WebResourceResponse(type, null, 200, "OK", NO_STORE, ByteArrayInputStream(bytes))
+  }
+
+  private val NO_STORE = mapOf("Cache-Control" to "no-store")
+
+  private fun shortcutIcon(context: Context, image: Image.ShortcutIcon): ByteArray? {
+    val apps = context.getSystemService(LauncherApps::class.java)
+    try {
+      if (image.packageName !in LauncherAppList.packages || !apps.hasShortcutHostPermission()) return null
+      val query =
+        LauncherApps.ShortcutQuery()
+          .setPackage(image.packageName)
+          .setShortcutIds(listOf(image.shortcutId))
+          .setQueryFlags(
+            LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+              LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
+              LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
+          )
+      val shortcut = apps.getShortcuts(query, Process.myUserHandle())?.firstOrNull() ?: return null
+      val drawable = apps.getShortcutIconDrawable(shortcut, context.resources.displayMetrics.densityDpi) ?: return null
+      val bitmap = Bitmap.createBitmap(SHORTCUT_PX, SHORTCUT_PX, Bitmap.Config.ARGB_8888)
+      drawable.setBounds(0, 0, SHORTCUT_PX, SHORTCUT_PX)
+      drawable.draw(Canvas(bitmap))
+      return ByteArrayOutputStream().use { out ->
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        bitmap.recycle()
+        out.toByteArray()
+      }
+    } catch (_: SecurityException) {
+      // Only the default Home app may read shortcuts.
+      return null
+    } catch (_: IllegalStateException) {
+      // The user is locked.
+      return null
+    }
+  }
+
+  private fun contactPhoto(context: Context, image: Image.ContactPhoto): ByteArray? {
+    if (context.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
+    val resolver = context.contentResolver
+    val lookup = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, Uri.encode(image.lookupKey))
+    val photo =
+      resolver.query(lookup, arrayOf(ContactsContract.Contacts.PHOTO_THUMBNAIL_URI), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) cursor.getString(0) else null
+      } ?: return null
+    return try {
+      resolver.openInputStream(Uri.parse(photo))?.use { stream ->
+        // No readNBytes: it needs Android 13.
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        while (out.size() <= PHOTO_LIMIT) {
+          val count = stream.read(buffer)
+          if (count < 0) break
+          out.write(buffer, 0, count)
+        }
+        if (out.size() > PHOTO_LIMIT) null else out.toByteArray()
+      }
+    } catch (_: java.io.FileNotFoundException) {
+      null
     }
   }
 }

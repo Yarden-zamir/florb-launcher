@@ -5,7 +5,8 @@
  *
  * Plain TypeScript without DOM types: the tests use it.
  */
-import type { AppEntry, AppShortcut, Contact, ProviderItem } from './protocol';
+import { TILE_LIMITS, type IconTile } from './model';
+import { isHttpsAddress, type AppEntry, type AppShortcut, type Contact, type ProviderItem } from './protocol';
 import { searchApps } from './search';
 
 /** One row of the search results. `key` is unique within one result list. */
@@ -16,7 +17,15 @@ export type SearchResult =
   | { readonly kind: 'shortcut'; readonly key: string; readonly shortcut: AppShortcut; readonly app: AppEntry }
   | { readonly kind: 'web'; readonly key: string; readonly query: string }
   | { readonly kind: 'contact'; readonly key: string; readonly contact: Contact }
-  | { readonly kind: 'provider'; readonly key: string; readonly paneId: string; readonly providerName: string; readonly item: ProviderItem };
+  | {
+      readonly kind: 'provider';
+      readonly key: string;
+      readonly paneId: string;
+      readonly providerName: string;
+      /** The provider's own icon (`searchProvider`): it shows when the item has none. */
+      readonly providerIcon?: string;
+      readonly item: ProviderItem;
+    };
 
 /** The most rows of each source. */
 export const SEARCH_LIMITS = { apps: 12, shortcuts: 6, contacts: 8, providerItems: 8 } as const;
@@ -319,4 +328,40 @@ export function localResults(query: string, apps: ReadonlyArray<AppEntry>, short
 export function stillMatching<T>(rows: ReadonlyArray<T>, query: string, titleOf: (row: T) => string): ReadonlyArray<T> {
   const needle = query.trim().toLocaleLowerCase();
   return needle === '' ? [] : rows.filter(row => titleOf(row).toLocaleLowerCase().includes(needle));
+}
+
+/** The address of a web search for `query`. The same address as `MainActivity.WEB_SEARCH`, for a link tile. */
+export function webSearchAddress(query: string): string {
+  return `https://www.google.com/search?q=${encodeURIComponent(query)}`;
+}
+
+/** A tile name within `TILE_LIMITS.label`. */
+function tileLabel(text: string): string {
+  return text.length <= TILE_LIMITS.label ? text : `${text.slice(0, TILE_LIMITS.label - 1)}…`;
+}
+
+/**
+ * The Home tile of a result (README R47), or null when the result has none: a sum, a unit, a provider item without an
+ * address, or a field that does not fit the tile limits (`TILE_LIMITS`), so a tile never breaks the stored grid.
+ */
+export function tileOf(result: SearchResult): IconTile | null {
+  switch (result.kind) {
+    case 'calc':
+    case 'convert':
+      return null;
+    case 'app':
+      return { kind: 'app', packageName: result.app.packageName };
+    case 'shortcut':
+      return result.shortcut.id.length > TILE_LIMITS.shortcutId
+        ? null
+        : { kind: 'shortcut', packageName: result.shortcut.packageName, shortcutId: result.shortcut.id, label: tileLabel(result.shortcut.label) };
+    case 'contact':
+      return result.contact.key.length > TILE_LIMITS.lookupKey ? null : { kind: 'contact', lookupKey: result.contact.key, label: tileLabel(result.contact.name) };
+    case 'web': {
+      const url = webSearchAddress(result.query);
+      return isHttpsAddress(url) ? { kind: 'link', url, label: tileLabel(result.query) } : null;
+    }
+    case 'provider':
+      return result.item.url === undefined ? null : { kind: 'link', url: result.item.url, label: tileLabel(result.item.title) };
+  }
 }

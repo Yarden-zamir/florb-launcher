@@ -113,4 +113,61 @@ class LauncherBridgeTest {
     assertEquals("", LauncherAssets.iconAddress("file:///data/user/0/com.yardenzamir.florb/files/icon-packs/x.json", app, pack))
     assertEquals("", LauncherAssets.iconAddress("https://example.com/x.png", app, pack))
   }
+
+  @Test
+  fun `reads provider icons and addresses, and link tiles, and refuses what is not https`() {
+    assertEquals(
+      Request.SearchProvider(1, "Groceries", "https://groceries.example/icon.png"),
+      BridgeMessages.parse("""{"id":1,"type":"searchProvider","name":"Groceries","icon":"https://groceries.example/icon.png"}"""),
+    )
+    assertEquals(
+      Request.SearchResults(2, 7, listOf(BridgeMessages.ProviderItem("milk", "Milk", null, "https://g.example/m.png", "https://g.example/list#milk"))),
+      BridgeMessages.parse("""{"id":2,"type":"searchResults","queryId":7,"items":[{"id":"milk","title":"Milk","icon":"https://g.example/m.png","url":"https://g.example/list#milk"}]}"""),
+    )
+    refusal("""{"id":1,"type":"searchProvider","name":"G","icon":"http://g.example/i.png"}""")
+    refusal("""{"id":1,"type":"searchResults","queryId":7,"items":[{"id":"a","title":"A","url":"javascript:alert(1)"}]}""")
+    refusal("""{"id":1,"type":"searchResults","queryId":7,"items":[{"id":"a","title":"A","icon":"content://contacts/1"}]}""")
+    assertEquals(Request.OpenLinkTile(3, "link-1"), BridgeMessages.parse("""{"id":3,"type":"openLinkTile","itemId":"link-1"}"""))
+    refusal("""{"id":3,"type":"openLinkTile","itemId":""}""")
+    // A link tile holds an address of the layout: only the bundled grids have that data.
+    assertTrue(BridgeMessages.bundledOnly(BridgeMessages.parse("""{"id":3,"type":"openLinkTile","itemId":"link-1"}""")))
+  }
+
+  @Test
+  fun `checks https addresses like protocol ts`() {
+    for (good in listOf("https://example.com", "https://example.com/a?b=c#d", "https://xn--e1a.example/путь")) assertTrue(good, BridgeMessages.isHttpsAddress(good))
+    for (bad in listOf("http://example.com", "https://", "https:///path", "https://user@example.com/", "https://exa mple.com", "javascript:x", "https://e.com/${"a".repeat(BridgeMessages.ADDRESS_LIMIT)}")) {
+      assertTrue(bad, !BridgeMessages.isHttpsAddress(bad))
+    }
+  }
+
+  @Test
+  fun `finds the address of a link tile in the layout, and nothing else`() {
+    val data =
+      JSONObject(
+        """{"pane:home":{"items":[
+          {"id":"l1","col":0,"row":0,"w":1,"h":1,"tile":{"kind":"link","url":"https://example.com/x","label":"X"}},
+          {"id":"a1","col":1,"row":0,"w":1,"h":1,"tile":{"kind":"app","packageName":"com.a.b"}},
+          {"id":"l2","col":2,"row":0,"w":1,"h":1,"tile":{"kind":"link","url":"intent://x","label":"Y"}}]}}"""
+      )
+    assertEquals("https://example.com/x", BridgeMessages.linkTileAddress(data, "home", "l1"))
+    assertNull(BridgeMessages.linkTileAddress(data, "home", "a1"))
+    assertNull(BridgeMessages.linkTileAddress(data, "home", "l2"))
+    assertNull(BridgeMessages.linkTileAddress(data, "second", "l1"))
+    assertNull(BridgeMessages.linkTileAddress(null, "home", "l1"))
+  }
+
+  @Test
+  fun `reads only the private image paths of the launcher host`() {
+    val host = Pane.LAUNCHER_HOST
+    assertEquals(PrivateImages.Image.ShortcutIcon("com.a.b", "id/with slash"), PrivateImages.parse(host, listOf("private", "shortcut", "com.a.b", "id/with slash")))
+    assertEquals(PrivateImages.Image.ContactPhoto("0r1-2"), PrivateImages.parse(host, listOf("private", "contact", "0r1-2")))
+    assertNull(PrivateImages.parse("example.com", listOf("private", "contact", "0r1-2")))
+    assertNull(PrivateImages.parse(host, listOf("private", "shortcut", "not a package", "id")))
+    assertNull(PrivateImages.parse(host, listOf("private", "contact")))
+    assertNull(PrivateImages.parse(host, listOf("private", "contact", "a", "b")))
+    assertNull(PrivateImages.parse(host, listOf("private", "file", "x")))
+    assertTrue(PrivateImages.isPrivate(host, listOf("private", "file", "x")))
+    assertTrue(!PrivateImages.isPrivate(host, listOf("launcher", "grid.html")))
+  }
 }

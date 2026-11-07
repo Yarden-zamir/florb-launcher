@@ -16,7 +16,7 @@ import { badgeFor } from '../badges';
 import { appEntries, launch, savePane, useApps, useData } from '../data';
 import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
 import { addRecents, recentApps, removeFromFolder, removeItem, resizeItem, updateFolder, withIconScale } from '../grid';
-import { FOLDER_OVERFLOWS, KEYS, toJson, type FolderOverflow, type GridItem, type LauncherData, type Tile, type TileKind } from '../model';
+import { FOLDER_OVERFLOWS, KEYS, isIconTile, toJson, type FolderOverflow, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
 import { IconScaleBar, roundScale } from './IconScaleBar';
 import { press, type Point } from '../press';
 import type { LauncherState } from '../protocol';
@@ -24,6 +24,7 @@ import { runAction } from '../runner';
 import { call, notify, onCommand, setData, useLauncher } from '../store';
 import { GesturesSheet, type PickerSources } from '../ui/GesturesSheet';
 import { Icon } from '../ui/Icon';
+import { TileIcon } from '../ui/TileIcon';
 import { Menu, type MenuRequest } from '../ui/Menu';
 import { MenuIcon } from '../ui/MenuIcon';
 import { SearchPanel } from '../ui/SearchPanel';
@@ -67,6 +68,9 @@ const OWN_BEHAVIOUR: Record<TileKind, Record<ItemTrigger, string>> = {
   folder: { tap: 'Open the folder', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   recents: { tap: 'Open the app under the finger', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   widget: { tap: 'Nothing', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
+  shortcut: { tap: 'Start the shortcut', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
+  contact: { tap: 'Open the contact', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
+  link: { tap: 'Open the link', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
 };
 
 /** The touch area of the resize handle: larger than the arc that shows, and at least 44 pixels. */
@@ -91,7 +95,7 @@ function itemWithGestures(item: GridItem, gestures: ItemGestures | undefined): G
   return gestures === undefined ? next : { ...next, gestures };
 }
 
-const REMOVE_WHAT: Record<Exclude<TileKind, 'app'>, string> = { folder: 'folder', recents: 'recent apps', widget: 'widget' };
+const REMOVE_WHAT: Record<Exclude<TileKind, IconTile['kind']>, string> = { folder: 'folder', recents: 'recent apps', widget: 'widget' };
 
 const OVERFLOW_LABELS: Record<FolderOverflow, string> = {
   preview: 'Last spot opens folder',
@@ -343,6 +347,10 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         return RECENTS_NAME;
       case 'widget':
         return WIDGET_NAME;
+      case 'shortcut':
+      case 'contact':
+      case 'link':
+        return tile.label;
     }
   };
 
@@ -577,8 +585,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const gesturesEntry = (target: Exclude<GestureTarget, { kind: 'global' }>) => ({ label: 'Gestures…', icon: 'gestures' as const, run: () => setGesturesFor(target) });
 
   const removeEntry = (item: GridItem, what: string) => ({
-    label: item.tile.kind === 'app' ? 'Remove' : `Remove ${REMOVE_WHAT[item.tile.kind]}`,
-    danger: item.tile.kind !== 'app',
+    label: isIconTile(item.tile) ? 'Remove' : `Remove ${REMOVE_WHAT[item.tile.kind]}`,
+    danger: !isIconTile(item.tile),
     icon: 'remove' as const,
     run: () => saveWithUndo({ ...live.current.layout, items: removeItem(live.current.layout.items, item.id) }, what),
   });
@@ -630,6 +638,10 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         };
       case 'widget':
         return { anchor: rectOf(element), title: WIDGET_NAME, entries: [gestures, ...(locked ? [] : [resize, removeEntry(item, WIDGET_NAME)])] };
+      case 'shortcut':
+      case 'contact':
+      case 'link':
+        return { anchor: rectOf(element), title: tile.label, entries: [...(locked ? [] : [removeEntry(item, tile.label)]), gestures] };
     }
   };
 
@@ -642,6 +654,15 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         return;
       case 'folder':
         setOpenFolder(item.id);
+        return;
+      case 'shortcut':
+        call({ type: 'startShortcut', packageName: tile.packageName, shortcutId: tile.shortcutId });
+        return;
+      case 'contact':
+        call({ type: 'openContact', key: tile.lookupKey });
+        return;
+      case 'link':
+        call({ type: 'openLinkTile', itemId: item.id });
         return;
       case 'recents':
       case 'widget':
@@ -948,14 +969,24 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 badgeOf={badgeOf}
                 pressAllow={event => {
                   // The event has no currentTarget any more at the long press: keep the element now.
-                  const tile = event.currentTarget as HTMLElement;
-                  press(event, { onTap: allowUsageAccess, onLongPress: () => longPress(itemMenu(item, tile)), ...dragHandlers({ from: 'grid', item }, tile) });
+                  const element = event.currentTarget as HTMLElement;
+                  press(event, { onTap: allowUsageAccess, onLongPress: () => longPress(itemMenu(item, element)), ...dragHandlers({ from: 'grid', item }, element) });
                 }}
               />
             ) : tile.kind === 'widget' ? (
               <div class="tile widget press" onPointerDown={pressItem(item)} aria-label={WIDGET_NAME} data-florb-swipe={boundSwipes(item.gestures) || undefined}>
                 <WidgetFrame src={widgetTileSrc(state.paneId, item.id, tile.widget)} title={WIDGET_NAME} />
               </div>
+            ) : isIconTile(tile) ? (
+              (() => {
+                const icon = scaledIcon(m.iconSize, 1, box.width, box.height, data.grid.showLabels);
+                return (
+                  <div class="tile press" onPointerDown={pressItem(item)} aria-label={tile.label} data-florb-swipe={boundSwipes(item.gestures) || undefined}>
+                    <TileIcon tile={tile} apps={apps} size={icon.size} shape={data.grid.iconShape} privateImages />
+                    {icon.label && <div class="label">{tile.label}</div>}
+                  </div>
+                );
+              })()
             ) : (
               <FolderTile
                 tile={tile}

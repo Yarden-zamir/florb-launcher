@@ -1,4 +1,4 @@
-import { newId, type FolderTile, type GridItem, type Tile } from './model';
+import { isIconTile, newId, type FolderTile, type GridItem, type IconTile, type Tile } from './model';
 import type { Widget } from './widget';
 import type { AppEntry, Recents } from './protocol';
 
@@ -67,7 +67,7 @@ export function moveItem(
   return items.map(candidate => (candidate.id === id ? { ...candidate, col, row } : candidate));
 }
 
-/** Resizes a folder, the recent apps or a widget from the top-left cell. Returns null when the size does not fit or the item is an app. */
+/** Resizes a folder, the recent apps or a widget from the top-left cell. Returns null when the size does not fit or the item is a tile of one cell. */
 export function resizeItem(
   items: ReadonlyArray<GridItem>,
   id: string,
@@ -76,13 +76,28 @@ export function resizeItem(
   size: GridSize,
 ): GridItem[] | null {
   const item = items.find(candidate => candidate.id === id);
-  if (item === undefined || item.tile.kind === 'app' || w < 1 || h < 1) {
+  if (item === undefined || isIconTile(item.tile) || w < 1 || h < 1) {
     return null;
   }
   if (!fits(items, { col: item.col, row: item.row, w, h }, size, id)) {
     return null;
   }
   return items.map(candidate => (candidate.id === id ? { ...candidate, w, h } : candidate));
+}
+
+/** Places a new tile of one cell at the cell, or at the first free cell. Returns null when the grid is full. */
+export function addTile(
+  items: ReadonlyArray<GridItem>,
+  tile: IconTile,
+  size: GridSize,
+  at?: { col: number; row: number },
+): GridItem[] | null {
+  const cell =
+    at !== undefined && fits(items, { ...at, w: 1, h: 1 }, size) ? at : firstFree(items, 1, 1, size);
+  if (cell === null) {
+    return null;
+  }
+  return [...items, { id: newId(tile.kind), ...cell, w: 1, h: 1, tile }];
 }
 
 /** Places a new app tile at the cell, or at the first free cell. Returns null when the grid is full. */
@@ -92,12 +107,7 @@ export function addApp(
   size: GridSize,
   at?: { col: number; row: number },
 ): GridItem[] | null {
-  const cell =
-    at !== undefined && fits(items, { ...at, w: 1, h: 1 }, size) ? at : firstFree(items, 1, 1, size);
-  if (cell === null) {
-    return null;
-  }
-  return [...items, { id: newId('app'), ...cell, w: 1, h: 1, tile: { kind: 'app', packageName } }];
+  return addTile(items, { kind: 'app', packageName }, size, at);
 }
 
 /**
@@ -183,13 +193,19 @@ export function updateFolder(
   );
 }
 
-/** The apps that a tile places on the grid. The recent apps place none: they only show apps. */
+/**
+ * The apps that a tile places on the grid. The recent apps place none: they only show apps. A shortcut is not its
+ * app: an app with a shortcut on the grid is not on the grid.
+ */
 export function tileApps(tile: Tile): ReadonlyArray<string> {
   switch (tile.kind) {
     case 'app':
       return [tile.packageName];
     case 'folder':
       return tile.apps;
+    case 'shortcut':
+    case 'contact':
+    case 'link':
     case 'recents':
     case 'widget':
       return [];

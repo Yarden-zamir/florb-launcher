@@ -4,18 +4,69 @@
  * The sources that the page knows at once (searchSources.ts: the calculator, units, apps, shortcuts, web search) show in
  * the same frame as the key press. Contacts and the search providers of launcher panes answer later; their rows go
  * after all others, so a late answer never moves a row that shows.
+ *
+ * With an empty query, the panel shows the recent results (README R45, searchRecents.ts) in rows of the same shape, so
+ * the first typed letter moves no row. Every row has an icon box of the same size from the first paint (README R46).
+ * A long press opens a menu: Add to Home (README R47), the app's own entries, and for recent results Remove and Clear.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { launch } from '../data';
+import { addToHome, appEntries, launch, useApps } from '../data';
 import type { LauncherData } from '../model';
 import { press } from '../press';
 import { parseAppShortcuts, parseContacts, parseQueryId, type AppShortcut, type Contact, type LauncherState, type ProviderItem } from '../protocol';
-import { SEARCH_LIMITS, localResults, stillMatching, type SearchResult } from '../searchSources';
+import { forget, parseRecentResults, recentOf, remember, resultOf, RECENT_RESULTS_KEY, type RecentResult } from '../searchRecents';
+import { SEARCH_LIMITS, localResults, stillMatching, tileOf, type SearchResult } from '../searchSources';
 import { call, notify, onProviderResults } from '../store';
 import { Icon } from './Icon';
+import { Menu, type MenuEntry, type MenuRequest } from './Menu';
+import { ContactIcon, GlyphIcon, RemoteIcon, ShortcutIcon } from './TileIcon';
 
 type Answer<T> = { readonly query: string; readonly rows: ReadonlyArray<T> };
-type ProviderAnswer = Answer<ProviderItem> & { readonly name: string };
+type ProviderAnswer = Answer<ProviderItem> & { readonly name: string; readonly icon?: string };
+
+/** The stored recent results. A list that does not parse goes away with a notice: search works on without it. */
+function readRecents(): RecentResult[] {
+  const raw = localStorage.getItem(RECENT_RESULTS_KEY);
+  if (raw === null) {
+    return [];
+  }
+  try {
+    return parseRecentResults(JSON.parse(raw));
+  } catch (problem) {
+    if (problem instanceof SyntaxError || problem instanceof TypeError) {
+      localStorage.removeItem(RECENT_RESULTS_KEY);
+      notify(`The recent results were broken and are gone: ${problem.message}`);
+      return [];
+    }
+    throw problem;
+  }
+}
+
+/** The recent results, and a change that starts from the stored list, so a change of another pane stays. */
+function useRecents(): readonly [ReadonlyArray<RecentResult>, (change: (list: ReadonlyArray<RecentResult>) => RecentResult[]) => void] {
+  const [list, setList] = useState<ReadonlyArray<RecentResult>>(readRecents);
+  useEffect(() => {
+    // Another pane of the launcher origin (a grid's search, the search pane) changed the list.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === RECENT_RESULTS_KEY || event.key === null) {
+        setList(readRecents());
+      }
+    };
+    addEventListener('storage', onStorage);
+    return () => removeEventListener('storage', onStorage);
+  }, []);
+  const update = (change: (list: ReadonlyArray<RecentResult>) => RecentResult[]) => {
+    const next = change(readRecents());
+    localStorage.setItem(RECENT_RESULTS_KEY, JSON.stringify(next));
+    setList(next);
+  };
+  return [list, update] as const;
+}
+
+function rectOf(element: Element): MenuRequest['anchor'] {
+  const rect = element.getBoundingClientRect();
+  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
+}
 
 /**
  * The shortcuts of every app, once per panel. Null until they came, at most `SHORTCUTS_WAIT_MS`: the results wait for
@@ -78,7 +129,14 @@ function useProviders(query: string): ReadonlyArray<readonly [string, ProviderAn
         if (current === null || event.queryId !== current.queryId) {
           return;
         }
-        setAnswers(before => new Map(before).set(event.paneId, { query: current.query, name: event.name, rows: event.items.slice(0, SEARCH_LIMITS.providerItems) }));
+        setAnswers(before =>
+          new Map(before).set(event.paneId, {
+            query: current.query,
+            name: event.name,
+            ...(event.icon === undefined ? {} : { icon: event.icon }),
+            rows: event.items.slice(0, SEARCH_LIMITS.providerItems),
+          }),
+        );
       }),
     [],
   );
@@ -118,19 +176,23 @@ export function SearchPanel({
   overlay: boolean;
   /** The person opened a result or closed the overlay. */
   onDone: () => void;
-  /** Called with true while the query is not empty, and false again. */
+  /** Called with true while the panel has something that Back closes (a query or a menu), and false again. */
   onQuery?: (open: boolean) => void;
 }) {
   const [query, setQuery] = useState('');
+  const [menu, setMenu] = useState<MenuRequest | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const shortcuts = useAllShortcuts();
   const contacts = useContacts(query, state.contactsAccess);
   const providers = useProviders(query);
+  const [recents, updateRecents] = useRecents();
+  const apps = useApps(state.apps);
   const typed = query !== '';
+  const layered = typed || menu !== null;
   // The newest callback, without a new call on every render of the parent.
   const onQueryNow = useRef(onQuery);
   onQueryNow.current = onQuery;
-  useEffect(() => onQueryNow.current?.(typed), [typed]);
+  useEffect(() => onQueryNow.current?.(layered), [layered]);
 
   // An overlay takes the keyboard at once; a search pane when it comes on screen.
   useLayoutEffect(() => {
@@ -150,10 +212,22 @@ export function SearchPanel({
       ...localResults(query, state.apps, shortcuts),
       ...contacts.map((contact): SearchResult => ({ kind: 'contact', key: `contact:${contact.key}`, contact })),
       ...providers.flatMap(([paneId, answer]) =>
-        answer.rows.map((item): SearchResult => ({ kind: 'provider', key: `provider:${paneId}/${item.id}`, paneId, providerName: answer.name, item })),
+        answer.rows.map(
+          (item): SearchResult => ({
+            kind: 'provider',
+            key: `provider:${paneId}/${item.id}`,
+            paneId,
+            providerName: answer.name,
+            ...(answer.icon === undefined ? {} : { providerIcon: answer.icon }),
+            item,
+          }),
+        ),
       ),
     ];
   }, [query, state.apps, shortcuts, contacts, providers]);
+
+  // Entries whose app is gone do not show; they stay stored until they fall off the end.
+  const recentRows = useMemo(() => recents.flatMap(recent => resultOf(recent, apps) ?? []), [recents, apps]);
 
   const finish = () => {
     setQuery('');
@@ -188,8 +262,61 @@ export function SearchPanel({
       default:
         throw new TypeError(`No way to open ${JSON.stringify(result satisfies never)}`);
     }
+    const recent = recentOf(result);
+    if (recent !== null) {
+      updateRecents(list => remember(list, recent));
+    }
     finish();
   };
+
+  /** The menu of a long press on a row, or null when the row has no entries (a sum or a unit). */
+  const rowMenu = (result: SearchResult, element: Element, recent: boolean): MenuRequest | null => {
+    const tile = tileOf(result);
+    const entries: MenuEntry[] = [
+      ...(tile === null ? [] : [{ label: 'Add to Home', icon: 'home' as const, run: () => addToHome(state, data, tile) }]),
+      ...(result.kind === 'app' ? appEntries(result.app.packageName) : []),
+      ...(recent
+        ? [
+            { label: 'Remove from recent', icon: 'remove' as const, run: () => updateRecents(list => forget(list, result.key)) },
+            { label: 'Clear all recent', icon: 'recents' as const, danger: true, run: () => updateRecents(() => []) },
+          ]
+        : []),
+    ];
+    if (entries.length === 0) {
+      return null;
+    }
+    return { anchor: rectOf(element), title: titleOf(result), entries, ...(result.kind === 'app' ? { shortcutsOf: result.app.packageName } : {}) };
+  };
+
+  const row = (result: SearchResult, top: boolean, recent: boolean) => (
+    <div
+      key={result.key}
+      class={`search-row${top ? ' top' : ''}`}
+      onPointerDown={event => {
+        const element = event.currentTarget as HTMLElement;
+        press(event, {
+          onTap: () => open(result, element.querySelector('.icon, .icon-letter')),
+          onLongPress: () => {
+            const request = rowMenu(result, element, recent);
+            if (request !== null) {
+              call({ type: 'haptic', kind: 'pick' });
+              input.current?.blur();
+              setMenu(request);
+            }
+            return false;
+          },
+        });
+      }}
+    >
+      <span class="search-icon">
+        <ResultIcon result={result} data={data} />
+      </span>
+      <div class="search-words">
+        <div class="search-title">{titleOf(result)}</div>
+        <div class="search-subtitle">{subtitleOf(result)}</div>
+      </div>
+    </div>
+  );
 
   return (
     <div class={`search-panel${overlay ? ' floating' : ''}`} onPointerDown={event => press(event, { onTap: () => input.current?.blur() })}>
@@ -220,36 +347,29 @@ export function SearchPanel({
       </div>
       <div class="search-results" style={{ paddingBottom: `${state.insets.bottom + state.insets.ime + 24}px` }}>
         {query.trim() === '' ? (
-          <div class="search-hint">
-            <p>Apps, shortcuts, sums like 12*7, units like 5 km to mi{state.contactsAccess ? ', contacts' : ''}, and the web. Enter opens the first result.</p>
-            {!state.contactsAccess && (
-              <>
-                <p>Search can show your contacts. They stay on this phone: Florb never sends them to websites or to the sync server.</p>
-                <button class="search-allow" onPointerDown={event => press(event, { onTap: () => call({ type: 'requestContacts' }) })}>
-                  Allow contacts
-                </button>
-              </>
-            )}
-          </div>
-        ) : (
-          results.map((result, index) => (
-            <div
-              key={result.key}
-              class={`search-row${index === 0 ? ' top' : ''}`}
-              onPointerDown={event => {
-                const element = event.currentTarget as HTMLElement;
-                press(event, { onTap: () => open(result, element.querySelector('.icon, .icon-letter')) });
-              }}
-            >
-              <ResultIcon result={result} data={data} />
-              <div class="search-words">
-                <div class="search-title">{titleOf(result)}</div>
-                <div class="search-subtitle">{subtitleOf(result)}</div>
+          <>
+            {recentRows.map(result => row(result, false, true))}
+            {(recentRows.length === 0 || !state.contactsAccess) && (
+              <div class="search-hint">
+                {recentRows.length === 0 && (
+                  <p>Apps, shortcuts, sums like 12*7, units like 5 km to mi{state.contactsAccess ? ', contacts' : ''}, and the web. Enter opens the first result. What you open shows here next time.</p>
+                )}
+                {!state.contactsAccess && (
+                  <>
+                    <p>Search can show your contacts. They stay on this phone: Florb never sends them to websites or to the sync server, unless you add a contact to Home.</p>
+                    <button class="search-allow" onPointerDown={event => press(event, { onTap: () => call({ type: 'requestContacts' }) })}>
+                      Allow contacts
+                    </button>
+                  </>
+                )}
               </div>
-            </div>
-          ))
+            )}
+          </>
+        ) : (
+          results.map((result, index) => row(result, index === 0, false))
         )}
       </div>
+      {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
     </div>
   );
 }
@@ -292,19 +412,23 @@ function subtitleOf(result: SearchResult): string {
 }
 
 const GLYPHS = { calc: '=', convert: '⇄', web: '⌕' } as const;
+/** The icon size of a row. `.search-icon` in styles.css has the same size. */
+const ROW_ICON = 36;
 
 function ResultIcon({ result, data }: { result: SearchResult; data: LauncherData }) {
+  const shape = data.grid.iconShape;
   switch (result.kind) {
     case 'app':
+      return <Icon app={result.app} size={ROW_ICON} shape={shape} badge={null} />;
     case 'shortcut':
-      return <Icon app={result.app} size={36} shape={data.grid.iconShape} />;
+      return <ShortcutIcon packageName={result.shortcut.packageName} shortcutId={result.shortcut.id} app={result.app} size={ROW_ICON} shape={shape} privateImages />;
     case 'calc':
     case 'convert':
     case 'web':
-      return <div class="search-glyph">{GLYPHS[result.kind]}</div>;
+      return <GlyphIcon glyph={GLYPHS[result.kind]} size={ROW_ICON} shape="rounded" />;
     case 'contact':
-      return <div class="search-glyph round">{result.contact.name.slice(0, 1).toLocaleUpperCase()}</div>;
+      return <ContactIcon lookupKey={result.contact.key} name={result.contact.name} size={ROW_ICON} privateImages />;
     case 'provider':
-      return <div class="search-glyph">{result.providerName.slice(0, 1).toLocaleUpperCase()}</div>;
+      return <RemoteIcon src={result.item.icon ?? result.providerIcon} letter={result.providerName.slice(0, 1).toLocaleUpperCase()} size={ROW_ICON} />;
   }
 }

@@ -134,6 +134,7 @@ function browserBridge(): Bridge {
     contactsAccess: true,
   };
   const listeners = new Set<Listener>();
+  let nextQuery = 1;
   // Other tabs of the same pages: the same "data" events that Florb sends between pages.
   addEventListener('storage', event => {
     if (event.key !== STORAGE_KEY) {
@@ -176,8 +177,15 @@ function browserBridge(): Bridge {
           return [{ key: 'sample-dana', name: 'Dana Levi' }, { key: 'sample-dan', name: 'Daniel Cohen' }]
             .filter(contact => contact.name.toLocaleLowerCase().includes(request.query.toLocaleLowerCase()))
             .slice(0, 8) satisfies Contact[];
-        case 'askProviders':
-          return { queryId: 1 };
+        case 'askProviders': {
+          // A sample provider, like a launcher site that answers searches (README "Make a launcher pane", step 8).
+          const queryId = nextQuery++;
+          const items = [{ id: 'milk', title: 'Milk', subtitle: '2 left', url: 'https://groceries.example/list#milk' }].filter(item =>
+            item.title.toLocaleLowerCase().includes(request.query.toLocaleLowerCase()),
+          );
+          setTimeout(() => listeners.forEach(listener => listener({ type: 'providerResults', queryId, paneId: 'groceries', name: 'Groceries', items })), 30);
+          return { queryId };
+        }
         case 'hello':
           return null;
         default:
