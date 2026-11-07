@@ -108,7 +108,8 @@ export function ActionPicker({
       return (
         <Sheet title={title} bottom={bottom} onClose={onClose}>
           {ownBehaviour !== undefined && <Choice label={ownBehaviour} onPick={() => onPick(null)} />}
-          {SIMPLE_KINDS.map(kind => (
+          {/* An own behaviour of the same name (a widget's tap: "Nothing") is not listed twice. */}
+          {SIMPLE_KINDS.filter(kind => SIMPLE_ACTIONS[kind] !== ownBehaviour).map(kind => (
             <Choice key={kind} label={SIMPLE_ACTIONS[kind]} onPick={() => onPick({ kind })} />
           ))}
           <Choice label="Open an app…" onPick={() => setStage({ kind: 'app', forShortcut: false })} />
