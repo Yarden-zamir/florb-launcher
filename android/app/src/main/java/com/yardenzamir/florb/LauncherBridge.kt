@@ -237,17 +237,22 @@ object BridgeMessages {
   }
 
   /**
-   * The address of the link tile [itemId] on the grid pane [paneId] (`LinkTile` of web/launcher/src/model.ts), from
-   * the stored data of the bundled pages. Null when there is no such tile or its address is not https.
+   * The address of the link tile [itemId] (`LinkTile` of web/launcher/src/model.ts) on the grid pane [paneId], in a
+   * folder of that pane, or in the dock, from the stored data of the bundled pages. Null when there is no such tile
+   * or its address is not https.
    */
   fun linkTileAddress(launcherData: JSONObject?, paneId: String, itemId: String): String? {
-    val items = launcherData?.optJSONObject("pane:$paneId")?.optJSONArray("items") ?: return null
-    for (index in 0 until items.length()) {
-      val item = items.optJSONObject(index) ?: continue
-      if (item.optString("id") != itemId) continue
-      val tile = item.optJSONObject("tile") ?: return null
-      val url = tile.opt("url")
-      return if (tile.optString("kind") == "link" && url is String && isHttpsAddress(url)) url else null
+    if (launcherData == null) return null
+    val items = launcherData.optJSONObject("pane:$paneId")?.optJSONArray("items")
+    val folderTiles = (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it)?.optJSONObject("tile")?.optJSONArray("tiles") }
+    for (list in listOfNotNull(items, launcherData.optJSONArray("dock")) + folderTiles) {
+      for (index in 0 until list.length()) {
+        val entry = list.optJSONObject(index) ?: continue
+        if (entry.optString("id") != itemId) continue
+        val tile = entry.optJSONObject("tile") ?: return null
+        val url = tile.opt("url")
+        return if (tile.optString("kind") == "link" && url is String && isHttpsAddress(url)) url else null
+      }
     }
     return null
   }

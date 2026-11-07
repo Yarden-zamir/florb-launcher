@@ -6,32 +6,47 @@
  * | Key | Value |
  * |---|---|
  * | `grid` | `GridSettings` |
- * | `dock` | package names, left to right |
+ * | `dock` | `DockEntry` list, left to right |
  * | `pane:<pane id>` | `GridPaneData`, one per grid pane |
  * | `drawer` | `DrawerSettings` |
  * | `known` | package names that are not new any more |
  * | `gestures` | `GlobalGestures` (actions.ts) |
- * | `dockGestures` | `ItemGestures` of dock apps, by package name (actions.ts) |
- * | `dockIconScales` | icon scale of dock apps (`ICON_SCALE`), by package name |
  * | `reflow` | `ReflowBase`: the layout before the last change of columns or rows (reflow.ts) |
  *
- * The same app can be on a grid any number of times, as app tiles and in several folders (README R43). A folder and
- * the dock hold an app at most once, so the dock keys its gestures and icon scales by package name.
+ * The same tile can be on a grid any number of times: on the grid, in folders and in the dock (README R43). Each copy
+ * has its own id, so a move, a remove, Undo, gestures and the icon size act on one copy.
  * Plain TypeScript without DOM types: React Native (src/seed.ts) and the tests use it too.
  */
-import { DEFAULT_GLOBAL_GESTURES, parseDockGestures, parseGlobalGestures, parseItemGestures, type GlobalGestures, type ItemGestures } from './actions';
+import { DEFAULT_GLOBAL_GESTURES, parseGlobalGestures, parseItemGestures, type GlobalGestures, type ItemGestures } from './actions';
 import { ADDRESS_LIMIT, isHttpsAddress, type Json } from './protocol';
 import { parseWidget, type Widget } from './widget';
+
+/**
+ * A tile of one cell in a folder or the dock (README R43). `gestures` and `iconScale` act in the dock; in a folder
+ * they stay with the tile and act again when it leaves the folder.
+ */
+export type DockEntry = {
+  readonly id: string;
+  readonly tile: IconTile;
+  readonly gestures?: ItemGestures;
+  /** Apps only: the icon size relative to the grid icon size (`ICON_SCALE`). Missing: 1. */
+  readonly iconScale?: number;
+};
+/** A tile in a folder: the same shape as a dock entry, so a tile moves between the grid, folders and the dock. */
+export type FolderEntry = DockEntry;
 
 export type FolderTile = {
   readonly kind: 'folder';
   readonly name: string;
-  readonly apps: ReadonlyArray<string>;
-  /** What a folder larger than 1 × 1 does with apps that do not fit. */
+  readonly tiles: ReadonlyArray<FolderEntry>;
+  /** What a folder larger than 1 × 1 does with tiles that do not fit. */
   readonly overflow: FolderOverflow;
 };
-/** The apps that the person used last, newest first (`LauncherState.recents`), one app per cell. */
-export type RecentsTile = { readonly kind: 'recents' };
+/**
+ * The apps that the person used last, newest first (`LauncherState.recents`), shown like a folder (README R31): the
+ * folder box, the folder slots and a name.
+ */
+export type RecentsTile = { readonly kind: 'recents'; readonly name: string };
 /** A widget (widget.ts, README R38) of any size. It shows only: the tile takes the taps, long presses and drags. */
 export type WidgetTile = { readonly kind: 'widget'; readonly widget: Widget };
 export type AppTile = { readonly kind: 'app'; readonly packageName: string };
@@ -46,17 +61,22 @@ export type IconTile = AppTile | ShortcutTile | ContactTile | LinkTile;
 export type Tile = IconTile | FolderTile | RecentsTile | WidgetTile;
 export type TileKind = Tile['kind'];
 
-/** True for a tile that an app can drop on: an app makes a folder, a folder takes the app. */
-export function takesApps(tile: Tile): boolean {
-  return tile.kind === 'app' || tile.kind === 'folder';
-}
-
 const ICON_TILE_KINDS: ReadonlyArray<TileKind> = ['app', 'shortcut', 'contact', 'link'];
 
-/** True for a tile of one cell: it never resizes. */
+/** True for a tile of one cell: it never resizes, and it goes into folders and the dock. */
 export function isIconTile(tile: Tile): tile is IconTile {
   return ICON_TILE_KINDS.includes(tile.kind);
 }
+
+/** True for a tile that a tile of one cell can drop on: another makes a folder, a folder takes it. */
+export function takesTiles(tile: Tile): boolean {
+  return isIconTile(tile) || tile.kind === 'folder';
+}
+
+/** The default name of a new recent apps tile. */
+export const RECENTS_NAME = 'Recent';
+/** The longest folder or recent apps name. */
+export const NAME_LIMIT = 40;
 
 /** The limits of the fields of shortcut, contact and link tiles. The phone checks the same (`BridgeMessages`). */
 export const TILE_LIMITS = { label: 200, shortcutId: 500, lookupKey: 1000, url: ADDRESS_LIMIT } as const;
@@ -93,7 +113,7 @@ export type ReflowBase = {
   readonly rows: number;
   /** The items of each grid pane, by pane id. */
   readonly panes: Readonly<Record<string, ReadonlyArray<GridItem>>>;
-  readonly dock: ReadonlyArray<string>;
+  readonly dock: ReadonlyArray<DockEntry>;
 };
 
 export const ICON_SHAPES = ['circle', 'squircle', 'rounded', 'square'] as const;
@@ -136,7 +156,7 @@ export const GRID_LIMITS = {
 } as const;
 
 export const FOLDER_DENSITY_STEP = 0.25;
-/** The smallest and the largest icon scale of one app (`GridItem.iconScale`, `dockIconScales`). */
+/** The smallest and the largest icon scale of one app (`GridItem.iconScale`, `DockEntry.iconScale`). */
 export const ICON_SCALE = [0.75, 1.75] as const;
 
 export const DEFAULT_GRID: GridSettings = {
@@ -160,8 +180,6 @@ export const KEYS = {
   drawer: 'drawer',
   known: 'known',
   gestures: 'gestures',
-  dockGestures: 'dockGestures',
-  dockIconScales: 'dockIconScales',
   reflow: 'reflow',
   pane: (paneId: string) => `pane:${paneId}`,
 } as const;
@@ -252,6 +270,35 @@ function oneOf<T extends string>(value: unknown, options: ReadonlyArray<T>, what
   return text as T;
 }
 
+/** The gestures and the icon scale of a grid item or an entry. An icon scale only on an app. */
+function parseExtras(value: Record<string, unknown>, tile: Tile, what: string): Pick<GridItem, 'gestures' | 'iconScale'> {
+  if (tile.kind !== 'app' && value.iconScale !== undefined) {
+    fail(`${what} has an icon scale but is not an app`);
+  }
+  return {
+    ...(value.gestures === undefined ? {} : { gestures: parseItemGestures(value.gestures, `${what}.gestures`) }),
+    ...(value.iconScale === undefined ? {} : { iconScale: parseIconScale(value.iconScale, `${what}.iconScale`) }),
+  };
+}
+
+function parseEntry(value: unknown, what: string): DockEntry {
+  if (!isObject(value)) {
+    fail(`${what} is not an object`);
+  }
+  const tile = parseTile(value.tile, `${what}.tile`);
+  if (!isIconTile(tile)) {
+    fail(`${what}.tile is a ${tile.kind}: only a tile of one cell goes into a folder or the dock`);
+  }
+  return { id: str(value.id, `${what}.id`), tile, ...parseExtras(value, tile, what) };
+}
+
+function parseEntries(value: unknown, what: string): DockEntry[] {
+  if (!Array.isArray(value)) {
+    fail(`${what} is not a list`);
+  }
+  return value.map((entry, index) => parseEntry(entry, `${what}[${index}]`));
+}
+
 function parseTile(value: unknown, what: string): Tile {
   if (!isObject(value)) {
     fail(`${what} is not an object`);
@@ -263,7 +310,7 @@ function parseTile(value: unknown, what: string): Tile {
     return {
       kind: 'folder',
       name: str(value.name, `${what}.name`),
-      apps: strings(value.apps, `${what}.apps`),
+      tiles: parseEntries(value.tiles, `${what}.tiles`),
       overflow: oneOf(value.overflow, FOLDER_OVERFLOWS, `${what}.overflow`),
     };
   }
@@ -285,7 +332,7 @@ function parseTile(value: unknown, what: string): Tile {
     return { kind: 'link', url: value.url, label: boundedText(value.label, TILE_LIMITS.label, `${what}.label`) };
   }
   if (value.kind === 'recents') {
-    return { kind: 'recents' };
+    return { kind: 'recents', name: boundedText(value.name, NAME_LIMIT, `${what}.name`) };
   }
   if (value.kind === 'widget') {
     return { kind: 'widget', widget: parseWidget(value.widget, `${what}.widget`, fail) };
@@ -305,8 +352,7 @@ export function parseItem(value: unknown, what: string): GridItem {
     w: int(value.w, `${what}.w`),
     h: int(value.h, `${what}.h`),
     tile,
-    ...(value.gestures === undefined ? {} : { gestures: parseItemGestures(value.gestures, `${what}.gestures`) }),
-    ...(value.iconScale === undefined ? {} : { iconScale: parseIconScale(value.iconScale, `${what}.iconScale`) }),
+    ...parseExtras(value, tile, what),
   };
   if (item.w < 1 || item.h < 1 || item.col < 0 || item.row < 0) {
     fail(`${what} has a negative position or an empty size`);
@@ -314,10 +360,12 @@ export function parseItem(value: unknown, what: string): GridItem {
   if (isIconTile(tile) && (item.w !== 1 || item.h !== 1)) {
     fail(`${what} is a tile of one cell (${tile.kind}) but larger`);
   }
-  if (tile.kind !== 'app' && item.iconScale !== undefined) {
-    fail(`${what} has an icon scale but is not an app`);
-  }
   return item;
+}
+
+/** Every id of a grid: its items and the tiles in its folders. */
+export function idsOf(items: ReadonlyArray<GridItem>): string[] {
+  return items.flatMap(item => [item.id, ...(item.tile.kind === 'folder' ? item.tile.tiles.map(entry => entry.id) : [])]);
 }
 
 function parseItems(value: unknown, what: string): GridItem[] {
@@ -325,10 +373,19 @@ function parseItems(value: unknown, what: string): GridItem[] {
     fail(`${what} is not a list`);
   }
   const items = value.map((item, index) => parseItem(item, `${what}[${index}]`));
-  if (new Set(items.map(item => item.id)).size !== items.length) {
-    fail(`${what} has two items with the same id`);
+  const ids = idsOf(items);
+  if (new Set(ids).size !== ids.length) {
+    fail(`${what} has two items or folder tiles with the same id`);
   }
   return items;
+}
+
+export function parseDock(value: unknown, what = 'dock'): DockEntry[] {
+  const entries = parseEntries(value, what);
+  if (new Set(entries.map(entry => entry.id)).size !== entries.length) {
+    fail(`${what} has two tiles with the same id`);
+  }
+  return entries;
 }
 
 export function parseGridPane(value: unknown, what = 'pane'): GridPaneData {
@@ -346,15 +403,8 @@ export function parseReflowBase(value: unknown, what = 'reflow'): ReflowBase {
     columns: inRange(value.columns, GRID_LIMITS.columns, `${what}.columns`),
     rows: inRange(value.rows, GRID_LIMITS.rows, `${what}.rows`),
     panes: Object.fromEntries(Object.entries(value.panes).map(([paneId, items]) => [paneId, parseItems(items, `${what}.panes.${paneId}`)])),
-    dock: strings(value.dock, `${what}.dock`),
+    dock: parseDock(value.dock, `${what}.dock`),
   };
-}
-
-function parseDockIconScales(value: unknown, what = 'dockIconScales'): Readonly<Record<string, number>> {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
-  return Object.fromEntries(Object.entries(value).map(([name, scale]) => [name, parseIconScale(scale, `${what}.${name}`)]));
 }
 
 export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
@@ -389,15 +439,13 @@ export function parsePackageList(value: unknown, what: string): string[] {
 /** All launcher data, read from the stored keys. A missing key gets its default; a broken key throws. */
 export type LauncherData = {
   readonly grid: GridSettings;
-  readonly dock: ReadonlyArray<string>;
+  readonly dock: ReadonlyArray<DockEntry>;
   readonly drawer: DrawerSettings;
   /** `null` until the app list ran once: then every installed app counts as known. */
   readonly known: ReadonlyArray<string> | null;
   /** Grid panes by pane id. A pane without stored data is empty. */
   readonly panes: Readonly<Record<string, GridPaneData>>;
   readonly gestures: GlobalGestures;
-  readonly dockGestures: Readonly<Record<string, ItemGestures>>;
-  readonly dockIconScales: Readonly<Record<string, number>>;
   /** Null when no change of columns or rows is kept. */
   readonly reflow: ReflowBase | null;
 };
@@ -411,21 +459,17 @@ export function parseLauncherData(data: Readonly<Record<string, Json>>): Launche
   }
   return {
     grid: data[KEYS.grid] === undefined ? DEFAULT_GRID : parseGridSettings(data[KEYS.grid]),
-    dock: data[KEYS.dock] === undefined ? [] : parsePackageList(data[KEYS.dock], KEYS.dock),
+    dock: data[KEYS.dock] === undefined ? [] : parseDock(data[KEYS.dock]),
     drawer: data[KEYS.drawer] === undefined ? DEFAULT_DRAWER : parseDrawerSettings(data[KEYS.drawer]),
     known: data[KEYS.known] === undefined ? null : parsePackageList(data[KEYS.known], KEYS.known),
     panes,
     gestures: data[KEYS.gestures] === undefined ? DEFAULT_GLOBAL_GESTURES : parseGlobalGestures(data[KEYS.gestures]),
-    dockGestures: data[KEYS.dockGestures] === undefined ? {} : parseDockGestures(data[KEYS.dockGestures]),
-    dockIconScales: data[KEYS.dockIconScales] === undefined ? {} : parseDockIconScales(data[KEYS.dockIconScales]),
     reflow: data[KEYS.reflow] === undefined ? null : parseReflowBase(data[KEYS.reflow]),
   };
 }
 
 /** Plain JSON for storage. The types are JSON already; this only tells TypeScript. */
-export function toJson(
-  value: GridSettings | DrawerSettings | GridPaneData | ReflowBase | ReadonlyArray<string> | GlobalGestures | Readonly<Record<string, ItemGestures | number>>,
-): Json {
+export function toJson(value: GridSettings | DrawerSettings | GridPaneData | ReflowBase | ReadonlyArray<string> | ReadonlyArray<DockEntry> | GlobalGestures): Json {
   return value as unknown as Json;
 }
 

@@ -1,8 +1,8 @@
 import { scaledIcon } from '../web/launcher/src/grid/metrics';
 import { DEFAULT_GRID, parseGridSettings, parseItem, type GridItem } from '../web/launcher/src/model';
 import {
-  addApp,
-  dropAppOnItem,
+  addTile,
+  dropOnItem,
   firstFree,
   folderSlots,
   folderLayout,
@@ -19,8 +19,9 @@ const app = (id: string, col: number, row: number, packageName = id): GridItem =
   id, col, row, w: 1, h: 1, tile: { kind: 'app', packageName },
 });
 const folder = (id: string, col: number, row: number, w: number, h: number, apps: string[]): GridItem => ({
-  id, col, row, w, h, tile: { kind: 'folder', name: 'F', apps, overflow: 'preview' },
+  id, col, row, w, h, tile: { kind: 'folder', name: 'F', tiles: apps.map(name => ({ id: name, tile: { kind: 'app', packageName: name } })), overflow: 'preview' },
 });
+const entry = (id: string) => ({ id, tile: { kind: 'app', packageName: id } as const });
 
 describe('grid rules', () => {
   const items = [app('a', 0, 0), folder('f', 1, 0, 2, 2, ['x', 'y'])];
@@ -40,12 +41,11 @@ describe('grid rules', () => {
     expect(resizeItem(items, 'a', 2, 1, size)).toBeNull();
   });
 
-  it('makes a folder from two apps and joins existing folders', () => {
-    const merged = dropAppOnItem([app('a', 0, 0), app('b', 3, 3)], 'b', 'a', 'b');
+  it('makes a folder from two tiles and joins existing folders', () => {
+    const merged = dropOnItem([app('a', 0, 0)], entry('b'), 'a');
     expect(merged).toHaveLength(1);
-    expect(merged[0]).toMatchObject({ col: 0, row: 0, tile: { kind: 'folder', apps: ['a', 'b'], overflow: 'preview' } });
-    expect(dropAppOnItem(items, 'z', 'f')[1].tile).toMatchObject({ apps: ['x', 'y', 'z'] });
-    expect(dropAppOnItem(items, 'x', 'f')[1].tile).toMatchObject({ apps: ['x', 'y'] });
+    expect(merged[0]).toMatchObject({ col: 0, row: 0, tile: { kind: 'folder', tiles: [entry('a'), entry('b')], overflow: 'preview' } });
+    expect(dropOnItem(items, entry('z'), 'f')[1].tile).toMatchObject({ tiles: [entry('x'), entry('y'), entry('z')] });
   });
 
   it('turns a folder with one app left into that app, and drops an empty one', () => {
@@ -55,9 +55,9 @@ describe('grid rules', () => {
   });
 
   it('adds apps at a free cell and refuses on a full grid', () => {
-    expect(addApp(items, 'n', size, { col: 3, row: 0 })?.at(-1)).toMatchObject({ col: 3, row: 0 });
+    expect(addTile(items, { kind: 'app', packageName: 'n' }, size, { col: 3, row: 0 })?.at(-1)).toMatchObject({ col: 3, row: 0 });
     const full = Array.from({ length: 4 }, (_, index) => app(`p${index}`, index % 2, Math.floor(index / 2)));
-    expect(addApp(full, 'n', { columns: 2, rows: 2 })).toBeNull();
+    expect(addTile(full, { kind: 'app', packageName: 'n' }, { columns: 2, rows: 2 })).toBeNull();
   });
 
 });

@@ -10,6 +10,7 @@ import {
   KEYS,
   parseLauncherData,
   toJson,
+  type DockEntry,
   type GridPaneData,
   type GridSettings,
   type LauncherData,
@@ -43,7 +44,7 @@ export function setLauncherKeys(config: Config, entries: Readonly<Record<string,
   return { ...config, appData: { ...config.appData, [LAUNCHER_ORIGIN]: data } };
 }
 
-export function setGridPane(config: Config, paneId: string, pane: GridPaneData, dock?: ReadonlyArray<string>): Config {
+export function setGridPane(config: Config, paneId: string, pane: GridPaneData, dock?: ReadonlyArray<DockEntry>): Config {
   return setLauncherKeys(config, { [KEYS.pane(paneId)]: toJson(pane), ...(dock === undefined ? {} : { [KEYS.dock]: toJson(dock) }) });
 }
 

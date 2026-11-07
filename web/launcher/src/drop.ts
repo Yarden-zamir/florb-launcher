@@ -2,38 +2,49 @@
  * What a drop does to a grid page and the dock. Pure rules, so tests cover them; GridApp.tsx only finds the target
  * under the finger and shows it.
  */
-import { addApp, dropAppOnItem, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, tileApps, type GridSize } from './grid';
-import { takesApps, type GridItem } from './model';
+import { dropOnItem, entryOfItem, fits, itemOfEntry, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, type GridSize } from './grid';
+import { isIconTile, takesTiles, type DockEntry, type GridItem, type IconTile } from './model';
 
 /**
- * What a long press picked up. An app can come from the grid, a folder or the dock, or from a list of apps outside
- * the layout (the app list of the layout editor), which adds it.
+ * What a long press picked up. A tile of one cell can come from the grid, a folder or the dock, or from a list
+ * outside the layout (the recent apps, the app list of the layout editor), which adds a copy with a new id.
  */
 export type DragSource =
   | { readonly from: 'grid'; readonly item: GridItem }
-  | { readonly from: 'folder'; readonly folderId: string; readonly packageName: string }
-  | { readonly from: 'dock'; readonly packageName: string }
-  | { readonly from: 'list'; readonly packageName: string };
+  | { readonly from: 'folder'; readonly folderId: string; readonly entry: DockEntry }
+  | { readonly from: 'dock'; readonly entry: DockEntry }
+  | { readonly from: 'list'; readonly entry: DockEntry };
 
 export type DropTarget =
   /** The tile's top-left cell. Tiles under it move to the nearest free cells. */
   | { readonly kind: 'cell'; readonly col: number; readonly row: number }
-  /** Onto an app (makes a folder) or a folder (joins it). */
+  /** Onto a tile of one cell (makes a folder) or a folder (joins it). */
   | { readonly kind: 'merge'; readonly itemId: string }
-  /** The app's place in the dock after the drop. */
+  /** The tile's place in the dock after the drop. */
   | { readonly kind: 'dock'; readonly index: number }
-  /** Inside the open folder, at this place in its app list. */
+  /** Inside the open folder, at this place in its tile list. */
   | { readonly kind: 'folder'; readonly index: number }
   | { readonly kind: 'remove' };
 
-export type Layout = { readonly items: ReadonlyArray<GridItem>; readonly dock: ReadonlyArray<string> };
+export type Layout = { readonly items: ReadonlyArray<GridItem>; readonly dock: ReadonlyArray<DockEntry> };
 
-/** The app that the source carries, or null for a folder. */
-export function packageOf(source: DragSource): string | null {
+/** The source as an entry of a folder or the dock, or null for a folder, the recent apps or a widget. */
+export function entryOf(source: DragSource): DockEntry | null {
   if (source.from === 'grid') {
-    return source.item.tile.kind === 'app' ? source.item.tile.packageName : null;
+    return isIconTile(source.item.tile) ? entryOfItem(source.item) : null;
   }
-  return source.packageName;
+  return source.entry;
+}
+
+/** The tile of one cell that the source carries, or null for a folder, the recent apps or a widget. */
+export function iconTileOf(source: DragSource): IconTile | null {
+  return entryOf(source)?.tile ?? null;
+}
+
+/** The app that the source carries (App info, Uninstall), or null for any other tile. */
+export function packageOf(source: DragSource): string | null {
+  const tile = iconTileOf(source);
+  return tile?.kind === 'app' ? tile.packageName : null;
 }
 
 /** The layout without the dragged tile. */
@@ -42,9 +53,9 @@ export function lift(layout: Layout, source: DragSource): Layout {
     case 'grid':
       return { ...layout, items: removeItem(layout.items, source.item.id) };
     case 'folder':
-      return { ...layout, items: removeFromFolder(layout.items, source.folderId, source.packageName) };
+      return { ...layout, items: removeFromFolder(layout.items, source.folderId, source.entry.id) };
     case 'dock':
-      return { ...layout, dock: layout.dock.filter(name => name !== source.packageName) };
+      return { ...layout, dock: layout.dock.filter(entry => entry.id !== source.entry.id) };
     case 'list':
       return layout;
   }
@@ -55,29 +66,36 @@ export function sizeOf(source: DragSource): { w: number; h: number } {
   return source.from === 'grid' ? { w: source.item.w, h: source.item.h } : { w: 1, h: 1 };
 }
 
+function indexOfId(list: ReadonlyArray<DockEntry>, id: string): number {
+  const index = list.findIndex(entry => entry.id === id);
+  if (index < 0) {
+    throw new RangeError(`No tile ${id} in the list`);
+  }
+  return index;
+}
+
 /**
  * The layout after the drop, or null when the drop is not possible there: then nothing changes and the tile goes
  * back. `dockLimit` is the number of dock places.
  */
 export function applyDrop(layout: Layout, source: DragSource, target: DropTarget, size: GridSize, dockLimit: number): Layout | null {
-  const packageName = packageOf(source);
+  const entry = entryOf(source);
   switch (target.kind) {
     case 'remove':
       return lift(layout, source);
     case 'dock': {
-      if (packageName === null) {
+      if (entry === null) {
         return null;
       }
       if (source.from === 'dock') {
-        return { ...layout, dock: moveInList(layout.dock, layout.dock.indexOf(packageName), target.index) };
+        return { ...layout, dock: moveInList(layout.dock, indexOfId(layout.dock, entry.id), target.index) };
       }
-      // The dock holds an app once: a second copy goes back instead of taking the place of the first.
-      if (layout.dock.length >= dockLimit || layout.dock.includes(packageName)) {
+      if (layout.dock.length >= dockLimit) {
         return null;
       }
       const lifted = lift(layout, source);
       const dock = [...lifted.dock];
-      dock.splice(Math.min(target.index, dock.length), 0, packageName);
+      dock.splice(Math.min(target.index, dock.length), 0, entry);
       return { ...lifted, dock };
     }
     case 'folder': {
@@ -89,24 +107,21 @@ export function applyDrop(layout: Layout, source: DragSource, target: DropTarget
         return null;
       }
       const tile = folder.tile;
-      const apps = moveInList(tile.apps, tile.apps.indexOf(source.packageName), target.index);
-      return { ...layout, items: layout.items.map(item => (item.id === folder.id ? { ...item, tile: { ...tile, apps } } : item)) };
+      const tiles = moveInList(tile.tiles, indexOfId(tile.tiles, source.entry.id), target.index);
+      return { ...layout, items: layout.items.map(item => (item.id === folder.id ? { ...item, tile: { ...tile, tiles } } : item)) };
     }
     case 'merge': {
-      const onto = layout.items.find(item => item.id === target.itemId);
       if (source.from === 'folder' && source.folderId === target.itemId) {
-        // Back into the folder that it came from: the app stays where it was.
+        // Back into the folder that it came from: the tile stays where it was.
         return layout;
       }
-      if (packageName === null || onto === undefined || !takesApps(onto.tile) || (source.from === 'grid' && source.item.id === target.itemId)) {
-        return null;
-      }
-      // Two copies of one app make no folder, and a folder holds an app once: the dragged copy goes back.
-      if (tileApps(onto.tile).includes(packageName)) {
+      const onto = layout.items.find(item => item.id === target.itemId);
+      if (entry === null || onto === undefined || !takesTiles(onto.tile) || (source.from === 'grid' && source.item.id === target.itemId)) {
         return null;
       }
       const lifted = lift(layout, source);
-      return { ...lifted, items: dropAppOnItem(lifted.items, packageName, target.itemId) };
+      // Lifting the last but one tile of a folder can dissolve that folder, never the target: it is another item.
+      return { ...lifted, items: dropOnItem(lifted.items, entry, target.itemId) };
     }
     case 'cell': {
       const { w, h } = sizeOf(source);
@@ -116,15 +131,13 @@ export function applyDrop(layout: Layout, source: DragSource, target: DropTarget
         const moved = room === null ? null : moveItem(room, source.item.id, target.col, target.row, size);
         return moved === null ? null : { ...layout, items: moved };
       }
-      if (packageName === null) {
+      if (entry === null) {
         return null;
       }
       const lifted = lift(layout, source);
       const room = makeRoom(lifted.items, rect, size);
-      const added = room === null ? null : addApp(room, packageName, size, { col: target.col, row: target.row });
-      // addApp falls back to the first free cell; a drop must land where the finger is.
-      const landed = added?.at(-1);
-      return added === null || landed === undefined || landed.col !== target.col || landed.row !== target.row ? null : { ...lifted, items: added };
+      // The drop lands where the finger is, or not at all.
+      return room === null || !fits(room, rect, size) ? null : { ...lifted, items: [...room, itemOfEntry(entry, target.col, target.row)] };
     }
   }
 }

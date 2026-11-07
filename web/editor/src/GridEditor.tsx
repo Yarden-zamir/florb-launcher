@@ -8,22 +8,21 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { isLauncherPane, pageDotsBand, type Config, type PageDots, type PaneSpec } from '../../../src/config';
 import { coverApp } from '../../launcher/src/actions';
-import { applyDrop, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
-import { packagesOn, resizeItem } from '../../launcher/src/grid';
+import { applyDrop, entryOf, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
+import { packagesOn, resizeItem, tileApps } from '../../launcher/src/grid';
 import { FolderTile } from '../../launcher/src/grid/FolderTile';
-import { RecentsTile } from '../../launcher/src/grid/RecentsTile';
 import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
 import { widgetFrameSrc } from '../../launcher/src/widget';
-import { cellBox, dockSlotX, metrics, scaledIcon, type Metrics } from '../../launcher/src/grid/metrics';
+import { cellBox, dockIcon, dockSlotX, folderBox, folderRadius, iconRadius, metrics, scaledIcon, tileShape, type Metrics, type Shape } from '../../launcher/src/grid/metrics';
 import { gridTarget } from '../../launcher/src/grid/target';
-import { isIconTile, type GridItem, type LauncherData } from '../../launcher/src/model';
+import { isIconTile, newId, type GridItem, type IconTile, type LauncherData, type Tile } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
 import { TileIcon } from '../../launcher/src/ui/TileIcon';
 import { setGridPane } from './layout';
 import { Sticker } from './ui';
 
-export type Selection = { readonly kind: 'item'; readonly id: string } | { readonly kind: 'dock'; readonly packageName: string } | null;
+export type Selection = { readonly kind: 'item'; readonly id: string } | { readonly kind: 'dock'; readonly entryId: string } | null;
 
 type Point = { readonly x: number; readonly y: number };
 
@@ -34,6 +33,8 @@ type Drag = {
   /** Where the pointer holds the dragged box, from its top-left corner. */
   readonly offset: Point;
   readonly size: { readonly width: number; readonly height: number };
+  /** The ghost: the tile's own shape inside the dragged box (`tileShape`). */
+  readonly shape: Shape;
   readonly pointer: Point;
   readonly target: DropTarget | null;
   readonly preview: Layout | null;
@@ -96,6 +97,7 @@ export function GridEditor({
   const m: Metrics = metrics(grid, size.width, size.height, { top: BARS.top, bottom: BARS.bottom + dotsBand, left: 0, right: 0, ime: 0 });
   const layout: Layout = { items: data.panes[paneId]?.items ?? [], dock: data.dock };
   const labelOf = (packageName: string) => apps.get(packageName)?.label ?? packageName;
+  const iconLabel = (tile: IconTile) => (tile.kind === 'app' ? labelOf(tile.packageName) : tile.label);
   const save = (next: Layout) => edit(current => setGridPane(current, paneId, { items: next.items }, next.dock === layout.dock ? undefined : next.dock));
 
   // --- Drop targets: the Remove area, then the grid and the dock as on the phone (gridTarget). -------------------
@@ -134,6 +136,10 @@ export function GridEditor({
     const start = { x: event.clientX, y: event.clientY };
     const tile = source.from === 'grid' ? cellBox(m, source.item) : { width: m.cellW, height: m.cellH };
     const offset = source.from === 'grid' ? { x: start.x - box.left, y: start.y - box.top } : { x: tile.width / 2, y: tile.height / 2 };
+    // The ghost has the shape of the tile on the grid (`tileShape`), relative to the dragged box.
+    const carried: Tile = source.from === 'grid' ? source.item.tile : source.entry.tile;
+    const scale = (source.from === 'grid' ? source.item.iconScale : source.entry.iconScale) ?? 1;
+    const shape = tileShape(m, grid, { x: 0, y: 0, width: tile.width, height: tile.height }, carried, scale);
     let dragging = false;
     let latest: Drag | null = null;
     const move = (moveEvent: PointerEvent) => {
@@ -142,7 +148,7 @@ export function GridEditor({
         return;
       }
       dragging = true;
-      latest = withTarget({ source, fromList, offset, size: { width: tile.width, height: tile.height }, pointer });
+      latest = withTarget({ source, fromList, offset, size: { width: tile.width, height: tile.height }, shape, pointer });
       setDrag(latest);
     };
     const up = () => {
@@ -206,16 +212,17 @@ export function GridEditor({
   // While a tile drags over a cell, the other tiles already stand where the drop puts them.
   const shown = target?.kind === 'cell' && drag?.preview != null ? drag.preview : layout;
   const draggedId = drag?.source.from === 'grid' ? drag.source.item.id : null;
-  const draggedPackage = drag === null ? null : packageOf(drag.source);
-  const draggedFromDock = drag?.source.from === 'dock' ? drag.source.packageName : null;
-  const dock = draggedFromDock === null ? shown.dock : shown.dock.filter(name => name !== draggedFromDock);
+  const draggedEntry = drag === null ? null : entryOf(drag.source);
+  const draggedFromDock = drag?.source.from === 'dock' ? drag.source.entry.id : null;
+  const dock = draggedFromDock === null ? shown.dock : shown.dock.filter(entry => entry.id !== draggedFromDock);
   const selectedItem = selection?.kind === 'item' ? layout.items.find(item => item.id === selection.id) : undefined;
   const onGrid = packagesOn(layout.items);
   const needle = filter.trim().toLocaleLowerCase();
   const listed = installed.filter(name => needle === '' || labelOf(name).toLocaleLowerCase().includes(needle) || name.includes(needle));
 
-  const slot = (box: { x: number; y: number; width: number; height: number }, className: string) => (
-    <div class={className} style={{ left: `${box.x + 4}px`, top: `${box.y + 4}px`, width: `${box.width - 8}px`, height: `${box.height - 8}px` }} />
+  /** A drop place or a resize frame: the box and the corner of the tile there (`tileShape`), as on the phone. */
+  const slot = (shape: Shape, className: string) => (
+    <div class={className} style={{ left: `${shape.x}px`, top: `${shape.y}px`, width: `${shape.width}px`, height: `${shape.height}px`, borderRadius: `${shape.radius}px` }} />
   );
 
   return (
@@ -239,11 +246,11 @@ export function GridEditor({
                 key={packageName}
                 class="app-row"
                 data-tip={`${packageName}. Drag onto the grid, a folder or the dock.`}
-                onPointerDown={press({ from: 'list', packageName }, true, () => undefined)}
+                onPointerDown={press({ from: 'list', entry: { id: newId('app'), tile: { kind: 'app', packageName } } }, true, () => undefined)}
               >
                 <Icon app={app} size={28} shape={grid.iconShape} />
                 <span class="app-name">{labelOf(packageName)}</span>
-                {(onGrid.has(packageName) || layout.dock.includes(packageName)) && <span class="placed" aria-label="On this grid">●</span>}
+                {(onGrid.has(packageName) || layout.dock.some(entry => tileApps(entry.tile).includes(packageName))) && <span class="placed" aria-label="On this grid">●</span>}
                 {app?.hidden === true && <span class="muted small">hidden</span>}
               </li>
             );
@@ -271,47 +278,27 @@ export function GridEditor({
                   class={`item${selected ? ' selected' : ''}${item.id === draggedId ? ' lifted' : ''}${target?.kind === 'merge' && target.itemId === item.id ? ' merge' : ''}`}
                   style={{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` }}
                 >
-                  {tile.kind === 'app' ? (
+                  {isIconTile(tile) ? (
                     (() => {
                       const icon = scaledIcon(m.iconSize, item.iconScale ?? 1, box.width, box.height, grid.showLabels);
                       return (
-                        <div class="tile" data-tip={`${labelOf(tile.packageName)} · ${tile.packageName}`} onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
-                          <Icon app={apps.get(tile.packageName)} size={icon.size} shape={grid.iconShape} />
-                          {icon.label && <div class="label">{labelOf(tile.packageName)}</div>}
+                        <div class="tile" data-tip={`${iconLabel(tile)} · ${tile.kind === 'app' ? tile.packageName : tile.kind}`} onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
+                          {/* The editor never gets shortcut icons or contact photos: the app icon or a letter shows. */}
+                          <TileIcon tile={tile} apps={apps} size={icon.size} shape={grid.iconShape} privateImages={false} />
+                          {icon.label && <div class="label">{iconLabel(tile)}</div>}
                         </div>
                       );
                     })()
-                  ) : tile.kind === 'recents' ? (
-                    <RecentsTile
-                      w={item.w}
-                      h={item.h}
-                      entries={[]}
-                      access
-                      grid={grid}
-                      iconSize={m.iconSize}
-                      swipes=""
-                      pressTile={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
-                      pressApp={() => press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
-                      pressAllow={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
-                    />
                   ) : tile.kind === 'widget' ? (
                     <div class="tile widget" data-tip="Widget. Click to edit its HTML on the right." onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
                       <WidgetFrame src={widgetFrameSrc(tile.widget)} title="Widget" />
                     </div>
-                  ) : isIconTile(tile) ? (
-                    (() => {
-                      const icon = scaledIcon(m.iconSize, 1, box.width, box.height, grid.showLabels);
-                      return (
-                        <div class="tile" data-tip={`${tile.label} · ${tile.kind}`} onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
-                          {/* The editor never gets shortcut icons or contact photos: the app icon or a letter shows. */}
-                          <TileIcon tile={tile} apps={apps} size={icon.size} shape={grid.iconShape} privateImages={false} />
-                          {icon.label && <div class="label">{tile.label}</div>}
-                        </div>
-                      );
-                    })()
-                  ) : (
+                  ) : tile.kind === 'recents' ? (
+                    // The list of recent apps stays on the phone: an empty box with the tile's name.
                     <FolderTile
-                      tile={tile}
+                      name={tile.name}
+                      slots={[]}
+                      overflow="preview"
                       w={item.w}
                       h={item.h}
                       apps={apps}
@@ -319,27 +306,65 @@ export function GridEditor({
                       iconSize={m.iconSize}
                       cellW={m.cellW}
                       cellH={m.cellH}
-                      hidden={drag?.source.from === 'folder' && drag.source.folderId === item.id ? drag.source.packageName : null}
-                      cover={coverApp(item.gestures)}
+                      hidden={null}
+                      cover={null}
+                      note={item.w * item.h > 1 ? 'Recent apps' : '⟲'}
+                      privateImages={false}
                       swipes=""
+                      label={tile.name}
                       pressFolder={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
-                      pressApp={packageName => press({ from: 'folder', folderId: item.id, packageName }, false, () => onSelect({ kind: 'item', id: item.id }))}
+                      pressSlot={() => press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
+                    />
+                  ) : (
+                    <FolderTile
+                      name={tile.name}
+                      slots={tile.tiles}
+                      overflow={tile.overflow}
+                      w={item.w}
+                      h={item.h}
+                      apps={apps}
+                      grid={grid}
+                      iconSize={m.iconSize}
+                      cellW={m.cellW}
+                      cellH={m.cellH}
+                      hidden={drag?.source.from === 'folder' && drag.source.folderId === item.id ? drag.source.entry.id : null}
+                      cover={coverApp(item.gestures)}
+                      privateImages={false}
+                      swipes=""
+                      label={`Folder ${tile.name}`}
+                      pressFolder={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
+                      pressSlot={id => {
+                        const entry = tile.tiles.find(candidate => candidate.id === id);
+                        if (entry === undefined) {
+                          throw new RangeError(`No tile ${id} in folder ${item.id}`);
+                        }
+                        return press({ from: 'folder', folderId: item.id, entry }, false, () => onSelect({ kind: 'item', id: item.id }));
+                      }}
                     />
                   )}
                 </div>
               );
             })}
 
-            {target?.kind === 'cell' && drag !== null && slot(cellBox(m, { col: target.col, row: target.row, ...sizeOf(drag.source) }), `drop-slot${drag.preview === null ? ' blocked' : ''}`)}
+            {target?.kind === 'cell' &&
+              drag !== null &&
+              slot(
+                { ...drag.shape, x: drag.shape.x + cellBox(m, { ...target, w: 1, h: 1 }).x, y: drag.shape.y + cellBox(m, { ...target, w: 1, h: 1 }).y },
+                `drop-slot${drag.preview === null ? ' blocked' : ''}`,
+              )}
             {target?.kind === 'merge' &&
               (() => {
                 const onto = layout.items.find(item => item.id === target.itemId);
-                return onto === undefined ? null : slot(cellBox(m, onto), 'drop-slot merge');
+                if (onto === undefined) {
+                  return null;
+                }
+                const box = folderBox(cellBox(m, onto), m, grid.showLabels);
+                return slot({ ...box, radius: folderRadius(grid.iconShape, m.iconSize, box) }, 'drop-slot merge');
               })()}
 
             {selectedItem !== undefined && !isIconTile(selectedItem.tile) && drag === null && (
               (() => {
-                const box = cellBox(m, resize?.id === selectedItem.id ? { ...selectedItem, w: resize.w, h: resize.h } : selectedItem);
+                const box = tileShape(m, grid, cellBox(m, resize?.id === selectedItem.id ? { ...selectedItem, w: resize.w, h: resize.h } : selectedItem), selectedItem.tile);
                 return (
                   <>
                     {resize !== null && slot(box, `drop-slot${resize.ok ? '' : ' blocked'}`)}
@@ -358,29 +383,35 @@ export function GridEditor({
 
             {dotsBand > 0 && <PageDotsPreview panes={panes} currentId={paneId} bottom={BARS.bottom} />}
 
-            {grid.dockEnabled && (
-              <div class="dock" style={{ top: `${m.dockTop}px`, height: `${m.dockH}px` }}>
-                {dock.map((packageName, index) => {
-                  const shift = target?.kind === 'dock' && draggedPackage !== null && !dock.includes(draggedPackage) && index >= target.index ? 1 : 0;
-                  const count = dock.length + (target?.kind === 'dock' && draggedPackage !== null && !dock.includes(draggedPackage) ? 1 : 0);
-                  const selected = selection?.kind === 'dock' && selection.packageName === packageName;
-                  return (
-                    <div
-                      key={packageName}
-                      class={`dock-slot${selected ? ' selected' : ''}`}
-                      style={{ left: `${dockSlotX(m, count, index + shift)}px`, width: `${m.cellW}px` }}
-                      data-tip={`${labelOf(packageName)} in the dock`}
-                      onPointerDown={press({ from: 'dock', packageName }, false, () => onSelect({ kind: 'dock', packageName }))}
-                    >
-                      <Icon app={apps.get(packageName)} size={scaledIcon(m.iconSize, data.dockIconScales[packageName] ?? 1, m.cellW, m.dockH, false).size} shape={grid.iconShape} />
+            {grid.dockEnabled &&
+              (() => {
+                // Over the dock, the dock already stands as the drop leaves it; the dragged tile shows as its drop place.
+                const dockList = target?.kind === 'dock' && drag?.preview != null ? drag.preview.dock : dock;
+                const landing = target?.kind === 'dock' && drag?.preview != null ? draggedEntry : null;
+                const landingIndex = landing === null ? -1 : dockList.findIndex(entry => entry.id === landing.id);
+                const landingIcon = landing === null || landingIndex < 0 ? null : dockIcon(m, dockSlotX(m, dockList.length, landingIndex), landing.iconScale ?? 1);
+                return (
+                  <>
+                    <div class="dock" style={{ top: `${m.dockTop}px`, height: `${m.dockH}px` }}>
+                      {dockList.map((entry, index) =>
+                        entry.id === landing?.id ? null : (
+                          <div
+                            key={entry.id}
+                            class={`dock-slot${selection?.kind === 'dock' && selection.entryId === entry.id ? ' selected' : ''}`}
+                            style={{ left: `${dockSlotX(m, dockList.length, index)}px`, width: `${m.cellW}px` }}
+                            data-tip={`${iconLabel(entry.tile)} in the dock`}
+                            onPointerDown={press({ from: 'dock', entry }, false, () => onSelect({ kind: 'dock', entryId: entry.id }))}
+                          >
+                            <TileIcon tile={entry.tile} apps={apps} size={scaledIcon(m.iconSize, entry.iconScale ?? 1, m.cellW, m.dockH, false).size} shape={grid.iconShape} privateImages={false} />
+                          </div>
+                        ),
+                      )}
+                      {target?.kind === 'dock' && drag?.preview === null && <div class="dock-full">Dock full</div>}
                     </div>
-                  );
-                })}
-                {target?.kind === 'dock' && drag?.preview === null && (
-                  <div class="dock-full">{draggedPackage !== null && layout.dock.includes(draggedPackage) && drag.source.from !== 'dock' ? 'In the dock already' : 'Dock full'}</div>
-                )}
-              </div>
-            )}
+                    {landing !== null && landingIcon !== null && slot({ ...landingIcon, radius: iconRadius(landing.tile, grid.iconShape, landingIcon.width) }, 'drop-slot')}
+                  </>
+                );
+              })()}
           </div>
         </div>
         <div ref={removeRef} class={`remove-zone${target?.kind === 'remove' ? ' active' : ''}${drag === null || drag.fromList ? ' idle' : ''}`} data-tip="Drop a tile here to remove it from the grid.">
@@ -400,11 +431,14 @@ export function GridEditor({
 
       {drag !== null && (
         <div class="ghost" style={{ left: `${drag.pointer.x - drag.offset.x}px`, top: `${drag.pointer.y - drag.offset.y}px`, width: `${drag.size.width}px`, height: `${drag.size.height}px` }}>
-          {draggedPackage !== null ? (
-            <Icon app={apps.get(draggedPackage)} size={m.iconSize * 1.08} shape={grid.iconShape} />
-          ) : (
-            <div class="folder-box" style={{ width: `${drag.size.width - 12}px`, height: `${drag.size.height - 12}px`, borderRadius: '24px' }} />
-          )}
+          {/* The tile's own shape (`tileShape`), lifted a little like on the phone. */}
+          <div class="ghost-shape" style={{ left: `${drag.shape.x}px`, top: `${drag.shape.y}px`, width: `${drag.shape.width}px`, height: `${drag.shape.height}px` }}>
+            {draggedEntry !== null ? (
+              <TileIcon tile={draggedEntry.tile} apps={apps} size={drag.shape.width} shape={grid.iconShape} privateImages={false} />
+            ) : (
+              <div class="folder-box" style={{ width: '100%', height: '100%', borderRadius: `${drag.shape.radius}px` }} />
+            )}
+          </div>
         </div>
       )}
     </div>

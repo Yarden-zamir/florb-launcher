@@ -45,3 +45,18 @@ export function overlayIndex(g: OverlayGeometry, page: number, count: number, x:
   const row = Math.max(0, Math.min(OVERLAY_ROWS - 1, Math.floor((y - g.gridTop) / g.slotH)));
   return Math.max(0, Math.min(count - 1, page * PER_PAGE + row * OVERLAY_COLUMNS + col));
 }
+
+/** Padding above the icon of a slot of the open folder (`.overlay-slot`). */
+const SLOT_PAD_TOP = 8;
+
+/**
+ * The slot at `index` of the open folder and its icon box, relative to the pages (`.overlay-pages`): the tiles and the
+ * drop place of a reorder take these, so the drop place sits where the icon lands.
+ */
+export function overlaySlotAt(g: OverlayGeometry, index: number): { x: number; y: number; icon: { x: number; y: number } } {
+  const pageIndex = Math.floor(index / PER_PAGE);
+  const spot = index % PER_PAGE;
+  const x = pageIndex * g.gridW + (spot % OVERLAY_COLUMNS) * g.slotW;
+  const y = Math.floor(spot / OVERLAY_COLUMNS) * g.slotH;
+  return { x, y, icon: { x: x + (g.slotW - g.icon) / 2, y: y + SLOT_PAD_TOP } };
+}

@@ -192,7 +192,8 @@ await check('widget tile: long press menu, one "Nothing" in the tap picker, resi
 const GRID = { columns: 5, rows: 7, iconSize: 54, showLabels: true, iconShape: 'rounded', dockEnabled: true, lockLayout: false, folderDensity: 1.5 };
 const NINE = ['camera', 'chrome', 'clock', 'calendar', 'maps', 'photos', 'messages', 'phone', 'settings'].map(name => `sample.${name}`);
 const appItem = (id, col, row, name) => ({ id, col, row, w: 1, h: 1, tile: { kind: 'app', packageName: `sample.${name}` } });
-const folderItem = (id, col, row, w, h, apps) => ({ id, col, row, w, h, tile: { kind: 'folder', name: id, apps, overflow: 'preview' } });
+const folderItem = (id, col, row, w, h, apps) => ({ id, col, row, w, h, tile: { kind: 'folder', name: id, tiles: apps.map(name => ({ id: `${id}:${name}`, tile: { kind: 'app', packageName: name } })), overflow: 'preview' } });
+const dockOf = (...names) => names.map(name => ({ id: `dock:${name}`, tile: { kind: 'app', packageName: `sample.${name}` } }));
 
 /** A launcher page with this stored data, in a phone-sized window. */
 async function openPage(file, data, colorScheme = 'dark') {
@@ -254,7 +255,7 @@ await check('folder slots follow the span and the density, at every row count (R
 
 await check('fewer rows move the bottom app at once, with the sheet open; the old count gives the layout back (R42)', async () => {
   const items = [appItem('low', 1, 6, 'camera'), appItem('top', 0, 0, 'chrome'), folderItem('pair', 3, 5, 2, 2, NINE.slice(2, 6))];
-  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, dock: ['sample.phone'], 'pane:home': { items } });
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, dock: dockOf('phone'), 'pane:home': { items } });
   const before = await stored(page);
   await longPressAt(page, 206, 300);
   await page.locator('.menu').getByText('Grid settings', { exact: true }).click();
@@ -280,7 +281,7 @@ await check('fewer rows move the bottom app at once, with the sheet open; the ol
 
 await check('icon size of one app: live while the slider moves, stored on release, inside its cell (R41)', async () => {
   const items = [appItem('big', 1, 1, 'camera'), appItem('next', 2, 1, 'chrome'), appItem('below', 1, 2, 'clock')];
-  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, dock: ['sample.phone'], 'pane:home': { items } });
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, dock: dockOf('phone'), 'pane:home': { items } });
   const tile = page.locator('.tile[aria-label="Camera"]');
   const icon = tile.locator('.icon, .icon-letter').first();
   const neighbours = async () => Promise.all(['Chrome', 'Clock'].map(label => page.locator(`.tile[aria-label="${label}"]`).boundingBox()));
@@ -305,7 +306,7 @@ await check('icon size of one app: live while the slider moves, stored on releas
   await longPress(page, page.locator('.dock [aria-label="Phone"]'));
   await page.locator('.menu').getByText('Icon size…', { exact: true }).click();
   await slider.fill('0.75');
-  assert.deepEqual((await stored(page)).dockIconScales, { 'sample.phone': 0.75 });
+  assert.deepEqual((await stored(page)).dock, [{ ...dockOf('phone')[0], iconScale: 0.75 }]);
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -340,9 +341,8 @@ await check('a folder box covers the app icons of its cells, and its name lines 
     const appIcon = await rect(page.locator('.tile[aria-label="Camera"] .icon, .tile[aria-label="Camera"] .icon-letter').first());
     const nextIcon = await rect(page.locator('.tile[aria-label="Chrome"] .icon, .tile[aria-label="Chrome"] .icon-letter').first());
     const cellW = (412 - 16) / columns;
-    const boxes = await page.locator('.folder-wrap > .folder-box').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().toJSON()));
-    const [wide, tall] = boxes;
-    const small = await rect(page.locator('.tile[aria-label="Folder small"] .folder-box'));
+    const folderRect = name => rect(page.locator(`.folder-wrap[aria-label="Folder ${name}"] > .folder-box`));
+    const [wide, small, tall] = await Promise.all(['wide', 'small', 'tall'].map(folderRect));
     const near = (a, b, what) => assert(Math.abs(a - b) < 1, `${columns}×${rows}, density ${folderDensity}: ${what} ${a} ≠ ${b}`);
     near(small.width, appIcon.width, '1 × 1 width');
     near(small.y, appIcon.y, '1 × 1 top');
@@ -370,6 +370,198 @@ await check('a folder box covers the app icons of its cells, and its name lines 
   }
 });
 
+
+// --- Tiles anywhere (R50), drop places (R51), recent apps like a folder (R31), folder rename (R52) ----------------
+
+/** The box and the corner radius of the first element of `selector`: the icon of a tile, a folder box, a drop place. */
+const shapeOf = (page, selector) =>
+  page.locator(selector).first().evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, radius: parseFloat(getComputedStyle(element).borderTopLeftRadius) };
+  });
+
+/** The icon image of a tile view: the element that holds the icon shape. */
+const iconSelector = scope => `${scope} .icon, ${scope} .icon-letter`;
+
+function sameShape(a, b, what) {
+  for (const key of ['x', 'y', 'width', 'height', 'radius']) {
+    assert(Math.abs(a[key] - b[key]) < 1, `${what}: ${key} ${a[key].toFixed(1)} ≠ ${b[key].toFixed(1)}`);
+  }
+}
+
+const centreOf = async locator => {
+  const box = await locator.boundingBox();
+  assert(box !== null, 'nothing there');
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+};
+
+/** A long press on `from`, then a drag to `to` that rests there, so the drop place shows. The finger stays down. */
+async function holdAt(page, from, to) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.move(from.x + 12, from.y + 12, { steps: 3 });
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  await page.waitForTimeout(400);
+}
+
+async function lift(page) {
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+}
+
+/** The centre of a grid cell on the 412 × 915 page with GRID and the browser insets (metrics.ts): top 48, dock 82, bottom 22. */
+const cellCentre = (page, col, row) => ({ x: 8 + (col + 0.5) * (396 / 5), y: 48 + (row + 0.5) * ((915 - 48 - 82 - 22) / 7) });
+
+await check('drop places have the box and the corner of what lands there: app, folder, new folder, dock, open folder (R51)', async () => {
+  const items = [appItem('a', 0, 0, 'camera'), folderItem('f', 2, 0, 2, 1, NINE.slice(3, 6)), appItem('b', 0, 2, 'chrome'), appItem('c', 4, 6, 'clock')];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, dock: dockOf('phone'), 'pane:home': { items } });
+
+  // An app over a free cell: the drop place is its icon box with the icon corner.
+  await holdAt(page, await centreOf(page.locator(iconSelector('.tile[aria-label="Camera"]')).first()), cellCentre(page, 1, 4));
+  const appSlot = await shapeOf(page, '.drop-slot');
+  await page.screenshot({ path: join(SHOTS, 'drop-app.png'), clip: { x: 0, y: 0, width: 412, height: 700 } });
+  await lift(page);
+  sameShape(appSlot, await shapeOf(page, iconSelector('.tile[aria-label="Camera"]')), 'app drop place');
+
+  // A folder: the drop place is its folder box (README R48).
+  await holdAt(page, await centreOf(page.locator('.folder-wrap[aria-label="Folder f"] > .label')), cellCentre(page, 1, 5));
+  const folderSlot = await shapeOf(page, '.drop-slot');
+  await page.screenshot({ path: join(SHOTS, 'drop-folder.png'), clip: { x: 0, y: 0, width: 412, height: 700 } });
+  await lift(page);
+  sameShape(folderSlot, await shapeOf(page, '.folder-wrap[aria-label="Folder f"] > .folder-box'), 'folder drop place');
+
+  // An app on the centre of an app: the place is the box of the folder that the drop makes.
+  await holdAt(page, await centreOf(page.locator(iconSelector('.tile[aria-label="Chrome"]')).first()), await centreOf(page.locator(iconSelector('.tile[aria-label="Camera"]')).first()));
+  const mergeSlot = await shapeOf(page, '.drop-slot.merge');
+  await page.screenshot({ path: join(SHOTS, 'drop-merge.png'), clip: { x: 0, y: 0, width: 412, height: 700 } });
+  await lift(page);
+  sameShape(mergeSlot, await shapeOf(page, '.folder-wrap[aria-label="Folder Folder"] > .folder-box'), 'new folder drop place');
+
+  // An app over the dock: the place is the dock icon that it becomes.
+  const dockY = (await centreOf(page.locator('.dock [aria-label="Phone"]'))).y;
+  await holdAt(page, await centreOf(page.locator(iconSelector('.tile[aria-label="Clock"]')).first()), { x: 330, y: dockY });
+  const dockSlot = await shapeOf(page, '.drop-slot');
+  await lift(page);
+  sameShape(dockSlot, await shapeOf(page, iconSelector('.dock [aria-label="Clock"]')), 'dock drop place');
+
+  // A reorder in the open folder: the place is the icon box where the app lands.
+  await page.locator('.folder-wrap[aria-label="Folder f"] > .label').click();
+  await page.locator('.overlay').waitFor();
+  const slots = page.locator('.overlay-slot');
+  const firstLabel = await slots.first().getAttribute('aria-label');
+  await holdAt(page, await centreOf(slots.first().locator('.icon, .icon-letter').first()), await centreOf(slots.nth(2)));
+  const reorderSlot = await shapeOf(page, '.overlay .drop-slot');
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: join(SHOTS, 'drop-reorder.png') });
+  await lift(page);
+  sameShape(reorderSlot, await shapeOf(page, iconSelector(`.overlay-slot[aria-label="${firstLabel}"]`)), 'open folder drop place');
+  const folder = (await stored(page))['pane:home'].items.find(item => item.id === 'f');
+  assert.equal(folder.tile.tiles[2].id, `f:${NINE[3]}`, 'the app did not land at the third place');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('shortcut, contact and link tiles go into folders and the dock, keep their ids, and open from there (R50)', async () => {
+  const shortcut = { kind: 'shortcut', packageName: 'sample.chrome', shortcutId: 'incognito', label: 'Incognito' };
+  const contact = { kind: 'contact', lookupKey: 'sample-dana', label: 'Dana Levi' };
+  const link = { kind: 'link', url: 'https://example.com/', label: 'Example' };
+  const items = [
+    { id: 'mix', col: 0, row: 0, w: 2, h: 1, tile: { kind: 'folder', name: 'Mix', overflow: 'preview', tiles: [{ id: 'c1', tile: contact }, { id: 'a1', tile: { kind: 'app', packageName: 'sample.maps' } }] } },
+    { id: 's1', col: 3, row: 0, w: 1, h: 1, tile: shortcut },
+  ];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, dock: [{ id: 'l1', tile: link }], 'pane:home': { items } });
+  const requests = [];
+  page.on('console', async message => requests.push(JSON.stringify(await Promise.all(message.args().map(arg => arg.jsonValue())))));
+  assert.equal(await page.locator('.folder-wrap[aria-label="Folder Mix"] .folder-slot[aria-label="Dana Levi"]').count(), 1);
+  await page.locator('.dock [aria-label="Example"]').click();
+  await page.waitForTimeout(100);
+  assert(requests.some(text => text.includes('"openLinkTile"') && text.includes('"l1"')), `no openLinkTile for l1: ${requests}`);
+  // The shortcut on the folder: it joins with its id.
+  await holdAt(page, await centreOf(page.locator(iconSelector('.tile[aria-label="Incognito"]')).first()), await centreOf(page.locator('.folder-wrap[aria-label="Folder Mix"] > .folder-box')));
+  await lift(page);
+  const mix = (await stored(page))['pane:home'].items.find(item => item.id === 'mix');
+  assert.deepEqual(mix.tile.tiles.map(entry => entry.id), ['c1', 'a1', 's1']);
+  // The contact from the folder into the dock.
+  await holdAt(page, await centreOf(page.locator('.folder-slot[aria-label="Dana Levi"]')), { x: 120, y: (await centreOf(page.locator('.dock [aria-label="Example"]'))).y });
+  await lift(page);
+  assert.deepEqual((await stored(page)).dock.map(entry => entry.id).sort(), ['c1', 'l1']);
+  await page.screenshot({ path: join(SHOTS, 'tiles-anywhere.png') });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('the recent apps look and act like a folder: the icon box, the density slots, a name; they open full screen (R31)', async () => {
+  const items = [{ id: 'r', col: 0, row: 3, w: 2, h: 1, tile: { kind: 'recents', name: 'Recent' } }, folderItem('Office', 2, 3, 1, 1, NINE.slice(0, 4)), appItem('calc', 3, 3, 'clock')];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
+  const recents = await shapeOf(page, '.folder-wrap[aria-label="Recent"] > .folder-box');
+  const office = await shapeOf(page, '.folder-wrap[aria-label="Folder Office"] > .folder-box');
+  const cellW = (412 - 16) / 5;
+  assert(Math.abs(recents.y - office.y) < 1 && Math.abs(recents.height - office.height) < 1, 'not one icon high like the folder');
+  assert(Math.abs(recents.width - (office.width + cellW)) < 1, `not two icons wide: ${recents.width}`);
+  assert(recents.x + recents.width < office.x, 'the recent apps cover the folder next to them');
+  assert(Math.abs(recents.radius - office.radius) < 0.5, 'another corner than the folder');
+  // 2 × 1 at density 1.5: 3 slots; with 6 recent apps the last one opens the rest.
+  assert.equal(await page.locator('.folder-wrap[aria-label="Recent"] .folder-slot').count(), 3);
+  const labelTops = await page.locator('.label').evaluateAll(labels => Object.fromEntries(labels.map(label => [label.textContent, Math.round(label.getBoundingClientRect().top)])));
+  assert.equal(labelTops.Recent, labelTops.Office, 'the name is not on the name line');
+  await page.screenshot({ path: join(SHOTS, 'recents-tile.png'), clip: { x: 0, y: 360, width: 412, height: 130 } });
+  await page.locator('.folder-wrap[aria-label="Recent"] > .label').click();
+  await page.locator('.overlay').waitFor();
+  assert.equal(await page.locator('.overlay-title').inputValue(), 'Recent');
+  assert.equal(await page.locator('.overlay-slot').count(), 6);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(SHOTS, 'recents-open.png') });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('rename in the open folder and the open recent apps: in place, Enter keeps, empty and Back keep the old name (R52)', async () => {
+  const items = [folderItem('Office', 0, 0, 1, 1, NINE.slice(0, 4)), { id: 'r', col: 0, row: 2, w: 2, h: 1, tile: { kind: 'recents', name: 'Recent' } }];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
+  const title = page.locator('.overlay-title');
+  const nameOf = async id => (await stored(page))['pane:home'].items.find(item => item.id === id).tile.name;
+  for (const [id, open, name] of [['Office', '.folder-wrap[aria-label="Folder Office"]', 'Office'], ['r', '.folder-wrap[aria-label="Recent"] > .label', 'Recent']]) {
+    await page.locator(open).click();
+    await title.waitFor();
+    const before = await title.boundingBox();
+    assert.equal(await title.getAttribute('readonly'), '', 'the name is a field before the tap');
+    await title.click();
+    assert.equal(await title.getAttribute('readonly'), null, 'the tap did not start the edit');
+    assert(await title.evaluate(input => document.activeElement === input), 'the field has no focus');
+    assert.deepEqual(await title.boundingBox(), before, 'the name moved or changed its size');
+    await page.waitForTimeout(200);
+    await page.screenshot({ path: join(SHOTS, `rename-${id}.png`), clip: { x: 0, y: 0, width: 412, height: 420 } });
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('Work');
+    await page.keyboard.press('Enter');
+    assert.equal(await nameOf(id), 'Work');
+    assert.equal(await title.getAttribute('readonly'), '', 'Enter did not end the edit');
+    await title.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Enter');
+    assert.equal(await nameOf(id), 'Work', 'an empty name replaced the name');
+    assert.equal(await title.inputValue(), 'Work');
+    await title.click();
+    await page.keyboard.type('Gone');
+    await page.keyboard.press('Escape');
+    assert.equal(await nameOf(id), 'Work', 'Back kept the new name');
+    assert.equal(await title.inputValue(), 'Work');
+    assert(await page.locator('.overlay').isVisible(), 'Back closed the folder during the edit');
+    // A tap outside the field during an edit keeps the name and leaves the folder open.
+    await title.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(name);
+    await page.mouse.click(206, 880);
+    assert.equal(await nameOf(id), name);
+    assert(await page.locator('.overlay').isVisible(), 'the tap that ended the edit closed the folder');
+    await page.keyboard.press('Escape');
+    await page.locator('.overlay').waitFor({ state: 'detached' });
+  }
+  assert.deepEqual(errors, []);
+  await context.close();
+});
 
 // --- Search: recent results (R45), row icons (R46), Add to Home (R47) ------------------------------------------
 

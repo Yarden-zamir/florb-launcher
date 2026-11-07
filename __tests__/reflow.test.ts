@@ -1,12 +1,14 @@
-import { fits } from '../web/launcher/src/grid';
+import { fits, tileApps } from '../web/launcher/src/grid';
 import { DEFAULT_GRID, KEYS, parseLauncherData, type GridItem, type LauncherData } from '../web/launcher/src/model';
 import type { Json } from '../web/launcher/src/protocol';
 import { OVERFLOW_NAME, gridSettingsEntries, reflowItems } from '../web/launcher/src/reflow';
 
 const app = (id: string, col: number, row: number, packageName = id): GridItem => ({ id, col, row, w: 1, h: 1, tile: { kind: 'app', packageName } });
 const folder = (id: string, col: number, row: number, w: number, h: number, apps: string[]): GridItem => ({
-  id, col, row, w, h, tile: { kind: 'folder', name: id, apps, overflow: 'preview' },
+  id, col, row, w, h, tile: { kind: 'folder', name: id, tiles: apps.map(name => ({ id: `${id}:${name}`, tile: { kind: 'app', packageName: name } })), overflow: 'preview' },
 });
+/** The package names of the apps of grid items, in folders too. */
+const appsOf = (items: ReadonlyArray<GridItem>) => items.flatMap(item => tileApps(item.tile));
 const at = (items: ReadonlyArray<GridItem>, id: string) => {
   const item = items.find(candidate => candidate.id === id);
   if (item === undefined) {
@@ -53,15 +55,16 @@ describe('reflow rules (R42)', () => {
     expectValid(next, size);
     const overflow = next.find(item => item.tile.kind === 'folder');
     expect(overflow).toMatchObject({ col: 1, row: 1, tile: { name: OVERFLOW_NAME } });
-    const apps = next.flatMap(item => (item.tile.kind === 'app' ? [item.tile.packageName] : item.tile.kind === 'folder' ? item.tile.apps : []));
+    const apps = appsOf(next);
     expect(apps.sort()).toEqual(items.map(item => item.id).sort());
   });
 
-  it('moves the item in the bottom-right cell for the Overflow folder, and keeps each app once in it', () => {
+  it('moves the item in the bottom-right cell for the Overflow folder, and keeps every copy in it with its id', () => {
     const items = [app('a', 0, 0), app('b', 1, 0), app('c', 0, 1), app('d', 1, 1), app('e', 0, 2), app('e2', 1, 2, 'e')];
     const next = reflowItems(items, { columns: 2, rows: 2 });
     expect(next.map(item => item.id)).toEqual(['a', 'b', 'c', 'overflow']);
-    expect(next.find(item => item.id === 'overflow')?.tile).toMatchObject({ kind: 'folder', apps: ['d', 'e'] });
+    const overflow = next.find(item => item.id === 'overflow')?.tile;
+    expect(overflow?.kind === 'folder' && overflow.tiles.map(entry => entry.id)).toEqual(['d', 'e', 'e2']);
   });
 
   it('gives the same result for the same input, so a computed layout compares equal', () => {
@@ -87,7 +90,7 @@ describe('grid size changes in the stored data', () => {
   };
   const start: Record<string, Json> = {
     [KEYS.grid]: { ...DEFAULT_GRID, columns: 5, rows: 7 },
-    [KEYS.dock]: ['d1', 'd2', 'd3', 'd4', 'd5'],
+    [KEYS.dock]: ['d1', 'd2', 'd3', 'd4', 'd5'].map(name => ({ id: `dock:${name}`, tile: { kind: 'app', packageName: name } })),
     [KEYS.pane('home')]: { items: [app('a', 0, 6), folder('f', 3, 4, 2, 3, ['x', 'y', 'z']), app('b', 4, 0)] },
     [KEYS.pane('second')]: { items: [app('c', 2, 6)] },
   };
@@ -101,9 +104,9 @@ describe('grid size changes in the stored data', () => {
 
   it('puts dock apps past the new column count into the Overflow folder of Home, and gives them back', () => {
     const narrow = stored(apply(start, { columns: 4 }));
-    expect(narrow.dock).toEqual(['d1', 'd2', 'd3', 'd4']);
+    expect(narrow.dock.map(entry => entry.id)).toEqual(['dock:d1', 'dock:d2', 'dock:d3', 'dock:d4']);
     const home = narrow.panes.home?.items ?? [];
-    expect(home.flatMap(item => (item.tile.kind === 'app' ? [item.tile.packageName] : item.tile.kind === 'folder' ? item.tile.apps : []))).toContain('d5');
+    expect(appsOf(home)).toContain('d5');
     expect(apply(apply(start, { columns: 4 }), { columns: 5 })).toEqual(start);
   });
 

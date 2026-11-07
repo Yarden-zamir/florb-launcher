@@ -7,19 +7,21 @@ import type { AppEntry } from '../web/launcher/src/protocol';
 
 const size = { columns: 4, rows: 4 };
 const app = (id: string, col: number, row: number): GridItem => ({ id, col, row, w: 1, h: 1, tile: { kind: 'app', packageName: id } });
-const recents = (col: number, row: number, w: number, h: number): GridItem => ({ id: 'r', col, row, w, h, tile: { kind: 'recents' } });
+const recents = (col: number, row: number, w: number, h: number): GridItem => ({ id: 'r', col, row, w, h, tile: { kind: 'recents', name: 'Recent' } });
 const entry = (packageName: string, hidden = false): AppEntry => ({ packageName, label: packageName, icon: '', ownIcon: '', hidden });
 
 describe('recent apps tile', () => {
-  it('is stored as a tile of any size, and places no apps on the grid', () => {
+  it('is stored as a tile of any size with a name, and places no apps on the grid', () => {
     const stored = parseGridPane(JSON.parse(JSON.stringify({ items: [recents(0, 1, 4, 1)] })));
-    expect(stored.items[0].tile).toEqual({ kind: 'recents' });
+    expect(stored.items[0].tile).toEqual({ kind: 'recents', name: 'Recent' });
     expect(packagesOn(stored.items).size).toBe(0);
+    expect(() => parseGridPane({ items: [{ ...recents(0, 0, 1, 1), tile: { kind: 'recents' } }] })).toThrow('name');
+    expect(() => parseGridPane({ items: [{ ...recents(0, 0, 1, 1), tile: { kind: 'recents', name: '' } }] })).toThrow('name');
   });
 
   it('adds a full row at the first free row, a shorter one when no row is free, and none on a full grid', () => {
     const added = addRecents([app('a', 0, 0)], size);
-    expect(added?.at(-1)).toMatchObject({ col: 0, row: 1, w: 4, h: 1, tile: { kind: 'recents' } });
+    expect(added?.at(-1)).toMatchObject({ col: 0, row: 1, w: 4, h: 1, tile: { kind: 'recents', name: 'Recent' } });
     const crowded = [0, 1, 2, 3].map(row => app(`a${row}`, 0, row));
     expect(addRecents(crowded, size)?.at(-1)).toMatchObject({ col: 1, w: 3 });
     const full = [0, 1, 2, 3].flatMap(row => [0, 1, 2, 3].map(col => app(`${col}-${row}`, col, row)));
@@ -33,10 +35,11 @@ describe('recent apps tile', () => {
 
   it('takes no app: a drop on it moves it out of the way instead of merging', () => {
     const layout = { items: [recents(0, 0, 4, 1)], dock: [] };
-    expect(applyDrop(layout, { from: 'list', packageName: 'x' }, { kind: 'merge', itemId: 'r' }, size, 4)).toBeNull();
+    const x = { from: 'list', entry: { id: 'x', tile: { kind: 'app', packageName: 'x' } } } as const;
+    expect(applyDrop(layout, x, { kind: 'merge', itemId: 'r' }, size, 4)).toBeNull();
     const m = metrics({ ...DEFAULT_GRID, ...size }, 400, 800, { top: 24, bottom: 16, left: 0, right: 0, ime: 0 });
     const centre = { x: m.padX + m.cellW / 2, y: m.top + m.cellH / 2 - 10 };
-    expect(gridTarget(m, layout, { ...DEFAULT_GRID, ...size }, { from: 'list', packageName: 'x' }, { x: 0, y: 0 }, centre)).toEqual({ kind: 'cell', col: 0, row: 0 });
+    expect(gridTarget(m, layout, { ...DEFAULT_GRID, ...size }, x, { x: 0, y: 0 }, centre)).toEqual({ kind: 'cell', col: 0, row: 0 });
   });
 
   it('shows installed apps that are not hidden, newest first, at most the places of the tile', () => {
