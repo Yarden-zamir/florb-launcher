@@ -67,6 +67,18 @@ function clear(): void {
   active = null;
 }
 
+/**
+ * Ends the press that runs now; a drag ends as cancelled, so its tile shows again. For a press whose finger the page
+ * lost: Home, the pane off screen, or a new press while the old one never got its pointerup.
+ */
+export function cancelPress(): void {
+  const current = active;
+  clear();
+  if (current?.phase === 'drag') {
+    current.handlers.onDragEnd?.(current.latest, true);
+  }
+}
+
 function onMove(event: PointerEvent): void {
   const current = active;
   if (current === null || event.pointerId !== current.pointerId) {
@@ -154,7 +166,7 @@ export function press(event: PointerEvent, handlers: PressHandlers): void {
   if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) {
     return;
   }
-  clear();
+  cancelPress();
   const element = event.currentTarget;
   if (!(element instanceof HTMLElement)) {
     throw new TypeError('A press needs an element');

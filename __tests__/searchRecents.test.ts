@@ -116,3 +116,11 @@ describe('https addresses (the same cases as LauncherBridgeTest.kt)', () => {
     expect(() => parseProviderItems([{ id: 'a', title: 'A', icon: 'content://contacts/1' }])).toThrow(TypeError);
   });
 });
+
+describe('shortcuts that stand for a contact (R63)', () => {
+  it('Add to Home gives a contact tile, which opens without the shortcut', () => {
+    const shortcut = results.shortcut as Extract<SearchResult, { kind: 'shortcut' }>;
+    const person = { ...shortcut, shortcut: { ...shortcut.shortcut, label: 'Ayelet Amir', contactKey: '3589i7f.3789r1260' } };
+    expect(tileOf(person)).toEqual({ kind: 'contact', lookupKey: '3589i7f.3789r1260', label: 'Ayelet Amir' });
+  });
+});

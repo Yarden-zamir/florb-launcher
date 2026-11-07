@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
+import { iconSource } from '../iconSource';
 import { changesEveryMinute, liveLayers, untilNextChange } from '../liveIcons';
 import { useLiveIconsVisible } from './liveVisibility';
 import type { IconShape } from '../model';
@@ -38,13 +39,16 @@ export function Icon({ app, size, shape, badge }: { app: AppEntry | undefined; s
 }
 
 function IconImage({ app, size, shape }: { app: AppEntry | undefined; size: number; shape: IconShape }) {
-  const [failed, setFailed] = useState<ReadonlyArray<string>>([]);
+  // Failures belong to one app list: a new list (new icon files, or the same addresses again) tries every image again.
+  const [failures, setFailures] = useState<{ readonly app: AppEntry | undefined; readonly keys: ReadonlyArray<string> }>({ app, keys: [] });
+  const failed = failures.app === app ? failures.keys : [];
+  const fail = (key: string) => setFailures(current => ({ app, keys: [...(current.app === app ? current.keys : []), key] }));
   const style = { width: `${size}px`, height: `${size}px`, borderRadius: `${radius(shape, size)}px` };
   if (app?.live !== undefined && !failed.includes(LIVE)) {
-    return <LiveIconImage live={app.live} style={style} onError={() => setFailed(list => [...list, LIVE])} />;
+    return <LiveIconImage live={app.live} style={style} onError={() => fail(LIVE)} />;
   }
-  const source = app === undefined ? '' : [app.icon, app.ownIcon].find(uri => uri !== '' && !failed.includes(uri)) ?? '';
-  if (source === '') {
+  const source = app === undefined ? null : iconSource([app.icon, app.ownIcon], failed);
+  if (source === null) {
     return (
       <div class="icon-letter" style={{ ...style, fontSize: `${size * 0.42}px` }}>
         {(app?.label ?? '?').charAt(0).toUpperCase()}
@@ -53,13 +57,23 @@ function IconImage({ app, size, shape }: { app: AppEntry | undefined; size: numb
   }
   return (
     <img
-      class="icon"
+      key={source}
+      class="icon pending"
       src={source}
       style={style}
       alt=""
       draggable={false}
       decoding="async"
-      onError={() => setFailed(list => [...list, source])}
+      onLoad={event => {
+        const image = event.currentTarget;
+        // A file that the phone rewrote while the page read it can decode to nothing.
+        if (image.naturalWidth === 0) {
+          fail(source);
+        } else {
+          image.classList.remove('pending');
+        }
+      }}
+      onError={() => fail(source)}
     />
   );
 }

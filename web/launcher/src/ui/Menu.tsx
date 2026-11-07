@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { press } from '../press';
 import { parseNotifications, type NotificationEntry, type Shortcut } from '../protocol';
+import { startShortcut } from '../data';
 import { call, getState } from '../store';
 import { MenuIcon, type MenuIconName } from './MenuIcon';
 
@@ -212,11 +213,7 @@ export function Menu({
               class="menu-entry shortcut"
               onPointerDown={choose(() => {
                 if (request.shortcutsOf !== undefined) {
-                  call({
-                    type: 'startShortcut',
-                    packageName: request.shortcutsOf,
-                    shortcutId: shortcut.id,
-                  });
+                  startShortcut(request.shortcutsOf, shortcut.id);
                 }
               })}
             >

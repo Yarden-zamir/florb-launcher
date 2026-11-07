@@ -11,7 +11,7 @@
  * A long press opens a menu: Add to Home (README R47), the app's own entries, and for recent results Remove and Clear.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { addToHome, appEntries, launch, useApps } from '../data';
+import { addToHome, appEntries, launch, startShortcut, useApps } from '../data';
 import type { LauncherData } from '../model';
 import { press } from '../press';
 import {
@@ -339,7 +339,7 @@ export function SearchPanel({
         launch(data, result.app.packageName, element);
         break;
       case 'shortcut':
-        call({ type: 'startShortcut', packageName: result.shortcut.packageName, shortcutId: result.shortcut.id });
+        startShortcut(result.shortcut.packageName, result.shortcut.id);
         break;
       case 'web':
         call({ type: 'webSearch', query: result.query });

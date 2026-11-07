@@ -146,7 +146,21 @@ export type Theme = {
  * An app shortcut of any app, for search. `person`: a conversation shortcut (Android's conversation category), so search
  * shows it with the person's other shortcuts (README R53).
  */
-export type AppShortcut = { readonly packageName: string; readonly id: string; readonly label: string; readonly person?: boolean };
+/** `contactKey`: the contact that the shortcut stands for, when the address book has it (README R63). */
+export type AppShortcut = { readonly packageName: string; readonly id: string; readonly label: string; readonly person?: boolean; readonly contactKey?: string };
+
+/**
+ * The reply of `startShortcut` (README R63): what opened. Only the default Home app may start shortcuts; without that,
+ * the phone opens the shortcut's contact or app, and `notHome` says that Florb is not the default Home app.
+ */
+export type ShortcutStart = { readonly opened: 'shortcut' | 'contact' | 'app'; readonly notHome: boolean };
+
+export function parseShortcutStart(value: unknown): ShortcutStart {
+  if (!isObject(value) || typeof value.notHome !== 'boolean') {
+    throw new TypeError('The shortcut reply has a field of the wrong type');
+  }
+  return { opened: oneOf(value.opened, ['shortcut', 'contact', 'app'] as const, 'opened'), notHome: value.notHome };
+}
 
 export const CONTACT_DETAIL_KINDS = ['phone', 'email', 'address', 'website', 'event', 'note', 'app'] as const;
 /** The kinds of contact details (README R53). `app`: a data row of an app (WhatsApp, Signal, Telegram…). */
@@ -330,12 +344,15 @@ export type Request =
   | { readonly type: 'hello' }
   | { readonly type: 'launch'; readonly packageName: string; readonly bounds?: Bounds }
   | { readonly type: 'shortcuts'; readonly packageName: string }
+  /** Starts a shortcut, else what it stands for: `ShortcutStart` (README R63). Use `startShortcut` of data.ts. */
   | { readonly type: 'startShortcut'; readonly packageName: string; readonly shortcutId: string }
   | { readonly type: 'appInfo'; readonly packageName: string }
   | { readonly type: 'uninstall'; readonly packageName: string }
   | { readonly type: 'changeIcon'; readonly packageName: string }
   | { readonly type: 'setAppHidden'; readonly packageName: string; readonly hidden: boolean }
   | { readonly type: 'openSettings' }
+  /** Android's Home app setting, where the person makes Florb the default Home app. */
+  | { readonly type: 'openHomeSettings' }
   | { readonly type: 'pickWallpaper' }
   | { readonly type: 'openAccessibilitySettings' }
   /** Opens Android's usage access settings, where the person allows Florb to read the recent apps. */
@@ -554,11 +571,18 @@ export function parseAppShortcuts(value: unknown): AppShortcut[] {
       !isPackageName(item.packageName) ||
       typeof item.id !== 'string' ||
       typeof item.label !== 'string' ||
-      (item.person !== undefined && typeof item.person !== 'boolean')
+      (item.person !== undefined && typeof item.person !== 'boolean') ||
+      (item.contactKey !== undefined && (typeof item.contactKey !== 'string' || item.contactKey.length === 0 || item.contactKey.length > SEARCH_MESSAGE_LIMITS.contactKey))
     ) {
       throw new TypeError('A shortcut has a field of the wrong type');
     }
-    return { packageName: item.packageName, id: item.id, label: item.label, ...(item.person === true ? { person: true } : {}) };
+    return {
+      packageName: item.packageName,
+      id: item.id,
+      label: item.label,
+      ...(item.person === true ? { person: true } : {}),
+      ...(typeof item.contactKey === 'string' ? { contactKey: item.contactKey } : {}),
+    };
   });
 }
 

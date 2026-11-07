@@ -1,6 +1,6 @@
 /** The one runner of the action system (actions.ts). Every trigger of every launcher page runs its action here. */
 import type { Action } from './actions';
-import { launch, lockScreen } from './data';
+import { launch, lockScreen, startShortcut } from './data';
 import type { LauncherData } from './model';
 import { call, getState, notify } from './store';
 
@@ -28,7 +28,7 @@ export function runAction(action: Action, data: LauncherData, page: PageActions,
       launch(data, action.packageName, from);
       return;
     case 'shortcut':
-      call({ type: 'startShortcut', packageName: action.packageName, shortcutId: action.shortcutId });
+      startShortcut(action.packageName, action.shortcutId);
       return;
     case 'folder':
       if (page.openFolder === undefined) {

@@ -2,6 +2,7 @@ package com.yardenzamir.florb
 
 import android.Manifest
 import android.app.WallpaperManager
+import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -15,7 +16,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.provider.ContactsContract
 import android.provider.Settings
+import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -464,12 +467,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       }
       is Request.StartShortcut -> {
         installed(request.packageName)
-        try {
-          launcherApps().startShortcut(request.packageName, request.shortcutId, null, null, Process.myUserHandle())
-        } catch (error: RuntimeException) {
-          throw Refused(request.id, "The shortcut did not start: ${error.message}")
-        }
+        return startShortcut(request)
       }
+      is Request.OpenHomeSettings -> start(Intent(Settings.ACTION_HOME_SETTINGS))
       is Request.AppInfo -> {
         installed(request.packageName)
         start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${request.packageName}")))
@@ -654,6 +654,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     try {
       val apps = launcherApps()
       if (!apps.hasShortcutHostPermission()) return result
+      val contacts = granted(BridgeMessages.Permission.CONTACTS)
       val query =
         LauncherApps.ShortcutQuery()
           .setQueryFlags(
@@ -672,6 +673,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
               .put("id", shortcut.id)
               .put("label", (shortcut.shortLabel ?: shortcut.longLabel ?: shortcut.id).toString())
               .also { if (shortcut.categories?.contains(CONVERSATION_CATEGORY) == true) it.put("person", true) }
+              .also { json ->
+                // Only a contact that the address book has: Add to Home then gives a contact tile (README R63).
+                if (contacts) ShortcutStart.contactKey(shortcut.id, contactSearch::exists, false)?.let { json.put("contactKey", it) }
+              }
           )
         }
     } catch (_: SecurityException) {
@@ -709,6 +714,56 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   private fun launcherApps() = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+
+  /** True when Florb may read and start the shortcuts of other apps: only the default Home app may. */
+  private fun shortcutHost(): Boolean =
+    try {
+      launcherApps().hasShortcutHostPermission()
+    } catch (_: SecurityException) {
+      false
+    } catch (_: IllegalStateException) {
+      // The user is locked.
+      false
+    }
+
+  private fun isDefaultHome(): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
+    else packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == packageName
+
+  /** True when [app] shows a contact card (Google Contacts and other contacts apps). */
+  private fun opensContacts(app: String): Boolean =
+    packageManager.resolveActivity(Intent(Intent.ACTION_VIEW).setDataAndType(ContactSearch.lookupUri("x"), ContactsContract.Contacts.CONTENT_ITEM_TYPE).setPackage(app), 0) != null
+
+  /** The contact that a shortcut of [app] stands for ([ShortcutStart.contactKey]). */
+  private fun shortcutContact(app: String, shortcutId: String, appOpensContacts: Boolean): String? =
+    ShortcutStart.contactKey(shortcutId, if (granted(BridgeMessages.Permission.CONTACTS)) contactSearch::exists else null, appOpensContacts)
+
+  /**
+   * Starts a shortcut, or what it stands for (README R63, [ShortcutStart]). The reply says what opened and whether
+   * Florb is not the default Home app, so the page can say why the shortcut itself did not start.
+   */
+  private fun startShortcut(request: Request.StartShortcut): JSONObject {
+    val host = shortcutHost()
+    val opensContacts = opensContacts(request.packageName)
+    val facts = ShortcutStart.Facts(request.packageName, host, shortcutContact(request.packageName, request.shortcutId, opensContacts), opensContacts)
+    for (way in ShortcutStart.ways(facts)) {
+      try {
+        when (way) {
+          ShortcutStart.Way.Shortcut -> launcherApps().startShortcut(request.packageName, request.shortcutId, null, null, Process.myUserHandle())
+          is ShortcutStart.Way.Contact -> startActivity(contactSearch.card(way.lookupKey).apply { way.packageName?.let(::setPackage) }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+          ShortcutStart.Way.App -> {
+            val activity = launcherApps().getActivityList(request.packageName, Process.myUserHandle()).firstOrNull() ?: continue
+            launcherApps().startMainActivity(activity.componentName, Process.myUserHandle(), null, null)
+          }
+        }
+        return JSONObject().put("opened", ShortcutStart.name(way)).put("notHome", !host && !isDefaultHome())
+      } catch (error: RuntimeException) {
+        // ActivityNotFoundException, SecurityException, IllegalStateException: the next way.
+        Log.w(TAG, "Shortcut ${request.shortcutId} of ${request.packageName}: ${ShortcutStart.name(way)} did not open", error)
+      }
+    }
+    throw Refused(request.id, "Android did not open the shortcut or its app.")
+  }
 
   private fun start(intent: Intent) {
     try {
@@ -1090,6 +1145,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   companion object {
+    private const val TAG = "Florb"
     private var instance: WeakReference<MainActivity>? = null
     /** A `florb://` address of [FlorbActionActivity] (README R60). */
     const val EXTRA_ACTION = "florbAction"

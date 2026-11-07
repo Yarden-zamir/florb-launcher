@@ -131,14 +131,17 @@ export type AppsState =
 const appsStore = createStore<AppsState>({ kind: 'loading' });
 let appsWatched = false;
 let appsLoads = 0;
+const RUNTIME_START = Date.now();
 
 export function refreshApps(): void {
   appsLoads += 1;
-  const load = appsLoads;
+  // react-native-launcher-kit rewrites every icon file (cache/icons/<package>.png) in place on each load. A tag per
+  // load makes the image caches read the new files, never a cached half-written one. Fresco and the launcher pages'
+  // file handler ignore the query. The tag holds the start time of this JavaScript runtime: the launcher pages keep
+  // the addresses of the last runtime (LauncherAppList.restore), so a count from 1 again would give a page the same
+  // address for a file that changed.
+  const load = `${RUNTIME_START}n${appsLoads}`;
   loadApps()
-    // react-native-launcher-kit rewrites every icon file (cache/icons/<package>.png) on each load. A tag per load
-    // makes the image cache read the new files, never a cached half-written one. Fresco ignores the query on file
-    // addresses when it reads the file.
     .then(apps => appsStore.set({ kind: 'ready', apps: apps.map(app => (app.icon === '' ? app : { ...app, icon: `${app.icon}?load=${load}` })) }))
     .catch(error =>
       appsStore.set({

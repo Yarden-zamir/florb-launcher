@@ -81,6 +81,18 @@ button {
   flex: none;
 }
 
+/* An icon image that has not loaded after 400 ms gets a tile, so a slow file never shows as nothing. A load that is in
+   time shows no tile: no flash. ui/Icon.tsx removes the class at the load. */
+.icon.pending {
+  animation: icon-wait 0s linear 400ms forwards;
+}
+
+@keyframes icon-wait {
+  to {
+    background: rgba(255, 255, 255, 0.3);
+  }
+}
+
 /* A live icon (ui/Icon.tsx): stacked images in one box; a clock's hands turn around the centre. */
 .live-icon {
   position: relative;
