@@ -22,7 +22,7 @@ export type DropTarget =
   | { readonly kind: 'merge'; readonly itemId: string }
   /** The tile's place in the dock after the drop. */
   | { readonly kind: 'dock'; readonly index: number }
-  /** Inside the open folder, at this place in its tile list. */
+  /** Inside the folder that the tile came from (the open folder, or its tile on the grid), at this place in its tile list. */
   | { readonly kind: 'folder'; readonly index: number }
   | { readonly kind: 'remove' };
 
@@ -64,6 +64,22 @@ export function lift(layout: Layout, source: DragSource): Layout {
 /** The w × h of the tile that the source carries on the grid. */
 export function sizeOf(source: DragSource): { w: number; h: number } {
   return source.from === 'grid' ? { w: source.item.w, h: source.item.h } : { w: 1, h: 1 };
+}
+
+/**
+ * The tiles of the folder `folderId` in the order of the drop, while its own tile drags inside it (target `folder`);
+ * null for any other drag. The open folder and the folder tile show this order. `target`: the phone's targets include
+ * its drop zones.
+ */
+export function reorderedTiles(
+  drag: { readonly source: DragSource; readonly target: { readonly kind: string } | null; readonly preview: Layout | null },
+  folderId: string,
+): ReadonlyArray<DockEntry> | null {
+  if (drag.target?.kind !== 'folder' || drag.source.from !== 'folder' || drag.source.folderId !== folderId) {
+    return null;
+  }
+  const folder = drag.preview?.items.find(item => item.id === folderId);
+  return folder?.tile.kind === 'folder' ? folder.tile.tiles : null;
 }
 
 function indexOfId(list: ReadonlyArray<DockEntry>, id: string): number {

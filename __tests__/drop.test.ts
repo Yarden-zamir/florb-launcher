@@ -139,6 +139,46 @@ describe('the drop target under a point', () => {
   });
 });
 
+describe('a tile back on its own folder tile (R6)', () => {
+  const settings = { ...DEFAULT_GRID, columns: 4, rows: 4, showLabels: false, folderDensity: 1.5 };
+  const m = metrics(settings, 400, 800, { top: 24, bottom: 16, left: 0, right: 0, ime: 0, dots: 0 });
+  const tiles = ['t1', 't2', 't3', 't4', 't5', 't6', 't7', 't8', 't9', 't10'].map(id => entry(id));
+  const big = (overflow: 'preview' | 'horizontal' | 'vertical', count = tiles.length): GridItem => ({
+    id: 'big', col: 0, row: 0, w: 2, h: 2, tile: { kind: 'folder', name: 'Big', tiles: tiles.slice(0, count), overflow },
+  });
+  const from = (item: GridItem, index: number): DragSource => {
+    if (item.tile.kind !== 'folder') {
+      throw new TypeError('not a folder');
+    }
+    return { from: 'folder', folderId: item.id, entry: item.tile.tiles[index] };
+  };
+  /** A point in slot (col, row) of the 3 × 3 slots of a 2 × 2 folder at density 1.5. */
+  const slot = (col: number, row: number) => {
+    const cells = cellBox(m, { col: 0, row: 0, w: 2, h: 2 });
+    return { x: cells.x + cells.width * ((col + 0.5) / 3), y: cells.y + cells.height * ((row + 0.5) / 3) };
+  };
+  const target = (item: GridItem, index: number, at: { x: number; y: number }) =>
+    gridTarget(m, { items: [item], dock: [] }, settings, from(item, index), { x: 0, y: 0 }, at);
+
+  it('moves to the slot under the finger: rows for a preview folder, columns for a sideways folder', () => {
+    expect(target(big('preview'), 0, slot(2, 0))).toEqual({ kind: 'folder', index: 2 });
+    expect(target(big('horizontal', 9), 0, slot(2, 0))).toEqual({ kind: 'folder', index: 6 });
+    expect(applyDrop({ items: [big('preview')], dock: [] }, from(big('preview'), 0), { kind: 'folder', index: 2 }, size, 3)?.items[0]).toMatchObject({
+      tile: { tiles: [tiles[1], tiles[2], tiles[0], ...tiles.slice(3)] },
+    });
+  });
+
+  it('takes the last shown place on the preview spot and on empty spots', () => {
+    expect(target(big('preview'), 0, slot(2, 2))).toEqual({ kind: 'folder', index: 7 });
+    expect(target(big('preview', 4), 0, slot(2, 2))).toEqual({ kind: 'folder', index: 3 });
+  });
+
+  it('stays in its place on a folder that scrolls, and on a folder of one cell', () => {
+    expect(target(big('vertical'), 0, slot(2, 0))).toEqual({ kind: 'merge', itemId: 'big' });
+    expect(target({ ...big('preview'), w: 1, h: 1 }, 0, slot(0, 0))).toEqual({ kind: 'merge', itemId: 'big' });
+  });
+});
+
 describe('the same tile more than once (R43)', () => {
   const copy = (id: string, col: number, row: number, packageName: string): GridItem => ({ id, col, row, w: 1, h: 1, tile: appTile(packageName) });
   const one = copy('one', 0, 0, 'mail');

@@ -86,6 +86,14 @@ export function folderBox(cells: Box, cell: CellGeometry, showLabels: boolean): 
   return { ...box, labelY: icon.label ? box.y + box.height + LABEL_GAP : null };
 }
 
+/**
+ * Where a folder box lays out its slots (FolderTile.tsx): inside its border (1) and padding (4) on each side. The size
+ * keeps one more pixel to spare, so a row of whole-pixel slots never wraps.
+ */
+export function folderSlotArea(box: Box): Box {
+  return { x: box.x + 5, y: box.y + 5, width: box.width - 12, height: box.height - 12 };
+}
+
 /** A box with the corner radius of what it shows. */
 export type Shape = Box & { readonly radius: number };
 

@@ -568,6 +568,187 @@ await check('rename in the open folder and the open recent apps: in place, Enter
   await context.close();
 });
 
+// --- Drags in big folders with touch (README R6): the open folder, its pages, a large folder tile, the recent apps ---
+
+/** The grid of the phone where folders hold many apps: 5 × 6, big square icons, no dock. */
+const BIG_GRID = { columns: 5, rows: 6, iconSize: 70, showLabels: true, iconShape: 'square', dockEnabled: false, lockLayout: false, folderDensity: 1.5 };
+const appsNamed = (prefix, count) => Array.from({ length: count }, (_, index) => `sample.${prefix}${String(index + 1).padStart(2, '0')}`);
+const BIG_ITEMS = [
+  folderItem('media', 3, 2, 2, 2, appsNamed('media', 22)),
+  folderItem('location', 3, 0, 2, 1, appsNamed('place', 22)),
+  folderItem('finance', 0, 0, 1, 2, appsNamed('money', 14)),
+  folderItem('tools', 3, 1, 2, 1, appsNamed('tool', 13)),
+  { id: 'recent', col: 4, row: 4, w: 1, h: 2, tile: { kind: 'recents', name: 'Recent' } },
+  appItem('clock', 3, 5, 'clock'),
+];
+
+/** A page with touch input: the drags below use touch events, like the phone. */
+async function openTouchGrid(items = BIG_ITEMS) {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, hasTouch: true });
+  await context.addInitScript(data => {
+    if (sessionStorage.getItem('florb.checks') === null) {
+      sessionStorage.setItem('florb.checks', '1');
+      localStorage.setItem('florb.launcher.data', data);
+    }
+  }, JSON.stringify({ grid: BIG_GRID, 'pane:home': { items } }));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(base);
+  await page.locator('.item').first().waitFor();
+  const cdp = await context.newCDPSession(page);
+  const touch = (type, at) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at === null ? [] : [{ x: at.x, y: at.y, id: 1, radiusX: 4, radiusY: 4 }] });
+  /** A finger: a long press on `from`, a drag through `path` with a rest at each point, then it lifts. `shot`: a screenshot before the lift. */
+  const drag = async (from, path, { rest = 400, shot } = {}) => {
+    await touch('touchStart', from);
+    await page.waitForTimeout(500);
+    let at = from;
+    for (const to of path) {
+      for (let step = 1; step <= 10; step++) {
+        await touch('touchMove', { x: at.x + ((to.x - at.x) * step) / 10, y: at.y + ((to.y - at.y) * step) / 10 });
+        await page.waitForTimeout(16);
+      }
+      at = to;
+      await page.waitForTimeout(to.rest ?? rest);
+    }
+    if (shot !== undefined) {
+      await page.screenshot({ path: join(SHOTS, shot) });
+    }
+    await touch('touchEnd', null);
+    await page.waitForTimeout(400);
+  };
+  const tap = async at => {
+    await touch('touchStart', at);
+    await page.waitForTimeout(50);
+    await touch('touchEnd', null);
+    await page.waitForTimeout(300);
+  };
+  return { page, context, errors, drag, tap };
+}
+
+const folderTiles = async (page, id) => (await stored(page))['pane:home'].items.find(item => item.id === id)?.tile.tiles.map(entry => entry.id);
+const itemIds = async page => (await stored(page))['pane:home'].items.map(item => item.id);
+
+/** Opens a folder of the grid with a tap on its name, and waits for the open folder. */
+async function openFolderView(session, name) {
+  await session.tap(await centreOf(session.page.locator(`.folder-wrap[aria-label="Folder ${name}"] > .label`)));
+  await session.page.locator('.overlay').waitFor();
+  await session.page.waitForTimeout(200);
+}
+
+await check('touch: reorder an app in a big open folder (R6)', async () => {
+  const session = await openTouchGrid();
+  const { page, context, errors, drag } = session;
+  await openFolderView(session, 'media');
+  const slots = page.locator('.overlay-slot');
+  await drag(await centreOf(slots.nth(0)), [await centreOf(slots.nth(2))]);
+  const tiles = await folderTiles(page, 'media');
+  assert.equal(tiles[2], 'media:sample.media01', `the app is at place ${tiles.indexOf('media:sample.media01')}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('touch: after a folder closes on its second page, drags in the next open folder still work (R6)', async () => {
+  const session = await openTouchGrid();
+  const { page, context, errors, drag, tap } = session;
+  // Media to its second page with a swipe, then closed there.
+  await openFolderView(session, 'media');
+  await page.locator('.overlay-pages').evaluate(element => element.scrollTo({ left: element.clientWidth }));
+  await page.waitForTimeout(300);
+  await tap({ x: 206, y: 890 });
+  await page.locator('.overlay').waitFor({ state: 'detached' });
+  // Tools has one page: a reorder in its second row.
+  await openFolderView(session, 'tools');
+  const slots = page.locator('.overlay-slot');
+  await drag(await centreOf(slots.nth(3)), [await centreOf(slots.nth(5))]);
+  const tiles = await folderTiles(page, 'tools');
+  assert(tiles !== undefined, `tools is gone: ${await itemIds(page)}`);
+  assert.equal(tiles[5], 'tools:sample.tool04', `the app is at place ${tiles.indexOf('tools:sample.tool04')}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('touch: move an app to the next page of the open folder at its edge (R6)', async () => {
+  const session = await openTouchGrid();
+  const { page, context, errors, drag } = session;
+  await openFolderView(session, 'media');
+  const slots = page.locator('.overlay-slot');
+  const pages = await page.locator('.overlay-pages').boundingBox();
+  assert(pages !== null);
+  const second = await centreOf(slots.nth(1));
+  // Rest at the right edge until the next page shows, then drop on its second place.
+  await drag(await centreOf(slots.nth(0)), [{ x: pages.x + pages.width - 6, y: second.y, rest: 1200 }, second], { shot: 'folder-next-page.png' });
+  const tiles = await folderTiles(page, 'media');
+  assert.equal(tiles.indexOf('media:sample.media01'), 13, `the app is at place ${tiles.indexOf('media:sample.media01')}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('touch: drag an app out of a big open folder to a free cell (R6)', async () => {
+  const session = await openTouchGrid();
+  const { page, context, errors, drag } = session;
+  await openFolderView(session, 'media');
+  const slots = page.locator('.overlay-slot');
+  const clock = await page.locator('.item', { has: page.locator('.tile[aria-label="Clock"]') }).boundingBox();
+  assert(clock !== null);
+  // Down below the open folder, then to the cell left of Clock (2, 5).
+  await drag(await centreOf(slots.nth(0)), [{ x: 206, y: 880, rest: 200 }, { x: clock.x - clock.width / 2, y: clock.y + clock.height / 2 }]);
+  assert(!(await folderTiles(page, 'media')).includes('media:sample.media01'), 'the app is still in the folder');
+  const moved = (await stored(page))['pane:home'].items.find(item => item.id === 'media:sample.media01');
+  assert(moved !== undefined, `no grid tile for the app: ${await itemIds(page)}`);
+  assert.deepEqual([moved.col, moved.row], [2, 5]);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+/** The centre of the free cell (1, 3) of BIG_ITEMS: right of Finance's column, half a cell below its bottom. */
+async function freeCell(page) {
+  const finance = await page.locator('.folder-wrap[aria-label="Folder finance"]').boundingBox();
+  assert(finance !== null);
+  return { x: finance.x + finance.width * 1.5, y: finance.y + finance.height * 1.75 };
+}
+
+await check('touch: reorder an app inside a large folder tile, drag one out to the grid and one onto another folder (R6)', async () => {
+  const { page, context, errors, drag } = await openTouchGrid();
+  const slots = page.locator('.folder-wrap[aria-label="Folder media"] .folder-slot');
+  // 2 × 2 at density 1.5: 3 × 3 slots, the last one the preview of the rest.
+  await drag(await centreOf(slots.nth(0)), [await centreOf(slots.nth(2))], { shot: 'folder-tile-reorder.png' });
+  assert.deepEqual((await folderTiles(page, 'media')).slice(0, 3), ['media:sample.media02', 'media:sample.media03', 'media:sample.media01']);
+  // Through another slot of the tile, so the tiles make room, and on to a free cell.
+  await drag(await centreOf(slots.nth(1)), [{ ...(await centreOf(slots.nth(4))), rest: 300 }, await freeCell(page)]);
+  const moved = (await stored(page))['pane:home'].items.find(item => item.id === 'media:sample.media03');
+  assert(moved !== undefined, `no grid tile for the app: ${await itemIds(page)}`);
+  assert.deepEqual([moved.col, moved.row], [1, 3]);
+  await drag(await centreOf(slots.nth(0)), [await centreOf(page.locator('.folder-wrap[aria-label="Folder tools"] > .folder-box'))]);
+  assert((await folderTiles(page, 'tools')).includes('media:sample.media02'), 'the app did not join tools');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('touch: drag a recent app out of the open recent apps to the grid (R6, R31)', async () => {
+  const session = await openTouchGrid();
+  const { page, context, errors, drag, tap } = session;
+  await tap(await centreOf(page.locator('.folder-wrap[aria-label="Recent"] > .label')));
+  await page.locator('.overlay').waitFor();
+  await page.waitForTimeout(200);
+  await drag(await centreOf(page.locator('.overlay-slot').first()), [{ x: 206, y: 880, rest: 200 }, await freeCell(page)]);
+  const items = (await stored(page))['pane:home'].items;
+  assert.equal(items.length, BIG_ITEMS.length + 1, 'no new tile');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('touch: drag a recent app out of the recent apps tile to the grid (R6, R31)', async () => {
+  const { page, context, errors, drag } = await openTouchGrid();
+  const slot = page.locator('.folder-wrap[aria-label="Recent"] .folder-slot').first();
+  const label = await slot.getAttribute('aria-label');
+  await drag(await centreOf(slot), [await freeCell(page)]);
+  const items = (await stored(page))['pane:home'].items;
+  assert.equal(items.length, BIG_ITEMS.length + 1, `no new tile for ${label}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 // --- Search: recent results (R45), row icons (R46), Add to Home (R47) ------------------------------------------
 
 /** A 1 × 1 PNG: the phone's answer for a shortcut icon or a contact photo. */

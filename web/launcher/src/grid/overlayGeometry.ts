@@ -39,6 +39,20 @@ export function insideOverlay(g: OverlayGeometry, rows: number, x: number, y: nu
   return x >= g.left - margin && x <= g.left + g.gridW + margin && y >= g.titleTop - margin && y <= g.gridTop + g.slotH * rows + margin;
 }
 
+/** A side of the open folder's pages: -1 the left edge, 1 the right edge, 0 neither. */
+export type Edge = -1 | 0 | 1;
+
+/** The width of a side edge of the open folder's pages: a drag that rests there turns the page (GridApp.tsx). */
+const EDGE_PX = 28;
+
+/** The side edge of the open folder's pages under the point, at the height of its rows. */
+export function overlayEdge(g: OverlayGeometry, x: number, y: number): Edge {
+  if (y < g.gridTop || y > g.gridTop + g.slotH * OVERLAY_ROWS) {
+    return 0;
+  }
+  return x < g.left + EDGE_PX ? -1 : x > g.left + g.gridW - EDGE_PX ? 1 : 0;
+}
+
 /** The place in the folder's app list under the point, on folder page `page`. */
 export function overlayIndex(g: OverlayGeometry, page: number, count: number, x: number, y: number): number {
   const col = Math.max(0, Math.min(OVERLAY_COLUMNS - 1, Math.floor((x - g.left) / g.slotW)));

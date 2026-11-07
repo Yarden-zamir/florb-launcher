@@ -14,7 +14,7 @@ import {
 } from '../actions';
 import { badgeFor } from '../badges';
 import { appEntries, launch, savePane, useApps, useData } from '../data';
-import { applyDrop, entryOf, iconTileOf, packageOf, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
+import { applyDrop, entryOf, iconTileOf, packageOf, reorderedTiles, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
 import { addRecents, removeFromFolder, removeItem, resizeItem, tileApps, updateFolder, withIconScale } from '../grid';
 import { FOLDER_OVERFLOWS, KEYS, contactRequest, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
 import { IconScaleBar, roundScale } from './IconScaleBar';
@@ -29,7 +29,7 @@ import { MenuIcon } from '../ui/MenuIcon';
 import { SearchPanel } from '../ui/SearchPanel';
 import { Notices } from '../ui/Notices';
 import { FolderOverlay } from './FolderOverlay';
-import { insideOverlay, overlayGeometry, overlayIndex, overlayRows } from './overlayGeometry';
+import { PER_PAGE, insideOverlay, overlayEdge, overlayGeometry, overlayIndex, overlayRows, type Edge } from './overlayGeometry';
 import { FolderTile } from './FolderTile';
 import { GridSettingsSheet } from './GridSettingsSheet';
 import { USAGE_ACCESS_TEXT, recentSlots } from './recents';
@@ -62,6 +62,8 @@ type Drag = {
 
 const EMPTY: ReadonlyArray<GridItem> = [];
 const DWELL_MS = 220;
+/** A drag that rests this long at a side edge of the open folder turns its page, and again after each such rest. */
+const PAGE_TURN_MS = 500;
 const DOUBLE_TAP_MS = 320;
 /** What an item does on a trigger without a gesture. */
 const OWN_BEHAVIOUR: Record<TileKind, Record<ItemTrigger, string>> = {
@@ -199,6 +201,12 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const renamingNow = useRef(false);
   renamingNow.current = renaming;
   const [searchOpen, setSearchOpen] = useState(false);
+  /** The page of the open folder or recent apps. It belongs to one overlay: another one opens on its first page. */
+  const [overlayPage, setOverlayPage] = useState<{ readonly overlay: string; readonly page: number } | null>(null);
+  const overlayKey = recentsOpen ? 'recents' : openFolder;
+  const folderPage = overlayPage !== null && overlayPage.overlay === overlayKey ? overlayPage.page : 0;
+  // A folder that opens again opens on its first page, like a new FolderOverlay.
+  useLayoutEffect(() => setOverlayPage(null), [overlayKey]);
   /** The icon size bar: the app and the scale that shows while the slider moves. */
   const [scaling, setScaling] = useState<{ target: ScaleTarget; scale: number } | null>(null);
   const [held, setHeld] = useState(false);
@@ -209,7 +217,9 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const ghostRef = useRef<HTMLDivElement>(null);
   const ghostAt = useRef<Point>({ x: 0, y: 0 });
   const dwellTimer = useRef(0);
-  const overlayPage = useRef(0);
+  const pageTimer = useRef(0);
+  /** Where the finger of the drag is now: a page turn finds the place under it after the page moves. */
+  const dragAt = useRef<Point>({ x: 0, y: 0 });
   const lastTap = useRef(0);
   const tapTimer = useRef(0);
 
@@ -219,8 +229,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   };
 
   // Press handlers live as long as one press. They read the newest values from here, never from an old render.
-  const live = useRef({ m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId });
-  live.current = { m, layout, data, apps, gridSize, geometry, openFolder, paneId: state.paneId };
+  const live = useRef({ m, layout, data, apps, gridSize, geometry, openFolder, folderPage, paneId: state.paneId });
+  live.current = { m, layout, data, apps, gridSize, geometry, openFolder, folderPage, paneId: state.paneId };
 
   const layer = menu !== null || openFolder !== null || resizing !== null || scaling !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen;
   const hold = openFolder !== null || resizing !== null || scaling !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen || held || drag !== null;
@@ -415,7 +425,49 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     const folderId = current.source.folderId;
     const folder = live.current.layout.items.find(item => item.id === folderId);
     const count = folder?.tile.kind === 'folder' ? folder.tile.tiles.length : 1;
-    return insideOverlay(live.current.geometry, overlayRows(count, overlayPage.current), at.x, at.y);
+    return insideOverlay(live.current.geometry, overlayRows(count, live.current.folderPage), at.x, at.y);
+  };
+
+  /** The tile count of the open folder that the drag started in; 0 when the drag is not inside an open folder. */
+  const overlayCount = (current: Drag): number => {
+    if (!current.fromOverlay || current.leftOverlay || current.source.from !== 'folder') {
+      return 0;
+    }
+    const folderId = current.source.folderId;
+    const folder = live.current.layout.items.find(item => item.id === folderId);
+    return folder?.tile.kind === 'folder' ? folder.tile.tiles.length : 0;
+  };
+
+  /** Turns the open folder's page while the finger rests at its side edge, one page per `PAGE_TURN_MS`. */
+  const watchEdge = () => {
+    const current = dragRef.current;
+    const count = current === null ? 0 : overlayCount(current);
+    const edge: Edge = count <= PER_PAGE ? 0 : overlayEdge(live.current.geometry, dragAt.current.x, dragAt.current.y);
+    if (edge === 0) {
+      clearTimeout(pageTimer.current);
+      pageTimer.current = 0;
+      return;
+    }
+    if (pageTimer.current !== 0) {
+      return;
+    }
+    pageTimer.current = window.setTimeout(() => {
+      pageTimer.current = 0;
+      const latest = dragRef.current;
+      const { geometry: g, folderPage: page } = live.current;
+      if (latest === null || overlayCount(latest) !== count || overlayEdge(g, dragAt.current.x, dragAt.current.y) !== edge) {
+        return;
+      }
+      const next = Math.max(0, Math.min(Math.ceil(count / PER_PAGE) - 1, page + edge));
+      const folderId = live.current.openFolder;
+      if (next !== page && folderId !== null) {
+        setOverlayPage({ overlay: folderId, page: next });
+        // The place under the resting finger is on the new page now. The next render sets the same value here.
+        live.current = { ...live.current, folderPage: next };
+        retarget(dragAt.current, latest);
+      }
+      watchEdge();
+    }, PAGE_TURN_MS);
   };
 
   const findTarget = (at: Point, current: Drag): Target | null => {
@@ -426,7 +478,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       const folderId = current.source.folderId;
       const folder = lay.items.find(item => item.id === folderId);
       const count = folder?.tile.kind === 'folder' ? folder.tile.tiles.length : 1;
-      return { kind: 'folder', index: overlayIndex(g, overlayPage.current, count, x, y) };
+      return { kind: 'folder', index: overlayIndex(g, live.current.folderPage, count, x, y) };
     }
     if (y < mm.zoneH) {
       if (packageName === null) {
@@ -502,12 +554,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     const offset = { x: start.x - box.x, y: start.y - box.y };
     const ghostOffset = { x: start.x - ghost.x, y: start.y - ghost.y };
     ghostAt.current = { x: now.x - ghostOffset.x, y: now.y - ghostOffset.y };
+    dragAt.current = now;
     setMenu(null);
-    if (source.from === 'list') {
-      // A copy from the recent apps: the recent apps close, and the grid takes the drop.
-      setRecentsOpen(false);
-      setOpenFolder(null);
-    }
     const first: Drag = { source, box, offset, ghost, ghostOffset, fromOverlay, leftOverlay: false, target: null, preview: null, settled: true };
     setDrag(first);
     retarget(now, first);
@@ -519,24 +567,30 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       return;
     }
     ghostAt.current = { x: now.x - current.ghostOffset.x, y: now.y - current.ghostOffset.y };
+    dragAt.current = now;
     if (ghostRef.current !== null) {
       ghostRef.current.style.transform = translate(ghostAt.current.x, ghostAt.current.y);
     }
     retarget(now, current);
+    watchEdge();
   };
 
   const endDrag = (now: Point, cancelled: boolean) => {
     const current = dragRef.current;
     clearTimeout(dwellTimer.current);
+    clearTimeout(pageTimer.current);
+    pageTimer.current = 0;
     setDrag(null);
     setHeld(false);
     if (current === null) {
       return;
     }
     const leftOverlay = current.leftOverlay || (current.fromOverlay && !onOverlay(now, current));
-    if (current.fromOverlay && leftOverlay) {
+    if ((current.fromOverlay && leftOverlay) || current.source.from === 'list') {
+      // A copy from the open recent apps fades them out at once (`leaving`); they close when the drag ends.
       setRenaming(false);
       setOpenFolder(null);
+      setRecentsOpen(false);
     }
     if (cancelled) {
       return;
@@ -1001,7 +1055,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const dockShown = drag?.source.from === 'dock' && !previewDock.some(entry => entry.id === draggedEntry?.id) ? [...previewDock, drag.source.entry] : previewDock;
   const dockCount = previewDock.length;
   const opened = openFolder === null ? undefined : items.find(item => item.id === openFolder);
-  const previewFolder = drag?.target?.kind === 'folder' ? drag.preview?.items.find(item => item.id === openFolder) : undefined;
+  const reordered = (folderId: string) => (drag === null ? null : reorderedTiles(drag, folderId));
   const target = drag?.target ?? null;
   const zoneLabel = drag?.source.from === 'folder' ? 'Remove from folder' : drag?.source.from === 'dock' ? 'Remove from dock' : 'Remove';
   const recents = recentSlots(state.recents, apps);
@@ -1019,24 +1073,39 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       setOpenFolder(null);
       setRecentsOpen(false);
     };
-    const common = { apps, grid: data.grid, geometry, editing: renaming, onEditing: setRenaming, onClose: close, badgeOf, onPage: (pageIndex: number) => (overlayPage.current = pageIndex) };
+    const common = {
+      apps,
+      leaving: drag?.leftOverlay === true || drag?.source.from === 'list',
+      grid: data.grid,
+      geometry,
+      editing: renaming,
+      onEditing: setRenaming,
+      onClose: close,
+      badgeOf,
+      page: folderPage,
+      onPage: (page: number) => {
+        if (overlayKey !== null) {
+          setOverlayPage({ overlay: overlayKey, page });
+        }
+      },
+    };
     const recentsNoteFull = state.recents.access
       ? { text: 'No recent apps yet.' }
       : { text: USAGE_ACCESS_TEXT, action: { label: 'Allow usage access', run: allowUsageAccess } };
     if (recentsOpen) {
-      return <FolderOverlay {...common} name={RECENTS_ACTION_NAME} slots={recents} renamable={false} hidden={null} dropAt={null} leaving={false} note={recentsNoteFull} pressSlot={pressRecentApp} onRename={() => undefined} />;
+      return <FolderOverlay {...common} name={RECENTS_ACTION_NAME} slots={recents} renamable={false} hidden={null} dropAt={null} note={recentsNoteFull} pressSlot={pressRecentApp} onRename={() => undefined} />;
     }
     if (opened === undefined) {
       return null;
     }
     const rename = (name: string) => save({ ...layout, items: items.map(item => (item.id === opened.id ? renamed(item, name) : item)) });
     if (opened.tile.kind === 'recents') {
-      return <FolderOverlay {...common} name={opened.tile.name} slots={recents} renamable={!locked} hidden={null} dropAt={null} leaving={false} note={recentsNoteFull} pressSlot={pressRecentApp} onRename={rename} />;
+      return <FolderOverlay {...common} name={opened.tile.name} slots={recents} renamable={!locked} hidden={null} dropAt={null} note={recentsNoteFull} pressSlot={pressRecentApp} onRename={rename} />;
     }
     if (opened.tile.kind !== 'folder') {
       return null;
     }
-    const tiles = previewFolder?.tile.kind === 'folder' ? previewFolder.tile.tiles : opened.tile.tiles;
+    const tiles = reordered(opened.id) ?? opened.tile.tiles;
     const hidden = drag?.source.from === 'folder' && drag.source.folderId === opened.id ? drag.source.entry.id : null;
     return (
       <FolderOverlay
@@ -1046,7 +1115,6 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         renamable={!locked}
         hidden={hidden}
         dropAt={hidden === null || target?.kind !== 'folder' ? null : tiles.findIndex(entry => entry.id === hidden)}
-        leaving={drag?.leftOverlay === true}
         pressSlot={id => {
           const entry = tiles.find(candidate => candidate.id === id);
           if (entry === undefined) {
@@ -1114,6 +1182,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 cellW={m.cellW}
                 cellH={m.cellH}
                 hidden={null}
+                dropping={false}
                 cover={null}
                 {...(recentsNote(w * h === 1) === undefined ? {} : { note: recentsNote(w * h === 1) })}
                 privateImages
@@ -1126,7 +1195,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
             ) : (
               <FolderTile
                 name={tile.name}
-                slots={tile.tiles}
+                slots={reordered(item.id) ?? tile.tiles}
                 overflow={tile.overflow}
                 w={w}
                 h={h}
@@ -1136,6 +1205,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 cellW={m.cellW}
                 cellH={m.cellH}
                 hidden={drag?.source.from === 'folder' && drag.source.folderId === item.id ? drag.source.entry.id : null}
+                dropping={reordered(item.id) !== null}
                 cover={coverApp(item.gestures)}
                 privateImages
                 swipes={swipes}

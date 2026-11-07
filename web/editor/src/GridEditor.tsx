@@ -8,7 +8,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { PAGE_DOTS_HEIGHT, isLauncherPane, pageDotsHeight, type Config, type PageDots, type PaneSpec } from '../../../src/config';
 import { coverApp } from '../../launcher/src/actions';
-import { applyDrop, entryOf, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
+import { applyDrop, entryOf, reorderedTiles, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
 import { packagesOn, resizeItem, tileApps } from '../../launcher/src/grid';
 import { FolderTile } from '../../launcher/src/grid/FolderTile';
 import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
@@ -307,6 +307,7 @@ export function GridEditor({
                       cellW={m.cellW}
                       cellH={m.cellH}
                       hidden={null}
+                      dropping={false}
                       cover={null}
                       note={item.w * item.h > 1 ? 'Recent apps' : '⟲'}
                       privateImages={false}
@@ -318,7 +319,7 @@ export function GridEditor({
                   ) : (
                     <FolderTile
                       name={tile.name}
-                      slots={tile.tiles}
+                      slots={(drag === null ? null : reorderedTiles(drag, item.id)) ?? tile.tiles}
                       overflow={tile.overflow}
                       w={item.w}
                       h={item.h}
@@ -328,6 +329,7 @@ export function GridEditor({
                       cellW={m.cellW}
                       cellH={m.cellH}
                       hidden={drag?.source.from === 'folder' && drag.source.folderId === item.id ? drag.source.entry.id : null}
+                      dropping={drag !== null && reorderedTiles(drag, item.id) !== null}
                       cover={coverApp(item.gestures)}
                       privateImages={false}
                       swipes=""
