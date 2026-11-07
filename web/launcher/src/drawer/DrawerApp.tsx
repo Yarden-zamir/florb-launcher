@@ -76,9 +76,9 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
   useEffect(
     () =>
       onCommand(command => {
-        if (command.type === 'swipe') {
+        if (command.type === 'swipe' || command.type === 'run') {
           // The global gestures of the app grids apply here too; folders and the grid menu are not on this page.
-          runAction(data.gestures[SWIPE_TRIGGERS[command.direction]], data, {
+          runAction(command.type === 'run' ? command.action : data.gestures[SWIPE_TRIGGERS[command.direction]], data, {
             openSearch: () => {
               reset();
               setSearchOpen(true);

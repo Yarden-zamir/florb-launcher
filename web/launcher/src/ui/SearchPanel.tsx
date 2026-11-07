@@ -395,6 +395,8 @@ export function SearchPanel({
     const tile = tileOf(result, apps);
     const entries: MenuEntry[] = [
       ...(tile === null ? [] : [{ label: 'Add to Home', icon: 'home' as const, run: () => addToHome(state, data, tile) }]),
+      // A typed link: the add sheet with its live preview (README R61).
+      ...(result.kind === 'quick' && result.action === 'browse' ? [{ label: 'Add site to Florb…', icon: 'grid' as const, run: () => call({ type: 'openAddSite', url: result.value }) }] : []),
       ...(result.kind === 'app' ? appEntries(result.app.packageName) : []),
       ...(recent
         ? [

@@ -76,13 +76,13 @@ export function ContactIcon({ lookupKey, name, size, privateImages, badge }: { l
 }
 
 /** An https image over a letter, for search providers: no referrer goes with the request. */
-export function RemoteIcon({ src, letter, size }: { src: string | undefined; letter: string; size: number }) {
+export function RemoteIcon({ src, letter, size, shape = 'rounded' }: { src: string | undefined; letter: string; size: number; shape?: IconShape }) {
   const [failed, setFailed] = useState<string | null>(null);
   return (
     <span class="icon-box" style={box(size)}>
-      <GlyphIcon glyph={letter} size={size} shape="rounded" />
+      <GlyphIcon glyph={letter} size={size} shape={shape} />
       {src !== undefined && failed !== src && (
-        <img class="icon overlay-image" src={src} style={{ ...box(size), borderRadius: `${radius('rounded', size)}px` }} alt="" draggable={false} decoding="async" referrerpolicy="no-referrer" onError={() => setFailed(src)} />
+        <img class="icon overlay-image" src={src} style={{ ...box(size), borderRadius: `${radius(shape, size)}px` }} alt="" draggable={false} decoding="async" referrerpolicy="no-referrer" onError={() => setFailed(src)} />
       )}
     </span>
   );
@@ -117,6 +117,7 @@ export function TileIcon(props: {
         />
       );
     case 'link':
-      return <GlyphIcon glyph={LINK_GLYPH} size={size} shape={shape} />;
+      // A site's icon (README R61) over the link sign, which stays when the image does not load.
+      return tile.icon === undefined ? <GlyphIcon glyph={LINK_GLYPH} size={size} shape={shape} /> : <RemoteIcon src={tile.icon} letter={LINK_GLYPH} size={size} shape={shape} />;
   }
 }

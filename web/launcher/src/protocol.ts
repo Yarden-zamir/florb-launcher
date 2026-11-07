@@ -398,7 +398,60 @@ export type Request =
    */
   | { readonly type: 'searchProvider'; readonly name: string; readonly icon?: string }
   /** The answer to a `searchQuery` event. Fails when the search is over. */
-  | { readonly type: 'searchResults'; readonly queryId: number; readonly items: ReadonlyArray<ProviderItem> };
+  | { readonly type: 'searchResults'; readonly queryId: number; readonly items: ReadonlyArray<ProviderItem> }
+  /** Opens the add sheet for this https address (README R61). Bundled pages only. */
+  | { readonly type: 'openAddSite'; readonly url: string }
+  // The sheet page only (SheetActivity.kt): the launcher refuses the next ones.
+  /** Loads the live preview. Its steps come as `sitePreview` events. */
+  | { readonly type: 'previewSite'; readonly url: string }
+  /** Where the live preview shows, in CSS pixels of the page. A size of 0 hides it. */
+  | { readonly type: 'previewFrame'; readonly bounds: Bounds }
+  /** One change of the layout: a new website pane and new values of `gestures` and `pane:<grid id>`. Then the launcher opens it. */
+  | { readonly type: 'addSite'; readonly label: string; readonly pane: SitePaneJson | null; readonly writes: Readonly<Record<string, Json>>; readonly open: SiteOpen }
+  | { readonly type: 'copyText'; readonly text: string }
+  /** Closes the sheet and runs a `florb://` action (README R60). */
+  | { readonly type: 'runFlorbAction'; readonly uri: string }
+  /** The picked action of Android's "create shortcut" flow. */
+  | { readonly type: 'shortcutDone'; readonly uri: string; readonly label: string }
+  | { readonly type: 'closeSheet' };
+
+/** A new website pane as `addSite` sends it: `SitePaneSpec` of src/config.ts without code. */
+export type SitePaneJson = {
+  readonly id: string;
+  readonly at: { readonly x: number; readonly y: number } | null;
+  readonly label: string;
+  readonly url: string;
+  readonly appHosts: ReadonlyArray<string>;
+  readonly signInHosts: ReadonlyArray<string>;
+  readonly desktopMode: false;
+  readonly hiddenElements: readonly [];
+  readonly launcher: false;
+};
+
+/** Mini pane sizes by name. The same as `MiniSize` in FlorbActions.kt. */
+export type MiniSizeName = 'small' | 'medium' | 'tall' | 'large';
+
+/** What shows after `addSite`. */
+export type SiteOpen = { readonly kind: 'pane' } | { readonly kind: 'home' } | { readonly kind: 'mini'; readonly size: MiniSizeName };
+
+/** A step of the live preview (SiteProbe.kt). The site writes the title and icons, so the phone checked them. */
+export type SitePreview = {
+  readonly url: string;
+  readonly finalUrl: string | null;
+  /** The hosts of the main frame, in order: the start, its redirects, sign-in pages. */
+  readonly hosts: ReadonlyArray<string>;
+  readonly title: string | null;
+  /** The manifest's short name or name. */
+  readonly name: string | null;
+  readonly themeColor: string | null;
+  /** The best https icon for a home screen. */
+  readonly icon: string | null;
+  readonly error: string | null;
+  /** True when the page and its manifest are read. */
+  readonly done: boolean;
+  /** Website panes of the layout on the same host. */
+  readonly existing: ReadonlyArray<{ readonly id: string; readonly label: string; readonly onMap: boolean }>;
+};
 
 export type RequestType = Request['type'];
 export type Envelope = Request & { readonly id?: number };
@@ -441,7 +494,16 @@ export type LauncherEvent =
       readonly items: ReadonlyArray<ProviderItem>;
     }
   /** To a search provider: the person picked one of its items. The launcher shows the pane first. */
-  | { readonly type: 'searchOpen'; readonly itemId: string };
+  | { readonly type: 'searchOpen'; readonly itemId: string }
+  /**
+   * To a bundled page: run this action as if a trigger of the page ran it. Another app asked for it with a Florb action
+   * (README R60). Only the bundled pages get it; the page checks it with `parseAction`.
+   */
+  | { readonly type: 'action'; readonly action: unknown }
+  /** To the add sheet: a step of the live preview. */
+  | { readonly type: 'sitePreview'; readonly preview: SitePreview }
+  /** To the add sheet: the clipboard holds this https address. */
+  | { readonly type: 'clipboardUrl'; readonly url: string };
 
 /** The reply of a `notifications` request. Throws on a field of the wrong type. */
 export function parseNotifications(value: unknown): NotificationEntry[] {

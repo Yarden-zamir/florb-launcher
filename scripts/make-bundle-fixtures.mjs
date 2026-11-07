@@ -11,7 +11,7 @@ import { makeBundle, publicKeyHex } from '../bin/bundle-lib.mjs';
 
 const out = join(dirname(fileURLToPath(import.meta.url)), '..', 'android/app/src/test/resources');
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
-const files = { 'grid.html': '<!doctype html><p>grid ✓</p>', 'drawer.html': '<p>drawer</p>', 'search.html': '<p>search</p>', 'assets/app.js': 'console.log("hi")' };
+const files = { 'grid.html': '<!doctype html><p>grid ✓</p>', 'drawer.html': '<p>drawer</p>', 'search.html': '<p>search</p>', 'sheet.html': '<p>sheet</p>', 'assets/app.js': 'console.log("hi")' };
 
 const fixtures = {
   'bundle-key.txt': `${publicKeyHex(publicKey)}\n`,

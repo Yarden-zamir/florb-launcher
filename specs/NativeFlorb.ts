@@ -20,6 +20,10 @@ export interface Spec extends TurboModule {
   showPage(x: number, y: number): void;
   /** Shows a website pane in picker mode: tap parts of the page to hide them. */
   pickElements(paneId: string): void;
+  /** Opens the add sheet (README R61) for an https `url`, or with an empty field for ''. */
+  openAddSite(url: string): void;
+  /** Opens the Florb actions list (README R60). */
+  openFlorbActions(): void;
   /** Remote control: opens `url` in a sign-in WebView that shares the cookies of site pages (SignInActivity.kt). */
   openSignIn(url: string): void;
 

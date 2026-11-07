@@ -27,6 +27,8 @@ import org.json.JSONTokener
 class LauncherBridge(private val webView: WebView, private val pane: Pane, private val host: LauncherHost) {
 
   private var reply: JavaScriptReplyProxy? = null
+  /** An event for a page that did not say hello yet ([sendWhenReady]). */
+  private var waiting: JSONObject? = null
   @SuppressLint("RequiresFeature")
   private val initScript = ReplacedScript({ script -> WebViewCompat.addDocumentStartJavaScript(webView, script, setOf(pane.origin)) }, ScriptHandler::remove)
   private var initDirty = true
@@ -67,6 +69,13 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
     reply?.postMessage(event.toString())
   }
 
+  /** Like [send], but a page that did not say hello yet gets it right after its hello. The newest event wins. */
+  @SuppressLint("RequiresFeature")
+  fun sendWhenReady(event: JSONObject) {
+    val proxy = reply
+    if (proxy == null) waiting = event else proxy.postMessage(event.toString())
+  }
+
   /** The page started again (a new load): it says hello again. */
   fun forgetPage() {
     reply = null
@@ -100,6 +109,10 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
         BridgeMessages.failure(request.id, error.message ?: "Refused")
       }
     replyProxy.postMessage(answer.toString())
+    if (request is BridgeMessages.Request.Hello) {
+      waiting?.let { replyProxy.postMessage(it.toString()) }
+      waiting = null
+    }
   }
 
   companion object {
@@ -243,7 +256,43 @@ object BridgeMessages {
     /** Any launcher pane may send the next two. [icon] is an https address ([isHttpsAddress]). */
     data class SearchProvider(override val id: Int, val name: String, val icon: String? = null) : Request
     data class SearchResults(override val id: Int, val queryId: Int, val items: List<ProviderItem>) : Request
+    /** The add sheet asks for an Add site row of search ([SheetActivity], README R61). Any bundled page may send it. */
+    data class OpenAddSite(override val id: Int, val url: String) : Request
+
+    /** The next ones serve the sheet page only ([sheetOnly]): [SheetActivity] answers them, the launcher refuses them. */
+    data class PreviewSite(override val id: Int, val url: String) : Request
+    /** Where the live preview shows, in CSS pixels of the sheet page; a size of 0 hides it. */
+    data class PreviewFrame(override val id: Int, val bounds: Bounds) : Request
+    data class AddSite(override val id: Int, val site: SiteAdd) : Request
+    data class CopyText(override val id: Int, val text: String) : Request
+    /** A `florb://` address ([FlorbActions.parse] checks it when it runs). */
+    data class RunFlorbAction(override val id: Int, val uri: String) : Request
+    data class ShortcutDone(override val id: Int, val uri: String, val label: String) : Request
+    data class CloseSheet(override val id: Int) : Request
   }
+
+  /**
+   * What `addSite` adds, in one change of the layout. [pane] is the JSON of a new website pane, or null for a link tile
+   * alone. [writes] are new values of keys of the bundled pages' data: only `gestures` and `pane:<grid id>`.
+   */
+  data class SiteAdd(val pane: JSONObject?, val writes: Map<String, Any>, val open: SiteOpen, val label: String)
+
+  /** What shows after `addSite`: the new pane on the map, the new pane as a mini pane, or Home with the new tile. */
+  sealed interface SiteOpen {
+    data object Pane : SiteOpen
+    data class Mini(val size: MiniSize) : SiteOpen
+    data object Home : SiteOpen
+  }
+
+  /** Requests that only the sheet page sends; the launcher refuses them. */
+  fun sheetOnly(request: Request): Boolean =
+    request is Request.PreviewSite ||
+      request is Request.PreviewFrame ||
+      request is Request.AddSite ||
+      request is Request.CopyText ||
+      request is Request.RunFlorbAction ||
+      request is Request.ShortcutDone ||
+      request is Request.CloseSheet
 
   /** Android permissions that search asks for, each after a tap on its Allow button. */
   enum class Permission(val json: String) {
@@ -267,7 +316,9 @@ object BridgeMessages {
       request is Request.RequestPermission ||
       request is Request.AskProviders ||
       request is Request.OpenProviderItem ||
-      request is Request.OpenLinkTile
+      request is Request.OpenLinkTile ||
+      request is Request.OpenAddSite ||
+      sheetOnly(request)
 
   fun isPackageName(value: String): Boolean =
     value.length in 3..255 && value.contains('.') && value.all { it in PACKAGE_CHARS }
@@ -396,6 +447,14 @@ object BridgeMessages {
         if (queryId !is Int || queryId < 1) refuse("queryId is not a search id")
         Request.SearchResults(id, queryId, providerItems(message.opt("items"), ::refuse))
       }
+      "openAddSite" -> Request.OpenAddSite(id, address("url") ?: refuse("url is missing"))
+      "previewSite" -> Request.PreviewSite(id, address("url") ?: refuse("url is missing"))
+      "previewFrame" -> Request.PreviewFrame(id, bounds(message.opt("bounds"), ::refuse) ?: refuse("bounds is missing"))
+      "addSite" -> Request.AddSite(id, siteAdd(message, ::refuse))
+      "copyText" -> Request.CopyText(id, text("text", ADDRESS_LIMIT + 100))
+      "runFlorbAction" -> Request.RunFlorbAction(id, text("uri", FlorbActions.URI_LIMIT))
+      "shortcutDone" -> Request.ShortcutDone(id, text("uri", FlorbActions.URI_LIMIT), text("label", LABEL_LIMIT))
+      "closeSheet" -> Request.CloseSheet(id)
       "setData" -> {
         if (!message.has("value")) refuse("setData needs a value (null removes the key)")
         val value = message.get("value")
@@ -404,6 +463,87 @@ object BridgeMessages {
       else -> refuse("Unknown request type ${JSONObject.wrap(type).toString().take(40)}")
     }
   }
+
+  /** Characters of a pane label or a tile name. */
+  const val LABEL_LIMIT = 40
+  /** Host names in `appHosts` or `signInHosts` of a new pane. */
+  const val HOSTS_LIMIT = 20
+
+  /** A host name, or `*.domain`: lower-case letters, digits, dots and dashes. */
+  fun isHostPattern(value: String): Boolean {
+    val host = value.removePrefix("*.")
+    return host.length in 1..253 && host.contains('.') && !host.startsWith('.') && !host.endsWith('.') &&
+      host.all { it in 'a'..'z' || it in '0'..'9' || it == '.' || it == '-' }
+  }
+
+  /**
+   * The fields of `addSite`. The pane must be a plain website pane (no bridge, no code, no hidden parts) whose start
+   * page is on its app hosts; the launcher checks the id, the cell and the keys against the layout.
+   */
+  private fun siteAdd(message: JSONObject, refuse: (String) -> Nothing): SiteAdd {
+    val label = message.opt("label")
+    if (label !is String || label.isBlank() || label.length > LABEL_LIMIT || label.any { it < ' ' }) refuse("label is not text of 1 to $LABEL_LIMIT characters")
+    val pane =
+      if (message.isNull("pane")) null
+      else {
+        val value = message.opt("pane") as? JSONObject ?: refuse("pane is not an object")
+        val extra = value.keys().asSequence().firstOrNull { it !in SITE_PANE_KEYS }
+        if (extra != null) refuse("pane has an unknown field ${extra.take(40)}")
+        val id = value.opt("id")
+        if (id !is String || id.isEmpty() || id.length > PANE_ID_LIMIT || id.any { it <= ' ' }) refuse("pane.id is not an id of 1 to $PANE_ID_LIMIT characters")
+        val paneLabel = value.opt("label")
+        if (paneLabel != label) refuse("pane.label is not the label")
+        val url = value.opt("url")
+        if (url !is String || !isHttpsAddress(url) || Pane.httpsOrigin(url) == null || Pane.httpsOrigin(url) == Pane.LAUNCHER_ORIGIN) refuse("pane.url is not the https address of a website")
+        for (name in listOf("appHosts", "signInHosts")) {
+          val list = value.opt(name) as? JSONArray ?: refuse("pane.$name is not a list")
+          if (list.length() > HOSTS_LIMIT || (name == "appHosts" && list.length() == 0)) refuse("pane.$name has no host or more than $HOSTS_LIMIT")
+          for (index in 0 until list.length()) {
+            val host = list.opt(index)
+            if (host !is String || !isHostPattern(host)) refuse("pane.$name[$index] is not a host name or *.domain")
+          }
+        }
+        if (value.opt("desktopMode") != false || value.opt("launcher") != false) refuse("pane.desktopMode and pane.launcher must be false")
+        if ((value.opt("hiddenElements") as? JSONArray)?.length() != 0) refuse("pane.hiddenElements must be empty")
+        val at = value.opt("at")
+        if (at != JSONObject.NULL) {
+          if (at !is JSONObject || at.length() != 2) refuse("pane.at is not a map cell or null")
+          for (axis in listOf("x", "y")) {
+            val number = at.opt(axis)
+            if (number !is Int || number < -MAP_LIMIT || number > MAP_LIMIT) refuse("pane.at.$axis is not a whole number between -$MAP_LIMIT and $MAP_LIMIT")
+          }
+        }
+        // The rules of Pane: the start page on its app hosts, not a widget address.
+        try {
+          Pane(id, label, url, (value.getJSONArray("appHosts")).let { list -> (0 until list.length()).map { list.getString(it) }.toSet() }, emptySet())
+        } catch (error: IllegalArgumentException) {
+          refuse("pane: ${error.message}")
+        }
+        if (Pane.httpsHost(url)?.endsWith(".${Widget.DOMAIN}") == true) refuse("pane.url is a widget address")
+        value
+      }
+    val writes = message.opt("writes") as? JSONObject ?: refuse("writes is not an object")
+    if (writes.length() > 3) refuse("writes has more than 3 keys")
+    val values =
+      writes.keys().asSequence().associateWith { key ->
+        if (key != "gestures" && !(key.startsWith("pane:") && key.length in 6..KEY_LIMIT)) refuse("writes may change only gestures and pane:<id>")
+        val value = writes.get(key)
+        if (value !is JSONObject) refuse("writes.$key is not an object")
+        value
+      }
+    if (pane == null && values.isEmpty()) refuse("addSite adds nothing")
+    val open =
+      when (val kind = (message.opt("open") as? JSONObject)?.opt("kind")) {
+        "pane" -> SiteOpen.Pane
+        "home" -> SiteOpen.Home
+        "mini" -> SiteOpen.Mini(MiniSize.of((message.getJSONObject("open").opt("size") as? String).orEmpty()) ?: refuse("open.size is not a mini pane size"))
+        else -> refuse("open.kind ${JSONObject.wrap(kind).toString().take(20)} is not pane, mini or home")
+      }
+    if (open != SiteOpen.Home && pane == null) refuse("Only a new pane opens as a pane or a mini pane")
+    return SiteAdd(pane, values, open, label)
+  }
+
+  private val SITE_PANE_KEYS = setOf("id", "at", "label", "url", "appHosts", "signInHosts", "desktopMode", "hiddenElements", "launcher")
 
   /** `detail` and `action` of `openContact`: a known kind, a label, an index, and an action that the kind allows. */
   private fun contactTarget(message: JSONObject, refuse: (String) -> Nothing): ContactDetails.Target {

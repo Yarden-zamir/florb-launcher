@@ -22,7 +22,6 @@ import {
   newAndroidWidgetPane,
   newWidgetPane,
   newId,
-  newSitePane,
   paneAt,
   reachablePanes,
   parseConfig,
@@ -48,7 +47,7 @@ type Editing = { pane: PaneSpec; isNew: boolean } | null;
 const CELL = 58;
 
 /** The launcher settings. Every change saves at once, and the launcher panes follow it live. */
-export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSiteUrl?: string }) {
+export function SettingsScreen({ config }: { config: Config }) {
   const insets = useSafeAreaInsets();
   const appsState = useApps();
   const [editing, setEditing] = useState<Editing>(null);
@@ -62,20 +61,6 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
   useEffect(() => {
     isDefaultHome().then(setIsHome).catch(() => setIsHome(null));
   }, []);
-
-  // A web address shared from a browser opens the form to add it, left of the leftmost pane in Home's row.
-  useEffect(() => {
-    if (addSiteUrl === undefined || addSiteUrl === '') {
-      return;
-    }
-    const minX = Math.min(...mapPanes(config).filter(pane => pane.at.y === 0).map(pane => pane.at.x));
-    const pane = newSitePane(addSiteUrl, { x: minX - 1, y: 0 }, newId('site'));
-    if (pane) {
-      setEditing({ pane, isNew: true });
-    }
-    // Only for the address that opened the screen.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [addSiteUrl]);
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -218,10 +203,6 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
             if (pane.at !== null) {
               Florb.showPage(pane.at.x, pane.at.y);
             }
-            if (addSiteUrl !== undefined && addSiteUrl !== '') {
-              // Opened from the share sheet: go straight to the new pane.
-              BackHandler.exitApp();
-            }
           }}
         />
       </View>
@@ -300,6 +281,7 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
               })}
             </View>
           </ScrollView>
+          <Button label="Add a site…" onPress={() => Florb.openAddSite('')} />
         </Section>
 
         <Section
@@ -352,6 +334,11 @@ export function SettingsScreen({ config, addSiteUrl }: { config: Config; addSite
             detail="Long-press an empty area of an app grid, then Gestures: taps, swipes where no pane is, and Home. Long-press an app or a folder, then Gestures, for its own taps and swipes. On a website pane, a pull down refreshes the page."
           />
           <Row label="App grid and app list settings" detail="Long-press an empty area of an app grid or the app list, then pick Grid settings." />
+          <Row
+            label="Florb actions for other apps"
+            detail="Gesture apps like FNG and other launchers can open search, a pane, a mini pane, a folder and more: with a florb:// link, a “Florb: …” activity, or a Florb shortcut."
+          />
+          <Button label="Florb actions…" onPress={() => Florb.openFlorbActions()} />
         </Section>
 
         <IconSettings settings={settings} apps={apps} />
