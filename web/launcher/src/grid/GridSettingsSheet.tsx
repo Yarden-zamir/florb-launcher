@@ -1,5 +1,5 @@
 import { saveGridSettings } from '../data';
-import { COLOR_SOURCES, FOLDER_DENSITY_STEP, GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type GridSettings, type LauncherData } from '../model';
+import { COLOR_SOURCES, FOLDER_DENSITY_STEP, FOLDER_OPEN_DELAY_STEP, GRID_LIMITS, ICON_SHAPES, NOTIFICATION_DOTS, type GridSettings, type LauncherData } from '../model';
 import { call, useLauncher } from '../store';
 import { Choice, Sheet, SheetButton, Stepper, Toggle } from '../ui/Sheet';
 
@@ -16,6 +16,8 @@ export function GridSettingsSheet({ data, bottom, onClose, onGestures }: { data:
       <Stepper label="Icon size" value={grid.iconSize} range={GRID_LIMITS.iconSize} step={2} onChange={value => change('iconSize', value)} />
       <Stepper label="Folder density" value={grid.folderDensity} range={GRID_LIMITS.folderDensity} step={FOLDER_DENSITY_STEP} onChange={value => change('folderDensity', value)} />
       <div class="row-detail">App slots of a folder per cell on each axis. At 1.5 a folder two cells wide holds three apps across.</div>
+      <Stepper label="Folder open delay" value={grid.folderOpenDelay} range={GRID_LIMITS.folderOpenDelay} step={FOLDER_OPEN_DELAY_STEP} onChange={value => change('folderOpenDelay', value)} />
+      <div class="row-detail">Milliseconds that a dragged app rests on a folder before the folder opens, so you can put the app at a place in it.</div>
       <Choice label="Icon shape" options={ICON_SHAPES} value={grid.iconShape} onChange={value => change('iconShape', value)} />
       <Toggle label="App names under icons" value={grid.showLabels} onChange={value => change('showLabels', value)} />
       <Toggle label="Dock" value={grid.dockEnabled} onChange={value => change('dockEnabled', value)} />

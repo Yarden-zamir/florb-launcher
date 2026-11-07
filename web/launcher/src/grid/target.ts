@@ -34,7 +34,7 @@ export function gridTarget(m: Metrics, layout: Layout, grid: GridSettings, sourc
     if (occupant !== undefined && takesTiles(occupant.tile)) {
       if (occupant.tile.kind === 'folder') {
         const index = source.from === 'folder' && source.folderId === occupant.id ? folderSlotAt(m, grid, occupant, at) : null;
-        return index === null ? { kind: 'merge', itemId: occupant.id } : { kind: 'folder', index };
+        return index === null ? { kind: 'merge', itemId: occupant.id } : { kind: 'folder', folderId: occupant.id, index };
       }
       const icon = tileShape(m, grid, cellBox(m, occupant), occupant.tile, occupant.iconScale ?? 1);
       if (Math.hypot(x - (icon.x + icon.width / 2), y - (icon.y + icon.height / 2)) < m.iconSize * 0.45) {

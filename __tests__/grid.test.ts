@@ -123,6 +123,14 @@ describe('folder density and icon scale in the stored data (R40, R41)', () => {
     expect(() => parseGridSettings({ ...DEFAULT_GRID, folderDensity: 2.25 })).toThrow('folderDensity');
   });
 
+  it('reads the folder open delay as whole milliseconds from 300 to 1500, and 600 when missing (R58)', () => {
+    const withoutDelay = Object.fromEntries(Object.entries(DEFAULT_GRID).filter(([key]) => key !== 'folderOpenDelay'));
+    expect(parseGridSettings(withoutDelay).folderOpenDelay).toBe(600);
+    expect(parseGridSettings({ ...DEFAULT_GRID, folderOpenDelay: 1500 }).folderOpenDelay).toBe(1500);
+    expect(() => parseGridSettings({ ...DEFAULT_GRID, folderOpenDelay: 200 })).toThrow('folderOpenDelay');
+    expect(() => parseGridSettings({ ...DEFAULT_GRID, folderOpenDelay: 450.5 })).toThrow('folderOpenDelay');
+  });
+
   it('reads an icon scale from 0.75 to 1.75 on apps only', () => {
     expect(parseItem({ ...app('a', 0, 0), iconScale: 1.25 }, 'item').iconScale).toBe(1.25);
     expect(() => parseItem({ ...app('a', 0, 0), iconScale: 3 }, 'item')).toThrow('iconScale');

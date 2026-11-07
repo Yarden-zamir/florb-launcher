@@ -362,6 +362,15 @@ button {
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.7);
 }
 
+/* A folder under a resting drag grows a little: it opens when the drag rests there (R58). Only a transform: no tile moves. */
+.folder-wrap > .folder-box {
+  transition: transform 150ms var(--ease);
+}
+
+.item.merge-target .folder-wrap > .folder-box {
+  transform: scale(1.08);
+}
+
 .dock {
   position: absolute;
   left: 0;
