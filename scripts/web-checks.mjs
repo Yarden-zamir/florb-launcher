@@ -9,21 +9,18 @@
 // The phone serves a widget tile at Widget.TILE_ORIGIN with its policy as a header (Widget.kt); this script does the
 // same with page.route.
 //
-// Known limit: playwright-core is not a dependency of this repo. The script loads it from FLORB_PLAYWRIGHT_CORE, by
-// default the copy in ~/Github/tick3d/dev-api-proxy, with its cached chrome-headless-shell. Revisit when a second
-// person or CI runs these checks: then add playwright-core as a dev dependency.
+// playwright-core is a dev dependency. It starts chrome-headless-shell from the Playwright browser cache. Install that
+// browser once for the pinned version: npx playwright-core install --only-shell chromium
 import { strict as assert } from 'node:assert';
 import { readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { homedir } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
+import { chromium } from 'playwright-core';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const dist = join(root, 'web/launcher/dist');
-const corePath = process.env.FLORB_PLAYWRIGHT_CORE ?? join(homedir(), 'Github/tick3d/dev-api-proxy/node_modules/playwright-core');
-const { chromium } = await import(pathToFileURL(join(corePath, 'index.mjs')).href);
 
 /** The same text as `widgetPolicy` in web/launcher/src/widget.ts for a widget without hosts. */
 const POLICY =
@@ -58,7 +55,10 @@ const DATA = {
   'pane:home': { items: [{ id: 'w1', col: 0, row: 0, w: 2, h: 2, tile: { kind: 'widget', widget: { html: WIDGET_HTML, hosts: [] } } }] },
 };
 
-const browser = await chromium.launch();
+const browser = await chromium.launch().catch(problem => {
+  console.error(`${problem instanceof Error ? problem.message : String(problem)}\nInstall the browser once: npx playwright-core install --only-shell chromium`);
+  process.exit(1);
+});
 const failures = [];
 async function check(name, run) {
   try {

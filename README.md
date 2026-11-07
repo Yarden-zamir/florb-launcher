@@ -191,7 +191,7 @@ cd android && ANDROID_HOME=~/Library/Android/sdk ./gradlew :app:testDebugUnitTes
 scripts/check-apk.sh
 ```
 
-`npm run test:web` checks the built launcher pages in headless Chromium (`scripts/web-checks.mjs`): page logic and layout that need no phone. Prefer it to the emulator. Use the emulator only for native views, WebView security headers, the bundle loader and touches across native and web views. It loads `playwright-core` from `FLORB_PLAYWRIGHT_CORE` (default: `~/Github/tick3d/dev-api-proxy/node_modules/playwright-core`).
+`npm run test:web` checks the built launcher pages in headless Chromium (`scripts/web-checks.mjs`): page logic and layout that need no phone. Prefer it to the emulator. Use the emulator only for native views, WebView security headers, the bundle loader and touches across native and web views. It uses the `playwright-core` dev dependency and its `chrome-headless-shell` from the Playwright browser cache. Install that browser once: `npx playwright-core install --only-shell chromium`.
 
 `scripts/check-apk.sh` fails when the APK misses the native side of a codegen module. If it fails, delete `android/app/.cxx` and build again. A stale `.cxx` cache once shipped a build that crashed on startup.
 
