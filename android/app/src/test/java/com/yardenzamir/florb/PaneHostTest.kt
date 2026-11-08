@@ -6,6 +6,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Off-map panes (README R56) and the mini pane (R57): the layout, the message and the place of the card. */
@@ -51,6 +52,19 @@ class PaneHostTest {
     val withKeyboard = Box(0, 100, 1080, 1300)
     val dockIcon = Box(400, 2100, 560, 2260)
     assertEquals(Box(180, 670, 780, 1270), PaneHostGeometry.miniCard(withKeyboard, 600, 600, dockIcon, margin = 30, gap = 20))
+  }
+
+  /** README R72: the expand button never covers the pane, for example the gear of an app list at the card's top right. */
+  @Test
+  fun `the expand button sits above the card, outside it, and stays in the area`() {
+    for (anchor in listOf(null, Box(400, 1600, 560, 1760), Box(400, 100, 560, 260), Box(920, 1600, 1080, 1760))) {
+      for ((width, height) in listOf(600 to 600, 300 to 220, 5000 to 5000)) {
+        val (card, button) = PaneHostGeometry.miniCardWithButton(area, width, height, anchor, margin = 30, gap = 20, button = 80, buttonGap = 16)
+        assertEquals(card.top - 16, button.bottom)
+        assertEquals(card.right, button.right)
+        assertTrue("$button inside $area", button.top >= area.top + 30 && button.right <= area.right - 30)
+      }
+    }
   }
 
   @Test
