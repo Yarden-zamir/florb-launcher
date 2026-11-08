@@ -3,7 +3,8 @@
  * module downloads the file and hands it to the native side, which checks the signature and the app version
  * (LauncherBundles.kt) and decides what loads. JavaScript never decides that a bundle is good.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 import Florb from '../specs/NativeFlorb';
 import { BUNDLE_SIZE_LIMIT, parseBundleStatus, type BundleState } from './bundleStatus';
 import { downloadText } from './download';
@@ -56,6 +57,24 @@ export function checkLauncherBundleAgain(): void {
   sync(requested ?? undefined).catch(() => undefined);
 }
 
+/**
+ * Reads the native status again, without a download. A bundle takes over when the launcher leaves the screen, so the
+ * status of the last download can be out of date.
+ */
+function refreshStatus(): void {
+  Florb.launcherBundleStatus().then(json => bundleStore.set({ ...bundleStore.get(), status: parseBundleStatus(json) }));
+}
+
+/** The bundle state for Settings. It reads the native status when Settings opens and when it comes to the front. */
 export function useLauncherBundle(): BundleState {
+  useEffect(() => {
+    refreshStatus();
+    const subscription = AppState.addEventListener('change', next => {
+      if (next === 'active') {
+        refreshStatus();
+      }
+    });
+    return () => subscription.remove();
+  }, []);
   return useSyncExternalStore(bundleStore.subscribe, bundleStore.get);
 }
