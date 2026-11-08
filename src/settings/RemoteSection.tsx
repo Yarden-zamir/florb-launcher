@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TextInput } from 'react-native';
-import { chooseLayout, setRemoteEnabled, setRemoteServer, signIn, signOut, syncNow, useRemote, type RemoteStatus } from '../remote/runtime';
+import { chooseLayout, setDiagnosticsEnabled, setRemoteEnabled, setRemoteServer, signIn, signOut, syncNow, useRemote, type RemoteStatus } from '../remote/runtime';
 import { Button, Row, Section, Toggle, palette } from './controls';
 
 function describeStatus(status: RemoteStatus): string {
@@ -52,6 +52,12 @@ export function RemoteSection() {
             />
           </Row>
           {serverError && <Text style={styles.errorText}>Use an https address.</Text>}
+          <Toggle
+            label="Send diagnostics to my sync server"
+            detail="Short lines about icons that did not draw, failed requests, slow page switches and how Florb stopped. No contacts, notifications, searches or addresses."
+            value={settings.diagnostics}
+            onChange={setDiagnosticsEnabled}
+          />
           {status.kind === 'signed-out' && <Button label="Sign in" primary onPress={signIn} />}
           {status.kind === 'choose' && (
             <>

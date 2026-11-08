@@ -198,3 +198,54 @@ export function parseApps(value: unknown): InstalledApp[] {
     };
   });
 }
+
+// --- Diagnostics (docs/remote.md RC18 to RC20) ------------------------------------------------------------------
+
+/** The tags of `Diagnostics.Tag` in Diagnostics.kt. */
+export const DIAGNOSTIC_TAGS = ['icons', 'bridge', 'exit', 'crash', 'pane', 'slow', 'page'] as const;
+export type DiagnosticTag = (typeof DIAGNOSTIC_TAGS)[number];
+
+/** One line of Florb's diagnostic log: a number that grows on the phone, the time in ms since 1970, a tag and a text. */
+export type DiagnosticLine = { readonly seq: number; readonly t: number; readonly tag: DiagnosticTag; readonly text: string };
+
+/** The same as `Diagnostics.TEXT_LIMIT` in Diagnostics.kt. */
+export const DIAGNOSTIC_TEXT_LIMIT = 300;
+/** Lines of one upload. The phone keeps at most 500 lines. */
+export const DIAGNOSTICS_PER_UPLOAD = 500;
+/** The server keeps the newest lines whose JSON is at most this long. */
+export const DIAGNOSTICS_KEEP = 200 * 1024;
+
+function isDiagnosticTag(value: unknown): value is DiagnosticTag {
+  return (DIAGNOSTIC_TAGS as ReadonlyArray<unknown>).includes(value);
+}
+
+/** Checks the lines of `PUT /api/diagnostics` (`{lines}`), and the phone's own log. */
+export function parseDiagnostics(value: unknown): DiagnosticLine[] {
+  if (!isObject(value) || !Array.isArray(value.lines)) {
+    throw new InvalidMessageError('The body has no lines list');
+  }
+  if (value.lines.length > DIAGNOSTICS_PER_UPLOAD) {
+    throw new InvalidMessageError(`More than ${DIAGNOSTICS_PER_UPLOAD} lines`);
+  }
+  return value.lines.map((line, index) => {
+    if (!isObject(line)) {
+      throw new InvalidMessageError(`lines[${index}] is not an object`);
+    }
+    if (!isDiagnosticTag(line.tag)) {
+      throw new InvalidMessageError(`lines[${index}].tag is not one of ${DIAGNOSTIC_TAGS.join(', ')}`);
+    }
+    return { seq: wholeNumber(line.seq, `lines[${index}].seq`), t: wholeNumber(line.t, `lines[${index}].t`), tag: line.tag, text: text(line.text, `lines[${index}].text`, DIAGNOSTIC_TEXT_LIMIT) };
+  });
+}
+
+/** The stored lines and the new ones, oldest first, without the oldest lines past `DIAGNOSTICS_KEEP`. */
+export function keepNewestDiagnostics(stored: ReadonlyArray<DiagnosticLine>, added: ReadonlyArray<DiagnosticLine>): DiagnosticLine[] {
+  const all = [...stored, ...added];
+  let size = 2 + all.reduce((sum, line) => sum + JSON.stringify(line).length + 1, 0);
+  let first = 0;
+  while (size > DIAGNOSTICS_KEEP && first < all.length) {
+    size -= JSON.stringify(all[first]).length + 1;
+    first += 1;
+  }
+  return all.slice(first);
+}

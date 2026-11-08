@@ -1,7 +1,7 @@
 import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from '../src/config';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
-import { decideWrite, HISTORY_LIMIT, addToHistory, parseWriteRequest, InvalidMessageError, type Stored, type WriteRequest } from '../src/remote/protocol';
-import { appsKey, checkServer, chooseOnline, choosePhone, syncApps, syncConfig, type LocalSide, type RemoteCalls, type SyncState } from '../src/remote/sync';
+import { DIAGNOSTICS_PER_UPLOAD, decideWrite, HISTORY_LIMIT, addToHistory, parseWriteRequest, InvalidMessageError, type Stored, type WriteRequest } from '../src/remote/protocol';
+import { appsKey, checkServer, chooseOnline, choosePhone, syncApps, syncConfig, syncDiagnostics, type LocalSide, type RemoteCalls, type SyncState } from '../src/remote/sync';
 
 function layout(label: string): Config {
   return {
@@ -92,6 +92,9 @@ function world(server: Stored | null, phone: Config | null, state: SyncState) {
     },
     async putApps() {
       calls.push('apps');
+    },
+    async putDiagnostics() {
+      calls.push('diagnostics');
     },
   };
   const side: LocalSide = {
@@ -245,6 +248,21 @@ describe('app list', () => {
     await syncApps(w.remote, [...apps].reverse(), key);
     expect(w.calls).toEqual(['apps']);
     expect(appsKey([{ label: 'Chat 2', packageName: 'com.chat' }])).not.toBe(appsKey([{ label: 'Chat', packageName: 'com.chat' }]));
+  });
+});
+
+describe('diagnostic log (docs/remote.md RC19)', () => {
+  const lines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => ({ seq: from + index, t: from + index, tag: 'icons' as const, text: 'x' }));
+
+  it('sends only the lines after the last sent one, in uploads of at most DIAGNOSTICS_PER_UPLOAD', async () => {
+    const w = world(null, layout('a'), { syncedRevision: 0, dirty: false, editedAt: 0 });
+    const log = lines(1, DIAGNOSTICS_PER_UPLOAD + 10);
+    const read = async (after: number) => log.filter(line => line.seq > after);
+    const sent = await syncDiagnostics(w.remote, read, 0);
+    expect(sent).toBe(DIAGNOSTICS_PER_UPLOAD + 10);
+    expect(w.calls).toEqual(['diagnostics', 'diagnostics']);
+    expect(await syncDiagnostics(w.remote, read, sent)).toBe(sent);
+    expect(w.calls).toEqual(['diagnostics', 'diagnostics']);
   });
 });
 

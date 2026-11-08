@@ -649,6 +649,8 @@ class PaneView(
 
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
       if (request.isForMainFrame) {
+        // The host only: the path and the query can hold private data.
+        Diagnostics.record(Diagnostics.Tag.PANE, "pane ${pane.id}: ${request.url.host} did not load, error ${error.errorCode}")
         refresh.isRefreshing = false
         errorView.text = context.getString(R.string.pane_load_error, pane.label, error.description)
         errorView.visibility = VISIBLE

@@ -5,6 +5,7 @@ import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from '../
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { AccessError, verifyAccessToken, type AccessSettings } from '../server/access';
 import { handleApi, type Storage } from '../server/api';
+import { DIAGNOSTIC_TEXT_LIMIT, DIAGNOSTICS_KEEP, DIAGNOSTICS_PER_UPLOAD } from '../src/remote/protocol';
 import worker, { type Env } from '../server/worker';
 
 function layout(label: string): Config {
@@ -102,6 +103,41 @@ describe('sync API', () => {
     const request = new Request('https://florb-sync.example.com/api/config', { method: 'PUT', body: '{nope' });
     const response = await handleApi(storage, request, { identity: { name: 'x' }, now: 1, newId: () => 'id', fetch: noFetch });
     expect(response.status).toBe(400);
+  });
+});
+
+describe('diagnostic log (docs/remote.md RC18)', () => {
+  const line = (seq: number, t: number, text = `line ${seq}`) => ({ seq, t, tag: 'icons', text });
+
+  it('keeps the uploads in order and answers the lines since a time', async () => {
+    const storage = memoryStorage();
+    await api(storage, 'PUT', '/api/diagnostics', { lines: [line(1, 100), line(2, 200)] });
+    await api(storage, 'PUT', '/api/diagnostics', { lines: [line(3, 300)] });
+    expect((await api(storage, 'GET', '/api/diagnostics')).body.lines.map((each: { seq: number }) => each.seq)).toEqual([1, 2, 3]);
+    expect((await api(storage, 'GET', '/api/diagnostics?since=200')).body.lines.map((each: { seq: number }) => each.seq)).toEqual([2, 3]);
+  });
+
+  it('drops the oldest lines past DIAGNOSTICS_KEEP', async () => {
+    const storage = memoryStorage();
+    const long = 'x'.repeat(DIAGNOSTIC_TEXT_LIMIT);
+    const lineSize = JSON.stringify(line(1, 1, long)).length + 1;
+    const total = Math.ceil(DIAGNOSTICS_KEEP / lineSize) + 50;
+    for (let start = 0; start < total; start += DIAGNOSTICS_PER_UPLOAD) {
+      const lines = Array.from({ length: Math.min(DIAGNOSTICS_PER_UPLOAD, total - start) }, (_, index) => line(start + index + 1, start + index + 1, long));
+      expect((await api(storage, 'PUT', '/api/diagnostics', { lines })).status).toBe(200);
+    }
+    const kept: Array<{ seq: number }> = (await api(storage, 'GET', '/api/diagnostics')).body.lines;
+    expect(JSON.stringify(kept).length).toBeLessThanOrEqual(DIAGNOSTICS_KEEP);
+    expect(kept.at(-1)?.seq).toBe(total);
+    expect(kept[0].seq).toBeGreaterThan(50);
+  });
+
+  it('refuses a line with an unknown tag, a long text or too many lines, and stores nothing', async () => {
+    const storage = memoryStorage();
+    expect((await api(storage, 'PUT', '/api/diagnostics', { lines: [{ ...line(1, 1), tag: 'secret' }] })).status).toBe(400);
+    expect((await api(storage, 'PUT', '/api/diagnostics', { lines: [line(1, 1, 'x'.repeat(DIAGNOSTIC_TEXT_LIMIT + 1))] })).status).toBe(400);
+    expect((await api(storage, 'PUT', '/api/diagnostics', { lines: Array.from({ length: DIAGNOSTICS_PER_UPLOAD + 1 }, (_, index) => line(index, index)) })).status).toBe(400);
+    expect((await api(storage, 'GET', '/api/diagnostics')).body.lines).toEqual([]);
   });
 });
 

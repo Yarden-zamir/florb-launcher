@@ -29,6 +29,9 @@ export interface Spec extends TurboModule {
   /** Remote control: opens `url` in a sign-in WebView that shares the cookies of site pages (SignInActivity.kt). */
   openSignIn(url: string): void;
 
+  /** Florb's diagnostic log after the line `afterSeq` (Diagnostics.kt, README R69): JSON `[{seq, t, tag, text}]`. */
+  readDiagnostics(afterSeq: number): Promise<string>;
+
   // --- Icon packs (IconPacks.kt). A pack id is `florb:<id>` or `android:<package name>`. ---
   /** Stored Florb packs and installed Android icon pack apps, as JSON `[{id, name, version}]`. */
   listIconPacks(): Promise<string>;

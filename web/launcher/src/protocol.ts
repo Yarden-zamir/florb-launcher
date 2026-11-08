@@ -440,6 +440,11 @@ export type Request =
   /** One change of the layout: a new website pane and new values of `gestures` and `pane:<grid id>`. Then the launcher opens it. */
   | { readonly type: 'addSite'; readonly label: string; readonly pane: SitePaneJson | null; readonly writes: Readonly<Record<string, Json>>; readonly open: SiteOpen }
   | { readonly type: 'copyText'; readonly text: string }
+  /**
+   * A line for Florb's diagnostic log (README R69), at most `DIAGNOSTIC_TEXT_LIMIT` characters. Bundled pages only. No
+   * private data: package names and counts, never a contact, a query or an address.
+   */
+  | { readonly type: 'diagnostic'; readonly text: string }
   /** Closes the sheet and runs a `florb://` action (README R60). */
   | { readonly type: 'runFlorbAction'; readonly uri: string }
   /** The picked action of Android's "create shortcut" flow. */

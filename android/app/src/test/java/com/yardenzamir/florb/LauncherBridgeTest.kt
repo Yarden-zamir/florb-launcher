@@ -79,6 +79,14 @@ class LauncherBridgeTest {
   }
 
   @Test
+  fun `takes a diagnostic line from the bundled pages only, within the line limit`() {
+    val line = BridgeMessages.parse("""{"id":1,"type":"diagnostic","text":"repaired 1 of 9 icons"}""")
+    assertEquals(Request.Diagnostic(1, "repaired 1 of 9 icons"), line)
+    assertTrue(BridgeMessages.bundledOnly(line))
+    refusal("""{"id":1,"type":"diagnostic","text":"${"x".repeat(Diagnostics.TEXT_LIMIT + 1)}"}""")
+  }
+
+  @Test
   fun `reads contact details, events, quick actions and settings pages, and refuses what does not fit`() {
     assertEquals(
       Request.OpenContact(1, "0r1", ContactDetails.Target(ContactDetails.Ref(ContactDetails.Kind.PHONE, "Mobile", 1), ContactDetails.Action.MESSAGE)),

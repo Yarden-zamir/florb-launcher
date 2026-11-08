@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
@@ -62,8 +63,10 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
   fun refreshInit() {
     if (!initDirty) return
     initDirty = false
+    val start = SystemClock.uptimeMillis()
     val state = host.stateFor(pane).toString()
     initScript.replace("window.__florbInit=JSON.parse(${JSONObject.quote(state)});")
+    Diagnostics.noteWork("start state of pane ${pane.id}", SystemClock.uptimeMillis() - start)
   }
 
   /** Sends an event to the page. Before the page said hello, it has nothing to send it to: its hello gets the state. */
@@ -113,7 +116,10 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
       }
       return
     }
-    replyProxy.postMessage(answer(request).toString())
+    val start = SystemClock.uptimeMillis()
+    val answer = answer(request)
+    Diagnostics.noteWork("${request::class.simpleName} of pane ${pane.id}", SystemClock.uptimeMillis() - start)
+    replyProxy.postMessage(answer.toString())
     if (request is BridgeMessages.Request.Hello) {
       waiting?.let { replyProxy.postMessage(it.toString()) }
       waiting = null
@@ -121,7 +127,10 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
   }
 
   private fun answer(request: BridgeMessages.Request): JSONObject =
-    BridgeMessages.answer(request, { host.handle(pane, request) }) { error -> Log.e(TAG, "A ${request::class.simpleName} request of pane ${pane.id} failed", error) }
+    BridgeMessages.answer(request, { host.handle(pane, request) }) { error ->
+      Log.e(TAG, "A ${request::class.simpleName} request of pane ${pane.id} failed", error)
+      Diagnostics.record(Diagnostics.Tag.BRIDGE, "${request::class.simpleName} of pane ${pane.id} failed: ${error.javaClass.name}")
+    }
 
   companion object {
     private const val TAG = "FlorbBridge"
@@ -294,6 +303,8 @@ object BridgeMessages {
     data class PreviewFrame(override val id: Int, val bounds: Bounds) : Request
     data class AddSite(override val id: Int, val site: SiteAdd) : Request
     data class CopyText(override val id: Int, val text: String) : Request
+    /** A line for the diagnostic log (README R69). The page puts no private data in it. */
+    data class Diagnostic(override val id: Int, val text: String) : Request
     /** A `florb://` address ([FlorbActions.parse] checks it when it runs). */
     data class RunFlorbAction(override val id: Int, val uri: String) : Request
     data class ShortcutDone(override val id: Int, val uri: String, val label: String) : Request
@@ -343,6 +354,7 @@ object BridgeMessages {
   /** Requests that only the bundled pages may send ([Pane.bundled]): their answers hold contacts, events and shortcut names. */
   fun bundledOnly(request: Request): Boolean =
     request is Request.AllShortcuts ||
+      request is Request.Diagnostic ||
       request is Request.SearchHandlers ||
       request is Request.SearchContacts ||
       request is Request.OpenContact ||
@@ -510,6 +522,7 @@ object BridgeMessages {
       "previewFrame" -> Request.PreviewFrame(id, bounds(message.opt("bounds"), ::refuse) ?: refuse("bounds is missing"))
       "addSite" -> Request.AddSite(id, siteAdd(message, ::refuse))
       "copyText" -> Request.CopyText(id, text("text", ADDRESS_LIMIT + 100))
+      "diagnostic" -> Request.Diagnostic(id, text("text", Diagnostics.TEXT_LIMIT))
       "runFlorbAction" -> Request.RunFlorbAction(id, text("uri", FlorbActions.URI_LIMIT))
       "shortcutDone" -> Request.ShortcutDone(id, text("uri", FlorbActions.URI_LIMIT), text("label", LABEL_LIMIT))
       "closeSheet" -> Request.CloseSheet(id)

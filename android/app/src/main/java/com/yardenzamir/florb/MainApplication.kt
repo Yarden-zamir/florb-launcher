@@ -21,6 +21,7 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    Diagnostics.start(this)
     LauncherBundles.load(this)
     loadReactNative(this)
   }
