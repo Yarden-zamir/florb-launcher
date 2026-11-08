@@ -4,15 +4,12 @@
  * that, and every `INTERVAL_MS` while it shows. An image that did not draw takes the next file, then the letter
  * (`fail` dispatches the error event that ui/Icon.tsx handles). Each repair goes to Florb's diagnostic log.
  */
-import { iconRepair, STUCK_MS } from '../iconSource';
+import { iconRepair, repairLine, STUCK_MS } from '../iconSource';
 import { call } from '../store';
 import { isPageVisible, onPageVisible } from './liveVisibility';
 
 const RECHECK_MS = STUCK_MS + 500;
 const INTERVAL_MS = 60_000;
-/** File names in one log line, so a line stays short. */
-const NAMES_SHOWN = 8;
-
 /** When the check first saw each image that had not loaded yet. */
 const firstSeen = new WeakMap<HTMLImageElement, number>();
 
@@ -40,9 +37,7 @@ export function checkIcons(now = Date.now()): number {
     }
   }
   if (repaired.length > 0) {
-    const names = repaired.slice(0, NAMES_SHOWN).join(', ');
-    const more = repaired.length > NAMES_SHOWN ? ` and ${repaired.length - NAMES_SHOWN} more` : '';
-    call({ type: 'diagnostic', text: `${location.pathname}: repaired ${repaired.length} of ${images.length} icons: ${names}${more}` });
+    call({ type: 'diagnostic', text: repairLine(location.pathname, repaired, images.length) });
   }
   return repaired.length;
 }

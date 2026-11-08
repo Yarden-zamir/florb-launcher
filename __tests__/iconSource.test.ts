@@ -1,4 +1,5 @@
-import { iconRepair, iconSource, STUCK_MS, withRetry } from '../web/launcher/src/iconSource';
+import { iconRepair, iconSource, repairLine, STUCK_MS, withRetry } from '../web/launcher/src/iconSource';
+import { DIAGNOSTIC_TEXT_LIMIT } from '../web/launcher/src/protocol';
 
 describe('the icon file that an app shows', () => {
   const pack = 'https://appassets.androidplatform.net/icons/pack/r-1/icon-a.png';
@@ -37,5 +38,14 @@ describe('the icon self-check', () => {
 
   it('takes the slow-load tile off an image whose load event never came', () => {
     expect(iconRepair({ ...loaded, pending: true }, 0)).toBe('unmark');
+  });
+});
+
+describe('the diagnostic line of an icon check', () => {
+  it('stays within the limit that the phone takes, also for 8 long file names', () => {
+    const names = Array.from({ length: 12 }, (_, index) => `icon-com.example.a.very.long.package.name.number${index}.png (no load event)`);
+    const line = repairLine('/launcher/grid.html', names, 40);
+    expect(line.length).toBeLessThanOrEqual(DIAGNOSTIC_TEXT_LIMIT);
+    expect(line.startsWith('/launcher/grid.html: repaired 12 of 40 icons: icon-com.example')).toBe(true);
   });
 });
