@@ -39,6 +39,8 @@ object Diagnostics {
     SLOW("slow"),
     /** A line that a bundled launcher page sent (`diagnostic` request). */
     PAGE("page"),
+    /** Focus modes that the phone cannot show, rule changes and automations (README R81). */
+    FOCUS("focus"),
   }
 
   data class Line(val seq: Long, val time: Long, val tag: Tag, val text: String) {

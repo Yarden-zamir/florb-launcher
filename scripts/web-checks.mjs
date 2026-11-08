@@ -663,6 +663,94 @@ await check('Add dynamic folder: a preset fills itself, Edit rules changes it li
   await context.close();
 });
 
+/** A focus mode (README R81): it hides one tile, swaps another, has its own dock and hides an app from the app list. */
+const WORK_MODE = {
+  id: 'work',
+  name: 'Work',
+  panes: {},
+  grids: { home: { hide: ['phone'], swap: { calc: { kind: 'app', packageName: 'sample.gmail' } } } },
+  dock: dockOf('drive'),
+  hideApps: ['sample.youtube'],
+};
+
+await check('focus modes: the grid menu chips switch a mode in place; its tiles lock; the layout keeps every tile (R81)', async () => {
+  const items = [appItem('calc', 0, 0, 'clock'), appItem('phone', 1, 0, 'phone'), appItem('maps', 2, 0, 'maps')];
+  const data = { grid: GRID, 'pane:home': { items }, dock: dockOf('camera', 'chrome'), focus: { modes: [WORK_MODE] } };
+  const { page, context, errors } = await openPage('grid.html#pane=home', data);
+  const labels = () => page.locator('.item .tile').evaluateAll(tiles => tiles.map(tile => tile.getAttribute('aria-label')));
+  const dock = () => page.locator('.dock .press').evaluateAll(tiles => tiles.map(tile => tile.getAttribute('aria-label')));
+  assert.deepEqual(await labels(), ['Clock', 'Phone', 'Maps']);
+  const mapsBefore = await page.locator('.item').nth(2).boundingBox();
+  await longPressAt(page, 206, 600);
+  const chips = page.locator('.menu .menu-chip');
+  assert.deepEqual(await chips.allTextContents(), ['No mode', 'Work']);
+  assert.equal(await chips.first().getAttribute('aria-pressed'), 'true');
+  await page.screenshot({ path: join(SHOTS, 'focus-menu.png') });
+  await chips.nth(1).click();
+  await page.waitForFunction(() => document.querySelectorAll('.item').length === 2);
+  assert.deepEqual(await labels(), ['Gmail', 'Maps']);
+  assert.deepEqual(await dock(), ['Drive']);
+  // Nothing else moves, and the layout keeps every tile and the dock.
+  assert.deepEqual(await page.locator('.item').nth(1).boundingBox(), mapsBefore, 'a tile moved');
+  assert.deepEqual((await stored(page))['pane:home'].items, items);
+  assert.deepEqual((await stored(page)).dock, data.dock);
+  await page.screenshot({ path: join(SHOTS, 'focus-work.png') });
+  // The mode locks this grid: no Remove, and the grid menu says why.
+  await longPress(page, page.locator('.item .tile').first());
+  assert.equal(await page.locator('.menu').getByText('Remove', { exact: false }).count(), 0);
+  await page.mouse.click(5, 5);
+  await longPressAt(page, 206, 600);
+  await page.locator('.menu').getByText('Work changes these tiles. Turn it off to move them.', { exact: true }).waitFor();
+  await page.locator('.menu .menu-chip').first().click();
+  await page.waitForFunction(() => document.querySelectorAll('.item').length === 3);
+  assert.deepEqual(await labels(), ['Clock', 'Phone', 'Maps']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('focus modes: a mode hides the At a Glance tile like any tile, and the layout keeps it (R81)', async () => {
+  const glance = { id: 'g', col: 0, row: 0, w: 5, h: 1, tile: { kind: 'glance', lines: 1, units: 'celsius', city: 'Amsterdam' } };
+  const quiet = { id: 'quiet', name: 'Quiet', panes: {}, grids: { home: { hide: ['g'], swap: {} } }, hideApps: [] };
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items: [glance, appItem('maps', 0, 2, 'maps')] }, focus: { modes: [quiet] } });
+  await page.locator('.glance').waitFor();
+  await longPressAt(page, 206, 600);
+  await page.locator('.menu .menu-chip', { hasText: 'Quiet' }).click();
+  await page.locator('.glance').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.item .tile[aria-label="Maps"]').count(), 1);
+  assert.deepEqual((await stored(page))['pane:home'].items[0], glance);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('focus modes: the app list and its search leave out the apps of the mode, until "Show for 5 minutes" (R81)', async () => {
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, colorScheme: 'dark' });
+  await context.addInitScript(stored => {
+    if (sessionStorage.getItem('florb.checks') === null) {
+      sessionStorage.setItem('florb.checks', '1');
+      localStorage.setItem('florb.launcher.data', stored);
+      localStorage.setItem('florb.focus', JSON.stringify({ mode: 'work', allowAppsUntil: null }));
+    }
+  }, JSON.stringify({ grid: GRID, focus: { modes: [WORK_MODE] } }));
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(`http://127.0.0.1:${address.port}/launcher/drawer.html`);
+  await page.locator('.drawer-slot').first().waitFor();
+  const names = () => page.locator('.drawer-slot').evaluateAll(slots => slots.map(slot => slot.getAttribute('aria-label')));
+  assert(!(await names()).includes('YouTube'), 'the mode did not hide YouTube');
+  await page.locator('input.search').fill('you');
+  assert.deepEqual(await names(), []);
+  await page.locator('input.search').fill('');
+  const note = page.locator('.focus-hidden');
+  assert.equal((await note.locator('span').textContent())?.trim(), 'Work hides 1 app.');
+  await page.screenshot({ path: join(SHOTS, 'focus-drawer.png') });
+  await note.getByText('Show for 5 minutes', { exact: true }).click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.drawer-slot')].some(slot => slot.getAttribute('aria-label') === 'YouTube'));
+  assert.equal(await note.count(), 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 await check('Tags… on an app, and a dynamic folder of a tag (R71, R70)', async () => {
   const items = [appItem('calc', 0, 0, 'clock')];
   const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
@@ -1454,13 +1542,13 @@ const SHEET_STATE = {
   ],
   offMap: [{ id: 'cal', label: 'Calendar', sameOrigin: false, kind: 'appWidgets' }],
   apps: [{ packageName: 'sample.camera', label: 'Camera', icon: 'data:image/png;base64,iVBORw0KGgo=', ownIcon: 'data:image/png;base64,iVBORw0KGgo=', hidden: false }],
-  data: SHEET_DATA,
+  data: { ...SHEET_DATA, focus: { modes: [{ id: 'deep-work', name: 'Deep work', panes: {}, grids: {}, hideApps: [] }] } },
   insets: { top: 24, bottom: 24, left: 0, right: 0, ime: 0, dots: 0 },
   visible: true,
   theme: { lightWallpaper: false, palette: null },
   recents: { access: false, apps: [], usage: {} },
   notifications: { access: false, counts: {} },
-  access: { contacts: false, calendar: false },
+  access: { contacts: false, calendar: false }, focus: { mode: null, allowAppsUntil: null },
 };
 
 /** The sheet in a phone-sized window. `window.florb` answers every request with null and keeps it in `__sent`. */
@@ -1592,7 +1680,7 @@ await check('add sheet without an address: the clipboard fills the field, Previe
 
 await check('Florb actions list: every action, Copy and Test send its link; a mini pane asks for a pane and a size (R60)', async () => {
   const { page, context, errors } = await openSheet('mode=actions');
-  assert.equal(await page.locator('.fsheet-action').count(), 16);
+  assert.equal(await page.locator('.fsheet-action').count(), 19);
   await page.locator('.fsheet-action[data-kind="search"] .fsheet-action-head').click();
   await page.locator('.fsheet-action[data-kind="search"] button', { hasText: 'Copy' }).click();
   assert.deepEqual((await sent(page, 'copyText')).map(message => message.text), ['florb://action/search']);
@@ -1605,6 +1693,11 @@ await check('Florb actions list: every action, Copy and Test send its link; a mi
   assert.equal(await row.locator('.fsheet-action-uri').innerText(), 'florb://action/miniPane?pane=cal&size=small');
   await row.locator('button', { hasText: 'Test' }).click();
   assert.deepEqual((await sent(page, 'runFlorbAction')).map(message => message.uri), ['florb://action/miniPane?pane=cal&size=small']);
+  // A focus action picks a mode of the layout (README R81).
+  await page.locator('.fsheet-action[data-kind="focus"] .fsheet-action-head').click();
+  const focusRow = page.locator('.fsheet-action[data-kind="focus"]');
+  await focusRow.locator('.fsheet-chips button', { hasText: 'Deep work' }).click();
+  assert.equal(await focusRow.locator('.fsheet-action-uri').innerText(), 'florb://action/focus?mode=deep-work');
   await page.screenshot({ path: join(SHOTS, 'florb-actions.png') });
   assert.deepEqual(errors, []);
   await context.close();
@@ -1686,7 +1779,7 @@ await check('app icons: a missing file loads again once, a broken one falls back
     theme: { lightWallpaper: false, palette: { primary: '#b4c5ff', secondary: '#c1c6dd', surface: '#1a1b21' } },
     recents: { access: false, apps: [], usage: {} },
     notifications: { access: false, counts: {} },
-    access: { contacts: false, calendar: false },
+    access: { contacts: false, calendar: false }, focus: { mode: null, allowAppsUntil: null },
   };
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, colorScheme: 'dark' });
   context.setDefaultTimeout(5000);

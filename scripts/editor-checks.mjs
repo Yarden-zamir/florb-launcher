@@ -2,7 +2,7 @@
 // Browser checks of the layout editor (web/editor/dist) in headless Chromium. The API is the sync server's own code
 // (server/api.ts, bundled with rolldown) on memory storage, so the editor reads and writes what the real server would.
 // They cover the Android widget pane extras of README R73: size limits from the phone's widget report, adding a box
-// from the provider list, and the pane background.
+// from the provider list, and the pane background; and the Focus modes card of README R81.
 //
 //   npm run build:editor && node scripts/editor-checks.mjs
 //
@@ -169,6 +169,26 @@ await check('Save writes the new box, the new size and the background to the ser
       ['w2', 1, 3, 2, 1, WEATHER],
     ],
   );
+});
+
+await check('focus modes: add a mode, put an off-map pane on a cell, hide the page dots, and Save stores the mode (R81)', async () => {
+  const card = page.locator('.focus-card');
+  await card.getByPlaceholder('Work').fill('Deep Work');
+  await card.getByPlaceholder('Work').press('Enter');
+  await card.getByRole('button', { name: 'Add mode' }).click();
+  await card.locator('.focus-chips .chip', { hasText: 'Deep Work' }).waitFor();
+  await card.locator('.field-row', { hasText: 'Widgets' }).locator('select').selectOption('1,0');
+  await card.locator('.seg[aria-label="Page dots"]').getByRole('button', { name: 'Hide' }).click();
+  await page.screenshot({ path: join(SHOTS, 'editor-focus.png'), fullPage: true });
+  const before = (await call('GET', '/api/config')).body.current.revision;
+  await page.getByRole('button', { name: 'Save' }).click();
+  let current = (await call('GET', '/api/config')).body.current;
+  for (let tries = 0; current.revision === before && tries < 50; tries++) {
+    await page.waitForTimeout(100);
+    current = (await call('GET', '/api/config')).body.current;
+  }
+  const focus = current.config.appData['https://appassets.androidplatform.net'].focus;
+  assert.deepEqual(focus, { modes: [{ id: 'deep-work', name: 'Deep Work', panes: { aw: { x: 1, y: 0 } }, grids: {}, hideApps: [], pageDots: { shown: false, holdMs: 400 } }] });
 });
 
 await browser.close();

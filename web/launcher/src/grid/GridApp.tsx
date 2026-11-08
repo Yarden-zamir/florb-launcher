@@ -14,6 +14,7 @@ import {
 } from '../actions';
 import { badgeFor } from '../badges';
 import { ICON_SELECTOR, appEntries, launch, openIconTile, savePane, useApps, useData } from '../data';
+import { changedKeys, focusOf, type FocusMode } from '../focus';
 import { applyDrop, entryOf, iconTileOf, packageOf, reorderedTiles, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
 import { addDynamic, addGlance, addPortal, drawOrder, layered, portalSize, removeFromFolder, removeItem, resizeItem, tileApps, updateDynamic, updateFolder, withIconScale } from '../grid';
 import { FOLDER_OVERFLOWS, KEYS, isFolder, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GlanceTile, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
@@ -193,8 +194,8 @@ function rectOf(element: Element): Box {
 
 export function GridApp() {
   const state = useLauncher();
-  const result = useData(state.data);
-  const colors = result.kind === 'ok' ? result.data.grid.colors : 'fixed';
+  const result = useData(state);
+  const colors = result.kind === 'ok' ? result.colors : 'fixed';
   // Before the first paint: the page never shows Florb's colours first and the wallpaper's a frame later.
   useLayoutEffect(() => applyTheme(state.theme, colors), [state.theme, colors]);
   if (result.kind === 'broken') {
@@ -204,17 +205,25 @@ export function GridApp() {
       </div>
     );
   }
-  return <Grid state={state} data={result.data} />;
+  return <Grid state={state} data={result.data} mode={result.mode} />;
 }
 
-function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
+/** `data` is the data as the focus mode `mode` shows it (README R81). */
+function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData; mode: FocusMode | null }) {
   const size = useWindowSize();
   const m = useMemo(() => metrics(data.grid, size.width, size.height, state.insets), [data.grid, size, state.insets]);
   const apps = useApps(state.apps);
   const items = data.panes[state.paneId]?.items ?? EMPTY;
   const layout: Layout = useMemo(() => ({ items, dock: data.dock }), [items, data.dock]);
   const gridSize = { columns: data.grid.columns, rows: data.grid.rows };
-  const locked = data.grid.lockLayout;
+  // The focus modes for the chips of the grid menu. useData read them already, so they parse.
+  const modes = useMemo(() => focusOf(state.data).modes, [state.data]);
+  // A mode that shows this grid's tiles or the dock in another way locks them: a change would store the mode's tiles.
+  const modeLocks = useMemo(() => {
+    const changed = changedKeys(mode);
+    return changed.has(KEYS.pane(state.paneId)) || changed.has(KEYS.dock);
+  }, [mode, state.paneId]);
+  const locked = data.grid.lockLayout || modeLocks;
   const geometry = useMemo(() => overlayGeometry(size.width, size.height, state.insets, data.grid.iconSize), [size, state.insets, data.grid.iconSize]);
   /** What the rules of dynamic folders read (README R70). Usage and notifications stay on the phone. */
   const facts = useMemo(() => phoneFacts({ apps: state.apps, recents: state.recents, notifications: state.notifications }, data), [state.apps, state.recents, state.notifications, data]);
@@ -319,6 +328,15 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
 
   const gridMenu = (at: Point): MenuRequest => ({
     anchor: { x: at.x, y: at.y, width: 0, height: 0 },
+    ...(modes.length === 0
+      ? {}
+      : {
+          chips: [
+            { label: 'No mode', selected: mode === null, run: () => call({ type: 'setFocus', mode: null }) },
+            ...modes.map(each => ({ label: each.name, selected: mode?.id === each.id, run: () => call({ type: 'setFocus', mode: each.id }) })),
+          ],
+        }),
+    ...(modeLocks && mode !== null ? { note: `${mode.name} changes these tiles. Turn it off to move them.` } : {}),
     entries: [
       { label: 'Grid settings', icon: 'grid' as const, run: () => setSheet(true) },
       { label: 'Gestures…', icon: 'gestures' as const, run: () => setGesturesFor({ kind: 'global' }) },

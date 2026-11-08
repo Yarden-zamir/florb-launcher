@@ -1,7 +1,8 @@
 import { applyTheme } from '../applyTheme';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SWIPE_TRIGGERS } from '../actions';
-import { addToHome, appEntries, launch, useData } from '../data';
+import { addToHome, appEntries, launch, useData, useShownApps } from '../data';
+import { FOCUS_ALLOW_MINUTES, hiddenByMode, type FocusMode } from '../focus';
 import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../model';
 import { press } from '../press';
 import type { AppEntry, LauncherState } from '../protocol';
@@ -17,14 +18,14 @@ import { Sheet, SheetButton, Stepper } from '../ui/Sheet';
 
 export function DrawerApp() {
   const state = useLauncher();
-  const result = useData(state.data);
-  const colors = result.kind === 'ok' ? result.data.grid.colors : 'fixed';
+  const result = useData(state);
+  const colors = result.kind === 'ok' ? result.colors : 'fixed';
   // Before the first paint: the page never shows Florb's colours first and the wallpaper's a frame later.
   useLayoutEffect(() => applyTheme(state.theme, colors), [state.theme, colors]);
   if (result.kind === 'broken') {
     return <div class="message" style={{ padding: `${state.insets.top + 40}px 24px` }}>The app list data cannot be read: {result.message}.</div>;
   }
-  return <Drawer state={state} data={result.data} />;
+  return <Drawer state={state} data={result.data} mode={result.mode} />;
 }
 
 function rectOf(element: Element) {
@@ -33,7 +34,7 @@ function rectOf(element: Element) {
 }
 
 /** All apps, A to Z, with search. Hidden apps show only while searching. New apps have a dot until they open. */
-function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
+function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherData; mode: FocusMode | null }) {
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [sheet, setSheet] = useState(false);
@@ -48,7 +49,10 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
     return () => removeEventListener('resize', onResize);
   }, []);
 
-  const sorted = useMemo(() => byLabel(state.apps), [state.apps]);
+  // The apps that the focus mode hides are not here, also not in the search of the list (README R81).
+  const shownApps = useShownApps(state).apps;
+  const sorted = useMemo(() => byLabel(shownApps), [shownApps]);
+  const modeHides = hiddenByMode(mode, state.focus, Date.now()).size;
   const shown = useMemo(() => (query.trim() === '' ? sorted.filter(app => !app.hidden) : searchApps(sorted, query)), [query, sorted]);
   const known = useMemo(() => (data.known === null ? null : new Set(data.known)), [data.known]);
 
@@ -204,6 +208,16 @@ function Drawer({ state, data }: { state: LauncherState; data: LauncherData }) {
           ))}
         </div>
         {shown.length === 0 && <div class="message">{state.apps.length === 0 ? 'Loading apps…' : 'No apps match'}</div>}
+        {mode !== null && modeHides > 0 && (
+          <div class="focus-hidden" style={{ marginBottom: `${state.insets.bottom + state.insets.dots + state.insets.ime + 24}px` }}>
+            <span>
+              {mode.name} hides {modeHides === 1 ? '1 app' : `${modeHides} apps`}.
+            </span>
+            <button class="chip" onPointerDown={event => press(event, { onTap: () => call({ type: 'allowHiddenApps' }) })}>
+              Show for {FOCUS_ALLOW_MINUTES} minutes
+            </button>
+          </div>
+        )}
       </div>
       {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
       {searchOpen && <SearchPanel state={state} data={data} overlay onDone={() => setSearchOpen(false)} />}

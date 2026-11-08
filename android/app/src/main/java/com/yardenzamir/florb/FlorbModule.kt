@@ -22,6 +22,8 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
 
   override fun getConfig(): String = LauncherConfig.readJson(reactApplicationContext)
 
+  override fun getFocus(): String = Focus.state(reactApplicationContext).pageJson(System.currentTimeMillis()).toString()
+
   // The void methods run on React Native's module thread and answer nothing: a throw there ends the Home process, so
   // each one is guarded (README R79). JavaScript checks its values first (src/store.ts), so a failure is a Florb bug.
 

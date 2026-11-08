@@ -127,6 +127,13 @@ export type SwipeDirection = 'up' | 'down' | 'left' | 'right';
  * The apps that the person used last, newest first: launchable apps only, without Florb. `access` is false until the
  * person allows usage access for Florb (Android Settings > Usage access); `apps` is then empty. Only launcher panes get it.
  */
+/**
+ * The focus mode that the phone shows now (README R81). `mode` is the id of a mode of the launcher data key `focus`, or
+ * null for none. `allowAppsUntil`: until this time (milliseconds since 1970) the apps that the mode hides show again;
+ * null when they stay hidden. The phone keeps this state; it never goes to the sync server.
+ */
+export type FocusState = { readonly mode: string | null; readonly allowAppsUntil: number | null };
+
 export type Recents = {
   readonly access: boolean;
   readonly apps: ReadonlyArray<string>;
@@ -374,6 +381,7 @@ export type LauncherState = {
    * plain text of at most `GLANCE_LINE_LIMIT` characters. Only launcher panes get it.
    */
   readonly glance: Readonly<Record<string, string>>;
+  readonly focus: FocusState;
 };
 
 /** The longest status line of a pane. The same as `GlanceLines.TEXT_LIMIT`. */
@@ -400,6 +408,13 @@ export type Request =
   | { readonly type: 'uninstall'; readonly packageName: string }
   | { readonly type: 'changeIcon'; readonly packageName: string }
   | { readonly type: 'setAppHidden'; readonly packageName: string; readonly hidden: boolean }
+  /**
+   * Shows the focus mode `mode` (an id of the launcher data key `focus`), or none for null, by hand (README R81). It
+   * holds until the rules pick another mode, or for `minutes` (1 to 1440) when it is there. Fails for an unknown id.
+   */
+  | { readonly type: 'setFocus'; readonly mode: string | null; readonly minutes?: number }
+  /** The apps that the focus mode hides show for `FOCUS_ALLOW_MINUTES` minutes. */
+  | { readonly type: 'allowHiddenApps' }
   | { readonly type: 'openSettings' }
   /** Android's Home app setting, where the person makes Florb the default Home app. */
   | { readonly type: 'openHomeSettings' }
@@ -578,6 +593,8 @@ export type LauncherEvent =
   | { readonly type: 'access'; readonly access: SearchAccess }
   /** The status lines of the panes changed (README R74). */
   | { readonly type: 'glance'; readonly glance: Readonly<Record<string, string>> }
+  /** The focus mode changed, or the hidden apps of the mode show for a while (README R81). */
+  | { readonly type: 'focus'; readonly focus: FocusState }
   /** To a search provider: the person searches for `query`. Answer with `searchResults`. */
   | { readonly type: 'searchQuery'; readonly queryId: number; readonly query: string }
   /** To the page that asked (`askProviders`): one provider's answer. */

@@ -125,6 +125,11 @@
         android:targetActivity=".FlorbActionActivity"
         android:label="@string/action_label_editor"
         android:exported="true" />
+      <activity-alias
+        android:name="com.yardenzamir.florb.action.NextFocusMode"
+        android:targetActivity=".FlorbActionActivity"
+        android:label="@string/action_label_next_focus"
+        android:exported="true" />
       <!-- The add sheet (README R61) and the Florb actions list and picker. Over the current screen. -->
       <activity
         android:name=".SheetActivity"

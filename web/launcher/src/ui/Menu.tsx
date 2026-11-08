@@ -13,6 +13,9 @@ export type MenuEntry = {
   readonly icon?: MenuIconName;
 };
 
+/** A choice of a row of chips above the entries, like the focus modes of the grid menu (README R81). */
+export type MenuChip = { readonly label: string; readonly selected: boolean; readonly run: () => void };
+
 export type MenuRequest = {
   /** The area that the menu belongs to, in CSS pixels of the page. */
   readonly anchor: {
@@ -22,6 +25,10 @@ export type MenuRequest = {
     readonly height: number;
   };
   readonly title?: string;
+  /** Chips under the title. A tap runs one and closes the menu. */
+  readonly chips?: ReadonlyArray<MenuChip>;
+  /** A line under the chips, in the colour of the title. */
+  readonly note?: string;
   readonly entries: ReadonlyArray<MenuEntry>;
   /**
    * The app of the menu: its notifications (with Notification access) and its shortcuts (with Florb as the default
@@ -176,6 +183,16 @@ export function Menu({
       {rows !== null && (
         <div ref={box} class="menu" onPointerDown={event => event.stopPropagation()}>
           {request.title !== undefined && <div class="menu-title">{request.title}</div>}
+          {request.chips !== undefined && request.chips.length > 0 && (
+            <div class="menu-chips">
+              {request.chips.map(chip => (
+                <button key={chip.label} class={`menu-chip${chip.selected ? ' selected' : ''}`} aria-pressed={chip.selected} onPointerDown={choose(chip.run)}>
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {request.note !== undefined && <div class="menu-title menu-note-line">{request.note}</div>}
           {notes.map(note =>
             dismissed.has(note.key) ? (
               <div key={note.key} class="menu-note dismissed">

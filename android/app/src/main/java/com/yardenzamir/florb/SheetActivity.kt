@@ -126,6 +126,7 @@ class SheetActivity : AppCompatActivity(), LauncherHost {
       .put("recents", RecentApps.NO_ACCESS)
       .put("notifications", Notifications.state(this))
       .put("access", JSONObject().put("contacts", false).put("calendar", false))
+      .put("focus", Focus.state(this).pageJson(System.currentTimeMillis()))
   }
 
   private fun paneRef(other: MapPane): JSONObject =

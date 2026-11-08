@@ -3,24 +3,52 @@ import { useMemo } from 'preact/hooks';
 import { InvalidActionError } from './actions';
 import { addTile } from './grid';
 import { gridSettingsEntries } from './reflow';
-import { InvalidDataError, KEYS, contactRequest, parseLauncherData, toJson, type DockEntry, type GridPaneData, type GridSettings, type IconTile, type LauncherData } from './model';
+import { activeMode, focusOf, hiddenByMode, modeColors, withMode, withoutHidden, type FocusMode } from './focus';
+import { InvalidDataError, KEYS, contactRequest, parseLauncherData, toJson, type ColorSource, type DockEntry, type GridPaneData, type GridSettings, type IconTile, type LauncherData } from './model';
 import { parseShortcutStart, type AppEntry, type Json, type LauncherState } from './protocol';
 import { call, getState, notify, setData } from './store';
 
-export type DataResult = { readonly kind: 'ok'; readonly data: LauncherData } | { readonly kind: 'broken'; readonly message: string };
+/**
+ * `data`: the launcher data as the page shows it, in the focus mode that is on (focus.ts, README R81). `mode`: that
+ * mode, or null. `colors`: the colours of the page in that mode.
+ */
+export type DataResult =
+  | { readonly kind: 'ok'; readonly data: LauncherData; readonly mode: FocusMode | null; readonly colors: ColorSource }
+  | { readonly kind: 'broken'; readonly message: string };
 
 /** Parses the stored data once per change. Broken data is a result, so the page can offer a reset. */
-export function useData(data: LauncherState['data']): DataResult {
+export function useData({ data, focus }: Pick<LauncherState, 'data' | 'focus'>): DataResult {
   return useMemo(() => {
     try {
-      return { kind: 'ok', data: parseLauncherData(data) };
+      const stored = parseLauncherData(data);
+      const mode = activeMode(focusOf(data), focus);
+      return { kind: 'ok', data: withMode(stored, mode), mode, colors: modeColors(stored, mode) };
     } catch (problem) {
       if (problem instanceof InvalidDataError || problem instanceof InvalidActionError) {
         return { kind: 'broken', message: problem.message };
       }
       throw problem;
     }
-  }, [data]);
+  }, [data, focus]);
+}
+
+/**
+ * The state with the apps that the app list and search show: without the apps that the focus mode hides (README R81).
+ * The same state when the mode hides none. Broken launcher data hides nothing; `useData` reports it.
+ */
+export function useShownApps(state: LauncherState): LauncherState {
+  return useMemo(() => {
+    let hidden: ReadonlySet<string>;
+    try {
+      hidden = hiddenByMode(activeMode(focusOf(state.data), state.focus), state.focus, Date.now());
+    } catch (problem) {
+      if (problem instanceof InvalidDataError) {
+        return state;
+      }
+      throw problem;
+    }
+    return hidden.size === 0 ? state : { ...state, apps: withoutHidden(state.apps, hidden) };
+  }, [state]);
 }
 
 export function useApps(apps: LauncherState['apps']): ReadonlyMap<string, AppEntry> {

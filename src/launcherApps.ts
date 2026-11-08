@@ -7,7 +7,8 @@ import Florb from '../specs/NativeFlorb';
 import type { Config } from './config';
 import type { LiveIcon } from '../web/launcher/src/protocol';
 import { iconOf, iconsReadyFor, subscribeIcons, watchIcons, type IconsState } from './icons';
-import { subscribeApps, subscribeConfig, type AppsState } from './store';
+import { subscribeShownConfig } from './focus';
+import { subscribeApps, type AppsState } from './store';
 
 /** One app as `Florb.setLauncherApps` takes it. `icon`, `ownIcon` and the images of `live` are `file://` addresses or ''. */
 export type NativeApp = {
@@ -61,7 +62,8 @@ export function startLauncherApps(): void {
       Florb.setLauncherApps(json);
     }
   };
-  subscribeConfig(state => {
+  // The icon pack of the focus mode that is on (README R81).
+  subscribeShownConfig(state => {
     config = state.kind === 'ready' ? state.config : null;
     send();
   });

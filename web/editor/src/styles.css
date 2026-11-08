@@ -470,6 +470,7 @@ textarea.field.code {
 }
 
 .map-card,
+.focus-card,
 .inspector,
 .summary {
   padding: 12px;
@@ -1407,4 +1408,36 @@ textarea.field.code {
 }
 .search-settings .search-swipe .field-row {
   grid-template-columns: 1fr;
+}
+
+/* Focus modes (README R81). */
+.focus-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.focus-chips .chip {
+  font: inherit;
+  font-weight: 600;
+  padding: 4px 12px;
+  border: var(--bw) solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.focus-chips .chip[aria-selected='true'] {
+  background: var(--select);
+  color: var(--select-fg);
+}
+.focus-add {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+.focus-add .field-row {
+  flex: 1;
+}
+.focus-mode select {
+  max-width: 60%;
 }

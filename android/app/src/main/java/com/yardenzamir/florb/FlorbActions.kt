@@ -33,6 +33,15 @@ sealed interface FlorbAction {
   data object LastApp : FlorbAction { override val uri = action("lastApp") }
   /** The Florb actions list (Settings > Florb actions). */
   data object ActionList : FlorbAction { override val uri = action("list") }
+  /** No focus mode, by hand (README R81). */
+  data object FocusOff : FlorbAction { override val uri = action("focusOff") }
+  /** The next focus mode of the layout, after the last one no mode. */
+  data object NextFocus : FlorbAction { override val uri = action("nextFocus") }
+
+  /** The focus mode [mode] by hand, for [minutes] or until the rules pick another mode (README R81). */
+  data class Focus(val mode: String, val minutes: Int?) : FlorbAction {
+    override val uri = if (minutes == null) action("focus", "mode" to mode) else action("focus", "mode" to mode, "minutes" to minutes.toString())
+  }
 
   data class Pane(val x: Int, val y: Int) : FlorbAction {
     override val uri = action("pane", "x" to x.toString(), "y" to y.toString())
@@ -145,6 +154,13 @@ object FlorbActions {
             only("pane", "item")
             FlorbAction.Folder(text("pane", BridgeMessages.PANE_ID_LIMIT), text("item", BridgeMessages.ITEM_KEY_LIMIT))
           }
+          "focus" -> {
+            only("mode", "minutes")
+            val mode = required("mode")
+            if (!FocusModes.isModeId(mode)) throw Refused("mode is not 1 to ${FocusModes.ID_LIMIT} characters of a to z, 0 to 9 and -")
+            val minutes = query["minutes"]?.let { text -> text.toIntOrNull()?.takeIf { it in com.yardenzamir.florb.Focus.MINUTES } ?: throw Refused("minutes is not a whole number from 1 to 1440") }
+            FlorbAction.Focus(mode, minutes)
+          }
           "app" -> {
             only("package")
             val name = required("package")
@@ -173,6 +189,8 @@ object FlorbActions {
         FlorbAction.Editor,
         FlorbAction.LastApp,
         FlorbAction.ActionList,
+        FlorbAction.FocusOff,
+        FlorbAction.NextFocus,
       )
       .associateBy { it.uri.removePrefix("florb://action/") }
 
@@ -211,7 +229,8 @@ object FlorbActions {
     LAST_APP("com.yardenzamir.florb.action.LastApp", FlorbAction.LastApp),
     ADD_SITE("com.yardenzamir.florb.action.AddSite", FlorbAction.AddSite(null)),
     SETTINGS("com.yardenzamir.florb.action.Settings", FlorbAction.Settings),
-    EDITOR("com.yardenzamir.florb.action.Editor", FlorbAction.Editor);
+    EDITOR("com.yardenzamir.florb.action.Editor", FlorbAction.Editor),
+    NEXT_FOCUS("com.yardenzamir.florb.action.NextFocusMode", FlorbAction.NextFocus);
 
     companion object {
       fun of(className: String?): Alias? = entries.firstOrNull { it.className == className }
