@@ -107,7 +107,7 @@ A pane with `appWidgets` is an Android widget pane (README R44, R59): real Andro
 | `screenRows` | The rows on one screen height, 1 to `rows`. The cell height comes from it; more rows scroll |
 | `gap`, `margin` | The space between cells (0 to 32 dp) and around the grid (0 to 48 dp) |
 | `padding` | `true` for Android's default widget padding; `false` (the default of a new pane) lets each widget fill its box |
-| `radius` | The corner radius that clips each box, 0 to 48 dp; 0 for square corners |
+| `radius` | The corner radius of each box and of the widget's own background, 0 to 48 dp; 0 for square corners |
 | `items` | At most 20 boxes: `{id, col, row, w, h, widgets, padding?, radius?}`. `id` is 1 to 40 characters and unique in the pane. `col`, `row` (0 is the top left), `w` and `h` are cells; a box stays inside the grid and covers no other box. `widgets` lists 1 to 6 providers (`ComponentName` text): more than one is a stack, the first on top. `padding` and `radius` override the pane's values for this box |
 
 Widget ids belong to one phone, so the layout never holds them: the phone keeps each widget with its box `id`. A box that moves or resizes keeps its widget. A provider without a widget on the phone shows "Tap to add … again" in its box. An agent can add an empty pane, move, resize or remove a box, or change the grid; a removed box takes its widgets off the phone. To add a widget, ask Yarden to long-press an empty cell of the pane. The phone does not check a size that an agent sets against the widget's own limits.
