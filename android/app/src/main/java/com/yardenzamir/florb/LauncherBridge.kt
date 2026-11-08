@@ -2,6 +2,8 @@ package com.yardenzamir.florb
 
 import android.annotation.SuppressLint
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
@@ -13,6 +15,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.util.concurrent.Executors
 
 /**
  * The launcher bridge of one launcher pane: the page side is web/launcher/src/protocol.ts and bridge.ts.
@@ -102,16 +105,29 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
         return
       }
     if (request is BridgeMessages.Request.Hello) reply = replyProxy
-    val answer = BridgeMessages.answer(request, { host.handle(pane, request) }) { error -> Log.e(TAG, "A ${request::class.simpleName} request of pane ${pane.id} failed", error) }
-    replyProxy.postMessage(answer.toString())
+    if (BridgeMessages.readsOffMainThread(request)) {
+      // A read of the phone's data can take a second (a contacts query per shortcut): the UI thread must keep drawing.
+      phoneReads.execute {
+        val answer = answer(request)
+        mainThread.post { replyProxy.postMessage(answer.toString()) }
+      }
+      return
+    }
+    replyProxy.postMessage(answer(request).toString())
     if (request is BridgeMessages.Request.Hello) {
       waiting?.let { replyProxy.postMessage(it.toString()) }
       waiting = null
     }
   }
 
+  private fun answer(request: BridgeMessages.Request): JSONObject =
+    BridgeMessages.answer(request, { host.handle(pane, request) }) { error -> Log.e(TAG, "A ${request::class.simpleName} request of pane ${pane.id} failed", error) }
+
   companion object {
     private const val TAG = "FlorbBridge"
+    /** One thread for the reads of [BridgeMessages.readsOffMainThread] of all panes: the answers keep their order. */
+    private val phoneReads = Executors.newSingleThreadExecutor()
+    private val mainThread = Handler(Looper.getMainLooper())
     /** The name of the injected object: `window.florb`. */
     private const val NAME = "florb"
 
@@ -143,7 +159,10 @@ interface LauncherHost {
   /** The whole `LauncherState` of protocol.ts for this pane. */
   fun stateFor(pane: Pane): JSONObject
 
-  /** Does what the request asks. Returns the reply value; throws [BridgeMessages.Refused] with a reason. */
+  /**
+   * Does what the request asks. Returns the reply value; throws [BridgeMessages.Refused] with a reason. Called on the
+   * UI thread, except for [BridgeMessages.readsOffMainThread] requests.
+   */
   fun handle(pane: Pane, request: BridgeMessages.Request): Any
 
   /** The widget of the tile [itemId] on the grid pane [paneId] (README R38), or null. Called on a WebView network thread. */
@@ -313,6 +332,13 @@ object BridgeMessages {
       fun of(json: String): Permission? = entries.firstOrNull { it.json == json }
     }
   }
+
+  /**
+   * Requests that only read the phone's data and can take long. The bridge answers them off the UI thread, so
+   * [LauncherHost.handle] must read no state of the UI thread for them.
+   */
+  fun readsOffMainThread(request: Request): Boolean =
+    request is Request.AllShortcuts || request is Request.SearchContacts || request is Request.SearchEvents
 
   /** Requests that only the bundled pages may send ([Pane.bundled]): their answers hold contacts, events and shortcut names. */
   fun bundledOnly(request: Request): Boolean =
