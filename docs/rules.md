@@ -1,6 +1,6 @@
 # Rules
 
-One rule model for Florb (README R70). Dynamic folders use it now. Focus modes and context layouts can use it later. The code is in `web/launcher/src/rules/`. It is pure TypeScript without DOM types, so the phone, the layout editor and the tests run the same code.
+One rule model for Florb. Dynamic folders (README R70) use app rules; focus modes (README R82) use context rules. The code is in `web/launcher/src/rules/`. It is pure TypeScript without DOM types, so the phone, the layout editor and the tests run the same code.
 
 ## The model
 
@@ -9,6 +9,7 @@ One rule model for Florb (README R70). Dynamic folders use it now. Focus modes a
 - `presets.ts`: the presets of Add dynamic folder, and the words of the rule editors.
 - `categories.ts`: the category of an app: Android's category, else a built-in category for common apps.
 - `tags.ts`: the tags of apps (README R71).
+- `context.ts`: context rules (README R82): the types, the parser and the words. The phone tests them in `FocusRules.kt`.
 
 An `AppRule` has these parts, in the order in which they act:
 
@@ -34,12 +35,15 @@ The layout holds only the rule.
 
 - **A new app condition.** Add a member to `AppCondition` and its kind to `APP_CONDITION_KINDS` in `rule.ts`. TypeScript then names every switch that must handle it: the parser (`parseCondition`), the test (`test` in `match.ts`), the needs (`conditionNeeds`), the default (`newCondition`) and the words (`CONDITION_LABELS`, `conditionText`) in `presets.ts`, and the forms (`ConditionRow` in `grid/RuleSheet.tsx`, `ConditionFields` in `web/editor/src/RuleFields.tsx`).
 - **A new fact.** Add a field to `RuleFacts` and fill it in `phoneFacts` and `editorFacts`. Data that must stay on the phone comes through the bridge state of launcher panes, never through the layout. A fact that needs an Android access adds a field to `RuleNeeds`, so the tile and the editor can say Allow.
-- **Context conditions** (time, place, Wi-Fi, Bluetooth, charging) test the moment, not an app. Add a second union, for example `ContextCondition`, with its own `test(condition, context)`, and combine it with `matches`. A rule that has both gets a `when` list next to `conditions`: the rule acts only while `when` matches. The phone sends the context facts as bridge state, like `recents`.
+- **A new context condition** (README R82). Add a member to `ContextCondition` and `CONTEXT_CONDITION_KINDS` in `context.ts`; TypeScript then names the parser, the words (`contextText`, `CONTEXT_LABELS`, `newContextCondition`) and the editor form (`WhenFields` in `web/editor/src/FocusPanel.tsx`). On the phone, add it to `FocusRules.Condition`, `FocusRules.parse` and `FocusRules.matches`, its fact to `FocusRules.Facts`, and a listener to `FocusContext` that runs only while a rule needs it. A condition that needs an Android access adds it to `FocusContext.missing` and `FOCUS_ACCESS`.
+- **Why the phone tests context rules in Kotlin.** React Native's timers stop while another app is in front, so a JavaScript test would switch the mode only after Home shows, and the old mode would flash. `FocusContext` tests the rules in `onStart`, before the first frame. The names of Wi-Fi networks and Bluetooth devices also never reach a page.
 - **A new order.** Add a member to `AppSort` and `APP_SORTS`, and a case in `compare` of `match.ts`.
-- **Actions.** A focus mode or a context layout is a rule plus what it does: for example `{when, then: Action[]}` with the actions of `actions.ts`. Keep the rule part in this folder and the actions in `actions.ts`.
+- **Actions.** A focus mode is a context rule plus what it shows (`web/launcher/src/focus.ts`). Keep the rule part in this folder and the actions in `actions.ts`.
 
 ## Limits
 
 - At most 10 conditions, 100 pinned and 100 left-out apps, and a limit of 1 to 100 apps (`RULE_LIMITS`).
 - Android keeps usage events for some days and daily stats for about a week. The week and month windows of `AppUsage` come from weekly and monthly stats, so they can count some time from before the window.
 - The built-in categories are a short list by package name. An app outside it that has no category of its own matches no category.
+- A context rule has 1 to 10 conditions (`CONTEXT_LIMITS`). A Wi-Fi rule sees nothing without Location access, or while Location is off in Android's quick settings. A Bluetooth rule sees the audio devices that were connected at start (A2DP, headset) and every device that connects later. Revisit when a rule needs a device of another profile that was connected before the launcher started.
+- No place condition yet. A circle on the map needs geofences: Google Play services (a new dependency) or Android's proximity alerts (a location watch that costs battery).

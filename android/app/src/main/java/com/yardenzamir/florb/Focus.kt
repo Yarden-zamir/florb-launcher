@@ -45,9 +45,19 @@ data class FocusState(
   /** The next time at which [at] changes something, or null. */
   fun nextEnd(): Long? = listOfNotNull(manual?.until, allowAppsUntil).minOrNull()
 
-  /** `FocusState` of web/launcher/src/protocol.ts: what the launcher pages get. */
-  fun pageJson(now: Long): JSONObject =
-    JSONObject().put("mode", mode(now) ?: JSONObject.NULL).put("allowAppsUntil", allowAppsUntil ?: JSONObject.NULL)
+  /** The person ends the choice by hand ("Auto"): the rules pick the mode again. */
+  fun withoutManual(): FocusState = copy(manual = null)
+
+  /**
+   * `FocusState` of web/launcher/src/protocol.ts: what the launcher pages get. [missing]: the Android access that the
+   * rules need and do not have (`wifi`, `bluetooth`).
+   */
+  fun pageJson(now: Long, missing: List<String> = emptyList()): JSONObject =
+    JSONObject()
+      .put("mode", mode(now) ?: JSONObject.NULL)
+      .put("allowAppsUntil", allowAppsUntil ?: JSONObject.NULL)
+      .put("byHand", manual?.let { it.until == null || now < it.until } == true)
+      .put("missing", org.json.JSONArray(missing))
 
   fun toJson(): JSONObject =
     JSONObject().apply {
@@ -111,8 +121,11 @@ object Focus {
     change(context) { it.withManual(mode, until) }
   }
 
-  /** The rules pick [mode] ([FocusRules] in src/focus.ts of React Native). */
+  /** The rules pick [mode] ([FocusContext]). */
   fun ruleMode(context: Context, mode: String?) = change(context) { it.withRule(mode) }
+
+  /** "Auto": the choice by hand ends. */
+  fun auto(context: Context) = change(context) { it.withoutManual() }
 
   /** The apps that the mode hides show for [ALLOW_MINUTES]. */
   fun allowHiddenApps(context: Context) = change(context) { it.copy(allowAppsUntil = System.currentTimeMillis() + ALLOW_MINUTES * MINUTE_MS) }

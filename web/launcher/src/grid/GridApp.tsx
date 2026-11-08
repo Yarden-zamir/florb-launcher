@@ -14,7 +14,7 @@ import {
 } from '../actions';
 import { badgeFor } from '../badges';
 import { ICON_SELECTOR, appEntries, launch, openIconTile, savePane, useApps, useData } from '../data';
-import { changedKeys, focusOf, type FocusMode } from '../focus';
+import { changedKeys, focusNote, focusOf, hasRules, FOCUS_ACCESS_ALLOW, type FocusMode } from '../focus';
 import { applyDrop, entryOf, iconTileOf, packageOf, reorderedTiles, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
 import { addDynamic, addGlance, addPortal, drawOrder, layered, portalSize, removeFromFolder, removeItem, resizeItem, tileApps, updateDynamic, updateFolder, withIconScale } from '../grid';
 import { FOLDER_OVERFLOWS, KEYS, isFolder, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GlanceTile, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
@@ -217,7 +217,10 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
   const layout: Layout = useMemo(() => ({ items, dock: data.dock }), [items, data.dock]);
   const gridSize = { columns: data.grid.columns, rows: data.grid.rows };
   // The focus modes for the chips of the grid menu. useData read them already, so they parse.
-  const modes = useMemo(() => focusOf(state.data).modes, [state.data]);
+  const focus = useMemo(() => focusOf(state.data), [state.data]);
+  const modes = focus.modes;
+  // With rules, one chip is Auto; a mode chip shows as picked only when someone picked it by hand.
+  const rules = hasRules(focus);
   // A mode that shows this grid's tiles or the dock in another way locks them: a change would store the mode's tiles.
   const modeLocks = useMemo(() => {
     const changed = changedKeys(mode);
@@ -331,13 +334,16 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
     ...(modes.length === 0
       ? {}
       : {
+          // "Auto": the rules pick (README R82). A chip of a mode by hand holds until the rules pick another mode.
           chips: [
-            { label: 'No mode', selected: mode === null, run: () => call({ type: 'setFocus', mode: null }) },
-            ...modes.map(each => ({ label: each.name, selected: mode?.id === each.id, run: () => call({ type: 'setFocus', mode: each.id }) })),
+            ...(rules ? [{ label: 'Auto', selected: !state.focus.byHand, run: () => call({ type: 'focusAuto' }) }] : []),
+            { label: 'No mode', selected: mode === null && (state.focus.byHand || !rules), run: () => call({ type: 'setFocus', mode: null }) },
+            ...modes.map(each => ({ label: each.name, selected: mode?.id === each.id && (state.focus.byHand || !rules), run: () => call({ type: 'setFocus', mode: each.id }) })),
           ],
         }),
-    ...(modeLocks && mode !== null ? { note: `${mode.name} changes these tiles. Turn it off to move them.` } : {}),
+    note: focusNote(state.focus, mode, modeLocks) ?? undefined,
     entries: [
+      ...state.focus.missing.map(access => ({ label: FOCUS_ACCESS_ALLOW[access], icon: 'settings' as const, run: () => call({ type: 'requestPermission', permission: access }) })),
       { label: 'Grid settings', icon: 'grid' as const, run: () => setSheet(true) },
       { label: 'Gestures…', icon: 'gestures' as const, run: () => setGesturesFor({ kind: 'global' }) },
       ...(locked

@@ -216,14 +216,28 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   /** Another focus mode is on, or its hidden apps show for a while: the panes and the launcher pages follow. */
   private fun focusChanged() {
-    applyConfig(storedConfig)
-    val event = BridgeMessages.event("focus").put("focus", Focus.state(this).pageJson(System.currentTimeMillis()))
+    // During applyConfig, the rules may pick another mode: applyConfig applies it itself.
+    if (!applyingModes) applyConfig(storedConfig)
+    sendFocus()
+    // React Native applies the icon pack of the mode (src/focus.ts).
+    emit("florbFocusChanged")
+  }
+
+  private var applyingModes = false
+  private var sentFocus = ""
+
+  /** `FocusState` for the launcher pages, after a change of the mode or of the access that the rules need (README R82). */
+  private fun focusJson(): JSONObject = Focus.state(this).pageJson(System.currentTimeMillis(), FocusContext.missing(this))
+
+  private fun sendFocus() {
+    val focus = focusJson()
+    if (focus.toString() == sentFocus) return
+    sentFocus = focus.toString()
+    val event = BridgeMessages.event("focus").put("focus", focus)
     for (view in launcherViews()) {
       view.bridge?.send(event)
       view.bridge?.stateChanged()
     }
-    // React Native applies the icon pack of the mode (src/focus.ts).
-    emit("florbFocusChanged")
   }
 
   /** The notice of safe mode (README R80), below the status bar. "Try normal start" starts a new process. */
@@ -251,6 +265,13 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     val launcher = pager ?: return
     val paneHost = host ?: return
     storedConfig = stored
+    applyingModes = true
+    try {
+      // The rules of the modes (README R82) pick the mode before the panes show.
+      FocusContext.setModes(this, runCatching { FocusModes.modes(stored) }.getOrDefault(emptyList()))
+    } finally {
+      applyingModes = false
+    }
     // Safe mode (README R80) shows only Home, so no focus mode applies (README R81).
     val newConfig =
       if (SafeMode.active) stored.safe()
@@ -711,7 +732,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       .put("notifications", Notifications.state(this))
       .put("access", access())
       .put("glance", glanceLines.json(paneIds()))
-      .put("focus", Focus.state(this).pageJson(System.currentTimeMillis()))
+      .put("focus", focusJson())
 
   private val glanceLines = GlanceLines()
 
@@ -855,6 +876,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         Focus.choose(this, request.mode, request.minutes)
       }
       is Request.AllowHiddenApps -> Focus.allowHiddenApps(this)
+      is Request.FocusAuto -> Focus.auto(this)
       is Request.ShowPane -> {
         if (config.paneAt(request.x, request.y) == null) throw Refused(request.id, "No pane at ${request.x}, ${request.y}")
         showPage(request.x, request.y)
@@ -978,17 +1000,25 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     return JSONObject().put("queryId", queryId)
   }
 
-  private fun androidPermission(permission: BridgeMessages.Permission): String =
+  /** The Android permissions of [permission]; the first one decides whether it is granted. */
+  private fun androidPermissions(permission: BridgeMessages.Permission): Array<String> =
     when (permission) {
-      BridgeMessages.Permission.CONTACTS -> Manifest.permission.READ_CONTACTS
-      BridgeMessages.Permission.CALENDAR -> Manifest.permission.READ_CALENDAR
-      BridgeMessages.Permission.LOCATION -> Manifest.permission.ACCESS_COARSE_LOCATION
+      BridgeMessages.Permission.CONTACTS -> arrayOf(Manifest.permission.READ_CONTACTS)
+      BridgeMessages.Permission.CALENDAR -> arrayOf(Manifest.permission.READ_CALENDAR)
+      BridgeMessages.Permission.LOCATION -> arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+      // Android 12 and later grant fine location only with coarse location in the same request.
+      BridgeMessages.Permission.WIFI -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+      BridgeMessages.Permission.BLUETOOTH -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyArray()
     }
 
-  private fun granted(permission: BridgeMessages.Permission): Boolean = checkSelfPermission(androidPermission(permission)) == PackageManager.PERMISSION_GRANTED
+  private fun granted(permission: BridgeMessages.Permission): Boolean =
+    androidPermissions(permission).firstOrNull()?.let { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } ?: true
 
-  /** `SearchAccess` of protocol.ts: the permissions that search asked for. */
-  private fun access(): JSONObject = JSONObject().also { json -> BridgeMessages.Permission.entries.forEach { json.put(it.json, granted(it)) } }
+  /** `SearchAccess` of protocol.ts: the permissions of search and At a Glance. Focus rules have their own (`FocusState.missing`). */
+  private fun access(): JSONObject =
+    JSONObject().also { json ->
+      listOf(BridgeMessages.Permission.CONTACTS, BridgeMessages.Permission.CALENDAR, BridgeMessages.Permission.LOCATION).forEach { json.put(it.json, granted(it)) }
+    }
 
   private val contactSearch by lazy { ContactSearch(this) }
 
@@ -999,7 +1029,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private fun requestPermission(permission: BridgeMessages.Permission, paneId: String) {
     if (granted(permission)) return
     screenOfPane(paneId)
-    val name = androidPermission(permission)
+    val names = androidPermissions(permission)
+    val name = names.first()
     val prefs = getSharedPreferences(PERMISSION_PREFS, Context.MODE_PRIVATE)
     val asked = "${permission.json}Asked"
     if (prefs.getBoolean(asked, false) && !shouldShowRequestPermissionRationale(name)) {
@@ -1007,12 +1038,18 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       return
     }
     prefs.edit().putBoolean(asked, true).apply()
-    requestPermissions(arrayOf(name), PERMISSION_REQUEST)
+    requestPermissions(names, PERMISSION_REQUEST)
   }
 
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-    Guard.run("permission result") { if (requestCode == PERMISSION_REQUEST) accessChanged() }
+    Guard.run("permission result") {
+      if (requestCode == PERMISSION_REQUEST) {
+        accessChanged()
+        FocusContext.refresh()
+        sendFocus()
+      }
+    }
   }
 
   private var sentAccess = ""
@@ -1565,6 +1602,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   override fun onStart() {
     super.onStart()
     Guard.run("start") {
+      // Before the first frame: the rules pick the mode (README R82), and an access from Android's settings counts.
+      FocusContext.refresh()
+      sendFocus()
       val launcher = pager ?: return@run
       val view = config.paneAt(launcher.currentX, launcher.currentY)?.let { views[it.id] }
       cover.show(launcher.currentX to launcher.currentY, view?.let { pane -> { done -> pane.whenDrawn(done) } })

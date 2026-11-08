@@ -132,7 +132,21 @@ export type SwipeDirection = 'up' | 'down' | 'left' | 'right';
  * null for none. `allowAppsUntil`: until this time (milliseconds since 1970) the apps that the mode hides show again;
  * null when they stay hidden. The phone keeps this state; it never goes to the sync server.
  */
-export type FocusState = { readonly mode: string | null; readonly allowAppsUntil: number | null };
+export type FocusState = {
+  readonly mode: string | null;
+  readonly allowAppsUntil: number | null;
+  /** True while a choice by hand holds; false while the rules pick the mode (README R82). */
+  readonly byHand: boolean;
+  /** The Android access that the rules of the modes need and do not have. The rules cannot see those conditions. */
+  readonly missing: ReadonlyArray<FocusAccess>;
+};
+
+/**
+ * `wifi`: precise location, which Android needs to show the Wi-Fi name. `bluetooth`: Android's Nearby devices access,
+ * for the names of Bluetooth devices. (`location` of `SearchAccess` is coarse location, for the weather.)
+ */
+export const FOCUS_ACCESS = ['wifi', 'bluetooth'] as const;
+export type FocusAccess = (typeof FOCUS_ACCESS)[number];
 
 export type Recents = {
   readonly access: boolean;
@@ -413,6 +427,8 @@ export type Request =
    * holds until the rules pick another mode, or for `minutes` (1 to 1440) when it is there. Fails for an unknown id.
    */
   | { readonly type: 'setFocus'; readonly mode: string | null; readonly minutes?: number }
+  /** Ends the choice by hand: the rules pick the mode again (README R82). */
+  | { readonly type: 'focusAuto' }
   /** The apps that the focus mode hides show for `FOCUS_ALLOW_MINUTES` minutes. */
   | { readonly type: 'allowHiddenApps' }
   | { readonly type: 'openSettings' }
@@ -474,7 +490,7 @@ export type Request =
   | { readonly type: 'quickAction'; readonly action: QuickAction; readonly value: string }
   | { readonly type: 'openSystemSettings'; readonly page: SettingsPage }
   /** Asks the person for a permission (Android's dialog, or Florb's app settings after a refusal). */
-  | { readonly type: 'requestPermission'; readonly permission: SearchPermission }
+  | { readonly type: 'requestPermission'; readonly permission: SearchPermission | FocusAccess }
   /** Sends `query` to every search provider. The reply is `{queryId}`; the answers come as `providerResults` events. */
   | { readonly type: 'askProviders'; readonly query: string }
   /** Shows the provider's pane and sends it `searchOpen`. */

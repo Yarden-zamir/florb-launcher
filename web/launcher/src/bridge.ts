@@ -169,7 +169,7 @@ function readFocus(): FocusState {
     if (typeof value === 'object' && value !== null && 'mode' in value && 'allowAppsUntil' in value) {
       const { mode, allowAppsUntil } = value;
       if ((mode === null || typeof mode === 'string') && (allowAppsUntil === null || typeof allowAppsUntil === 'number')) {
-        return { mode, allowAppsUntil };
+        return { ...FOCUS_OFF, mode, allowAppsUntil, byHand: mode !== null };
       }
     }
   } catch {
@@ -354,10 +354,16 @@ function browserBridge(): Bridge {
           return true;
         }
         case 'setFocus':
+        case 'focusAuto':
         case 'allowHiddenApps': {
           // Like the phone (Focus.kt): the state is the browser's own, and every tab gets the change.
+          // The browser has no rules: "Auto" is no mode.
           const focus: FocusState =
-            request.type === 'setFocus' ? { mode: request.mode, allowAppsUntil: null } : { ...readFocus(), allowAppsUntil: Date.now() + FOCUS_ALLOW_MINUTES * 60_000 };
+            request.type === 'setFocus'
+              ? { ...FOCUS_OFF, mode: request.mode, byHand: true }
+              : request.type === 'focusAuto'
+                ? FOCUS_OFF
+                : { ...readFocus(), allowAppsUntil: Date.now() + FOCUS_ALLOW_MINUTES * 60_000 };
           localStorage.setItem(FOCUS_STORAGE_KEY, JSON.stringify(focus));
           listeners.forEach(listener => listener({ type: 'focus', focus }));
           return null;

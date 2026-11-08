@@ -752,6 +752,25 @@ await check('focus modes: the app list and its search leave out the apps of the 
   await context.close();
 });
 
+await check('focus rules: with a rule, the grid menu offers Auto; a mode by hand holds until Auto (R82)', async () => {
+  const night = { ...WORK_MODE, id: 'night', name: 'Night', grids: {}, dock: undefined, when: { match: 'all', conditions: [{ kind: 'charging' }] } };
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items: [appItem('maps', 0, 0, 'maps')] }, focus: { modes: [WORK_MODE, night] } });
+  const chips = page.locator('.menu .menu-chip');
+  const selected = () => chips.evaluateAll(all => all.filter(chip => chip.getAttribute('aria-pressed') === 'true').map(chip => chip.textContent));
+  await longPressAt(page, 206, 600);
+  assert.deepEqual(await chips.allTextContents(), ['Auto', 'No mode', 'Work', 'Night']);
+  assert.deepEqual(await selected(), ['Auto']);
+  await chips.nth(3).click();
+  await longPressAt(page, 206, 600);
+  assert.deepEqual(await selected(), ['Night']);
+  await page.screenshot({ path: join(SHOTS, 'focus-auto.png') });
+  await chips.first().click();
+  await longPressAt(page, 206, 600);
+  assert.deepEqual(await selected(), ['Auto']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 await check('Tags… on an app, and a dynamic folder of a tag (R71, R70)', async () => {
   const items = [appItem('calc', 0, 0, 'clock')];
   const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
@@ -1549,7 +1568,7 @@ const SHEET_STATE = {
   theme: { lightWallpaper: false, palette: null },
   recents: { access: false, apps: [], usage: {} },
   notifications: { access: false, counts: {} },
-  access: { contacts: false, calendar: false }, focus: { mode: null, allowAppsUntil: null },
+  access: { contacts: false, calendar: false }, focus: { mode: null, allowAppsUntil: null, byHand: false, missing: [] },
 };
 
 /** The sheet in a phone-sized window. `window.florb` answers every request with null and keeps it in `__sent`. */
@@ -1780,7 +1799,7 @@ await check('app icons: a missing file loads again once, a broken one falls back
     theme: { lightWallpaper: false, palette: { primary: '#b4c5ff', secondary: '#c1c6dd', surface: '#1a1b21' } },
     recents: { access: false, apps: [], usage: {} },
     notifications: { access: false, counts: {} },
-    access: { contacts: false, calendar: false }, focus: { mode: null, allowAppsUntil: null },
+    access: { contacts: false, calendar: false }, focus: { mode: null, allowAppsUntil: null, byHand: false, missing: [] },
   };
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, colorScheme: 'dark' });
   context.setDefaultTimeout(5000);

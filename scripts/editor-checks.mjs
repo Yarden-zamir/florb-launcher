@@ -2,7 +2,7 @@
 // Browser checks of the layout editor (web/editor/dist) in headless Chromium. The API is the sync server's own code
 // (server/api.ts, bundled with rolldown) on memory storage, so the editor reads and writes what the real server would.
 // They cover the Android widget pane extras of README R73: size limits from the phone's widget report, adding a box
-// from the provider list, and the pane background; and the Focus modes card of README R81.
+// from the provider list, and the pane background; and the Focus modes card of README R81 and R82.
 //
 //   npm run build:editor && node scripts/editor-checks.mjs
 //
@@ -189,6 +189,42 @@ await check('focus modes: add a mode, put an off-map pane on a cell, hide the pa
   }
   const focus = current.config.appData['https://appassets.androidplatform.net'].focus;
   assert.deepEqual(focus, { modes: [{ id: 'deep-work', name: 'Deep Work', panes: { aw: { x: 1, y: 0 } }, grids: {}, hideApps: [], pageDots: { shown: false, holdMs: 400 } }] });
+});
+
+await check('focus rules: "Turn on when" makes a rule of a time window and a Wi-Fi name, and Save stores it (R82)', async () => {
+  const card = page.locator('.focus-card');
+  // Each edit shows before the next one: an edit builds on the form as it shows.
+  const shows = text => card.locator('.focus-condition .field-label', { hasText: text }).waitFor();
+  await card.locator('.seg[aria-label="Rule"]').getByRole('button', { name: 'Any of' }).click();
+  await shows('09:00 to 17:00, Mon, Tue, Wed, Thu, Fri');
+  const from = card.locator('.focus-condition[data-kind="time"] input').first();
+  await from.fill('22:30');
+  await from.press('Enter');
+  await shows('22:30 to 17:00, Mon, Tue, Wed, Thu, Fri');
+  await card.locator('.focus-days').getByRole('button', { name: 'Sat' }).click();
+  await shows('22:30 to 17:00, Mon, Tue, Wed, Thu, Fri, Sat');
+  await card.getByRole('button', { name: '+ Wi-Fi' }).click();
+  await shows('On Wi-Fi Office');
+  const ssid = card.locator('.focus-condition[data-kind="wifi"] input');
+  await ssid.fill('Home net');
+  await ssid.press('Enter');
+  await shows('On Wi-Fi Home net');
+  await page.screenshot({ path: join(SHOTS, 'editor-focus-rules.png'), fullPage: true });
+  const before = (await call('GET', '/api/config')).body.current.revision;
+  await page.getByRole('button', { name: 'Save' }).click();
+  let current = (await call('GET', '/api/config')).body.current;
+  for (let tries = 0; current.revision === before && tries < 50; tries++) {
+    await page.waitForTimeout(100);
+    current = (await call('GET', '/api/config')).body.current;
+  }
+  const mode = current.config.appData['https://appassets.androidplatform.net'].focus.modes[0];
+  assert.deepEqual(mode.when, {
+    match: 'any',
+    conditions: [
+      { kind: 'time', from: 22 * 60 + 30, to: 17 * 60, days: [1, 2, 3, 4, 5, 6] },
+      { kind: 'wifi', ssid: 'Home net' },
+    ],
+  });
 });
 
 await browser.close();

@@ -34,6 +34,20 @@ export function Switch({ label, tip, checked, onChange, disabled = false }: { la
 }
 
 /**
+ * The typed text of a field, and `value` again when `value` changes. It changes during the render, not in an effect: an
+ * effect runs after the first paint and wrote `value` over text typed in that gap.
+ */
+function useDraft(value: string): [string, (text: string) => void] {
+  const [text, setText] = useState(value);
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    setText(value);
+  }
+  return [text, setText];
+}
+
+/**
  * A text field. It keeps the typed text locally and commits it on Enter or when it loses focus, so one edit is one
  * undo step. `invalid` marks it with the error colours.
  */
@@ -56,8 +70,7 @@ export function Field({
   disabled?: boolean;
   placeholder?: string;
 }) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  const [text, setText] = useDraft(value);
   return (
     <label class="field-row">
       <span class="field-label">{label}</span>
@@ -79,8 +92,7 @@ export function Field({
 
 /** A text area for code that commits on blur, like `Field`. */
 export function CodeField({ label, tip, value, limit, onCommit }: { label: string; tip: string; value: string; limit: number; onCommit: (value: string) => void }) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
+  const [text, setText] = useDraft(value);
   return (
     <label class="field-row">
       <span class="field-label">
