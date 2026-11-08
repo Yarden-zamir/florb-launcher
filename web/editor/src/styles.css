@@ -1280,6 +1280,7 @@ textarea.field.code {
 }
 .widget-provider-list button:hover {
   background: rgba(255, 255, 255, 0.08);
+}
 
 /* At a Glance tile in the grid preview (R74). */
 .tile.glance-preview {
@@ -1363,6 +1364,7 @@ textarea.field.code {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px 16px;
+}
 /* Search settings (SearchSettingsPanel.tsx, R76). */
 .search-settings .field-row {
   align-items: center;
