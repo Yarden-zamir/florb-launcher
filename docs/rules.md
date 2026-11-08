@@ -38,7 +38,7 @@ The layout holds only the rule.
 - **A new context condition** (README R82). Add a member to `ContextCondition` and `CONTEXT_CONDITION_KINDS` in `context.ts`; TypeScript then names the parser, the words (`contextText`, `CONTEXT_LABELS`, `newContextCondition`) and the editor form (`WhenFields` in `web/editor/src/FocusPanel.tsx`). On the phone, add it to `FocusRules.Condition`, `FocusRules.parse` and `FocusRules.matches`, its fact to `FocusRules.Facts`, and a listener to `FocusContext` that runs only while a rule needs it. A condition that needs an Android access adds it to `FocusContext.missing` and `FOCUS_ACCESS`.
 - **Why the phone tests context rules in Kotlin.** React Native's timers stop while another app is in front, so a JavaScript test would switch the mode only after Home shows, and the old mode would flash. `FocusContext` tests the rules in `onStart`, before the first frame. The names of Wi-Fi networks and Bluetooth devices also never reach a page.
 - **A new order.** Add a member to `AppSort` and `APP_SORTS`, and a case in `compare` of `match.ts`.
-- **Actions.** A focus mode is a context rule plus what it shows (`web/launcher/src/focus.ts`). Keep the rule part in this folder and the actions in `actions.ts`.
+- **Actions.** A focus mode is a context rule plus what it shows, and an automation (README R83) is a context rule plus a Florb action address (`web/launcher/src/focus.ts`). The phone tests the rules of both in `FocusContext`; `Automations.Gate` runs an action on the rule's edge, within its limits. Keep the rule part in this folder and the actions in `actions.ts` and `florbActions.ts`.
 
 ## Limits
 

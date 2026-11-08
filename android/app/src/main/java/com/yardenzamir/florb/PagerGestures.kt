@@ -33,6 +33,39 @@ object PagerGestures {
     }
   }
 
+  /** A move of the finger, as [LauncherPager.Direction]. */
+  enum class Finger { LEFT, RIGHT, UP, DOWN }
+
+  /**
+   * The map cell that a move of the finger pulls in from [x], [y]: the page on the opposite side. Finger left shows the
+   * page on the right, finger down the page above (y grows up), like a sheet of pages that the finger drags.
+   */
+  fun target(finger: Finger, x: Int, y: Int): Pair<Int, Int> =
+    when (finger) {
+      Finger.LEFT -> x + 1 to y
+      Finger.RIGHT -> x - 1 to y
+      Finger.UP -> x to y - 1
+      Finger.DOWN -> x to y + 1
+    }
+
+  /** Who takes a swipe that passed the touch slop. */
+  enum class Route {
+    /** Content under the finger scrolls that way, or claims it (`data-florb-swipe`). */
+    CONTENT,
+    /** The pager slides to the page in that direction. */
+    PAGER,
+    /** No page is in that direction: the page runs its swipe action (README R27, `gestures.swipe*`). */
+    SWIPE_ACTION,
+  }
+
+  /** A page in that direction always wins over the swipe action of the global gestures (README R27). */
+  fun route(contentTakes: Boolean, hasTarget: Boolean): Route =
+    when {
+      contentTakes -> Route.CONTENT
+      hasTarget -> Route.PAGER
+      else -> Route.SWIPE_ACTION
+    }
+
   /**
    * The index to settle on along one axis when the finger lifts. Index grows with [scroll].
    *

@@ -79,6 +79,10 @@ export function runAction(action: Action, data: LauncherData, page: PageActions,
       }
       page.openRecents();
       return;
+    case 'lastApp':
+      // The phone picks the app: from the launcher, the app used last (FlorbActionActivity.openLastApp).
+      call({ type: 'openLastApp' });
+      return;
     case 'search':
       if (page.openSearch === undefined) {
         notify('Search opens only on a launcher page.');

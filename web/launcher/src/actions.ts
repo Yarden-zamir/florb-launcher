@@ -24,6 +24,8 @@ export const SIMPLE_ACTIONS = {
   gridMenu: 'Grid menu',
   recents: 'Show recent apps',
   search: 'Search',
+  /** The app before the one in front (README R60); needs Usage access. */
+  lastApp: 'Open the last app',
 } as const;
 export type SimpleActionKind = keyof typeof SIMPLE_ACTIONS;
 

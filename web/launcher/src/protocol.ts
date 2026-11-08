@@ -431,6 +431,8 @@ export type Request =
   | { readonly type: 'focusAuto' }
   /** The apps that the focus mode hides show for `FOCUS_ALLOW_MINUTES` minutes. */
   | { readonly type: 'allowHiddenApps' }
+  /** Opens the app used last, like the Florb action `lastApp` (README R60). Without Usage access, that setting opens. */
+  | { readonly type: 'openLastApp' }
   | { readonly type: 'openSettings' }
   /** Android's Home app setting, where the person makes Florb the default Home app. */
   | { readonly type: 'openHomeSettings' }

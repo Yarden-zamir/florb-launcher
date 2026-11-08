@@ -1,6 +1,7 @@
 import { convert19 } from '../bin/convert-1.9.mjs';
 import {
   DEFAULT_GLOBAL_GESTURES,
+  SWIPE_TRIGGERS,
   GLOBAL_TRIGGERS,
   InvalidActionError,
   boundSwipes,
@@ -128,5 +129,16 @@ describe('convert-1.9', () => {
     const once = convert19(layout({ swipeDownNotifications: true }, { doubleTapToLock: false, pageIndicator: true }));
     expect(convert19(once)).toBe(once);
     expect(() => convert19({ version: 1 })).toThrow('not a version 2');
+  });
+});
+
+describe('a swipe without a pane in its direction (README R27)', () => {
+  it('runs the bound action of that finger direction, the stored one over the default', () => {
+    // The stored gestures of the report: Search on a swipe down and up.
+    const stored = parseGlobalGestures({ ...DEFAULT_GLOBAL_GESTURES, swipeUp: { kind: 'search' }, swipeDown: { kind: 'search' } });
+    expect(stored[SWIPE_TRIGGERS.down]).toEqual({ kind: 'search' });
+    expect(stored[SWIPE_TRIGGERS.up]).toEqual({ kind: 'search' });
+    // Only a layout without the key falls back to the shade.
+    expect(DEFAULT_GLOBAL_GESTURES[SWIPE_TRIGGERS.down]).toEqual({ kind: 'notifications' });
   });
 });

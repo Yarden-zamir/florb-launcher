@@ -94,10 +94,10 @@ object FocusRules {
   /** The mode that the rules pick: the first mode in the layout order whose rule matches, or null. */
   fun pick(modes: List<FocusModes.Mode>, facts: Facts): String? = modes.firstOrNull { mode -> mode.rule?.let { matches(it, facts) } == true }?.id
 
-  /** Minutes from [minuteOfDay] to the next start or end of a time window of [modes], or null when they have none. */
-  fun minutesToNextEdge(modes: List<FocusModes.Mode>, minuteOfDay: Int): Int? =
-    modes
-      .flatMap { it.rule?.conditions.orEmpty() }
+  /** Minutes from [minuteOfDay] to the next start or end of a time window of [rules], or null when they have none. */
+  fun minutesToNextEdge(rules: List<Rule>, minuteOfDay: Int): Int? =
+    rules
+      .flatMap { it.conditions }
       .filterIsInstance<Condition.Time>()
       .flatMap { listOf(it.from, it.to) }
       .map { edge -> Math.floorMod(edge - minuteOfDay - 1, DAY_MINUTES) + 1 }

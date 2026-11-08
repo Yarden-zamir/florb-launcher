@@ -268,7 +268,16 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     applyingModes = true
     try {
       // The rules of the modes (README R82) pick the mode before the panes show.
-      FocusContext.setModes(this, runCatching { FocusModes.modes(stored) }.getOrDefault(emptyList()))
+      val automations =
+        try {
+          FocusModes.automations(stored)
+        } catch (error: FocusModes.Broken) {
+          val problem = "The automations do not read: ${error.message}"
+          if (problem != focusProblem) Diagnostics.record(Diagnostics.Tag.FOCUS, problem)
+          focusProblem = problem
+          emptyList()
+        }
+      FocusContext.setRules(this, runCatching { FocusModes.modes(stored) }.getOrDefault(emptyList()), automations)
     } finally {
       applyingModes = false
     }
@@ -877,6 +886,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       }
       is Request.AllowHiddenApps -> Focus.allowHiddenApps(this)
       is Request.FocusAuto -> Focus.auto(this)
+      is Request.OpenLastApp -> FlorbActionActivity.run(this, FlorbAction.LastApp)
       is Request.ShowPane -> {
         if (config.paneAt(request.x, request.y) == null) throw Refused(request.id, "No pane at ${request.x}, ${request.y}")
         showPage(request.x, request.y)
@@ -1605,6 +1615,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       // Before the first frame: the rules pick the mode (README R82), and an access from Android's settings counts.
       FocusContext.refresh()
       sendFocus()
+      // An automation action that waited for the launcher (README R83).
+      FocusContext.runPending()
       val launcher = pager ?: return@run
       val view = config.paneAt(launcher.currentX, launcher.currentY)?.let { views[it.id] }
       cover.show(launcher.currentX to launcher.currentY, view?.let { pane -> { done -> pane.whenDrawn(done) } })

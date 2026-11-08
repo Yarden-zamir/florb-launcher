@@ -393,6 +393,7 @@ object BridgeMessages {
     data class SetFocus(override val id: Int, val mode: String?, val minutes: Int?) : Request
     data class AllowHiddenApps(override val id: Int) : Request
     data class FocusAuto(override val id: Int) : Request
+    data class OpenLastApp(override val id: Int) : Request
     data class ShowPane(override val id: Int, val x: Int, val y: Int) : Request
     /** A pane in a floating card of at most [widthDp] × [heightDp], next to [anchor] (CSS pixels of the sender) when it is there (README R57). */
     data class OpenMiniPane(override val id: Int, val paneId: String, val widthDp: Int, val heightDp: Int, val anchor: Bounds?) : Request
@@ -628,6 +629,7 @@ object BridgeMessages {
       }
       "allowHiddenApps" -> Request.AllowHiddenApps(id)
       "focusAuto" -> Request.FocusAuto(id)
+      "openLastApp" -> Request.OpenLastApp(id)
       "showPane" -> Request.ShowPane(id, coordinate("x"), coordinate("y"))
       "openMiniPane" -> {
         fun size(name: String): Int {

@@ -52,7 +52,7 @@ class FocusRulesTest {
 
   @Test
   fun `the timer waits until the next start or end of a window`() {
-    val modes = listOf(FocusModes.Mode("night", "Night", emptyMap(), null, FocusRules.Rule(true, listOf(night))))
+    val modes = listOf(FocusRules.Rule(true, listOf(night)))
     assertEquals(60, FocusRules.minutesToNextEdge(modes, 21 * 60))
     assertEquals(7 * 60, FocusRules.minutesToNextEdge(modes, 23 * 60))
     // At the edge itself: the next one, never 0.

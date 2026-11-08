@@ -44,7 +44,12 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
     fun takesSwipe(x: Float, y: Float, direction: Direction): Boolean
   }
 
-  enum class Direction { FINGER_LEFT, FINGER_RIGHT, FINGER_UP, FINGER_DOWN }
+  enum class Direction(val finger: PagerGestures.Finger) {
+    FINGER_LEFT(PagerGestures.Finger.LEFT),
+    FINGER_RIGHT(PagerGestures.Finger.RIGHT),
+    FINGER_UP(PagerGestures.Finger.UP),
+    FINGER_DOWN(PagerGestures.Finger.DOWN),
+  }
 
   private class Cell(val x: Int, val y: Int)
 
@@ -301,23 +306,19 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
         Axis.HORIZONTAL -> if (dx < 0) Direction.FINGER_LEFT else Direction.FINGER_RIGHT
         Axis.VERTICAL -> if (dy < 0) Direction.FINGER_UP else Direction.FINGER_DOWN
       }
-    // The finger pulls in the page on the opposite side: finger left shows the page on the right, finger up the
-    // page below.
-    val (targetX, targetY) =
-      when (direction) {
-        Direction.FINGER_LEFT -> currentX + 1 to currentY
-        Direction.FINGER_RIGHT -> currentX - 1 to currentY
-        Direction.FINGER_UP -> currentX to currentY - 1
-        Direction.FINGER_DOWN -> currentX to currentY + 1
+    // The finger pulls in the page on the opposite side (PagerGestures.target); a page there wins over the swipe action.
+    val (targetX, targetY) = PagerGestures.target(direction.finger, currentX, currentY)
+    when (PagerGestures.route(contentTakesSwipe(downX, downY, direction), hasPage(targetX, targetY))) {
+      PagerGestures.Route.CONTENT -> {
+        claim = Claim.CONTENT
+        return
       }
-    if (contentTakesSwipe(downX, downY, direction)) {
-      claim = Claim.CONTENT
-      return
-    }
-    if (!hasPage(targetX, targetY)) {
-      listener.onSwipeWithoutPage(currentX, currentY, direction)
-      claim = Claim.CONTENT
-      return
+      PagerGestures.Route.SWIPE_ACTION -> {
+        listener.onSwipeWithoutPage(currentX, currentY, direction)
+        claim = Claim.CONTENT
+        return
+      }
+      PagerGestures.Route.PAGER -> Unit
     }
     axis = moved
     claimPager(event)
