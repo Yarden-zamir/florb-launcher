@@ -280,8 +280,12 @@ class MiniPane(context: Context, private val host: PaneHost, private val listene
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (paneId == null) return false
     // A touch in the card that the pane did not take stays in the card; a touch outside closes it and goes nowhere.
+    // A widget pane that resizes a box ends the resize first, and the card stays open (README R59).
     val inCard = event.x >= card.left && event.x < card.right && event.y >= card.top && event.y < card.bottom
-    if (event.actionMasked == MotionEvent.ACTION_DOWN && !inCard) close(animate = true)
+    if (event.actionMasked == MotionEvent.ACTION_DOWN && !inCard) {
+      val endedEditing = (card.getChildAt(0) as? AppWidgetPaneView)?.endEditing() == true
+      if (!endedEditing) close(animate = true)
+    }
     return true
   }
 

@@ -100,11 +100,13 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       override fun handleOnBackPressed() {
         // A mini pane: an open layer of its launcher page closes first, else the card.
         mini?.paneId?.let { id ->
+          if (endWidgetEditing(id)) return
           if (id in layers) views[id]?.bridge?.send(BridgeMessages.event("back")) else mini?.close(animate = true)
           return
         }
         val current = pager ?: return
         val entry = config.paneAt(current.currentX, current.currentY) ?: return
+        if (endWidgetEditing(entry.id)) return
         // No PaneView: an Android widget pane, which goes to Home.
         val view = views[entry.id]
         when {
@@ -268,6 +270,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private fun launcherViews(): List<PaneView> = views.values.filter { it.bridge != null }
 
   private fun currentPane(): LauncherConfig.PaneEntry? = pager?.let { config.paneAt(it.currentX, it.currentY) }
+
+  /** Ends a resize in the Android widget pane [paneId] (README R59). True when one was open. */
+  private fun endWidgetEditing(paneId: String): Boolean = appWidgets.paneViews.firstOrNull { it.pane.id == paneId }?.endEditing() == true
 
   fun showPage(x: Int, y: Int) {
     pager?.showPage(x, y, animate = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))

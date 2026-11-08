@@ -47,7 +47,8 @@ import com.yardenzamir.florb.AppWidgetSlots.Local
  * Widget ids belong to this phone, so they stay here, in [PREFS] (pane id → [Local] list, each with its box id). The
  * layout keeps the grid with provider names ([AppWidgetPane.grid]); [storeGrid] writes it after each change.
  *
- * The activity forwards its results ([onActivityResult]); one add runs at a time ([pending]).
+ * The activity forwards its results ([onActivityResult]); one add runs at a time ([pending]). A new add replaces an add
+ * whose bind dialog or setup screen never sent its result ([startAdd]).
  */
 class AppWidgets(
   private val activity: Activity,
@@ -171,6 +172,7 @@ class AppWidgets(
             if (card is Card.Bound && info != null) {
               val hostView = hostView(card.widget.appWidgetId, info)
               hostView.padded = grid.paddingOf(placed.box)
+              hostView.cornerRadius = grid.radiusOf(placed.box) * density
               sendSize(hostView, box)
               AppWidgetPaneView.CardContent.Widget(hostView)
             } else {
@@ -298,7 +300,6 @@ class AppWidgets(
 
   /** A long press on an empty cell: Florb's list of widgets, and the widget goes there. */
   override fun addAt(view: AppWidgetPaneView, col: Int, row: Int) {
-    if (pending != null) return
     if (view.pane.grid.boxes.size >= AppWidgetGrid.ITEMS_LIMIT) {
       toast(activity.getString(R.string.app_widgets_full, AppWidgetGrid.ITEMS_LIMIT))
       return
@@ -308,14 +309,23 @@ class AppWidgets(
 
   /** A tap on "Tap to add … again": the same provider on the same card. */
   override fun restore(view: AppWidgetPaneView, boxId: String, card: Int) {
-    if (pending != null) return
     val provider = view.pane.grid.box(boxId)?.widgets?.getOrNull(card) ?: return
     val info = providerInfo(provider)
     if (info == null) {
       toast(placeholderText(provider))
       return
     }
-    pending = Pending(view.pane.id, host.allocateAppWidgetId(), Target.Card(boxId, card))
+    startAdd(view, Target.Card(boxId, card), info)
+  }
+
+  /**
+   * Starts an add of [info] to [target]. The person can touch the pane only while no bind dialog or setup screen is on
+   * top, and Android sends their result before the pane is back. So an add that still waits here is stale (for
+   * example, Home left a setup screen in its own task): it ends, and its widget id goes.
+   */
+  private fun startAdd(view: AppWidgetPaneView, target: Target, info: AppWidgetProviderInfo) {
+    cancel()
+    pending = Pending(view.pane.id, host.allocateAppWidgetId(), target)
     bind(info)
   }
 
@@ -360,9 +370,7 @@ class AppWidgets(
         .create()
     list.setOnItemClickListener { _, _, position, _ ->
       dialog.dismiss()
-      if (pending != null) return@setOnItemClickListener
-      pending = Pending(view.pane.id, host.allocateAppWidgetId(), target)
-      bind(adapter.getItem(position))
+      startAdd(view, target, adapter.getItem(position))
     }
     dialog.show()
     // A list of many widgets takes most of the screen; the dialog would wrap it.
@@ -522,9 +530,9 @@ class AppWidgets(
     val add = pending
     val id = data?.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)?.takeIf { it != -1 } ?: add?.appWidgetId
     if (add == null || id != add.appWidgetId) {
-      // An add that this launcher no longer knows (the activity started again in between): drop its widget.
+      // An add that this launcher no longer knows (the activity started again, or a newer add replaced it): drop its
+      // widget. A newer add keeps going.
       id?.let(::delete)
-      cancel()
       return true
     }
     val info = manager.getAppWidgetInfo(id)
@@ -547,7 +555,7 @@ class AppWidgets(
     val menu = PopupMenu(ContextThemeWrapper(activity, android.R.style.Theme_DeviceDefault), anchor, Gravity.CENTER)
     fun item(text: Int, run: () -> Unit) = menu.menu.add(text).setOnMenuItemClickListener { run(); true }
     if (limits(view, boxId) != null) item(R.string.app_widgets_resize) { view.startResize(boxId) }
-    if (box.widgets.size < AppWidgetGrid.STACK.last) item(R.string.app_widgets_add_stack) { if (pending == null) showProviderList(view, Target.Stack(boxId)) }
+    if (box.widgets.size < AppWidgetGrid.STACK.last) item(R.string.app_widgets_add_stack) { showProviderList(view, Target.Stack(boxId)) }
     menu.menu.add(R.string.app_widgets_padding).apply {
       isCheckable = true
       isChecked = grid.paddingOf(box)

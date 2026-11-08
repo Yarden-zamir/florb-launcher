@@ -135,4 +135,18 @@ class AppWidgetGridTest {
     assertEquals(emptyList<Local>(), again.orphans)
     assertThrows(IllegalArgumentException::class.java) { AppWidgetSlots.fromJson("[{\"id\":1,\"provider\":\"$clock\",\"heightDp\":110}]") }
   }
+
+  @Test
+  fun `a long press adds on the free cell under the finger or one gap away, never on a box`() {
+    val grid = grid(box("a", 1, 0, 2, 2))
+    assertEquals(0 to 0, grid.emptyCellAt(metrics, 10f, 10f))
+    assertEquals(3 to 1, grid.emptyCellAt(metrics, 430f, 200f))
+    // The gap right of box "a" (x 324 to 332) belongs to box "a" by cell, so the free cell beside it takes the press.
+    assertEquals(3 to 0, grid.emptyCellAt(metrics, 328f, 50f))
+    // The left margin next to a free cell.
+    assertEquals(0 to 0, grid.emptyCellAt(metrics, 2f, 10f))
+    // On box "a", and in the margin next to a box with no free cell near.
+    assertNull(grid.emptyCellAt(metrics, 200f, 200f))
+    assertNull(grid(box("b", 0, 0, 1, 1)).emptyCellAt(metrics, 2f, 10f))
+  }
 }

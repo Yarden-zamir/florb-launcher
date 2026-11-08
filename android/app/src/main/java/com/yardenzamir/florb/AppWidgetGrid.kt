@@ -58,6 +58,20 @@ data class AppWidgetGrid(
 
   fun box(id: String): WidgetBox? = boxes.firstOrNull { it.id == id }
 
+  /**
+   * The empty cell for a long press at [x], [y] (the units of [metrics]) that adds a widget: the free cell under the
+   * finger, else the nearest free cell one gap away (the finger is in a gap or a margin). Null on a box, or with no
+   * free cell that near.
+   */
+  fun emptyCellAt(metrics: Metrics, x: Float, y: Float): Pair<Int, Int>? {
+    val reach = maxOf(metrics.gap, 1f)
+    val steps = listOf(0f, -reach, reach)
+    val near = steps.flatMap { dx -> steps.mapNotNull { dy -> metrics.cellAt(x + dx, y + dy, columns, rows) } }.distinct()
+    return near
+      .filter { (col, row) -> fits(Span(col, row, 1, 1)) }
+      .minByOrNull { (col, row) -> kotlin.math.hypot(metrics.left(col) + metrics.cellWidth / 2 - x, metrics.top(row) + metrics.cellHeight / 2 - y) }
+  }
+
   fun paddingOf(box: WidgetBox): Boolean = box.padding ?: padding
 
   fun radiusOf(box: WidgetBox): Int = box.radiusDp ?: radiusDp
