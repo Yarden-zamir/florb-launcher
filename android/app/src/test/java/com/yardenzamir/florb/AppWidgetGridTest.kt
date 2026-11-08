@@ -68,6 +68,19 @@ class AppWidgetGridTest {
     assertThrows(IllegalArgumentException::class.java) { AppWidgetGrid.fromJson(JSONObject("{\"columns\":4}")) }
   }
 
+  @Test
+  fun `the pane background keeps its layout text and gives Android's colour`() {
+    val colored = grid().copy(background = PaneBackground.Color("#11223380"))
+    assertEquals(colored, AppWidgetGrid.fromJson(JSONObject(colored.toJson().toString())))
+    assertEquals("#11223380", colored.toJson().getString("background"))
+    assertEquals(0x80112233.toInt(), PaneBackground.Color("#11223380").argb)
+    assertEquals(PaneBackground.Card, AppWidgetGrid.fromJson(grid().toJson().put("background", "card")).background)
+    assertFalse(grid().toJson().has("background"))
+    for (bad in listOf("#112233", "red", "#1122338g")) {
+      assertThrows(IllegalArgumentException::class.java) { AppWidgetGrid.fromJson(grid().toJson().put("background", bad)) }
+    }
+  }
+
   // A clock of at least 180 × 100 dp that resizes both ways up to 400 × 250 dp; a fixed 2 × 1 widget.
   private val clockRules = Rules(minWidthDp = 180, minHeightDp = 100, minResizeWidthDp = 100, minResizeHeightDp = 50, maxResizeWidthDp = 330, maxResizeHeightDp = 250, targetCellWidth = 0, targetCellHeight = 0, resizesHorizontally = true, resizesVertically = true)
   private val fixedRules = Rules(minWidthDp = 140, minHeightDp = 40, minResizeWidthDp = 0, minResizeHeightDp = 0, maxResizeWidthDp = 0, maxResizeHeightDp = 0, targetCellWidth = 3, targetCellHeight = 1, resizesHorizontally = false, resizesVertically = false)

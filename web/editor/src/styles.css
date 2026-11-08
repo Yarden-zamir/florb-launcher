@@ -1171,7 +1171,7 @@ textarea.field.code {
   left: 0;
   top: 0;
   background: rgba(255, 255, 255, 0.06);
-  pointer-events: none;
+  cursor: copy;
 }
 .widget-grid-fold {
   position: absolute;
@@ -1252,4 +1252,31 @@ textarea.field.code {
   border-left: 3px solid var(--ink);
   padding-left: 8px;
   margin: 6px 0;
+}
+.widget-grid-cell.chosen {
+  background: var(--yellow);
+  opacity: 0.6;
+}
+/* The provider list of "Add a widget box" (README R73). */
+.widget-provider-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.widget-provider-list button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.widget-provider-list button:hover {
+  background: rgba(255, 255, 255, 0.08);
 }

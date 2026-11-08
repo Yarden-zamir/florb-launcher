@@ -4,7 +4,7 @@
  */
 import { validateConfig, type Config, type FlorbPackId } from '../../../src/config';
 import { parseIconPack, type FlorbIconPack } from '../../../src/iconPack';
-import { parseApps, parseStored, type InstalledApp, type Kept, type Stored } from '../../../src/remote/protocol';
+import { parseApps, parseStored, parseWidgets, type InstalledApp, type Kept, type Stored, type WidgetsUpload } from '../../../src/remote/protocol';
 import type { KeptSummary, Status } from '../../../server/api';
 
 export const CLIENT = 'editor';
@@ -69,6 +69,19 @@ export async function getApps(): Promise<{ readonly apps: ReadonlyArray<Installe
     throw new ApiError('The app list has no upload time');
   }
   return { apps: parseApps(report), uploadedAt: report.uploadedAt };
+}
+
+/** The phone's Android widget providers and the sizes of its widget panes (README R73), or null before the first upload. */
+export async function getWidgets(): Promise<WidgetsUpload | null> {
+  const body = ok(await call('GET', '/api/widgets'), 'Widgets');
+  const report = body.report as { uploadedAt?: unknown } | null;
+  if (report === null) {
+    return null;
+  }
+  if (typeof report.uploadedAt !== 'number') {
+    throw new ApiError('The widget report has no upload time');
+  }
+  return { ...parseWidgets(report), uploadedAt: report.uploadedAt };
 }
 
 export async function getHistory(): Promise<ReadonlyArray<KeptSummary>> {

@@ -10,6 +10,8 @@ import {
   keepNewestDiagnostics,
   parseApps,
   parseDiagnostics,
+  parseWidgets,
+  type WidgetsUpload,
   type DiagnosticLine,
   parseWriteRequest,
   type AppsReport,
@@ -37,13 +39,14 @@ export type Status = {
   readonly savedAt: number | null;
   readonly by: string | null;
   readonly appsUploadedAt: number | null;
+  readonly widgetsUploadedAt: number | null;
   readonly lastSeen: Readonly<Record<string, number>>;
 };
 
 /** Requests above this size are refused. A layout is a few tens of KB. */
 export const BODY_LIMIT = 512 * 1024;
 
-const KEYS = { current: 'current', history: 'history', apps: 'apps', seen: 'seen', diagnostics: 'diagnostics' } as const;
+const KEYS = { current: 'current', history: 'history', apps: 'apps', widgets: 'widgets', seen: 'seen', diagnostics: 'diagnostics' } as const;
 
 type Context = {
   readonly identity: Identity;
@@ -172,6 +175,13 @@ export async function handleApi(storage: Storage, request: Request, context: Con
         await storage.put(KEYS.apps, report);
         return json({ uploadedAt: report.uploadedAt });
       }
+      case 'GET /api/widgets':
+        return json({ report: (await storage.get<WidgetsUpload>(KEYS.widgets)) ?? null });
+      case 'PUT /api/widgets': {
+        const report: WidgetsUpload = { ...parseWidgets(await readBody(request)), uploadedAt: context.now };
+        await storage.put(KEYS.widgets, report);
+        return json({ uploadedAt: report.uploadedAt });
+      }
       case 'GET /api/diagnostics': {
         const since = Number(new URL(request.url).searchParams.get('since') ?? '0');
         if (!Number.isFinite(since)) {
@@ -191,12 +201,14 @@ export async function handleApi(storage: Storage, request: Request, context: Con
       case 'GET /api/status': {
         const current = (await storage.get<Stored>(KEYS.current)) ?? null;
         const apps = (await storage.get<AppsReport>(KEYS.apps)) ?? null;
+        const widgets = (await storage.get<WidgetsUpload>(KEYS.widgets)) ?? null;
         const status: Status = {
           identity: context.identity.name,
           revision: current?.revision ?? 0,
           savedAt: current?.savedAt ?? null,
           by: current?.by ?? null,
           appsUploadedAt: apps?.uploadedAt ?? null,
+          widgetsUploadedAt: widgets?.uploadedAt ?? null,
           lastSeen: isClientName(client) ? { ...seen, [client]: context.now } : seen,
         };
         return json(status);

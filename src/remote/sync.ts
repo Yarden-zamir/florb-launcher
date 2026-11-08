@@ -3,7 +3,8 @@
  * configuration. src/remote/runtime.ts runs it; __tests__/remote.test.ts checks it.
  */
 import type { Config } from '../config';
-import { DIAGNOSTICS_PER_UPLOAD, sameConfig, type DiagnosticLine, type InstalledApp, type Stored, type WriteRequest } from './protocol';
+import { textHash } from '../../web/launcher/src/widget';
+import { DIAGNOSTICS_PER_UPLOAD, sameConfig, type DiagnosticLine, type InstalledApp, type Stored, type WidgetsReport, type WriteRequest } from './protocol';
 
 export type SyncState = {
   /** The server revision that the local configuration matches. 0 before the first sync. */
@@ -20,6 +21,7 @@ export type RemoteCalls = {
   getConfig(): Promise<Stored | null>;
   putConfig(write: WriteRequest): Promise<WriteReply>;
   putApps(apps: ReadonlyArray<InstalledApp>): Promise<void>;
+  putWidgets(report: WidgetsReport): Promise<void>;
   putDiagnostics(lines: ReadonlyArray<DiagnosticLine>): Promise<void>;
 };
 
@@ -128,6 +130,19 @@ export async function syncApps(remote: RemoteCalls, apps: ReadonlyArray<Installe
   const key = appsKey(apps);
   if (key !== lastKey) {
     await remote.putApps(apps.map(app => ({ label: app.label, packageName: app.packageName })));
+  }
+  return key;
+}
+
+/**
+ * Uploads the widget report (README R73) when it changed since `lastKey`. Returns the key of what the server has now.
+ * The phone builds the report in a fixed order (Android's provider list, then the panes), so the same report gives the
+ * same key.
+ */
+export async function syncWidgets(remote: RemoteCalls, report: WidgetsReport, lastKey: string): Promise<string> {
+  const key = textHash(JSON.stringify(report));
+  if (key !== lastKey) {
+    await remote.putWidgets(report);
   }
   return key;
 }

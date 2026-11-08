@@ -46,6 +46,14 @@ class PaneHostTest {
   }
 
   @Test
+  fun `with the keyboard over the anchor, the card stays above the keyboard`() {
+    // The keyboard covers the screen from 1300 down; the anchor (a dock icon) is under it.
+    val withKeyboard = Box(0, 100, 1080, 1300)
+    val dockIcon = Box(400, 2100, 560, 2260)
+    assertEquals(Box(180, 670, 780, 1270), PaneHostGeometry.miniCard(withKeyboard, 600, 600, dockIcon, margin = 30, gap = 20))
+  }
+
+  @Test
   fun `an area smaller than the margins gives an empty card, not a crash`() {
     val tiny = PaneHostGeometry.miniCard(Box(0, 0, 40, 40), 600, 600, null, margin = 30, gap = 20)
     assertEquals(0, tiny.width)

@@ -1,12 +1,12 @@
 # Remote control
 
-Change the launcher from a computer, by hand or through an agent. The phone and the sync server keep one launcher configuration in step. The phone also sends its list of installed apps.
+Change the launcher from a computer, by hand or through an agent. The phone and the sync server keep one launcher configuration in step. The phone also sends its list of installed apps and its Android widget providers.
 
 ## Parts
 
 | Part | File | Job |
 |---|---|---|
-| Sync server | `server/worker.ts`, `server/api.ts` | A kitshn Worker app with one Durable Object. It stores the configuration, its history, the app list and the phone's diagnostic log. |
+| Sync server | `server/worker.ts`, `server/api.ts` | A kitshn Worker app with one Durable Object. It stores the configuration, its history, the app list, the widget report and the phone's diagnostic log. |
 | Access check | `server/access.ts` | Verifies the Cloudflare Access token on each request. |
 | Rules | `src/remote/protocol.ts` | The message types, the validation and the conflict rule. The server and the tests use this one copy. |
 | Phone sync | `src/remote/sync.ts`, `src/remote/runtime.ts` | One sync step, and the loop that runs it. |
@@ -43,8 +43,9 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC18. `PUT /api/diagnostics` takes `{lines: [{seq, t, tag, text}]}`: at most 500 lines (`DIAGNOSTICS_PER_UPLOAD`), a tag of `DIAGNOSTIC_TAGS` (icons, bridge, exit, crash, pane, slow, page), a text of at most 300 characters. A request that breaks a rule stores nothing. The server adds the lines after the stored ones and keeps the newest lines whose JSON is at most 200 KB (`DIAGNOSTICS_KEEP`). `GET /api/diagnostics?since=<ms>` answers the lines at that time or later, oldest first. Both have the Access check of every `/api/` request.
 - RC19. With Remote control on and Settings > Remote control > "Send diagnostics to my sync server" on (the default), each sync (RC5) sends the lines after the last line that the server took (`diagnosticsSeq`). A phone whose log started again sends all its lines. A new server address starts from the first line.
 - RC20. A diagnostic line holds no private data: no contact data, no notification text, no search query, no address beyond a host, no exception message. Package names, pane ids, request kinds, exception classes, times and counts are allowed. `bin/florb-remote.mjs diagnostics [--since 30m|2h|1d|<ISO time>]` prints the lines.
+- RC21. The phone sends its widget report (README R73) with each sync when it changed (a hash of it in `widgetsKey`): every installed Android widget provider (`provider` as `package/class`, `label`, `app`, sizes in dp with 0 for no limit, `targetCellWidth`/`Height` with 0 for none, `resize` of `none`, `horizontal`, `vertical`, `both`, Android's default padding in dp on each axis) and the grid size in dp of each Android widget pane at its home. It holds no widget id and nothing that a widget shows. `PUT /api/widgets` checks it with `parseWidgets` (at most 2000 providers, 200 panes, sizes up to 10000 dp) and keeps only the newest report.
 
-`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16, RC18, RC19 and the Access check. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
+`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16, RC18, RC19, RC21 and the Access check. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
 
 ## Sign-in
 
@@ -64,6 +65,7 @@ Requires Node 22 or later and `cloudflared` (`brew install cloudflared`).
 R=~/Github/florb-launcher/main/bin/florb-remote.mjs
 $R status                       # revision, last writer, when the phone was last seen
 $R apps                         # installed apps: label and packageName
+$R widgets                      # Android widget providers with their size rules, and widget pane sizes (RC21)
 $R diagnostics --since 2h       # the phone's diagnostic log of the last 2 hours (RC18 to RC20)
 $R get --out /tmp/florb.json    # {revision, config, editedAt, savedAt, by}
 # Change /tmp/florb.json, for example with jq. Keep "revision": it is the base of the write.
@@ -115,9 +117,10 @@ A pane with `appWidgets` is an Android widget pane (README R44, R59): real Andro
 | `gap`, `margin` | The space between cells (0 to 32 dp) and around the grid (0 to 48 dp) |
 | `padding` | `true` for Android's default widget padding; `false` (the default of a new pane) lets each widget fill its box |
 | `radius` | The corner radius of each box and of the widget's own background, 0 to 48 dp; 0 for square corners |
+| `background` | Optional (README R73). Missing: no background. `"card"`: the colour of the launcher's menus. `"#RRGGBBAA"`: that colour with its opacity. A phone with Florb 3.7 or earlier cannot read it |
 | `items` | At most 20 boxes: `{id, col, row, w, h, widgets, padding?, radius?}`. `id` is 1 to 40 characters and unique in the pane. `col`, `row` (0 is the top left), `w` and `h` are cells; a box stays inside the grid and covers no other box. `widgets` lists 1 to 6 providers (`ComponentName` text): more than one is a stack, the first on top. `padding` and `radius` override the pane's values for this box |
 
-Widget ids belong to one phone, so the layout never holds them: the phone keeps each widget with its box `id`. A box that moves or resizes keeps its widget. A provider without a widget on the phone shows "Tap to add … again" in its box. An agent can add an empty pane, move, resize or remove a box, or change the grid; a removed box takes its widgets off the phone. To add a widget, ask Yarden to long-press an empty cell of the pane. The phone does not check a size that an agent sets against the widget's own limits.
+Widget ids belong to one phone, so the layout never holds them: the phone keeps each widget with its box `id`. A box that moves or resizes keeps its widget. A provider without a widget on the phone shows "Tap to add … again" in its box. An agent can add an empty pane, move, resize or remove a box, or change the grid; a removed box takes its widgets off the phone. To add a widget, add a box with the provider name: the phone shows "Tap to add …" in it until Yarden taps it; a long press on an empty cell of the pane also adds one. `$R widgets` lists the providers with their size rules. The phone does not check a size that an agent sets against the widget's own limits; the layout editor does (README R73).
 
 A layout of Florb 2.9 or earlier holds `appWidgets: ["<package>/<class>", ...]`. Convert it once with `$R convert-widget-grid` (each provider becomes a box of 4 × 2 cells, top to bottom). Update the phone first: an older phone cannot read the grid.
 
@@ -173,11 +176,13 @@ HTTP API, for other clients. Each call needs the Access login. Send `x-florb-cli
 
 | Call | Body | Answer |
 |---|---|---|
-| `GET /api/status` | | `revision`, `by`, `savedAt`, `appsUploadedAt`, `lastSeen` per client |
+| `GET /api/status` | | `revision`, `by`, `savedAt`, `appsUploadedAt`, `widgetsUploadedAt`, `lastSeen` per client |
 | `GET /api/config` | | `{current: Stored or null}` |
 | `PUT /api/config` | `{baseRevision, editedAt, client, config}` | 200 `{outcome: "accepted" or "unchanged", current, keptId}`, 409 `{outcome: "rejected", current, keptId}`, 400 `{error}` |
 | `GET /api/apps` | | `{report: {apps, uploadedAt} or null}` |
 | `PUT /api/apps` | `{apps: [{label, packageName}]}` | `{uploadedAt}` |
+| `GET /api/widgets` | | `{report: {providers, panes, uploadedAt} or null}` (RC21) |
+| `PUT /api/widgets` | `{providers: [{provider, label, app, minWidth, minHeight, minResizeWidth, minResizeHeight, maxResizeWidth, maxResizeHeight, targetCellWidth, targetCellHeight, resize, paddingWidth, paddingHeight}], panes: {<pane id>: {width, height}}}` | `{uploadedAt}` |
 | `GET /api/history` | | `{history: [...]}` without the configurations |
 | `GET /api/history/<id>` | | `{kept}` with the configuration |
 | `GET /api/icon-pack/<id>` | | The Florb pack JSON from the address in `settings.iconPackSources` (RC16); 404 without an address, 502 when the download fails a check |
@@ -191,6 +196,7 @@ Open https://florb-sync.yarden-zamir.com/editor/ in a browser. Access asks for t
 - **Phone preview.** The grid uses the bars of a common phone with gesture navigation, and draws the collapsed page dots over its bottom like the phone (`pageDotsHeight` in `src/config.ts`), so the dock sits where it sits on the phone.
 - **Grid panes.** Drag tiles to move them; the tiles under the drop place make room, and the drop place has the shape of the tile (README R51). Drop a tile of one cell on the centre of another for a folder, or on a folder to add it; shortcuts, contacts and links go into folders and the dock too. Drag apps from the app list to the grid, a folder or the dock. Drag a tile to Remove, or press Delete.
 - **Folders.** Click a folder: name, size, overflow and the order of its apps are in the panel. Drag the corner handle to resize it.
+- **Android widget panes.** The phone screen shows each box with its name; it uses the phone's cell size and the widgets' size limits from the widget report (RC21). Drag a box to move it, drag a handle of the selected box to resize it (only the axes on which its widgets resize). Click an empty cell for the list of the phone's widgets: a pick adds a box of its default size there. The pane panel sets the grid and the background (None, Card, Colour with opacity).
 - **Widgets.** Click `+` in an empty map cell > Widget for a widget pane; the middle of the page previews it. With no tile selected, the Tile tab has Add widget for a widget tile. Both start with an example clock; edit the HTML and the hosts in the panel. The preview runs the widget with the phone's limits.
 - **Portals.** A portal tile (README R68) shows as a dashed box with its pane's name; the pane shows only on the phone. Click it to pick another pane, show its name, resize or remove it. In a pane's panel, Put on Home as a portal adds one at the free place nearest to the top left of Home.
 - **Dynamic folders.** With no tile selected, the Tile tab has one button per preset (README R70). Click a dynamic folder: the panel has its name, size, overflow and the rule form, with the apps that the editor can compute (names, package names, built-in categories, tags, the grids). Rules that read app use or notifications fill only on the phone. Drop an app from the app list on it to pin the app. An app's panel has its Tags (README R71).

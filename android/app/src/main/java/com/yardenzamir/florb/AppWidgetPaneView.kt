@@ -78,6 +78,9 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
 
     /** The pane changed its size: the widgets get their new sizes. */
     fun sizeChanged(view: AppWidgetPaneView)
+
+    /** The grid's part of the pane measured [widthPx] × [heightPx] at its home (not in a mini pane), for the widget report. */
+    fun measuredAtHome(view: AppWidgetPaneView, widthPx: Int, heightPx: Int)
   }
 
   /** What one box shows. */
@@ -94,8 +97,20 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
       val old = field.grid
       field = value
       // A new cell count, gap or margin moves every box.
-      if (old.copy(boxes = emptyList()) != value.grid.copy(boxes = emptyList())) requestLayout()
+      if (old.copy(boxes = emptyList(), background = null) != value.grid.copy(boxes = emptyList(), background = null)) requestLayout()
+      if (old.background != value.grid.background) applyBackground()
     }
+
+  /** The wallpaper is light: the card background ([PaneBackground.Card]) is light too, as the mini pane's card. */
+  var lightWallpaper: Boolean = false
+    set(value) {
+      if (field == value) return
+      field = value
+      applyBackground()
+    }
+
+  /** True while the mini pane shows this pane: its size then is the card's, not its home's. */
+  var inMiniPane: Boolean = false
 
   private val scroll = ScrollView(context)
   private val layer = GridLayer(context)
@@ -150,7 +165,7 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
   private var resize: Resize? = null
 
   init {
-    setBackgroundColor(Color.TRANSPARENT)
+    applyBackground()
     scroll.isFillViewport = true
     scroll.overScrollMode = OVER_SCROLL_NEVER
     scroll.isVerticalScrollBarEnabled = false
@@ -183,6 +198,17 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
     applyInsets()
   }
 
+  /** README R73: the pane's background under the whole pane, also under the bars. */
+  private fun applyBackground() {
+    setBackgroundColor(
+      when (val background = pane.grid.background) {
+        null -> Color.TRANSPARENT
+        PaneBackground.Card -> if (lightWallpaper) MiniPane.LIGHT_CARD else MiniPane.DARK_CARD
+        is PaneBackground.Color -> background.argb
+      }
+    )
+  }
+
   private fun applyInsets() {
     // The grid ends above the collapsed dots, which float over the pane. Rows past the screen scroll under the bars.
     scroll.setPadding(0, barTop, 0, barBottom + dotsHeight)
@@ -199,7 +225,10 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
   }
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-    layer.metrics = metricsFor(MeasureSpec.getSize(widthMeasureSpec), MeasureSpec.getSize(heightMeasureSpec))
+    val width = MeasureSpec.getSize(widthMeasureSpec)
+    val height = MeasureSpec.getSize(heightMeasureSpec)
+    layer.metrics = metricsFor(width, height)
+    if (!inMiniPane && width > 0 && height > 0) actions.measuredAtHome(this, width, height - barTop - barBottom - dotsHeight)
     layer.rows = pane.grid.rows
     layer.fillsScreen = pane.grid.rows == pane.grid.screenRows
     super.onMeasure(widthMeasureSpec, heightMeasureSpec)

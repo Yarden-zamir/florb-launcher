@@ -1,5 +1,29 @@
 import { convertWidgetGrid } from '../bin/convert-widget-grid.mjs';
-import { APP_WIDGETS_LIMIT, DEFAULT_APP_WIDGET_GRID, cellMetrics, isProviderName, placeItem, providerLabel, resizeGrid, resizeRect, type AppWidgetGrid, type AppWidgetItem } from '../src/appWidgetGrid';
+import {
+  APP_WIDGETS_LIMIT,
+  DEFAULT_APP_WIDGET_GRID,
+  boxLimits,
+  cellMetrics,
+  cellsFor,
+  colorParts,
+  defaultWidgetSpan,
+  dpCells,
+  isProviderName,
+  maxCellsFor,
+  newBoxId,
+  paneColor,
+  placeItem,
+  placeNewBox,
+  providerLabel,
+  resizeGrid,
+  resizeRect,
+  widgetLimits,
+  withBackground,
+  withBackgroundChoice,
+  type AppWidgetGrid,
+  type AppWidgetItem,
+  type WidgetRules,
+} from '../src/appWidgetGrid';
 import { isAndroidWidgetPane, isLauncherPane, isSitePane, launcherPaneKind, newAndroidWidgetPane, parseConfig, validateConfig } from '../src/config';
 import { seedConfig } from '../src/seed';
 
@@ -108,5 +132,79 @@ describe('convert-widget-grid', () => {
     const empty = validateConfig(converted).panes.find(candidate => candidate.id === 'empty');
     expect(empty !== undefined && isAndroidWidgetPane(empty) && empty.appWidgets).toEqual(DEFAULT_APP_WIDGET_GRID);
     expect(convertWidgetGrid(converted)).toBe(converted);
+  });
+});
+
+describe('widget pane extras (README R73): the same numbers as AppWidgetGridTest.kt', () => {
+  // Cells of 100 × 120 dp with gaps and margins of 8: a 4-column pane of 440 × 776 dp and 6 screen rows.
+  const cells = dpCells(440, 776, DEFAULT_APP_WIDGET_GRID);
+  const size = { columns: 4, rows: 6 };
+  const none = { paddingWidth: 0, paddingHeight: 0 };
+  const clockRules: WidgetRules = { minWidth: 180, minHeight: 100, minResizeWidth: 100, minResizeHeight: 50, maxResizeWidth: 330, maxResizeHeight: 250, targetCellWidth: 0, targetCellHeight: 0, resize: 'both', ...none };
+  const fixedRules: WidgetRules = { minWidth: 140, minHeight: 40, minResizeWidth: 0, minResizeHeight: 0, maxResizeWidth: 0, maxResizeHeight: 0, targetCellWidth: 3, targetCellHeight: 1, resize: 'none', ...none };
+
+  it('counts cells, limits and default spans like the phone', () => {
+    expect([cellsFor(180, 100, 8), cellsFor(100, 100, 8), maxCellsFor(330, 100, 8), maxCellsFor(310, 100, 8)]).toEqual([2, 1, 3, 2]);
+    expect(widgetLimits(clockRules, cells, size, { w: 2, h: 1 }, false)).toEqual({ minW: 1, maxW: 3, minH: 1, maxH: 2 });
+    expect(widgetLimits({ ...clockRules, paddingWidth: 16, paddingHeight: 16 }, cells, size, { w: 2, h: 1 }, true)).toEqual({ minW: 2, maxW: 3, minH: 1, maxH: 2 });
+    expect(widgetLimits(fixedRules, cells, size, { w: 3, h: 1 }, false)).toEqual({ minW: 3, maxW: 3, minH: 1, maxH: 1 });
+    expect(defaultWidgetSpan(clockRules, cells, size, false)).toEqual({ w: 2, h: 1 });
+    expect(defaultWidgetSpan(fixedRules, cells, size, false)).toEqual({ w: 2, h: 1 });
+  });
+
+  it('resizes within the limits: a handle moves only its edges', () => {
+    const limits = { minW: 1, maxW: 3, minH: 1, maxH: 4 };
+    const start = { col: 1, row: 1, w: 2, h: 2 };
+    const right = { left: false, top: false, right: true, bottom: false };
+    const left = { left: true, top: false, right: false, bottom: false };
+    expect(resizeRect(start, right, 5, 0, size, limits)).toEqual({ col: 1, row: 1, w: 3, h: 2 });
+    expect(resizeRect(start, left, 3, 0, size, limits)).toEqual({ col: 2, row: 1, w: 1, h: 2 });
+    expect(resizeRect(start, { left: false, top: false, right: false, bottom: true }, 0, 9, size, limits)).toEqual({ col: 1, row: 1, w: 2, h: 4 });
+  });
+
+  it('a stack takes the limits that all its known widgets allow, and keeps its current size', () => {
+    const rules = new Map([[clock, clockRules], [calendar, fixedRules]]);
+    const g = grid([box('a', 0, 0, 2, 1, [clock])]);
+    expect(boxLimits(g.items[0], g, cells, provider => rules.get(provider))).toEqual({ minW: 1, maxW: 3, minH: 1, maxH: 2 });
+    // The fixed widget keeps 2 × 1: the stack does not resize.
+    expect(boxLimits(box('b', 0, 0, 2, 1, [clock, calendar]), g, cells, provider => rules.get(provider))).toBeNull();
+    // No known widget: any size.
+    expect(boxLimits(box('c', 0, 0, 1, 1, ['x.y/.Z']), g, cells, provider => rules.get(provider))).toEqual({ minW: 1, maxW: 4, minH: 1, maxH: 6 });
+  });
+
+  it('places a new box at the cell, moved to fit, else smallest, else nearest; ids do not repeat', () => {
+    const limits = { minW: 1, maxW: 4, minH: 1, maxH: 2 };
+    const placed = grid([box('a', 0, 0, 4, 2)]);
+    expect(placeNewBox(placed, 3, 2, { w: 2, h: 2 }, limits)).toEqual({ col: 2, row: 2, w: 2, h: 2 });
+    expect(placeNewBox(placed, 0, 5, { w: 2, h: 2 }, limits)).toEqual({ col: 0, row: 4, w: 2, h: 2 });
+    const crowded = grid([box('a', 0, 0, 4, 5), box('b', 0, 5, 3, 1)]);
+    expect(placeNewBox(crowded, 3, 5, { w: 2, h: 2 }, limits)).toEqual({ col: 3, row: 5, w: 1, h: 1 });
+    expect(placeNewBox(grid([box('a', 0, 0, 4, 6)]), 0, 0, { w: 2, h: 2 }, limits)).toBeNull();
+    expect(newBoxId(grid([box('w2', 0, 0, 1, 1)]))).toBe('w3');
+  });
+
+  const config = seedConfig([]);
+  const parsedGrid = (appWidgets: unknown) => {
+    const pane = parseConfig(JSON.stringify({ ...config, panes: [...config.panes, { id: 'aw', at: { x: 9, y: 9 }, label: 'Widgets', appWidgets }] })).panes.find(candidate => candidate.id === 'aw');
+    return pane !== undefined && isAndroidWidgetPane(pane) ? pane.appWidgets : null;
+  };
+
+  it('keeps a pane background of none, the card colour or #RRGGBBAA, and refuses others', () => {
+    expect(parsedGrid(grid([]))).not.toHaveProperty('background');
+    expect(parsedGrid(grid([], { background: 'card' }))?.background).toBe('card');
+    expect(parsedGrid(grid([], { background: '#11223380' }))?.background).toBe('#11223380');
+    for (const bad of ['#112233', 'red', '#1122338g', 7]) {
+      expect(() => parsedGrid({ ...grid([]), background: bad })).toThrow('background');
+    }
+  });
+
+  it('switches the background choice without undefined fields and keeps a picked colour', () => {
+    const colored = withBackground(grid([]), paneColor('#336699', 50));
+    expect(colored.background).toBe('#33669980');
+    expect(colorParts('#33669980')).toEqual({ rgb: '#336699', opacity: 50 });
+    expect('background' in withBackgroundChoice(colored, 'none')).toBe(false);
+    expect(withBackgroundChoice(withBackgroundChoice(colored, 'card'), 'color').background).toBe('#00000080');
+    expect(withBackgroundChoice(colored, 'color').background).toBe('#33669980');
+    expect(() => paneColor('blue', 50)).toThrow();
   });
 });

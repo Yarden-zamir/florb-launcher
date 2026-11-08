@@ -1,19 +1,47 @@
 /**
- * The grid of an Android widget pane (README R59): one labelled box per place, as the phone lays them out. Drag a box
- * to move it, drag a handle of the selected box to resize it. Real widgets draw only on the phone; a box that this
- * editor moves keeps its widget there.
+ * The grid of an Android widget pane (README R59, R73): one labelled box per place, as the phone lays them out. Drag a
+ * box to move it, drag a handle of the selected box to resize it within the size limits of its widgets, click an empty
+ * cell to add a box. Real widgets draw only on the phone; a box that this editor moves keeps its widget there, and a
+ * new box shows "Tap to add …" on the phone until the person taps it.
+ *
+ * The phone's widget report (`GET /api/widgets`) gives the providers with their size rules and the size of the pane,
+ * so the cells and the limits here are the phone's. Without a report: a 412 dp wide phone, and any size.
  */
-import { useState } from 'preact/hooks';
-import { APP_WIDGET_GRID_LIMITS, cellMetrics, gridSize, placeItem, providerLabel, removeAppWidgetItem, resizeRect, type AppWidgetGrid, type AppWidgetItem, type Edges } from '../../../src/appWidgetGrid';
+import { useMemo, useState } from 'preact/hooks';
+import {
+  APP_WIDGET_GRID_LIMITS,
+  APP_WIDGETS_LIMIT,
+  boxLimits,
+  cellMetrics,
+  defaultWidgetSpan,
+  dpCells,
+  gridSize,
+  newBoxId,
+  placeItem,
+  placeNewBox,
+  providerLabel,
+  removeAppWidgetItem,
+  resizeRect,
+  type AppWidgetGrid,
+  type AppWidgetItem,
+  type Edges,
+  type PaneBackground,
+} from '../../../src/appWidgetGrid';
 import type { AndroidWidgetPaneSpec, Config } from '../../../src/config';
+import type { WidgetProvider, WidgetsUpload } from '../../../src/remote/protocol';
 import { fits, type Rect } from '../../launcher/src/grid';
 import { putPane } from './layout';
 import { Button, Segmented, SectionLabel, Stepper } from './ui';
 
-/** The phone screen in the editor, in CSS pixels, and the phone width in dp that it stands for. */
-const SCREEN = { width: 360, height: 760, insetTop: 24, insetBottom: 40 } as const;
-const PHONE_WIDTH_DP = 412;
-const SCALE = SCREEN.width / PHONE_WIDTH_DP;
+/** The phone screen in the editor, in CSS pixels, and the pane size in dp that it stands for without a report. */
+const SCREEN = { width: 360, insetTop: 24, insetBottom: 40 } as const;
+const FALLBACK_PANE_DP = { width: 412, height: 796 } as const;
+/** `--card` of web/launcher/src/styles.css. */
+const CARD_COLOR = 'rgba(46, 46, 50, 0.97)';
+
+export function backgroundCss(background: PaneBackground | undefined): string | undefined {
+  return background === undefined ? undefined : background === 'card' ? CARD_COLOR : background;
+}
 
 const HANDLES: ReadonlyArray<{ readonly name: string; readonly edges: Edges }> = [
   { name: 'left', edges: { left: true, top: false, right: false, bottom: false } },
@@ -29,17 +57,24 @@ const HANDLES: ReadonlyArray<{ readonly name: string; readonly edges: Edges }> =
 /** A move or a resize that runs: the box's place now, and whether it is free. */
 type Gesture = { readonly id: string; readonly rect: Rect; readonly free: boolean };
 
-type Props = { pane: AndroidWidgetPaneSpec; edit: (change: (config: Config) => Config | null) => void };
+type Props = { pane: AndroidWidgetPaneSpec; widgets: WidgetsUpload | null; edit: (change: (config: Config) => Config | null) => void };
 
-export function WidgetGridEditor({ pane, edit }: Props) {
+export function WidgetGridEditor({ pane, widgets, edit }: Props) {
   const grid = pane.appWidgets;
   const [selected, setSelected] = useState<string | null>(null);
+  const [addAt, setAddAt] = useState<{ readonly col: number; readonly row: number } | null>(null);
   const [gesture, setGesture] = useState<Gesture | null>(null);
-  const viewport = SCREEN.height - SCREEN.insetTop - SCREEN.insetBottom;
-  const m = cellMetrics(SCREEN.width, viewport, grid, SCALE);
+  const paneDp = widgets?.panes[pane.id] ?? FALLBACK_PANE_DP;
+  const scale = SCREEN.width / paneDp.width;
+  const viewport = paneDp.height * scale;
+  const m = cellMetrics(SCREEN.width, viewport, grid, scale);
+  const cells = dpCells(paneDp.width, paneDp.height, grid);
   const contentHeight = Math.max(viewport, m.height(grid.rows));
   const set = (next: AppWidgetGrid) => edit(config => putPane(config, { ...pane, appWidgets: next }));
   const selectedItem = grid.items.find(item => item.id === selected) ?? null;
+  const providers = useMemo(() => new Map((widgets?.providers ?? []).map(provider => [provider.provider, provider])), [widgets]);
+  const limitsOf = (item: AppWidgetItem) => boxLimits(item, grid, cells, provider => providers.get(provider));
+  const selectedLimits = selectedItem === null ? null : limitsOf(selectedItem);
 
   /** Follows the pointer from `event` on: `place` gives the box's place for a pointer moved by dx, dy cells. */
   const track = (event: PointerEvent, item: AppWidgetItem, place: (cols: number, rows: number) => Rect, onClick: () => void) => {
@@ -82,11 +117,30 @@ export function WidgetGridEditor({ pane, edit }: Props) {
       () => setSelected(item.id),
     );
 
-  const pressHandle = (item: AppWidgetItem, edges: Edges) => (event: PointerEvent) => track(event, item, (cols, rows) => resizeRect(item, edges, cols, rows, gridSize(grid)), () => undefined);
+  const pressHandle = (item: AppWidgetItem, edges: Edges) => (event: PointerEvent) =>
+    track(event, item, (cols, rows) => resizeRect(item, edges, cols, rows, gridSize(grid), limitsOf(item) ?? undefined), () => undefined);
 
   const boxStyle = (rect: Rect, radius: number) => {
     const box = m.box(rect);
-    return { transform: `translate(${box.x}px, ${box.y}px)`, width: `${box.width}px`, height: `${box.height}px`, borderRadius: `${Math.max(radius * SCALE, 6)}px` };
+    return { transform: `translate(${box.x}px, ${box.y}px)`, width: `${box.width}px`, height: `${box.height}px`, borderRadius: `${Math.max(radius * scale, 6)}px` };
+  };
+
+  /** The handles of the selected box: only the axes on which its widgets resize, like the phone's frame. */
+  const handles =
+    selectedLimits === null ? [] : HANDLES.filter(({ edges }) => (!(edges.left || edges.right) || selectedLimits.minW < selectedLimits.maxW) && (!(edges.top || edges.bottom) || selectedLimits.minH < selectedLimits.maxH));
+
+  const add = (provider: WidgetProvider, at: { readonly col: number; readonly row: number }) => {
+    const size = defaultWidgetSpan(provider, cells, grid, grid.padding);
+    const limits = boxLimits({ id: '', col: 0, row: 0, ...size, widgets: [provider.provider] }, grid, cells, () => provider) ?? { minW: size.w, maxW: size.w, minH: size.h, maxH: size.h };
+    const rect = placeNewBox(grid, at.col, at.row, size, limits);
+    if (rect === null) {
+      return false;
+    }
+    const id = newBoxId(grid);
+    set({ ...grid, items: [...grid.items, { id, ...rect, widgets: [provider.provider] }] });
+    setAddAt(null);
+    setSelected(id);
+    return true;
   };
 
   return (
@@ -94,11 +148,32 @@ export function WidgetGridEditor({ pane, edit }: Props) {
       <div class="section-label">
         Android widget pane · {pane.label} · {grid.columns} × {grid.rows}
       </div>
-      <div class="widget-grid-phone screen" style={{ width: `${SCREEN.width}px`, height: `${contentHeight + SCREEN.insetTop + SCREEN.insetBottom}px` }} onPointerDown={() => setSelected(null)}>
+      <div
+        class="widget-grid-phone screen"
+        style={{ width: `${SCREEN.width}px`, height: `${contentHeight + SCREEN.insetTop + SCREEN.insetBottom}px`, backgroundColor: backgroundCss(grid.background) }}
+        onPointerDown={() => {
+          setSelected(null);
+          setAddAt(null);
+        }}
+      >
         <div class="widget-grid-area" style={{ top: `${SCREEN.insetTop}px`, height: `${contentHeight}px` }}>
-          {Array.from({ length: grid.rows * grid.columns }, (_, index) => (
-            <div key={index} class="widget-grid-cell" style={boxStyle({ col: index % grid.columns, row: Math.floor(index / grid.columns), w: 1, h: 1 }, 12)} />
-          ))}
+          {Array.from({ length: grid.rows * grid.columns }, (_, index) => {
+            const cell = { col: index % grid.columns, row: Math.floor(index / grid.columns) };
+            const chosen = addAt?.col === cell.col && addAt.row === cell.row;
+            return (
+              <div
+                key={index}
+                class={`widget-grid-cell${chosen ? ' chosen' : ''}`}
+                style={boxStyle({ ...cell, w: 1, h: 1 }, 12)}
+                data-tip="Add a widget box here"
+                onPointerDown={event => {
+                  event.stopPropagation();
+                  setSelected(null);
+                  setAddAt(cell);
+                }}
+              />
+            );
+          })}
           {grid.rows > grid.screenRows && <div class="widget-grid-fold" style={{ top: `${m.height(grid.screenRows)}px` }} data-tip="The end of the first screen. The rows below scroll on the phone." />}
           {gesture !== null && <div class={`drop-slot${gesture.free ? '' : ' blocked'}`} style={boxStyle(gesture.rect, grid.items.find(item => item.id === gesture.id)?.radius ?? grid.radius)} />}
           {grid.items.map(item => {
@@ -113,7 +188,7 @@ export function WidgetGridEditor({ pane, edit }: Props) {
                 data-tip={item.widgets.join('\n')}
                 onPointerDown={pressBox(item)}
               >
-                <span class="widget-grid-label">{providerLabel(first)}</span>
+                <span class="widget-grid-label">{providers.get(first)?.label ?? providerLabel(first)}</span>
                 {rest.length > 0 && <span class="widget-grid-stack">+{rest.length} in the stack</span>}
                 <span class="widget-grid-size mono">
                   {rect.w} × {rect.h}
@@ -123,7 +198,7 @@ export function WidgetGridEditor({ pane, edit }: Props) {
           })}
           {selectedItem !== null &&
             gesture === null &&
-            HANDLES.map(handle => {
+            handles.map(handle => {
               const box = m.box(selectedItem);
               const x = handle.edges.left ? box.x : handle.edges.right ? box.x + box.width : box.x + box.width / 2;
               const y = handle.edges.top ? box.y : handle.edges.bottom ? box.y + box.height : box.y + box.height / 2;
@@ -139,15 +214,16 @@ export function WidgetGridEditor({ pane, edit }: Props) {
             })}
         </div>
       </div>
-      {grid.items.length === 0 ? (
-        <p>No widgets yet. Long-press an empty cell on the phone to add one.</p>
+      {addAt !== null ? (
+        <AddBox widgets={widgets} full={grid.items.length >= APP_WIDGETS_LIMIT} sizeOf={provider => defaultWidgetSpan(provider, cells, grid, grid.padding)} onPick={provider => add(provider, addAt)} onCancel={() => setAddAt(null)} />
       ) : selectedItem === null ? (
-        <p class="muted small">Click a box for its settings. Drag a box to move it; drag a handle of the selected box to resize it.</p>
+        <p class="muted small">{grid.items.length === 0 ? 'No widgets yet. ' : 'Click a box for its settings. Drag a box to move it; drag a handle of the selected box to resize it. '}Click an empty cell to add a widget box there.</p>
       ) : (
-        <BoxFields item={selectedItem} grid={grid} set={set} onRemoved={() => setSelected(null)} />
+        <BoxFields item={selectedItem} grid={grid} limits={selectedLimits} known={selectedItem.widgets.some(provider => providers.has(provider))} set={set} onRemoved={() => setSelected(null)} />
       )}
       <p class="muted small">
-        Real Android widgets draw only on the phone. A box keeps its widget there when it moves or resizes here. On a phone without the widget, the box shows "Tap to add … again". The phone keeps each widget within its own size limits when you resize it there.
+        Real Android widgets draw only on the phone. A box keeps its widget there when it moves or resizes here. On a phone without the widget, the box shows "Tap to add …": a tap there adds it.{' '}
+        {widgets === null ? 'The phone has not sent its widget list yet: sizes here are not limited.' : widgets.panes[pane.id] === undefined ? 'The phone has not sent the size of this pane yet: the cells here are for a 412 dp wide phone.' : 'The cells and the size limits are those of the phone.'}
       </p>
     </div>
   );
@@ -155,7 +231,84 @@ export function WidgetGridEditor({ pane, edit }: Props) {
 
 type PaddingChoice = 'pane' | 'on' | 'off';
 
-function BoxFields({ item, grid, set, onRemoved }: { item: AppWidgetItem; grid: AppWidgetGrid; set: (grid: AppWidgetGrid) => void; onRemoved: () => void }) {
+/** The provider list of the phone's report, with a search field: a click adds a box of the provider's default size. */
+function AddBox({
+  widgets,
+  full,
+  sizeOf,
+  onPick,
+  onCancel,
+}: {
+  widgets: WidgetsUpload | null;
+  full: boolean;
+  sizeOf: (provider: WidgetProvider) => { readonly w: number; readonly h: number };
+  onPick: (provider: WidgetProvider) => boolean;
+  onCancel: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [noRoom, setNoRoom] = useState<string | null>(null);
+  const sorted = useMemo(
+    () => [...(widgets?.providers ?? [])].sort((a, b) => a.app.localeCompare(b.app) || a.label.localeCompare(b.label)),
+    [widgets],
+  );
+  const needle = query.trim().toLowerCase();
+  const shown = needle === '' ? sorted : sorted.filter(provider => provider.label.toLowerCase().includes(needle) || provider.app.toLowerCase().includes(needle));
+  return (
+    <div class="panel-body">
+      <SectionLabel>Add a widget box</SectionLabel>
+      {full ? (
+        <p>The pane holds {APP_WIDGETS_LIMIT} boxes, the most that it can hold.</p>
+      ) : widgets === null ? (
+        <p>The phone has not sent its list of widgets yet. Turn on Remote control on the phone and open Florb.</p>
+      ) : (
+        <>
+          <input class="field" placeholder="Search widgets" value={query} aria-label="Search widgets" onInput={event => setQuery(event.currentTarget.value)} />
+          {noRoom !== null && <p class="banner warn">{noRoom}</p>}
+          <ul class="widget-provider-list">
+            {shown.map(provider => {
+              const size = sizeOf(provider);
+              return (
+                <li key={provider.provider}>
+                  <button
+                    type="button"
+                    data-tip={provider.provider}
+                    onClick={() => setNoRoom(onPick(provider) ? null : `${provider.label} needs ${size.w} × ${size.h} cells, and the grid has no free place of that size.`)}
+                  >
+                    <span class="widget-grid-label">{provider.label}</span>
+                    <span class="muted small">
+                      {provider.app} · {size.w} × {size.h}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+      <div class="row-end">
+        <Button tip="Close the list." onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function BoxFields({
+  item,
+  grid,
+  limits,
+  known,
+  set,
+  onRemoved,
+}: {
+  item: AppWidgetItem;
+  grid: AppWidgetGrid;
+  limits: { readonly minW: number; readonly maxW: number; readonly minH: number; readonly maxH: number } | null;
+  known: boolean;
+  set: (grid: AppWidgetGrid) => void;
+  onRemoved: () => void;
+}) {
   const update = (next: AppWidgetItem) => set({ ...grid, items: grid.items.map(candidate => (candidate.id === item.id ? next : candidate)) });
   const padding: PaddingChoice = item.padding === undefined ? 'pane' : item.padding ? 'on' : 'off';
   /** The item with `key` set, or without it for undefined: a stored box never holds an undefined field. */
@@ -173,6 +326,13 @@ function BoxFields({ item, grid, set, onRemoved }: { item: AppWidgetItem; grid: 
   return (
     <div class="panel-body">
       <SectionLabel>Box {item.id}</SectionLabel>
+      <p class="muted small">
+        {!known
+          ? 'The phone did not report these widgets: any size.'
+          : limits === null
+            ? `The widgets do not resize: ${item.w} × ${item.h} cells.`
+            : `Size limits: ${limits.minW} to ${limits.maxW} columns, ${limits.minH} to ${limits.maxH} rows.`}
+      </p>
       <ol class="small">
         {item.widgets.map((provider, index) => (
           <li key={index}>

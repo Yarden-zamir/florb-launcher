@@ -27,6 +27,39 @@ data class WidgetBox(val id: String, val span: Span, val widgets: List<String>, 
   }
 }
 
+/** The background of a whole Android widget pane (README R73): `background` of src/appWidgetGrid.ts. */
+sealed interface PaneBackground {
+  /** The colour of the launcher's cards and menus; a light card on a light wallpaper. */
+  data object Card : PaneBackground
+
+  /** [text] is `#RRGGBBAA` as the layout holds it, so the layout keeps its text through the phone. */
+  data class Color(val text: String) : PaneBackground {
+    init {
+      require(isColor(text)) { "The background colour is not #RRGGBBAA" }
+    }
+
+    /** The colour as Android's `0xAARRGGBB`. */
+    val argb: Int
+      get() {
+        val rgba = text.substring(1).toLong(16)
+        return ((rgba and 0xFF) shl 24 or (rgba ushr 8)).toInt()
+      }
+  }
+
+  companion object {
+    /** The same rule as `isPaneColor` in src/appWidgetGrid.ts. */
+    fun isColor(value: String): Boolean = value.length == 9 && value[0] == '#' && value.substring(1).all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+
+    fun parse(value: String): PaneBackground = if (value == "card") Card else Color(value)
+
+    fun toJson(value: PaneBackground): String =
+      when (value) {
+        Card -> "card"
+        is Color -> value.text
+      }
+  }
+}
+
 /**
  * The cell grid of an Android widget pane (README R44, R59): `appWidgets` of src/config.ts, with the same rules as
  * src/appWidgetGrid.ts. Pure, so JVM tests cover the maths: places, overlap, snapping and resize limits in cells.
@@ -44,6 +77,8 @@ data class AppWidgetGrid(
   /** The corner radius that clips each box, 0 for none. */
   val radiusDp: Int,
   val boxes: List<WidgetBox>,
+  /** Null: no background, the wallpaper shows. */
+  val background: PaneBackground? = null,
 ) {
   init {
     require(columns in COLUMNS && rows in ROWS && screenRows in 1..rows) { "The widget grid has a bad size" }
@@ -112,6 +147,7 @@ data class AppWidgetGrid(
       .put("margin", marginDp)
       .put("padding", padding)
       .put("radius", radiusDp)
+      .also { json -> background?.let { json.put("background", PaneBackground.toJson(it)) } }
       .put(
         "items",
         JSONArray(
@@ -334,6 +370,7 @@ data class AppWidgetGrid(
                 radiusDp = if (item.has("radius")) item.getInt("radius") else null,
               )
             },
+          background = if (value.has("background")) PaneBackground.parse(value.getString("background")) else null,
         )
       } catch (error: JSONException) {
         throw IllegalArgumentException("The Android widget grid is not valid: ${error.message}", error)

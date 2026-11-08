@@ -38,6 +38,9 @@ import androidx.lifecycle.LifecycleOwner
 import com.yardenzamir.florb.AppWidgetGrid.Limits
 import com.yardenzamir.florb.AppWidgetSlots.Card
 import com.yardenzamir.florb.AppWidgetSlots.Local
+import java.util.concurrent.ConcurrentHashMap
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * The Android widgets of the launcher (README R44, R59): one [AppWidgetHost] with a fixed id, the [AppWidgetPaneView]s,
@@ -54,6 +57,8 @@ class AppWidgets(
   private val activity: Activity,
   /** Stores the grid of the pane in the layout. */
   private val storeGrid: (paneId: String, grid: AppWidgetGrid) -> Unit,
+  /** A pane starts a screen of its own now (bind, setup); null: that start failed. A mini pane stays open over it. */
+  private val screenOf: (paneId: String?) -> Unit,
 ) : DefaultLifecycleObserver, AppWidgetPaneView.Actions {
 
   private val manager = AppWidgetManager.getInstance(activity)
@@ -62,6 +67,8 @@ class AppWidgets(
   private val views = mutableMapOf<String, AppWidgetPaneView>()
   private val hostViews = mutableMapOf<Int, FlorbWidgetHostView>()
   private val density = activity.resources.displayMetrics.density
+  /** The size in dp of each pane's grid at its home, for [report]. Written on the UI thread, read off it. */
+  private val homeSizes = ConcurrentHashMap<String, Pair<Int, Int>>()
 
   /** Where a widget that the person adds goes. */
   private sealed interface Target {
@@ -101,6 +108,7 @@ class AppWidgets(
    */
   fun retain(paneIds: Set<String>, deleteGone: Boolean) {
     views.keys.retainAll(paneIds)
+    homeSizes.keys.retainAll(paneIds)
     if (!deleteGone) return
     for (paneId in prefs.all.keys.filter { it !in paneIds }) {
       local(paneId).forEach { delete(it.appWidgetId) }
@@ -186,6 +194,54 @@ class AppWidgets(
   }
 
   override fun sizeChanged(view: AppWidgetPaneView) = render(view)
+
+  override fun measuredAtHome(view: AppWidgetPaneView, widthPx: Int, heightPx: Int) {
+    val size = toDp(widthPx) to toDp(heightPx)
+    if (size.first > 0 && size.second > 0) homeSizes[view.pane.id] = size
+  }
+
+  /**
+   * The widget report of the phone (README R73, `WidgetsReport` of src/remote/protocol.ts): every installed provider
+   * with its label, its app and its size rules, and the grid size of each pane at its home. No widget ids and nothing
+   * that a widget shows. Safe to call off the UI thread.
+   */
+  fun report(): JSONObject {
+    val providers = JSONArray()
+    for (info in manager.installedProviders) {
+      val name = info.provider.flattenToString()
+      // A name that the layout cannot hold cannot go in a box either.
+      if (!AppWidgetGrid.isProviderName(name)) continue
+      val rules = rules(info)
+      val (padW, padH) = padDp(info, padded = true)
+      val resize =
+        when {
+          rules.resizesHorizontally && rules.resizesVertically -> "both"
+          rules.resizesHorizontally -> "horizontal"
+          rules.resizesVertically -> "vertical"
+          else -> "none"
+        }
+      providers.put(
+        JSONObject()
+          .put("provider", name)
+          .put("label", info.loadLabel(activity.packageManager).take(REPORT_TEXT_LIMIT))
+          .put("app", appLabel(info.provider.packageName).take(REPORT_TEXT_LIMIT))
+          .put("minWidth", rules.minWidthDp.coerceAtLeast(0))
+          .put("minHeight", rules.minHeightDp.coerceAtLeast(0))
+          .put("minResizeWidth", rules.minResizeWidthDp.coerceAtLeast(0))
+          .put("minResizeHeight", rules.minResizeHeightDp.coerceAtLeast(0))
+          .put("maxResizeWidth", rules.maxResizeWidthDp.coerceAtLeast(0))
+          .put("maxResizeHeight", rules.maxResizeHeightDp.coerceAtLeast(0))
+          .put("targetCellWidth", rules.targetCellWidth.coerceAtLeast(0))
+          .put("targetCellHeight", rules.targetCellHeight.coerceAtLeast(0))
+          .put("resize", resize)
+          .put("paddingWidth", padW.coerceAtLeast(0))
+          .put("paddingHeight", padH.coerceAtLeast(0))
+      )
+    }
+    val panes = JSONObject()
+    for ((id, size) in homeSizes) panes.put(id, JSONObject().put("width", size.first).put("height", size.second))
+    return JSONObject().put("providers", providers).put("panes", panes)
+  }
 
   private fun hostView(appWidgetId: Int, info: AppWidgetProviderInfo): FlorbWidgetHostView =
     hostViews.getOrPut(appWidgetId) {
@@ -392,8 +448,10 @@ class AppWidgets(
         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_OPTIONS, options)
     try {
+      screenOf(add.paneId)
       activity.startActivityForResult(intent, REQUEST_BIND)
     } catch (_: ActivityNotFoundException) {
+      screenOf(null)
       cancel()
     }
   }
@@ -406,7 +464,7 @@ class AppWidgets(
     manager.updateAppWidgetOptions(add.appWidgetId, sizeOptions(add, info, span))
     if (needsSetup(info)) {
       try {
-        startSetup(add.appWidgetId, info, REQUEST_CONFIGURE)
+        startSetup(add.paneId, add.appWidgetId, info, REQUEST_CONFIGURE)
         return
       } catch (_: SecurityException) {
         // The setup screen is not open to Florb: add the widget without it.
@@ -427,12 +485,19 @@ class AppWidgets(
   private fun canReconfigure(info: AppWidgetProviderInfo): Boolean =
     info.configure != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
 
-  private fun startSetup(appWidgetId: Int, info: AppWidgetProviderInfo, requestCode: Int) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, requestCode, null)
-    } else {
-      val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).setComponent(info.configure).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-      activity.startActivityForResult(intent, requestCode)
+  /** Starts the setup screen of widget [appWidgetId] of pane [paneId]. Throws when Android cannot start it. */
+  private fun startSetup(paneId: String, appWidgetId: Int, info: AppWidgetProviderInfo, requestCode: Int) {
+    screenOf(paneId)
+    try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, requestCode, null)
+      } else {
+        val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).setComponent(info.configure).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+        activity.startActivityForResult(intent, requestCode)
+      }
+    } catch (error: RuntimeException) {
+      screenOf(null)
+      throw error
     }
   }
 
@@ -574,7 +639,7 @@ class AppWidgets(
     if (info != null && canReconfigure(info)) {
       item(R.string.app_widgets_reconfigure) {
         try {
-          startSetup(appWidgetId, info, REQUEST_RECONFIGURE)
+          startSetup(view.pane.id, appWidgetId, info, REQUEST_RECONFIGURE)
         } catch (_: RuntimeException) {
           toast(activity.getString(R.string.pane_no_handler, info.loadLabel(activity.packageManager)))
         }
@@ -718,6 +783,8 @@ class AppWidgets(
     private const val REQUEST_BIND = 0x4a2
     private const val REQUEST_CONFIGURE = 0x4a3
     private const val REQUEST_RECONFIGURE = 0x4a4
+    /** The longest label in the widget report: the same as the server's limit. */
+    private const val REPORT_TEXT_LIMIT = 200
     /** The corner radii of a box's menu, in dp, besides the pane's own. */
     private val CORNER_CHOICES_DP = listOf(0, 8, 16, 24, 32)
   }

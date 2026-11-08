@@ -86,11 +86,11 @@ export function widgetPolicy(hosts: ReadonlyArray<string>): string {
  * header (`Widget.kt`). `v` changes with the widget, so a changed widget loads again.
  */
 export function widgetTileSrc(paneId: string, itemId: string, widget: Widget): string {
-  return `${WIDGET_TILE_ORIGIN}/${encodeURIComponent(paneId)}/${encodeURIComponent(itemId)}?v=${hash(widget.html + '\n' + widget.hosts.join(' '))}`;
+  return `${WIDGET_TILE_ORIGIN}/${encodeURIComponent(paneId)}/${encodeURIComponent(itemId)}?v=${textHash(widget.html + '\n' + widget.hosts.join(' '))}`;
 }
 
 /** A short tag that changes with the text (a polynomial hash). Not a security check. */
-function hash(text: string): string {
+export function textHash(text: string): string {
   let value = 7;
   for (let index = 0; index < text.length; index++) {
     value = (value * 31 + text.charCodeAt(index)) % 2_147_483_647;

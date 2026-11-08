@@ -12,8 +12,8 @@ import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Florb from '../../specs/NativeFlorb';
 import { createStore, getConfigState, onLocalConfigChange, saveConfig, subscribeApps } from '../store';
-import { parseDiagnostics, parseStored, type DiagnosticLine, type InstalledApp, type Stored, type WriteRequest } from './protocol';
-import { checkServer, chooseOnline, choosePhone, syncApps, syncConfig, syncDiagnostics, type LocalSide, type RemoteCalls, type SyncResult, type SyncState, type WriteReply } from './sync';
+import { parseDiagnostics, parseStored, parseWidgets, type DiagnosticLine, type InstalledApp, type Stored, type WidgetsReport, type WriteRequest } from './protocol';
+import { checkServer, chooseOnline, choosePhone, syncApps, syncConfig, syncDiagnostics, syncWidgets, type LocalSide, type RemoteCalls, type SyncResult, type SyncState, type WriteReply } from './sync';
 
 export const DEFAULT_SERVER = 'https://florb-sync.yarden-zamir.com';
 
@@ -30,6 +30,8 @@ export type RemoteSettings = SyncState & {
   readonly server: string;
   /** The app list that the server has (src/remote/sync.ts `appsKey`). */
   readonly appsKey: string;
+  /** The widget report that the server has (src/remote/sync.ts `syncWidgets`). */
+  readonly widgetsKey: string;
   /** Send Florb's diagnostic log with each sync (docs/remote.md RC19). On by default. */
   readonly diagnostics: boolean;
   /** The newest diagnostic line that the server has. */
@@ -45,7 +47,7 @@ export type RemoteStatus =
   | { readonly kind: 'synced'; readonly revision: number; readonly at: number; readonly note: string }
   | { readonly kind: 'error'; readonly message: string; readonly at: number };
 
-const DEFAULTS: RemoteSettings = { enabled: false, server: DEFAULT_SERVER, syncedRevision: 0, dirty: false, editedAt: 0, appsKey: '', diagnostics: true, diagnosticsSeq: 0 };
+const DEFAULTS: RemoteSettings = { enabled: false, server: DEFAULT_SERVER, syncedRevision: 0, dirty: false, editedAt: 0, appsKey: '', widgetsKey: '', diagnostics: true, diagnosticsSeq: 0 };
 
 const settingsStore = createStore<RemoteSettings>(DEFAULTS);
 const statusStore = createStore<RemoteStatus>({ kind: 'off' });
@@ -74,6 +76,7 @@ function parseSaved(raw: string | null): RemoteSettings {
     dirty: saved.dirty === true,
     editedAt: typeof saved.editedAt === 'number' ? saved.editedAt : 0,
     appsKey: typeof saved.appsKey === 'string' ? saved.appsKey : '',
+    widgetsKey: typeof saved.widgetsKey === 'string' ? saved.widgetsKey : '',
     diagnostics: saved.diagnostics !== false,
     diagnosticsSeq: typeof saved.diagnosticsSeq === 'number' ? saved.diagnosticsSeq : 0,
   };
@@ -114,10 +117,19 @@ const http: RemoteCalls = {
   async putApps(apps: ReadonlyArray<InstalledApp>): Promise<void> {
     await call('PUT', '/api/apps', { apps });
   },
+  async putWidgets(report: WidgetsReport): Promise<void> {
+    await call('PUT', '/api/widgets', report);
+  },
   async putDiagnostics(lines: ReadonlyArray<DiagnosticLine>): Promise<void> {
     await call('PUT', '/api/diagnostics', { lines });
   },
 };
+
+/** The phone's widget report, checked with the server's rules; null while the launcher does not run. */
+async function readWidgets(): Promise<WidgetsReport | null> {
+  const text = await Florb.widgetReport();
+  return text === '' ? null : parseWidgets(JSON.parse(text) as unknown);
+}
 
 async function readDiagnostics(afterSeq: number): Promise<DiagnosticLine[]> {
   return parseDiagnostics({ lines: JSON.parse(await Florb.readDiagnostics(afterSeq)) as unknown });
@@ -153,6 +165,10 @@ async function runOnce(): Promise<void> {
     }
     if (apps !== null) {
       update({ appsKey: await syncApps(http, apps, settingsStore.get().appsKey) });
+    }
+    const widgets = await readWidgets();
+    if (widgets !== null) {
+      update({ widgetsKey: await syncWidgets(http, widgets, settingsStore.get().widgetsKey) });
     }
     if (settingsStore.get().diagnostics) {
       update({ diagnosticsSeq: await syncDiagnostics(http, readDiagnostics, settingsStore.get().diagnosticsSeq) });
@@ -253,7 +269,7 @@ export function setRemoteServer(url: string): boolean {
   if (server === null) {
     return false;
   }
-  update({ server, syncedRevision: 0, appsKey: '', diagnosticsSeq: 0 });
+  update({ server, syncedRevision: 0, appsKey: '', widgetsKey: '', diagnosticsSeq: 0 });
   syncNow();
   return true;
 }

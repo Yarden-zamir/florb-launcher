@@ -97,6 +97,21 @@ describe('sync API', () => {
     expect(status.body).toMatchObject({ revision: 0, appsUploadedAt: 3_000, lastSeen: { agent: 4_000 } });
   });
 
+  it('stores the widget report of the phone, and refuses a bad provider name (README R73, RC21)', async () => {
+    const storage = memoryStorage();
+    const provider = { provider: 'com.clock/.Digital', label: 'Clock', app: 'Clock', minWidth: 180, minHeight: 100, minResizeWidth: 0, minResizeHeight: 0, maxResizeWidth: 0, maxResizeHeight: 0, targetCellWidth: 2, targetCellHeight: 1, resize: 'both', paddingWidth: 16, paddingHeight: 16 };
+    const report = { providers: [provider], panes: { aw: { width: 412, height: 780 } } };
+    expect((await api(storage, 'PUT', '/api/widgets', { ...report, extra: 'ignored' }, 5_000)).body).toEqual({ uploadedAt: 5_000 });
+    expect((await api(storage, 'GET', '/api/widgets')).body.report).toEqual({ ...report, uploadedAt: 5_000 });
+    expect((await api(storage, 'GET', '/api/status', undefined, 6_000)).body).toMatchObject({ widgetsUploadedAt: 5_000 });
+    const bad = await api(storage, 'PUT', '/api/widgets', { providers: [{ ...provider, provider: 'com.clock' }], panes: {} }, 7_000);
+    expect(bad.status).toBe(400);
+    expect(bad.body.error).toContain('providers[0].provider');
+    expect((await api(storage, 'PUT', '/api/widgets', { providers: [{ ...provider, resize: 'diagonal' }], panes: {} })).status).toBe(400);
+    expect((await api(storage, 'PUT', '/api/widgets', { providers: [], panes: { aw: { width: 0, height: 1 } } })).status).toBe(400);
+    expect((await api(storage, 'GET', '/api/widgets')).body.report.uploadedAt).toBe(5_000);
+  });
+
   it('answers 404 for an unknown route and 400 for a body that is not JSON', async () => {
     const storage = memoryStorage();
     expect((await api(storage, 'DELETE', '/api/config')).status).toBe(404);

@@ -92,6 +92,14 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
   override fun removeIconPack(packId: String, promise: Promise) =
     offThread(promise) { IconPacks.remove(reactApplicationContext, packId); null }
 
+  override fun widgetReport(promise: Promise) {
+    // The widget host belongs to the UI thread; the report itself reads Android's lists off it.
+    UiThreadUtil.runOnUiThread {
+      val widgets = launcher?.widgetReporter()
+      offThread(promise) { widgets?.report()?.toString() ?: "" }
+    }
+  }
+
   override fun readDiagnostics(afterSeq: Double, promise: Promise) =
     offThread(promise) { Diagnostics.after(afterSeq.toLong()).toString() }
 

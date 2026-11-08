@@ -3,8 +3,8 @@ import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, isAndroidWidg
 import { useState } from 'preact/hooks';
 import { withPortalOnHome } from '../../../src/portals';
 import { putPane, removePane } from './layout';
-import { APP_WIDGET_GRID_LIMITS, resizeGrid, type AppWidgetGrid } from '../../../src/appWidgetGrid';
-import { Button, CodeField, Field, SectionLabel, Stepper, Switch } from './ui';
+import { APP_WIDGET_GRID_LIMITS, backgroundChoice, colorParts, paneColor, resizeGrid, withBackground, withBackgroundChoice, type AppWidgetGrid, type BackgroundChoice, type PaneColor } from '../../../src/appWidgetGrid';
+import { Button, CodeField, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
 
 function hostList(text: string): string[] {
@@ -168,6 +168,31 @@ function AppWidgetGridFields({ grid, onChange }: { grid: AppWidgetGrid; onChange
       <Stepper label="Margin (dp)" tip="The space between the grid and the edges of the pane." value={grid.margin} min={limits.margin[0]} max={limits.margin[1]} step={2} onChange={margin => onChange({ ...grid, margin })} />
       <Switch label="Widget padding" tip="Android's default space around each widget. Off: widgets fill their boxes. A box can override it." checked={grid.padding} onChange={padding => onChange({ ...grid, padding })} />
       <Stepper label="Corner radius (dp)" tip="The radius that clips each box. 0: square. A box can override it." value={grid.radius} min={limits.radius[0]} max={limits.radius[1]} step={4} onChange={radius => onChange({ ...grid, radius })} />
+      <Segmented<BackgroundChoice>
+        label="Background"
+        value={backgroundChoice(grid.background)}
+        options={[
+          { value: 'none', text: 'None', tip: 'The wallpaper shows behind the widgets.' },
+          { value: 'card', text: 'Card', tip: "The colour of the launcher's cards and menus. On a light wallpaper, a light card." },
+          { value: 'color', text: 'Colour', tip: 'A colour of your choice, with its opacity.' },
+        ]}
+        onChange={choice => onChange(withBackgroundChoice(grid, choice))}
+      />
+      {grid.background !== undefined && grid.background !== 'card' && <PaneColorFields color={grid.background} onChange={color => onChange(withBackground(grid, color))} />}
+    </>
+  );
+}
+
+/** A colour and its opacity for the background of an Android widget pane (README R73). */
+function PaneColorFields({ color, onChange }: { color: PaneColor; onChange: (color: PaneColor) => void }) {
+  const { rgb, opacity } = colorParts(color);
+  return (
+    <>
+      <label class="field-row" data-tip="The colour behind the widgets.">
+        <span class="field-label">Colour</span>
+        <input type="color" class="field" value={rgb.toLowerCase()} onInput={event => onChange(paneColor(event.currentTarget.value, opacity))} />
+      </label>
+      <Stepper label="Opacity (%)" tip="0: the wallpaper shows fully. 100: none of it shows." value={opacity} min={0} max={100} step={5} onChange={next => onChange(paneColor(rgb, next))} />
     </>
   );
 }
