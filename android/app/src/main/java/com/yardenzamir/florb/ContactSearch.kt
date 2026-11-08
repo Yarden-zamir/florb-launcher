@@ -143,14 +143,17 @@ class ContactSearch(private val context: Context) {
   fun card(key: String): Intent = Intent(Intent.ACTION_VIEW, lookupUri(key))
 
   /** True when the address book has a contact with the lookup key [key]. */
-  fun exists(key: String): Boolean = ContactsContract.Contacts.lookupContact(resolver, lookupUri(key)) != null
+  fun exists(key: String): Boolean = contactUri(key) != null
+
+  /** The contact of the lookup key [key], or null when the address book has none ([unlessInvalidKey]). */
+  private fun contactUri(key: String): Uri? = unlessInvalidKey { ContactsContract.Contacts.lookupContact(resolver, lookupUri(key)) }
 
   /**
    * The intent of a detail of the contact [key] ([ContactDetails.Ref]), built from the contact's own data. Null when
    * the contact or the detail is gone. The caller checked that the kind allows [action].
    */
   fun intentFor(key: String, ref: ContactDetails.Ref, action: ContactDetails.Action, installed: Set<String>): Intent? {
-    val contact = ContactsContract.Contacts.lookupContact(resolver, lookupUri(key)) ?: return null
+    val contact = contactUri(key) ?: return null
     val id = ContentUris.parseId(contact)
     val rows = rowsOf(listOf(id))[id].orEmpty().mapNotNull { it.first }
     val detail = ContactDetails.find(ContactDetails.details(rows), ref) ?: return null
@@ -167,6 +170,18 @@ class ContactSearch(private val context: Context) {
 
   companion object {
     fun lookupUri(key: String): Uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, Uri.encode(key))
+
+    /**
+     * [lookup], or null when the contacts provider refuses the key. The provider throws IllegalArgumentException
+     * ("Invalid lookup id") for a key that is not a lookup key, for example the shortcut id `manifest-shortcut-wifi`
+     * that [ShortcutStart.contactKey] checks. Such a key names no contact. Other errors still throw.
+     */
+    fun <T> unlessInvalidKey(lookup: () -> T?): T? =
+      try {
+        lookup()
+      } catch (_: IllegalArgumentException) {
+        null
+      }
 
     /** Contacts that each query reads at most before the ranking. */
     private const val CANDIDATES = 50
