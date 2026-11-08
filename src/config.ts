@@ -6,7 +6,7 @@
  * A pane fills one cell of the page map: a website, a widget, an Android widget pane, the bundled app grid or the bundled app list. The app grids and the app list are the bundled launcher web app (web/launcher), on
  * `LAUNCHER_ORIGIN`. A pane with `launcher: true` gets the launcher bridge (web/launcher/src/protocol.ts).
  */
-import { DATA_LIMITS, DRAWER_URL, GRID_URL, LAUNCHER_ORIGIN, SEARCH_URL, isDataKey, type Json } from '../web/launcher/src/protocol';
+import { CANVAS_URL, DATA_LIMITS, DRAWER_URL, GRID_URL, LAUNCHER_ORIGIN, SEARCH_URL, isDataKey, type Json } from '../web/launcher/src/protocol';
 import { WIDGET_DOMAIN, parseWidget, type Widget } from '../web/launcher/src/widget';
 import { DEFAULT_APP_WIDGET_GRID, parseAppWidgetGrid, type AppWidgetGrid } from './appWidgetGrid';
 
@@ -576,15 +576,16 @@ export function newSitePane(url: string, at: MapCell | null, id: string): SitePa
   };
 }
 
-export type LauncherPaneKind = 'grid' | 'drawer' | 'search';
+export type LauncherPaneKind = 'grid' | 'drawer' | 'search' | 'canvas';
 
 const LAUNCHER_PANES: Readonly<Record<LauncherPaneKind, { readonly label: string; readonly url: string }>> = {
   grid: { label: 'Apps', url: GRID_URL },
   drawer: { label: 'App list', url: DRAWER_URL },
   search: { label: 'Search', url: SEARCH_URL },
+  canvas: { label: 'Canvas', url: CANVAS_URL },
 };
 
-/** A pane of the bundled launcher web app: an app grid, the app list or search. */
+/** A pane of the bundled launcher web app: an app grid, the app list, search or a canvas (README R75). */
 export function launcherPane(kind: LauncherPaneKind, at: MapCell | null, id: string): SitePaneSpec {
   return {
     id,

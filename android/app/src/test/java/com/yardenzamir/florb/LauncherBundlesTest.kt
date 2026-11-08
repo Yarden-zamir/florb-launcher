@@ -22,7 +22,7 @@ class LauncherBundlesTest {
     assertEquals("test-1", bundle.version)
     assertEquals(5, bundle.sequence)
     assertEquals("<!doctype html><p>grid ✓</p>", bundle.files["grid.html"])
-    assertEquals(setOf("grid.html", "drawer.html", "search.html", "sheet.html", "assets/app.js"), bundle.files.keys)
+    assertEquals(setOf("grid.html", "drawer.html", "search.html", "sheet.html", "canvas.html", "assets/app.js"), bundle.files.keys)
   }
 
   @Test

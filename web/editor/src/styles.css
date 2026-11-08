@@ -1295,3 +1295,71 @@ textarea.field.code {
   overflow: hidden;
   white-space: nowrap;
 }
+
+/* Canvas pane (R75): the tiles at their places, scaled to the phone screen. */
+.canvas-ed {
+  flex: none;
+}
+.canvas-ed-item {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: grab;
+}
+.canvas-ed-item.selected {
+  outline: 2px solid var(--select);
+  outline-offset: 2px;
+  z-index: 2;
+}
+.canvas-ed-icon {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  font-size: 0.7rem;
+  text-shadow: 0 1px 3px #0009;
+}
+.canvas-ed-text {
+  width: 100%;
+  overflow: hidden;
+  white-space: pre-wrap;
+  text-shadow: 0 1px 3px #0009;
+}
+.canvas-ed-box {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  align-content: center;
+  padding: 4px 8px;
+  border: 1px dashed #ffffffaa;
+  border-radius: 10px;
+  font-size: 0.75rem;
+  overflow: hidden;
+}
+.canvas-ed-size,
+.canvas-ed-turn {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--select);
+  border: var(--bw) solid var(--border);
+}
+.canvas-ed-size {
+  right: -9px;
+  bottom: -9px;
+  cursor: nwse-resize;
+}
+.canvas-ed-turn {
+  left: calc(50% - 7px);
+  top: -28px;
+  cursor: grab;
+}
+.canvas-ed-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 16px;
+}

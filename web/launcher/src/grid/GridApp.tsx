@@ -13,10 +13,10 @@ import {
   type ItemTrigger,
 } from '../actions';
 import { badgeFor } from '../badges';
-import { appEntries, launch, savePane, startShortcut, useApps, useData } from '../data';
+import { ICON_SELECTOR, appEntries, launch, openIconTile, savePane, useApps, useData } from '../data';
 import { applyDrop, entryOf, iconTileOf, packageOf, reorderedTiles, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
 import { addDynamic, addGlance, addPortal, portalSize, removeFromFolder, removeItem, resizeItem, tileApps, updateDynamic, updateFolder, withIconScale } from '../grid';
-import { FOLDER_OVERFLOWS, KEYS, contactRequest, isFolder, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GlanceTile, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
+import { FOLDER_OVERFLOWS, KEYS, isFolder, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GlanceTile, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
 import { missingAccess, ruleApps } from '../rules/match';
 import { RECENT_RULE, type Preset } from '../rules/presets';
 import { withExclude, withPin, type AppRule } from '../rules/rule';
@@ -146,9 +146,6 @@ function settledRect(element: HTMLElement, inner: Element): Box {
   element.style.transition = transition;
   return box;
 }
-
-/** The icon element of a tile view: the badge box when there is one, else the image or the letter. */
-const ICON_SELECTOR = '.icon-box, .icon, .icon-letter';
 
 const REMOVE_WHAT: Record<Exclude<TileKind, IconTile['kind']>, string> = { folder: 'folder', dynamic: 'dynamic folder', widget: 'widget', portal: 'portal', glance: 'At a Glance' };
 
@@ -907,22 +904,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   });
 
   /** Opens a tile of one cell: on the grid, in a folder or in the dock. `id`: the item or entry id (a link tile). */
-  const openTile = (tile: IconTile, id: string, element: HTMLElement) => {
-    switch (tile.kind) {
-      case 'app':
-        launch(live.current.data, tile.packageName, element.querySelector(ICON_SELECTOR));
-        return;
-      case 'shortcut':
-        startShortcut(tile.packageName, tile.shortcutId);
-        return;
-      case 'contact':
-        call(contactRequest(tile));
-        return;
-      case 'link':
-        call({ type: 'openLinkTile', itemId: id });
-        return;
-    }
-  };
+  const openTile = (tile: IconTile, id: string, element: HTMLElement) => openIconTile(live.current.data, tile, id, element);
 
   /** The menu of a tile of one cell: its own entries first, then the app's entries (apps only). */
   const iconMenu = (tile: IconTile, element: HTMLElement, own: MenuRequest['entries']): MenuRequest =>

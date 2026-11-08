@@ -28,6 +28,7 @@ const KIND_TEXT = {
   grid: 'Grid',
   drawer: 'App list',
   search: 'Search',
+  canvas: 'Canvas',
   site: 'Website',
   widget: 'Widget',
   appWidgets: 'Android widgets',
@@ -281,6 +282,14 @@ function AddMenu({
         onClick={() => add(launcherPane('search', at, newId('search')))}
       >
         Search
+      </button>
+      <button
+        type="button"
+        class="menu-item"
+        role="menuitem"
+        onClick={() => add(launcherPane('canvas', at, newId('canvas')))}
+      >
+        Canvas
       </button>
       <button
         type="button"

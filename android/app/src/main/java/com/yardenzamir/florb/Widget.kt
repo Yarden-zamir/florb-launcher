@@ -96,7 +96,7 @@ data class Widget(
       }
 
     private fun findTile(launcherData: JSONObject?, paneId: String, itemId: String): Widget? {
-      val items = launcherData?.optJSONObject("pane:$paneId")?.optJSONArray("items") ?: return null
+      val items = (launcherData?.optJSONObject("pane:$paneId") ?: launcherData?.optJSONObject("canvas:$paneId"))?.optJSONArray("items") ?: return null
       for (index in 0 until items.length()) {
         val item = items.optJSONObject(index) ?: continue
         val tile = item.optJSONObject("tile") ?: continue

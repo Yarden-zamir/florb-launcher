@@ -8,6 +8,7 @@ import type { WidgetsUpload } from '../../../src/remote/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
 import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
 import { widgetFrameSrc } from '../../launcher/src/widget';
+import { CanvasEditor } from './CanvasEditor';
 import { GridEditor, type Selection } from './GridEditor';
 import { GridSettingsPanel, TilePanel } from './GridPanels';
 import { HistoryPanel } from './HistoryPanel';
@@ -235,7 +236,12 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, polledAt,
       {note !== null && <div class="banner info">{note}</div>}
 
       <main class="workspace">
-        {kind === 'grid' && data.kind === 'ok' ? (
+        {kind === 'canvas' && data.kind === 'ok' ? (
+          <div class="pane-view">
+            <div class="side-column">{map}</div>
+            <CanvasEditor paneId={pane.id} label={pane.label} data={data.data} apps={apps} installed={installed} panes={config.panes} edit={edit} />
+          </div>
+        ) : kind === 'grid' && data.kind === 'ok' ? (
           <GridEditor side={map} panes={config.panes} pageDots={config.settings.pageDots} paneId={pane.id} data={data.data} apps={apps} installed={installed} selection={selection} onSelect={selectTile} edit={edit} />
         ) : (
           <div class="pane-view">

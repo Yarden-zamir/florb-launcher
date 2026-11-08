@@ -15,7 +15,7 @@ export const SIZE_LIMIT = 8_000_000;
 export const FILES_LIMIT = 300;
 /** The highest `sequence` and `minAppVersionCode`: a Kotlin Int. */
 export const WHOLE_LIMIT = 2_147_483_647;
-export const REQUIRED = ['grid.html', 'drawer.html', 'search.html', 'sheet.html'];
+export const REQUIRED = ['grid.html', 'drawer.html', 'search.html', 'sheet.html', 'canvas.html'];
 /** Known limit: text files only (LauncherBundles.kt). Revisit when the pages need images or fonts. */
 export const TEXT_FILES = ['.html', '.js', '.css', '.json', '.svg', '.txt'];
 

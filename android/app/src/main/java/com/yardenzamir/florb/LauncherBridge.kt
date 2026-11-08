@@ -408,7 +408,8 @@ object BridgeMessages {
    */
   fun linkTileAddress(launcherData: JSONObject?, paneId: String, itemId: String): String? {
     if (launcherData == null) return null
-    val items = launcherData.optJSONObject("pane:$paneId")?.optJSONArray("items")
+    // A grid keeps its tiles at `pane:<id>`, a canvas (README R75) at `canvas:<id>`; both have `items` with `tile`s.
+    val items = (launcherData.optJSONObject("pane:$paneId") ?: launcherData.optJSONObject("canvas:$paneId"))?.optJSONArray("items")
     val folderTiles = (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it)?.optJSONObject("tile")?.optJSONArray("tiles") }
     for (list in listOfNotNull(items, launcherData.optJSONArray("dock")) + folderTiles) {
       for (index in 0 until list.length()) {

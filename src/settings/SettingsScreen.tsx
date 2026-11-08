@@ -111,6 +111,7 @@ export function SettingsScreen({ config }: { config: Config }) {
       { label: 'App grid', onPress: () => putPane(launcherPane('grid', at, newId('grid'))) },
       { label: 'App list', onPress: () => putPane(launcherPane('drawer', at, newId('drawer'))) },
       { label: 'Search', onPress: () => putPane(launcherPane('search', at, newId('search'))) },
+      { label: 'Canvas', onPress: () => putPane(launcherPane('canvas', at, newId('canvas'))) },
       { label: 'Widget…', onPress: () => setEditing({ isNew: true, pane: newWidgetPane(EXAMPLE_WIDGET, at, newId('widget')) }) },
       { label: 'Android widgets', onPress: () => putPane(newAndroidWidgetPane(at, newId('appwidgets'))) },
       {
@@ -455,6 +456,7 @@ function describe(pane: PaneSpec): string {
       return 'App list';
     case 'search':
       return 'Search';
+    case 'canvas':
     case null:
       return pane.label;
   }

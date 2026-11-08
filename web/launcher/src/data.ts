@@ -3,7 +3,7 @@ import { useMemo } from 'preact/hooks';
 import { InvalidActionError } from './actions';
 import { addTile } from './grid';
 import { gridSettingsEntries } from './reflow';
-import { InvalidDataError, KEYS, parseLauncherData, toJson, type DockEntry, type GridPaneData, type GridSettings, type IconTile, type LauncherData } from './model';
+import { InvalidDataError, KEYS, contactRequest, parseLauncherData, toJson, type DockEntry, type GridPaneData, type GridSettings, type IconTile, type LauncherData } from './model';
 import { parseShortcutStart, type AppEntry, type Json, type LauncherState } from './protocol';
 import { call, getState, notify, setData } from './store';
 
@@ -56,6 +56,27 @@ export function launch(data: LauncherData, packageName: string, element: Element
     ...(rect === undefined ? {} : { bounds: { x: rect.left, y: rect.top, width: rect.width, height: rect.height } }),
   });
   markKnown(data, packageName);
+}
+
+/** The icon element of a tile view: the badge box when there is one, else the image or the letter. */
+export const ICON_SELECTOR = '.icon-box, .icon, .icon-letter';
+
+/** A tap on a tile of one cell (`itemId` on a grid, in a folder, in the dock or on a canvas). */
+export function openIconTile(data: LauncherData, tile: IconTile, itemId: string, element: Element): void {
+  switch (tile.kind) {
+    case 'app':
+      launch(data, tile.packageName, element.querySelector(ICON_SELECTOR));
+      return;
+    case 'shortcut':
+      startShortcut(tile.packageName, tile.shortcutId);
+      return;
+    case 'contact':
+      call(contactRequest(tile));
+      return;
+    case 'link':
+      call({ type: 'openLinkTile', itemId });
+      return;
+  }
 }
 
 /** The id of the Home pane when it is an app grid of this origin. */
