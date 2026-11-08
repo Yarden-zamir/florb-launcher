@@ -1,0 +1,50 @@
+package com.yardenzamir.florb
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Page changes and bursts of changes build the init script of a launcher pane once, and an old build never lands. */
+class StartScriptsTest {
+  @Test
+  fun `a burst of changes needs one build`() {
+    val rounds = InitRounds()
+    rounds.lands(rounds.begin())
+    assertFalse(rounds.needsBuild())
+    assertTrue(rounds.changed())
+    assertFalse(rounds.changed())
+    assertFalse(rounds.changed())
+    assertTrue(rounds.needsBuild())
+  }
+
+  @Test
+  fun `a load during a build in the background builds again, and the older build does not land`() {
+    val rounds = InitRounds()
+    rounds.lands(rounds.begin())
+    rounds.changed()
+    val background = rounds.begin()
+    // The state did not change again, but the background build did not land: a load must not start with the old script.
+    assertTrue(rounds.needsBuild())
+    val now = rounds.begin()
+    assertTrue(rounds.lands(now))
+    assertFalse(rounds.lands(background))
+    assertFalse(rounds.needsBuild())
+  }
+
+  @Test
+  fun `a change during a build needs another build`() {
+    val rounds = InitRounds()
+    val first = rounds.begin()
+    assertTrue(rounds.changed())
+    assertTrue(rounds.lands(first))
+    assertTrue(rounds.needsBuild())
+  }
+
+  @Test
+  fun `visible is the pane of the page or of the mini pane`() {
+    assertTrue(PaneVisibility.shown("home", "home", null))
+    assertTrue(PaneVisibility.shown("search", "home", "search"))
+    assertFalse(PaneVisibility.shown("drawer", "home", "search"))
+    assertFalse(PaneVisibility.shown("drawer", null, null))
+  }
+}

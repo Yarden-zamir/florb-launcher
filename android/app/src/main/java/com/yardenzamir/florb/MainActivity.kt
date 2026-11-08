@@ -104,7 +104,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, String>?): Boolean = size > OPEN_SEARCHES
     }
   private var nextQueryId = 1
-  /** Reads the recent apps and makes portal pictures off the UI thread, one at a time. */
+  /** Reads the recent apps, makes portal pictures and counts pane shows off the UI thread, one at a time. */
   private val background = Executors.newSingleThreadExecutor()
   /** The last `portals` report of each grid pane (README R68), by pane id. */
   private val portalReports = mutableMapOf<String, Request.Portals>()
@@ -500,15 +500,18 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   private var shownPane: String? = null
 
+  /**
+   * The page [x], [y] shows. A page change does no avoidable UI-thread work: launcher panes hear only `visible`
+   * ([applyVisibility]), and the count for the pane shortcuts runs in the background.
+   */
   private fun onPageShown(x: Int, y: Int) {
     val id = config.paneAt(x, y)?.id
     if (id != shownPane) {
-      shownPane?.let { views[it]?.bridge?.send(BridgeMessages.event("visible").put("visible", false)) }
-      id?.let { views[it]?.bridge?.send(BridgeMessages.event("visible").put("visible", true)) }
       shownPane = id
-      if (id != null && (x != 0 || y != 0)) PaneShortcuts.shown(this, id)
-      launcherViews().forEach { it.bridge?.stateChanged() }
+      if (id != null && (x != 0 || y != 0)) background.execute { PaneShortcuts.shown(applicationContext, id) }
     }
+    // Also without a change of page: a new launcher pane of [applyConfig] hears its `visible` here.
+    applyVisibility()
     dots?.setCurrent(x, y)
     applyHold()
     updateBars()
@@ -540,10 +543,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     applyPortals()
     applyDotsHeight()
     applyOnScreen()
-    views[paneId]?.bridge?.let {
-      it.send(BridgeMessages.event("visible").put("visible", true))
-      it.stateChanged()
-    }
+    applyVisibility()
   }
 
   override fun onMiniPaneClosed(paneId: String) {
@@ -551,12 +551,15 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     applyPortals()
     applyDotsHeight()
     applyOnScreen()
-    if (currentPane()?.id != paneId) {
-      views[paneId]?.bridge?.let {
-        it.send(BridgeMessages.event("visible").put("visible", false))
-        it.stateChanged()
-      }
-    }
+    applyVisibility()
+  }
+
+  /** True when the person sees the launcher pane [paneId] (`visible` of protocol.ts). */
+  private fun shownToPerson(paneId: String): Boolean = PaneVisibility.shown(paneId, currentPane()?.id, mini?.paneId)
+
+  /** Each launcher pane hears a change of its `visible`, and loads again with it. */
+  private fun applyVisibility() {
+    for (view in launcherViews()) view.bridge?.setVisible(shownToPerson(view.pane.id))
   }
 
   override fun expandMiniPane(paneId: String): Boolean {
@@ -639,7 +642,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       .put("apps", LauncherAppList.apps)
       .put("data", config.appData[pane.origin] ?: JSONObject())
       .put("insets", views[pane.id]?.insets ?: JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0).put("dots", 0))
-      .put("visible", currentPane()?.id == pane.id || mini?.paneId == pane.id)
+      .put("visible", shownToPerson(pane.id))
       .put("theme", theme)
       .put("recents", recents)
       .put("notifications", Notifications.state(this))

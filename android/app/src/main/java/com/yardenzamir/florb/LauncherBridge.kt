@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.os.Trace
 import android.util.Log
 import android.webkit.WebView
 import androidx.webkit.JavaScriptReplyProxy
@@ -26,7 +27,7 @@ import java.util.concurrent.Executors
  *   the page gets nothing. There is no `addJavascriptInterface` for this bridge.
  * - Every message goes through [BridgeMessages.parse] first: known types, field types, sizes and package names.
  * - The bridge never runs code that a page sends and never opens an address that a page names.
- * - The first state reaches the page before its own scripts run, in a document-start script ([refreshInit]).
+ * - The first state reaches the page before its own scripts run, in document-start scripts ([refreshInit], [StartScripts]).
  */
 class LauncherBridge(private val webView: WebView, private val pane: Pane, private val host: LauncherHost) {
 
@@ -35,7 +36,13 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
   private var waiting: JSONObject? = null
   @SuppressLint("RequiresFeature")
   private val initScript = ReplacedScript({ script -> WebViewCompat.addDocumentStartJavaScript(webView, script, setOf(pane.origin)) }, ScriptHandler::remove)
-  private var initDirty = true
+  /** `visible` of the next load, in its own small script: a page change never builds the whole state again. */
+  @SuppressLint("RequiresFeature")
+  private val visibleScript = ReplacedScript({ script -> WebViewCompat.addDocumentStartJavaScript(webView, script, setOf(pane.origin)) }, ScriptHandler::remove)
+  private val rounds = InitRounds()
+  private var visible: Boolean? = null
+  private var destroyed = false
+  private val rebuild = Runnable { refreshInitLater() }
 
   init {
     check(pane.launcher) { "Pane '${pane.id}' is not a launcher" }
@@ -51,22 +58,67 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
     refreshInit()
   }
 
-  /** The state changed: the document-start script gets the new state before the next load of the page. */
+  /**
+   * The state changed. A page that runs hears it in an event; the init script gets the new state for the next load of
+   * the page [INIT_DELAY_MS] after the first change, so a burst of changes builds it once, and the JSON text is made off
+   * the UI thread ([refreshInitLater]).
+   * A load in the meantime builds it at once ([refreshInit]); a page that loads with an older state gets the newest one
+   * in the reply to its hello.
+   */
   fun stateChanged() {
-    if (!initDirty) {
-      initDirty = true
-      webView.post { refreshInit() }
+    if (!destroyed && rounds.changed()) mainThread.postDelayed(rebuild, INIT_DELAY_MS)
+  }
+
+  /** Builds the init script now, when it is older than the state. Call it right before a load of the page. */
+  fun refreshInit() {
+    if (destroyed || !rounds.needsBuild()) return
+    mainThread.removeCallbacks(rebuild)
+    val round = rounds.begin()
+    applyInit(round, initScriptFor(buildState()))
+  }
+
+  /** Like [refreshInit], with the JSON text made on [initBuilds]. */
+  private fun refreshInitLater() {
+    if (destroyed || !rounds.dirty) return
+    val round = rounds.begin()
+    val state = buildState()
+    initBuilds.execute {
+      val script = initScriptFor(state)
+      mainThread.post { applyInit(round, script) }
     }
   }
 
-  @SuppressLint("RequiresFeature")
-  fun refreshInit() {
-    if (!initDirty) return
-    initDirty = false
+  /** The state on the UI thread. Its parts are never changed in place, so another thread can write it as text. */
+  private fun buildState(): JSONObject {
+    Trace.beginSection("Florb init state")
     val start = SystemClock.uptimeMillis()
-    val state = host.stateFor(pane).toString()
-    initScript.replace("window.__florbInit=JSON.parse(${JSONObject.quote(state)});")
-    Diagnostics.noteWork("start state of pane ${pane.id}", SystemClock.uptimeMillis() - start)
+    try {
+      return host.stateFor(pane)
+    } finally {
+      Diagnostics.noteWork("start state of pane ${pane.id}", SystemClock.uptimeMillis() - start)
+      Trace.endSection()
+    }
+  }
+
+  private fun applyInit(round: Int, script: String) {
+    if (!destroyed && rounds.lands(round)) initScript.replace(script)
+  }
+
+  /**
+   * The pane shows or hides: the page hears `visible`, and its next load starts with it. Only [visibleScript] changes:
+   * it runs before or after the init script, and either order gives the newest `visible` ([StartScripts]).
+   */
+  fun setVisible(next: Boolean) {
+    if (next == visible || destroyed) return
+    visible = next
+    send(BridgeMessages.event("visible").put("visible", next))
+    visibleScript.replace(StartScripts.visible(next))
+  }
+
+  /** The WebView goes: nothing more reaches it. */
+  fun destroy() {
+    destroyed = true
+    mainThread.removeCallbacks(rebuild)
   }
 
   /** Sends an event to the page. Before the page said hello, it has nothing to send it to: its hello gets the state. */
@@ -139,6 +191,19 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
     /** One thread for the requests of [BridgeMessages.waitsForNetwork] (the weather). */
     private val networkReads = Executors.newSingleThreadExecutor()
     private val mainThread = Handler(Looper.getMainLooper())
+    /** Writes the init state of all panes as text, off the UI thread. One thread keeps the builds in order. */
+    private val initBuilds = Executors.newSingleThreadExecutor()
+    /** Changes within this time (writes of a drag, a burst of notifications) build the init script once. */
+    const val INIT_DELAY_MS = 500L
+
+    private fun initScriptFor(state: JSONObject): String {
+      Trace.beginSection("Florb init script")
+      try {
+        return StartScripts.init(state.toString())
+      } finally {
+        Trace.endSection()
+      }
+    }
     /** The name of the injected object: `window.florb`. */
     private const val NAME = "florb"
 
@@ -146,6 +211,55 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
       WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
         WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
   }
+}
+
+/**
+ * The builds of the init script of one pane ([LauncherBridge]): a build that a newer one passed never lands. No Android
+ * types, so JVM tests cover it (StartScriptsTest.kt).
+ */
+class InitRounds {
+  /** The init script is older than the state. */
+  var dirty = true
+    private set
+  private var round = 0
+  private var landed = 0
+
+  /** The state changed. True when the change needs a new build; false when one waits already. */
+  fun changed(): Boolean {
+    if (dirty) return false
+    dirty = true
+    return true
+  }
+
+  /** True when a load needs a build first: the state changed, or the newest build did not land yet. */
+  fun needsBuild(): Boolean = dirty || landed != round
+
+  /** A build of the state as it is now starts. Returns its round. */
+  fun begin(): Int {
+    dirty = false
+    return ++round
+  }
+
+  /** The build [round] is done. True when its script must go in: no newer build started. */
+  fun lands(round: Int): Boolean {
+    if (round != this.round) return false
+    landed = round
+    return true
+  }
+}
+
+/**
+ * The document-start scripts of a launcher pane. The init script holds the whole state; the visible script holds only
+ * `visible`, so a page change changes one small script. Chromium runs the scripts in the order of their adds, and a
+ * replace adds the new script last, so each script also patches what the other one wrote: any order ends with the
+ * newest `visible`.
+ */
+object StartScripts {
+  fun init(stateJson: String): String =
+    "window.__florbInit=JSON.parse(${JSONObject.quote(stateJson)});" +
+      "if(typeof window.__florbVisible===\"boolean\")window.__florbInit.visible=window.__florbVisible;"
+
+  fun visible(visible: Boolean): String = "window.__florbVisible=$visible;if(window.__florbInit)window.__florbInit.visible=$visible;"
 }
 
 /**
