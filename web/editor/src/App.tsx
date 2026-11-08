@@ -17,8 +17,9 @@ import { launcherData, setGridPane, setLauncherKeys } from './layout';
 import { PaneForm } from './PaneForm';
 import { WidgetGridEditor } from './WidgetGridEditor';
 import { PaneMap, paneKind } from './PaneMap';
+import { SearchSettingsPanel } from './SearchSettingsPanel';
 import { POLL_MS, useSession, type Draft } from './session';
-import { ago, Button, Sticker, Stepper, Switch, TooltipLayer } from './ui';
+import { ago, Button, Dialog, Sticker, Stepper, Switch, TooltipLayer } from './ui';
 
 type Tab = 'tile' | 'grid' | 'pane';
 
@@ -77,6 +78,7 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, polledAt,
   const [selection, setSelection] = useState<Selection>(null);
   const [tab, setTab] = useState<Tab>('tile');
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const pane: PaneSpec = config.panes.find(candidate => candidate.id === selectedPaneId) ?? home;
   const kind = paneKind(pane);
   const data = launcherData(config);
@@ -208,6 +210,9 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, polledAt,
           <Button tip="The versions that the server kept. Restore one into the editor." onClick={() => setHistoryOpen(true)}>
             History
           </Button>
+          <Button tip="Sources, order, rows, contacts, web engine, recent results, apps for actions and swipe actions of search (R64)." onClick={() => setSearchOpen(true)}>
+            Search settings
+          </Button>
           <Button primary tip={problem === null ? 'Send the draft to the sync server (Ctrl+S or ⌘S).' : `The layout has a problem: ${problem}`} disabled={!dirty || saving || problem !== null} onClick={save}>
             {saving ? 'Saving…' : 'Save'}
           </Button>
@@ -246,7 +251,7 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, polledAt,
         ) : (
           <div class="pane-view">
             <div class="side-column">{map}</div>
-            <PaneSummary pane={pane} data={data.kind === 'ok' ? data.data : null} apps={apps} installed={installed} widgets={widgets} edit={edit} />
+            <PaneSummary config={config} pane={pane} data={data.kind === 'ok' ? data.data : null} apps={apps} installed={installed} widgets={widgets} edit={edit} />
           </div>
         )}
 
@@ -272,6 +277,11 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, polledAt,
         </aside>
       </main>
 
+      {searchOpen && (
+        <Dialog title="Search settings" onClose={() => setSearchOpen(false)}>
+          <SearchSettingsPanel config={config} apps={apps} installed={installed} edit={edit} />
+        </Dialog>
+      )}
       {historyOpen && (
         <HistoryPanel
           revision={draft.base.revision}
@@ -330,6 +340,7 @@ function DrawerSettings({ data, edit }: { data: LauncherData; edit: (change: (co
 
 /** The middle of the page for a pane that is not an app grid: what the phone shows there. */
 function PaneSummary({
+  config,
   pane,
   data,
   apps,
@@ -337,6 +348,7 @@ function PaneSummary({
   widgets,
   edit,
 }: {
+  config: Config;
   pane: PaneSpec;
   data: LauncherData | null;
   apps: ReadonlyMap<string, AppEntry>;
@@ -382,6 +394,7 @@ function PaneSummary({
       <div class="card summary">
         <div class="section-label">Search pane</div>
         <p>Apps, shortcuts, sums, units, contacts (with permission on the phone), the web, and the search providers of launcher panes. Enter opens the first result.</p>
+        <SearchSettingsPanel config={config} apps={apps} installed={installed} edit={edit} />
       </div>
     );
   }

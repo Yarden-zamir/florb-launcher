@@ -16,6 +16,7 @@ import {
   type LauncherData,
 } from '../../launcher/src/model';
 import { LAUNCHER_ORIGIN, type Json } from '../../launcher/src/protocol';
+import { parseSearchSettings, SEARCH_SETTINGS_KEY, toStored, type OrderedGroup, type SearchSettings } from '../../launcher/src/searchSettings';
 
 export type DataResult = { readonly kind: 'ok'; readonly data: LauncherData } | { readonly kind: 'broken'; readonly message: string };
 
@@ -87,4 +88,41 @@ export function movePane(config: Config, paneId: string, to: MapCell | null): Co
       candidate.id === paneId ? { ...candidate, at: to } : candidate.id === other?.id ? { ...candidate, at: pane.at } : candidate,
     ),
   };
+}
+
+export type SearchSettingsRead = { readonly kind: 'ok'; readonly settings: SearchSettings } | { readonly kind: 'broken'; readonly message: string };
+
+/** The stored search settings of a layout. Settings that the phone cannot read are a result, so the page can say so. */
+export function readSearchSettings(config: Config): SearchSettingsRead {
+  try {
+    return { kind: 'ok', settings: parseSearchSettings(config.appData[LAUNCHER_ORIGIN]?.[SEARCH_SETTINGS_KEY]) };
+  } catch (problem) {
+    if (problem instanceof TypeError) {
+      return { kind: 'broken', message: problem.message };
+    }
+    throw problem;
+  }
+}
+
+/**
+ * The layout with new search settings. It stores the short form and reads it back with the phone's parser, so a bug
+ * here throws instead of writing settings that the phone would refuse (and show as the defaults).
+ */
+export function withSearchSettings(config: Config, settings: SearchSettings): Config {
+  const stored = toStored(settings);
+  parseSearchSettings(stored);
+  return setLauncherKeys(config, { [SEARCH_SETTINGS_KEY]: stored });
+}
+
+/** `order` with `group` one place up (`by` -1) or down (`by` 1). */
+export function moveGroup(order: ReadonlyArray<OrderedGroup>, group: OrderedGroup, by: -1 | 1): OrderedGroup[] {
+  const from = order.indexOf(group);
+  const to = from + by;
+  if (from === -1 || to < 0 || to >= order.length) {
+    return [...order];
+  }
+  const next = [...order];
+  next[from] = next[to];
+  next[to] = group;
+  return next;
 }
