@@ -236,13 +236,18 @@ object IconPacks {
 
     /**
      * A dynamic clock as a face and upright hands (README R36): the face is the layer list without its hand layers,
-     * each hand is the list with only that layer, at level 0. The page turns the hands. Null when the drawable is not a
-     * layer list of `RotateDrawable` hands that turn around their centre: then the static icon shows.
+     * each hand is the list with only that layer, at level 0. The page turns the hands. The layer list is the drawable,
+     * or the foreground of an adaptive icon (Launcher3's form; the Delta pack uses it): then a hand image also hides
+     * the adaptive background. Null when the drawable has no layer list of `RotateDrawable` hands that turn around
+     * their centre: then the static icon shows.
      */
     private fun renderClock(name: String, clock: Clock, dir: File): JSONObject? {
       val id = drawableId(name)
-      fun layers(): LayerDrawable? = res.getDrawable(id, null).mutate() as? LayerDrawable
-      val probe = layers() ?: return null
+      fun icon(): Drawable = res.getDrawable(id, null).mutate()
+      fun handList(icon: Drawable): LayerDrawable? =
+        icon as? LayerDrawable
+          ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) (icon as? AdaptiveIconDrawable)?.foreground as? LayerDrawable else null
+      val probe = handList(icon()) ?: return null
       val hands = listOf(clock.hourLayer, clock.minuteLayer, clock.secondLayer).filter { it in 0 until probe.numberOfLayers }
       fun rotation(index: Int): RotateDrawable? =
         (probe.getDrawable(index) as? RotateDrawable)?.takeIf { it.isPivotXRelative && it.isPivotYRelative && it.pivotX == 0.5f && it.pivotY == 0.5f }
@@ -251,10 +256,14 @@ object IconPacks {
       fun render(file: String, visible: Int?): String? {
         val target = File(dir, "clock-$file-${safe(name)}.png")
         if (!target.isFile) {
-          val drawable = layers() ?: return null
-          for (index in 0 until drawable.numberOfLayers) {
-            val layer = drawable.getDrawable(index)
+          val drawable = icon()
+          val list = handList(drawable) ?: return null
+          for (index in 0 until list.numberOfLayers) {
+            val layer = list.getDrawable(index)
             if (visible == null) { if (index in hands) layer.alpha = 0 } else if (index != visible) layer.alpha = 0 else layer.level = 0
+          }
+          if (visible != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            (drawable as? AdaptiveIconDrawable)?.background?.alpha = 0
           }
           if (!writePng(target, toBitmap(drawable))) return null
         }
