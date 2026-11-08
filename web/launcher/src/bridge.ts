@@ -13,6 +13,7 @@ import {
   type LauncherEvent,
   type LauncherState,
   type NotificationEntry,
+  type PortalState,
   type Request,
   type SearchHandlerApps,
   type Shortcut,
@@ -29,6 +30,8 @@ declare global {
   interface Window {
     florb?: NativePort;
     __florbInit?: LauncherState;
+    /** In a normal browser: the last `portals` message, for the browser checks. */
+    __florbPortals?: Extract<Request, { type: 'portals' }>;
   }
 }
 
@@ -186,6 +189,7 @@ function browserBridge(): Bridge {
   };
   const listeners = new Set<Listener>();
   let nextQuery = 1;
+  let offMap = initial.offMap;
   // Other tabs of the same pages: the same "data" events that Florb sends between pages.
   addEventListener('storage', event => {
     if (event.key !== STORAGE_KEY) {
@@ -271,6 +275,33 @@ function browserBridge(): Bridge {
           );
           setTimeout(() => listeners.forEach(listener => listener({ type: 'providerResults', queryId, paneId: 'groceries', name: 'Groceries', items })), 30);
           return { queryId };
+        }
+        case 'portals': {
+          // Like the phone (Portals.kt): the first portal of a pane shows it, the next ones say "elsewhere". The checks
+          // read the last message (scripts/web-checks.mjs).
+          window.__florbPortals = request;
+          const known = new Set([...initial.panes, ...offMap].map(entry => entry.id));
+          const taken = new Set<string>();
+          const states: Record<string, PortalState> = {};
+          for (const item of request.items) {
+            states[item.itemId] = !known.has(item.paneId) || item.paneId === pane ? 'unavailable' : taken.has(item.paneId) ? 'elsewhere' : item.live ? 'shown' : 'waiting';
+            taken.add(item.paneId);
+          }
+          setTimeout(() => listeners.forEach(listener => listener({ type: 'portalStates', seq: request.seq, states })), 30);
+          return null;
+        }
+        case 'portalSnapshot': {
+          // A plain picture in place of the phone's copy of the view.
+          const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4 2"><rect width="4" height="2" fill="rgb(0,200,0)"/></svg>';
+          const url = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+          setTimeout(() => listeners.forEach(listener => listener({ type: 'portalSnapshot', itemId: request.itemId, url })), 30);
+          return null;
+        }
+        case 'addPane': {
+          const added = request.pane as { id: string; label: string; appWidgets?: unknown; widget?: unknown };
+          offMap = [...offMap, { id: added.id, label: added.label, sameOrigin: false, kind: added.appWidgets !== undefined ? 'appWidgets' : added.widget !== undefined ? 'widget' : 'site' }];
+          setTimeout(() => listeners.forEach(listener => listener({ type: 'panes', panes: initial.panes, offMap })), 10);
+          return true;
         }
         case 'hello':
           return null;

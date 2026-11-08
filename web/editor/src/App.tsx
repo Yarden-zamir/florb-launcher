@@ -254,7 +254,7 @@ function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, 
               ))}
             </div>
           </div>
-          {activeTab === 'tile' && data.kind === 'ok' && <TilePanel paneId={pane.id} data={data.data} selection={selection} apps={apps} edit={edit} onSelect={setSelection} />}
+          {activeTab === 'tile' && data.kind === 'ok' && <TilePanel paneId={pane.id} panes={config.panes} data={data.data} selection={selection} apps={apps} edit={edit} onSelect={setSelection} />}
           {activeTab === 'grid' && data.kind === 'ok' && <GridSettingsPanel data={data.data} edit={edit} />}
           {activeTab === 'pane' && (
             <>

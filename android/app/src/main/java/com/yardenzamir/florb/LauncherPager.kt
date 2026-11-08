@@ -388,31 +388,33 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
     return scrollsAt(page, pageX, pageY, direction)
   }
 
-  /** True when a view under the point scrolls in the direction that the finger moves content. */
-  private fun scrollsAt(view: View, x: Float, y: Float, direction: Direction): Boolean {
-    val scrolls =
-      when (direction) {
-        Direction.FINGER_LEFT -> view.canScrollHorizontally(1)
-        Direction.FINGER_RIGHT -> view.canScrollHorizontally(-1)
-        Direction.FINGER_UP -> view.canScrollVertically(1)
-        Direction.FINGER_DOWN -> view.canScrollVertically(-1)
+  companion object {
+    /** True when a view under the point scrolls in the direction that the finger moves content. */
+    fun scrollsAt(view: View, x: Float, y: Float, direction: Direction): Boolean {
+      val scrolls =
+        when (direction) {
+          Direction.FINGER_LEFT -> view.canScrollHorizontally(1)
+          Direction.FINGER_RIGHT -> view.canScrollHorizontally(-1)
+          Direction.FINGER_UP -> view.canScrollVertically(1)
+          Direction.FINGER_DOWN -> view.canScrollVertically(-1)
+        }
+      if (scrolls) return true
+      // A stack of cards (an Android widget's StackView) flips with up and down swipes, but reports no vertical scroll.
+      if (view is StackView && (direction == Direction.FINGER_UP || direction == Direction.FINGER_DOWN)) return true
+      if (view !is ViewGroup) return false
+      val bounds = Rect()
+      for (index in view.childCount - 1 downTo 0) {
+        val child = view.getChildAt(index)
+        if (child.visibility != View.VISIBLE) continue
+        child.getHitRect(bounds)
+        val childX = x + view.scrollX
+        val childY = y + view.scrollY
+        if (bounds.contains(childX.toInt(), childY.toInt())) {
+          if (scrollsAt(child, childX - child.left, childY - child.top, direction)) return true
+        }
       }
-    if (scrolls) return true
-    // A stack of cards (an Android widget's StackView) flips with up and down swipes, but reports no vertical scroll.
-    if (view is StackView && (direction == Direction.FINGER_UP || direction == Direction.FINGER_DOWN)) return true
-    if (view !is ViewGroup) return false
-    val bounds = Rect()
-    for (index in view.childCount - 1 downTo 0) {
-      val child = view.getChildAt(index)
-      if (child.visibility != VISIBLE) continue
-      child.getHitRect(bounds)
-      val childX = x + view.scrollX
-      val childY = y + view.scrollY
-      if (bounds.contains(childX.toInt(), childY.toInt())) {
-        if (scrollsAt(child, childX - child.left, childY - child.top, direction)) return true
-      }
+      return false
     }
-    return false
   }
 
   private fun onSecondaryPointerUp(event: MotionEvent) {

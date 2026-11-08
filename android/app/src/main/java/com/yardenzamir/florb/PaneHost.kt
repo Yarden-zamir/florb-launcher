@@ -72,10 +72,18 @@ class PaneSlot(context: Context, val paneId: String) : FrameLayout(context) {
  */
 @SuppressLint("ViewConstructor")
 class PaneFrame(context: Context, cornerPx: Float) : FrameLayout(context) {
+  /** The corner radius in pixels. A portal (README R68) takes the corner of its tile. */
+  var corner: Float = cornerPx
+    set(value) {
+      if (field == value) return
+      field = value
+      invalidateOutline()
+    }
+
   init {
     outlineProvider =
       object : ViewOutlineProvider() {
-        override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, cornerPx)
+        override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, corner)
       }
     clipToOutline = true
     ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
@@ -105,6 +113,8 @@ class PaneHost(private val context: Context, private val park: FrameLayout) {
   private val views = mutableMapOf<String, View>()
   /** Panes whose view a frame borrows now, with that frame. */
   private val lent = mutableMapOf<String, ViewGroup>()
+  /** Panes that a portal shows (README R68): the portal's frame is their home instead of the map cell or the park. */
+  private val portals = mutableMapOf<String, ViewGroup>()
 
   /**
    * Puts each view at its home: the slot of its map cell for [onMap], else the park. A borrowed view stays where it is
@@ -118,6 +128,7 @@ class PaneHost(private val context: Context, private val park: FrameLayout) {
         (view.parent as? ViewGroup)?.removeView(view)
         views.remove(id)
         lent.remove(id)
+        portals.remove(id)
       }
     }
     slots.keys.retainAll(onMap)
@@ -147,7 +158,25 @@ class PaneHost(private val context: Context, private val park: FrameLayout) {
 
   fun isLent(paneId: String): Boolean = paneId in lent
 
-  private fun home(paneId: String): ViewGroup = slots[paneId] ?: park
+  /**
+   * Makes [frame] the home of [paneId] (a portal, README R68), or with null its map cell or the park again. A view
+   * that a frame borrows (a mini pane) goes to its new home in [giveBack]. False when the pane has no view.
+   */
+  fun setPortal(paneId: String, frame: ViewGroup?): Boolean {
+    val view = views[paneId] ?: return false
+    if (frame == null) portals.remove(paneId) else portals[paneId] = frame
+    if (paneId !in lent) moveTo(view, home(paneId))
+    return true
+  }
+
+  /** The frame of the portal that shows [paneId], or null. */
+  fun portalOf(paneId: String): ViewGroup? = portals[paneId]
+
+  /** The panes that a portal shows now. */
+  val portalPanes: Set<String>
+    get() = portals.keys.toSet()
+
+  private fun home(paneId: String): ViewGroup = portals[paneId] ?: slots[paneId] ?: park
 
   private fun moveTo(view: View, parent: ViewGroup) {
     if (view.parent === parent) return

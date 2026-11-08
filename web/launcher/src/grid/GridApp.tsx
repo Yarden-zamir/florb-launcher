@@ -15,11 +15,11 @@ import {
 import { badgeFor } from '../badges';
 import { appEntries, launch, savePane, startShortcut, useApps, useData } from '../data';
 import { applyDrop, entryOf, iconTileOf, packageOf, reorderedTiles, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
-import { addRecents, removeFromFolder, removeItem, resizeItem, tileApps, updateFolder, withIconScale } from '../grid';
+import { addPortal, addRecents, portalSize, removeFromFolder, removeItem, resizeItem, tileApps, updateFolder, withIconScale } from '../grid';
 import { FOLDER_OVERFLOWS, KEYS, contactRequest, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
 import { IconScaleBar, roundScale } from './IconScaleBar';
 import { cancelPress, press, type Point } from '../press';
-import type { LauncherState } from '../protocol';
+import type { Json, LauncherState } from '../protocol';
 import { runAction } from '../runner';
 import { call, notify, onCommand, setData, useLauncher } from '../store';
 import { GesturesSheet, type PickerSources } from '../ui/GesturesSheet';
@@ -35,7 +35,10 @@ import { GridSettingsSheet } from './GridSettingsSheet';
 import { USAGE_ACCESS_TEXT, recentSlots } from './recents';
 import { WidgetFrame } from '../ui/WidgetFrame';
 import { widgetTileSrc } from '../widget';
-import { cellBox, dockIcon, dockSlotX, folderBox, folderRadius, iconRadius, metrics, scaledIcon, tileShape, translate, type Box, type Shape } from './metrics';
+import { cellAt, cellBox, dockIcon, dockSlotX, folderBox, folderRadius, iconRadius, metrics, scaledIcon, tileShape, translate, type Box, type Shape } from './metrics';
+import { AddPaneSheet } from './AddPaneSheet';
+import { usePortals, type PortalPlace } from './portals';
+import { PortalTile } from './PortalTile';
 import { gridTarget } from './target';
 
 /** A drop target of the grid page: the layout targets, and the two drop zones that act on the app instead. */
@@ -82,6 +85,7 @@ const OWN_BEHAVIOUR: Record<TileKind, Record<ItemTrigger, string>> = {
   folder: { tap: 'Open the folder', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   recents: { tap: 'Open the recent apps', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   widget: { tap: 'Nothing', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
+  portal: { tap: 'The pane takes it', longPress: 'Menu', swipeUp: 'The pane takes it', swipeDown: 'The pane takes it' },
   shortcut: { tap: 'Start the shortcut', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   contact: { tap: 'Open the contact', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   link: { tap: 'Open the link', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
@@ -133,7 +137,10 @@ function settledRect(element: HTMLElement, inner: Element): Box {
 /** The icon element of a tile view: the badge box when there is one, else the image or the letter. */
 const ICON_SELECTOR = '.icon-box, .icon, .icon-letter';
 
-const REMOVE_WHAT: Record<Exclude<TileKind, IconTile['kind']>, string> = { folder: 'folder', recents: 'recent apps', widget: 'widget' };
+const REMOVE_WHAT: Record<Exclude<TileKind, IconTile['kind']>, string> = { folder: 'folder', recents: 'recent apps', widget: 'widget', portal: 'portal' };
+
+/** The size of the mini pane that a portal's menu opens (README R57: Medium). */
+const PORTAL_MINI = { width: 340, height: 400 } as const;
 
 /** The first app of a folder: "Show as its first app" makes it the cover (README R28). Null without an app. */
 function firstApp(tiles: ReadonlyArray<DockEntry>): string | null {
@@ -219,6 +226,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       setSearchSettings(false);
     }
   }, [searchOpen]);
+  /** Grid menu > Add pane here…: the cell that the long press touched (README R68). */
+  const [addingAt, setAddingAt] = useState<{ readonly col: number; readonly row: number } | null>(null);
   /** The page of the open folder or recent apps. It belongs to one overlay: another one opens on its first page. */
   const [overlayPage, setOverlayPage] = useState<{ readonly overlay: string; readonly page: number } | null>(null);
   const overlayKey = recentsOpen ? 'recents' : openFolder;
@@ -252,8 +261,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const live = useRef({ m, layout, data, apps, gridSize, geometry, openFolder, folderPage, paneId: state.paneId });
   live.current = { m, layout, data, apps, gridSize, geometry, openFolder, folderPage, paneId: state.paneId };
 
-  const layer = menu !== null || openFolder !== null || resizing !== null || scaling !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen;
-  const hold = openFolder !== null || resizing !== null || scaling !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen || held || drag !== null;
+  const layer = menu !== null || openFolder !== null || resizing !== null || scaling !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen || addingAt !== null;
+  const hold = openFolder !== null || resizing !== null || scaling !== null || sheet || gesturesFor !== null || recentsOpen || searchOpen || addingAt !== null || held || drag !== null;
   useEffect(() => {
     call({ type: 'holdPager', hold });
   }, [hold]);
@@ -271,6 +280,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     setGesturesFor(null);
     setRecentsOpen(false);
     setSearchOpen(false);
+    setAddingAt(null);
   };
 
   // --- Actions (actions.ts) -----------------------------------------------------------------------------------
@@ -280,7 +290,12 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     entries: [
       { label: 'Grid settings', icon: 'grid' as const, run: () => setSheet(true) },
       { label: 'Gestures…', icon: 'gestures' as const, run: () => setGesturesFor({ kind: 'global' }) },
-      ...(locked ? [] : [{ label: 'Add recent apps', icon: 'recents' as const, run: addRecentsRow }]),
+      ...(locked
+        ? []
+        : [
+            { label: 'Add recent apps', icon: 'recents' as const, run: addRecentsRow },
+            { label: 'Add pane here…', icon: 'cover' as const, run: () => setAddingAt(cellAt(live.current.m, at.x, at.y)) },
+          ]),
       { label: 'Launcher settings', icon: 'settings' as const, run: () => call({ type: 'openSettings' }) },
       { label: 'Wallpaper', icon: 'wallpaper' as const, run: () => call({ type: 'pickWallpaper' }) },
     ],
@@ -306,6 +321,18 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       setSearchOpen(true);
     },
   };
+
+  /** A portal of `paneId` at the cell `at`, or the nearest free place (README R68). */
+  function addPortalAt(paneId: string, at: { readonly col: number; readonly row: number }) {
+    setAddingAt(null);
+    const current = live.current;
+    const next = addPortal(current.layout.items, current.gridSize, paneId, at);
+    if (next === null) {
+      notify('The grid has no free cell. Make room first.');
+      return;
+    }
+    save({ ...current.layout, items: next });
+  }
 
   function addRecentsRow() {
     const current = live.current;
@@ -374,6 +401,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           setMenu(null);
         } else if (searchOpen) {
           setSearchOpen(false);
+        } else if (addingAt !== null) {
+          setAddingAt(null);
         } else if (recentsOpen) {
           setRecentsOpen(false);
         } else if (gesturesFor !== null) {
@@ -388,7 +417,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           setOpenFolder(null);
         }
       }),
-    [menu, sheet, resizing, scaling, gesturesFor, recentsOpen, searchOpen, state.panes, state.paneId],
+    [menu, sheet, resizing, scaling, gesturesFor, recentsOpen, searchOpen, addingAt, state.panes, state.paneId],
   );
 
   // The keyboard closed while the name still had the focus: Back closed it, so the old name stays.
@@ -427,6 +456,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     notify(`Removed ${what}`, { label: 'Undo', run: () => save(before) }, 5000);
   };
 
+  /** The name of a pane of the layout, for a portal (README R68). */
+  const paneName = (paneId: string) => [...state.panes, ...state.offMap].find(pane => pane.id === paneId)?.label ?? 'Pane';
   const labelOf = (packageName: string) => live.current.apps.get(packageName)?.label ?? packageName;
   const badgeOf = (packageNames: ReadonlyArray<string>) => badgeFor(state.notifications, data.grid.notificationDots, packageNames);
   const iconLabel = (tile: IconTile) => (tile.kind === 'app' ? labelOf(tile.packageName) : tile.label);
@@ -440,6 +471,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         return tile.name;
       case 'widget':
         return WIDGET_NAME;
+      case 'portal':
+        return paneName(tile.paneId);
       case 'shortcut':
       case 'contact':
       case 'link':
@@ -703,7 +736,20 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     call({ type: 'haptic', kind: 'pick' });
     setHeld(true);
     setMenu(request);
+    picturePortals();
     return !locked;
+  };
+
+  /**
+   * A long press can start a drag, and a drag moves portals (the dragged one, and the ones that make room): pictures of
+   * all of them now, so they move as pictures. A moved web page draws again only some frames after its view moves.
+   */
+  const picturePortals = () => {
+    for (const item of live.current.layout.items) {
+      if (item.tile.kind === 'portal') {
+        portals.picture(item.id);
+      }
+    }
   };
 
   const dragHandlers = (source: DragSource, element: HTMLElement) => ({
@@ -725,6 +771,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         call({ type: 'haptic', kind: 'pick' });
         setHeld(true);
         run(gestures.longPress, icon());
+        picturePortals();
         return !locked;
       },
       ...(gestures?.swipeUp === undefined && gestures?.swipeDown === undefined
@@ -863,6 +910,29 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         };
       case 'widget':
         return { anchor: rectOf(element), title: WIDGET_NAME, entries: [gestures, ...(locked ? [] : [resize, removeEntry(item, WIDGET_NAME)])] };
+      case 'portal': {
+        // The pane takes taps and swipes, so a portal has no gestures.
+        const name = paneName(tile.paneId);
+        const anchor = rectOf(element);
+        return {
+          anchor,
+          title: name,
+          entries: [
+            { label: 'Open as a mini pane', icon: 'open' as const, run: () => call({ type: 'openMiniPane', paneId: tile.paneId, width: PORTAL_MINI.width, height: PORTAL_MINI.height, anchor }) },
+            ...(locked
+              ? []
+              : [
+                  {
+                    label: tile.showName === true ? 'Hide name' : 'Show name',
+                    icon: 'cover' as const,
+                    run: () => save({ ...live.current.layout, items: live.current.layout.items.map(other => (other.id === item.id ? { ...other, tile: tile.showName === true ? { kind: 'portal' as const, paneId: tile.paneId } : { ...tile, showName: true as const } } : other)) }),
+                  },
+                  resize,
+                  removeEntry(item, name),
+                ]),
+          ],
+        };
+      }
     }
   };
 
@@ -886,6 +956,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         }
         return;
       case 'widget':
+      case 'portal':
         return;
     }
   };
@@ -1122,6 +1193,18 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const draggedEntry = drag === null ? null : entryOf(drag.source);
   const showPreview = drag !== null && drag.settled && drag.preview !== null && drag.target?.kind === 'cell';
   const previewAt = new Map(showPreview && drag?.preview ? drag.preview.items.map(item => [item.id, item]) : []);
+  /** Where each portal shows now (README R68): with the drop preview and the resize frame, like the tiles. */
+  const portalPlaces: PortalPlace[] = items.flatMap(item => {
+    if (item.tile.kind !== 'portal') {
+      return [];
+    }
+    const at = item.id === draggedId ? item : previewAt.get(item.id) ?? item;
+    const span = resizing?.id === item.id ? { w: resizing.w, h: resizing.h } : { w: item.w, h: item.h };
+    return [{ itemId: item.id, paneId: item.tile.paneId, shape: tileShape(m, data.grid, cellBox(m, { ...at, ...span }), item.tile) }];
+  });
+  // During a drag every portal may move (the tiles make room), so all show their pictures; a resize moves only its own.
+  const movingPortals = new Set(portalPlaces.map(place => place.itemId).filter(itemId => drag !== null || itemId === resizing?.id));
+  const portals = usePortals(portalPlaces, movingPortals);
   // The dragged dock tile keeps its element until the drag ends: the touch belongs to it (press.ts).
   const previewDock = drag?.preview?.dock ?? layout.dock;
   const dockShown = drag?.source.from === 'dock' && !previewDock.some(entry => entry.id === draggedEntry?.id) ? [...previewDock, drag.source.entry] : previewDock;
@@ -1232,7 +1315,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         return (
           <div
             key={item.id}
-            class={`item${item.id === draggedId ? ' lifted' : ''}${item.id === landed ? ' no-anim' : ''}${target?.kind === 'merge' && target.itemId === item.id ? ' merge-target' : ''}`}
+            // A live portal moves at once: the pane's view behind the page jumps to the new box too.
+            class={`item${item.id === draggedId ? ' lifted' : ''}${item.id === landed || (tile.kind === 'portal' && portals.view(item.id).picture === null) ? ' no-anim' : ''}${target?.kind === 'merge' && target.itemId === item.id ? ' merge-target' : ''}`}
             style={{ transform: translate(box.x, box.y), width: `${box.width}px`, height: `${box.height}px` }}
           >
             {isIconTile(tile) ? (
@@ -1245,6 +1329,15 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                   </div>
                 );
               })()
+            ) : tile.kind === 'portal' ? (
+              <PortalTile
+                name={paneName(tile.paneId)}
+                showName={tile.showName === true}
+                cells={box}
+                shape={tileShape(m, data.grid, box, tile)}
+                view={portals.view(item.id)}
+                onPointerDown={pressItem(item)}
+              />
             ) : tile.kind === 'widget' ? (
               <div class="tile widget press" onPointerDown={pressItem(item)} aria-label={WIDGET_NAME} data-florb-swipe={swipes || undefined}>
                 <WidgetFrame src={widgetTileSrc(state.paneId, item.id, tile.widget)} title={WIDGET_NAME} />
@@ -1417,7 +1510,14 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       {drag !== null && (
         // The ghost has the shape of the tile that it carries (`tileShape`): an icon, a folder box or a widget's cells.
         <div ref={ghostRef} class="ghost" style={{ width: `${drag.ghost.width}px`, height: `${drag.ghost.height}px` }}>
-          {draggedEntry !== null ? (
+          {drag.source.from === 'grid' && drag.source.item.tile.kind === 'portal' ? (
+            <div class="ghost-lift portal-ghost" style={{ width: '100%', height: '100%', borderRadius: `${drag.ghost.radius}px` }}>
+              {(() => {
+                const picture = portals.view(drag.source.item.id).picture;
+                return picture === null ? null : <img src={picture} alt="" />;
+              })()}
+            </div>
+          ) : draggedEntry !== null ? (
             <div class="ghost-lift">
               <TileIcon tile={draggedEntry.tile} apps={apps} size={drag.ghost.width} shape={data.grid.iconShape} privateImages />
             </div>
@@ -1440,6 +1540,26 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         />
       )}
       {gesturesFor !== null && renderGestures(gesturesFor)}
+      {addingAt !== null && (
+        <AddPaneSheet
+          panes={state.panes}
+          offMap={state.offMap}
+          selfId={state.paneId}
+          size={portalSize(gridSize)}
+          bottom={state.insets.bottom + state.insets.dots}
+          onClose={() => setAddingAt(null)}
+          onPick={paneId => addPortalAt(paneId, addingAt)}
+          onCreate={pane => {
+            const at = addingAt;
+            setAddingAt(null);
+            call({ type: 'addPane', pane: pane as unknown as Json }).then(added => {
+              if (added === true) {
+                addPortalAt(pane.id, at);
+              }
+            });
+          }}
+        />
+      )}
       {searchOpen && (
         <SearchPanel
           state={state}

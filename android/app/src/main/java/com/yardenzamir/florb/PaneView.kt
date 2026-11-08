@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Message
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -105,6 +106,8 @@ class PaneView(
 
   /** The bridge of a launcher pane, else null. */
   val bridge: LauncherBridge?
+  /** The portals of a launcher pane (README R68): a layer behind its WebView. Null for other panes. */
+  val portals: PortalLayer? = if (pane.launcher) PortalLayer(context) { done -> whenDrawn(done) } else null
   private val assets = if (pane.launcher) LauncherAssets.loader(context) else null
   /** A launcher pane loads once it knows the bar sizes, so its first paint has them. */
   private var waitingForInsets = pane.launcher
@@ -211,7 +214,8 @@ class PaneView(
       isEnabled = false
     }
     val content =
-      FrameLayout(context).apply {
+      PageContent(context).apply {
+        portals?.let { addView(it, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
         addView(refresh, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         addView(errorView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         addView(blockedView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -479,11 +483,33 @@ class PaneView(
     webView.destroy()
   }
 
+  /** The page's size in CSS pixels: the boxes of its portals stay inside it (README R68). */
+  fun pageSize(): Pair<Float, Float> {
+    val density = resources.displayMetrics.density
+    return webView.width / density to webView.height / density
+  }
+
+  /**
+   * The page and its portals (README R68). The page gets every touch. A touch that starts in a shown portal goes to the
+   * portal too, while the page has no layer open: the pane takes taps and scrolls, the page keeps the long press.
+   */
+  private inner class PageContent(context: Context) : FrameLayout(context) {
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+      if (portals?.endsEditing(event) == true) return true
+      val toPortal = portals?.dispatchToPortal(event) ?: false
+      return super.dispatchTouchEvent(event) || toPortal
+    }
+  }
+
   override fun takesSwipe(x: Float, y: Float, direction: LauncherPager.Direction): Boolean {
     // The WebView sits below the sign-in bar and progress bar, inside this view's padding.
     val webX = x - (refresh.parent as View).left
     val webY = y - (refresh.parent as View).top
     if (webX < 0 || webY < 0 || webX > webView.width || webY > webView.height) return false
+    // A portal decides for its own area: its pane scrolls, or the pager turns the page.
+    portals?.contentAt(webX, webY)?.let { (view, portalX, portalY) ->
+      return if (view is LauncherPager.SwipeContent) view.takesSwipe(portalX, portalY, direction) else LauncherPager.scrollsAt(view, portalX, portalY, direction)
+    }
     val pageScrolls =
       when (direction) {
         LauncherPager.Direction.FINGER_LEFT -> webView.canScrollHorizontally(1)

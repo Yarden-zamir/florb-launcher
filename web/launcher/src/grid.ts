@@ -199,8 +199,34 @@ export function tileApps(tile: Tile): ReadonlyArray<string> {
     case 'link':
     case 'recents':
     case 'widget':
+    case 'portal':
       return [];
   }
+}
+
+/** The size of a new portal (README R68): 4 × 2 cells, or less on a smaller grid. */
+export function portalSize(size: GridSize): { readonly w: number; readonly h: number } {
+  return { w: Math.min(4, size.columns), h: Math.min(2, size.rows) };
+}
+
+/**
+ * A portal of `paneId` at `at` when it fits there, else at the free place nearest to `at`, else at the first free
+ * place of a smaller size. Null when the grid has no free cell.
+ */
+export function addPortal(items: ReadonlyArray<GridItem>, size: GridSize, paneId: string, at: { readonly col: number; readonly row: number }): GridItem[] | null {
+  const tile: Tile = { kind: 'portal', paneId };
+  const { w, h } = portalSize(size);
+  for (let height = h; height >= 1; height--) {
+    for (let width = w; width >= 1; width--) {
+      const col = Math.max(0, Math.min(at.col, size.columns - width));
+      const row = Math.max(0, Math.min(at.row, size.rows - height));
+      const spot = nearestFree(items, { col, row, w: width, h: height }, size);
+      if (spot !== null) {
+        return [...items, { id: newId('portal'), ...spot, w: width, h: height, tile }];
+      }
+    }
+  }
+  return null;
 }
 
 /** `tile` at the first free place `h` rows high, as wide as fits up to the full width, or null when none is free. */

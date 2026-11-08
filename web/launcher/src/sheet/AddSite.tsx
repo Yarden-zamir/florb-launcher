@@ -18,6 +18,7 @@ const PLACE_TABS: ReadonlyArray<{ readonly kind: PlaceKind; readonly label: stri
   { kind: 'map', label: 'On the map' },
   { kind: 'offMap', label: 'Off the map' },
   { kind: 'tile', label: 'Link tile' },
+  { kind: 'portal', label: 'Portal' },
 ];
 
 /** A typed address with https added when it has none: `example.com` → `https://example.com`. Null when it is not one. */
@@ -105,9 +106,15 @@ export function AddSite({ state, data, initialUrl, onClose, setLayer }: { state:
       return;
     }
     const where: Place =
-      place === 'map' ? { kind: 'map', at: cell } : place === 'offMap' ? { kind: 'offMap', size, trigger } : { kind: 'tile', paneId: grid ?? '', folderId: folder, mini: mini ? size : null };
+      place === 'map'
+        ? { kind: 'map', at: cell }
+        : place === 'offMap'
+          ? { kind: 'offMap', size, trigger }
+          : place === 'portal'
+            ? { kind: 'portal', paneId: grid ?? '' }
+            : { kind: 'tile', paneId: grid ?? '', folderId: folder, mini: mini ? size : null };
     try {
-      if (where.kind === 'tile' && grid === null) {
+      if ((where.kind === 'tile' || where.kind === 'portal') && grid === null) {
         throw new PlaceError('The map has no app grid for a tile.');
       }
       if (where.kind === 'map' && !cells.some(free => free.x === cell.x && free.y === cell.y)) {
@@ -222,6 +229,12 @@ export function AddSite({ state, data, initialUrl, onClose, setLayer }: { state:
             <p class="fsheet-note">An off-map pane opens only as a mini pane: by this gesture, or by any action that names it.</p>
           </>
         )}
+        {place === 'portal' && (
+          <>
+            {grids.length > 1 && <Chips label="Grid" options={grids.map(pane => ({ key: pane.id, label: pane.label }))} value={grid ?? ''} onPick={setGrid} />}
+            <p class="fsheet-note">The site shows on the grid in a box of 4 × 2 cells at the first free place, and takes taps and scrolls. Long-press it to move or resize it.</p>
+          </>
+        )}
         {place === 'tile' && (
           <>
             {grids.length > 1 && <Chips label="Grid" options={grids.map(pane => ({ key: pane.id, label: pane.label }))} value={grid ?? ''} onPick={key => {
@@ -247,7 +260,7 @@ export function AddSite({ state, data, initialUrl, onClose, setLayer }: { state:
         {problem}
       </div>
       <button class="fsheet-primary wide" disabled={adding || shownName.trim() === ''} onClick={add}>
-        {place === 'map' ? 'Add to the map' : place === 'offMap' ? 'Add off the map' : 'Add the tile'}
+        {place === 'map' ? 'Add to the map' : place === 'offMap' ? 'Add off the map' : place === 'portal' ? 'Add the portal' : 'Add the tile'}
       </button>
       <button class="fsheet-secondary wide" onClick={onClose}>
         Cancel

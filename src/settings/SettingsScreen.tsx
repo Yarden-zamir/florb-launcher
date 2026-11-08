@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   BackHandler,
   Pressable,
   ScrollView,
@@ -31,6 +32,7 @@ import {
   type Settings,
 } from '../config';
 import { isDefaultHome, openHomeSettings, requestDefaultHome } from '../launcher';
+import { withPortalOnHome } from '../portals';
 import { seedConfig } from '../seed';
 import { saveConfig, updateConfig, useApps } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
@@ -89,6 +91,18 @@ export function SettingsScreen({ config }: { config: Config }) {
 
   const removePane = useCallback((id: string) => {
     updateConfig(current => ({ ...current, panes: current.panes.filter(pane => pane.id !== id) }));
+  }, []);
+
+  /** A portal of the pane on Home (README R68). */
+  const putOnHome = useCallback((id: string) => {
+    updateConfig(current => {
+      const result = withPortalOnHome(current, id);
+      if (result.kind === 'problem') {
+        Alert.alert('Put on Home as a portal', result.message);
+        return current;
+      }
+      return result.config;
+    });
   }, []);
 
   /** The new panes that a menu offers, at `at` or off the map (README R56). */
@@ -157,13 +171,14 @@ export function SettingsScreen({ config }: { config: Config }) {
           ...(isHomeCell
             ? []
             : [
+                { label: 'Put on Home as a portal', onPress: () => putOnHome(pane.id) },
                 { label: 'Take off the map', onPress: () => putPane({ ...pane, at: null }) },
                 { label: 'Remove pane', onPress: () => removePane(pane.id), danger: true },
               ]),
         ],
       });
     },
-    [addEntries, config, putPane, removePane],
+    [addEntries, config, putPane, putOnHome, removePane],
   );
 
   /** The menu of an off-map pane: edit or remove it. A tap on an empty map cell puts it on the map. */
@@ -174,11 +189,12 @@ export function SettingsScreen({ config }: { config: Config }) {
         title: `${describe(pane)} · off the map`,
         entries: [
           { label: launcherPaneKind(pane) === null ? 'Edit pane…' : 'CSS and script…', onPress: () => setEditing({ pane, isNew: false }) },
+          { label: 'Put on Home as a portal', onPress: () => putOnHome(pane.id) },
           { label: 'Remove pane', onPress: () => removePane(pane.id), danger: true },
         ],
       });
     },
-    [removePane],
+    [putOnHome, removePane],
   );
 
   const apps = useMemo(() => (appsState.kind === 'ready' ? appsState.apps : []), [appsState]);

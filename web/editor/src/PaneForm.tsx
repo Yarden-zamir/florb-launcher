@@ -1,5 +1,7 @@
 /** Edits one pane: its name, address, hosts and flags. The server checks the result with `validateConfig` (RC2). */
 import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, isAndroidWidgetPane, isHomePane, isWidgetPane, launcherPaneKind, withCode, type Config, type PaneSpec, type SitePaneSpec } from '../../../src/config';
+import { useState } from 'preact/hooks';
+import { withPortalOnHome } from '../../../src/portals';
 import { putPane, removePane } from './layout';
 import { APP_WIDGET_GRID_LIMITS, resizeGrid, type AppWidgetGrid } from '../../../src/appWidgetGrid';
 import { Button, CodeField, Field, SectionLabel, Stepper, Switch } from './ui';
@@ -21,6 +23,7 @@ type FormProps = { pane: PaneSpec; edit: (change: (config: Config) => Config | n
 export function PaneForm({ pane, edit, onRemoved }: FormProps) {
   const home = isHomePane(pane);
   const set = (next: PaneSpec) => edit(config => putPane(config, next));
+  const [portalProblem, setPortalProblem] = useState<string | null>(null);
   return (
     <div class="panel-body">
       <SectionLabel>{pane.at === null ? 'Off-map pane: it opens only from a gesture' : `Pane at ${pane.at.x}, ${pane.at.y}`}</SectionLabel>
@@ -32,7 +35,22 @@ export function PaneForm({ pane, edit, onRemoved }: FormProps) {
       ) : (
         <SiteFields pane={pane} set={set} />
       )}
+      {portalProblem !== null && <p class="muted">{portalProblem}</p>}
       <div class="row-end">
+        {!home && (
+          <Button
+            tip="Show this pane on Home in a portal (R68), at the free place nearest to the top left. A pane on the map then leaves its map cell on the phone."
+            onClick={() =>
+              edit(config => {
+                const result = withPortalOnHome(config, pane.id);
+                setPortalProblem(result.kind === 'problem' ? result.message : null);
+                return result.kind === 'ok' ? result.config : null;
+              })
+            }
+          >
+            Put on Home as a portal
+          </Button>
+        )}
         <Button
           danger
           disabled={home}

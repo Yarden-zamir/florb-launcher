@@ -19,6 +19,7 @@
     <string name="app_widgets_empty">Long-press an empty spot to add a widget</string>
     <string name="pane_problem_title">%1$s cannot be shown</string>
     <string name="pane_problem_settings">Launcher settings</string>
+    <string name="app_widgets_empty_portal">Long-press here > Open as a mini pane to add widgets</string>
     <string name="app_widgets_restore">Tap to add %1$s again</string>
     <string name="app_widgets_not_installed">%1$s is not installed. Long-press to remove.</string>
     <string name="app_widgets_no_room">No room for %1$s: it needs %2$d × %3$d free cells</string>

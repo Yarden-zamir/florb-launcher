@@ -410,6 +410,18 @@ export type Request =
   | { readonly type: 'openProviderItem'; readonly paneId: string; readonly itemId: string }
   /** Opens the address of the link tile `itemId` of this grid pane outside the launcher. The phone reads the address from the layout. */
   | { readonly type: 'openLinkTile'; readonly itemId: string }
+  /**
+   * The portals of this grid (README R68) after each change of their place, size or `live`. The phone puts each pane's
+   * view behind the page at its box and answers with `portalStates` events. `seq` grows with each message.
+   */
+  | { readonly type: 'portals'; readonly seq: number; readonly items: ReadonlyArray<PortalBox> }
+  /** A picture of a shown portal: the answer is a `portalSnapshot` event. */
+  | { readonly type: 'portalSnapshot'; readonly itemId: string }
+  /**
+   * Adds `pane` to the layout off the map (README R56): a `PaneSpec` of src/config.ts with `at: null`, an Android widget
+   * pane, a widget or a website that is not a launcher. The phone checks it and refuses any other pane.
+   */
+  | { readonly type: 'addPane'; readonly pane: Json }
   // Any launcher pane may send the next two.
   /**
    * This pane answers searches under `name` until it loads again. It gets every query as a `searchQuery` event.
@@ -524,7 +536,33 @@ export type LauncherEvent =
   /** To the add sheet: a step of the live preview. */
   | { readonly type: 'sitePreview'; readonly preview: SitePreview }
   /** To the add sheet: the clipboard holds this https address. */
-  | { readonly type: 'clipboardUrl'; readonly url: string };
+  | { readonly type: 'clipboardUrl'; readonly url: string }
+  /** What each portal of the `portals` message `seq` shows, by item id (README R68). */
+  | { readonly type: 'portalStates'; readonly seq: number; readonly states: Readonly<Record<string, PortalState>> }
+  /** The answer to `portalSnapshot`: a `data:image/webp` address, or null when the portal shows nothing now. */
+  | { readonly type: 'portalSnapshot'; readonly itemId: string; readonly url: string | null };
+
+/** The box of one portal tile in CSS pixels of the page, as it shows now. `live` false: the page shows a picture there. */
+export type PortalBox = {
+  readonly itemId: string;
+  readonly paneId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly radius: number;
+  readonly live: boolean;
+};
+
+/**
+ * `shown`: the pane's view drew at the box of that `seq`. `waiting`: it shows soon (it moves or draws). `elsewhere`:
+ * another portal or a mini pane shows that pane. `unavailable`: the layout has no such pane, or it holds this grid.
+ */
+export const PORTAL_STATES = ['shown', 'waiting', 'elsewhere', 'unavailable'] as const;
+export type PortalState = (typeof PORTAL_STATES)[number];
+
+/** The most portals of one grid, and the largest corner. The phone checks the same (`BridgeMessages`). */
+export const PORTAL_LIMITS = { items: 40, radius: 200 } as const;
 
 /** The reply of a `notifications` request. Throws on a field of the wrong type. */
 export function parseNotifications(value: unknown): NotificationEntry[] {

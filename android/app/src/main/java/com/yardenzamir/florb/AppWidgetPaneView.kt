@@ -114,6 +114,20 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
       }
     }
 
+  /**
+   * True while a portal shows this pane (README R68): the grid page around it owns the long press (the portal's menu),
+   * so a long press here neither lifts a box nor adds a widget. Open the pane as a mini pane to change its widgets.
+   */
+  var inPortal: Boolean = false
+    set(value) {
+      if (field == value) return
+      field = value
+      // A resize that a mini pane left open ends here: a portal shows no resize frame (README R68).
+      if (value) endEditing()
+      layer.isLongClickable = !value
+      emptyHint.text = context.getString(if (value) R.string.app_widgets_empty_portal else R.string.app_widgets_empty)
+    }
+
   /** A long press holds a box: it follows the finger once the finger moves. */
   private class Lift(val box: BoxView, val downX: Float, val downY: Float, val scrollY: Int) {
     var dragging = false
@@ -747,7 +761,7 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
           downRawY = event.rawY
           velocity?.recycle()
           velocity = VelocityTracker.obtain().also { it.addMovement(event) }
-          postDelayed(check, ViewConfiguration.getLongPressTimeout().toLong())
+          if (!inPortal) postDelayed(check, ViewConfiguration.getLongPressTimeout().toLong())
         }
         MotionEvent.ACTION_MOVE -> {
           velocity?.addMovement(event)
