@@ -46,4 +46,21 @@ class PagerGesturesTest {
     org.junit.Assert.assertEquals(setOf(0 to 0, -1 to 0), PagerGestures.onScreen(cells, 999, 0, 1000, 2000, -1, 0))
     org.junit.Assert.assertEquals(setOf(0 to 0, 0 to -1), PagerGestures.onScreen(cells, 1000, 1, 1000, 2000, -1, 0))
   }
+
+  @Test
+  fun `a page in the swipe direction wins over the swipe action, on a map with panes above and below Home`() {
+    // The map of the report: Search above Home at 0, 1, the app list below at 0, -1, nothing to the left or right of Home
+    // but sites on the left. A finger down pulls in the page above, so it goes to Search, never to gestures.swipeDown.
+    val map = setOf(0 to 0, 0 to 1, 0 to -1, -1 to 0, 0 to 2)
+    fun routeOf(finger: PagerGestures.Finger) = PagerGestures.route(contentTakes = false, hasTarget = PagerGestures.target(finger, 0, 0) in map)
+    assertEquals(0 to 1, PagerGestures.target(PagerGestures.Finger.DOWN, 0, 0))
+    assertEquals(PagerGestures.Route.PAGER, routeOf(PagerGestures.Finger.DOWN))
+    assertEquals(0 to -1, PagerGestures.target(PagerGestures.Finger.UP, 0, 0))
+    assertEquals(PagerGestures.Route.PAGER, routeOf(PagerGestures.Finger.UP))
+    assertEquals(PagerGestures.Route.PAGER, routeOf(PagerGestures.Finger.RIGHT))
+    // Finger left wants the page at 1, 0: there is none, so the page runs gestures.swipeLeft.
+    assertEquals(PagerGestures.Route.SWIPE_ACTION, routeOf(PagerGestures.Finger.LEFT))
+    // Content that scrolls or claims the swipe keeps it, also when a page is in that direction.
+    assertEquals(PagerGestures.Route.CONTENT, PagerGestures.route(contentTakes = true, hasTarget = true))
+  }
 }

@@ -23,6 +23,12 @@ object FocusModes {
 
   fun isModeId(value: String): Boolean = value.length in 1..ID_LIMIT && value.all { it in ID_CHARS }
 
+  /** The automations of [config] (README R83). Throws [Broken] when they do not read. */
+  fun automations(config: LauncherConfig): List<Automations.Automation> {
+    val focus = config.appData[Pane.LAUNCHER_ORIGIN]?.opt("focus") ?: return emptyList()
+    return Automations.parse(focus as? JSONObject ?: throw Broken("focus is not an object"))
+  }
+
   /** The modes of [config], in their order. Throws [Broken] when the key does not read. */
   fun modes(config: LauncherConfig): List<Mode> {
     val focus = config.appData[Pane.LAUNCHER_ORIGIN]?.opt("focus") ?: return emptyList()

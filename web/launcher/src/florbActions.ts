@@ -15,7 +15,7 @@ export const MINI_SIZES: ReadonlyArray<{ readonly name: MiniSizeName; readonly l
 ];
 
 /** What an action needs before it has an address. */
-export type ActionNeeds = 'none' | 'pane' | 'miniPane' | 'folder' | 'focus';
+export type ActionNeeds = 'none' | 'pane' | 'miniPane' | 'folder' | 'focus' | 'app';
 
 /** An entry of the actions list. `alias`: the activity alias that apps without links can pick (AndroidManifest.xml). */
 export type FlorbActionKind = {
@@ -55,7 +55,9 @@ export type ActionTarget =
   | { readonly needs: 'miniPane'; readonly paneId: string; readonly size: MiniSizeName }
   | { readonly needs: 'folder'; readonly paneId: string; readonly itemId: string }
   /** A focus mode id (README R81). */
-  | { readonly needs: 'focus'; readonly mode: string };
+  | { readonly needs: 'focus'; readonly mode: string }
+  /** An installed app by package name: automations only (README R83). */
+  | { readonly needs: 'app'; readonly packageName: string };
 
 const encode = (value: string) => encodeURIComponent(value);
 
@@ -79,6 +81,8 @@ export function florbUri(action: FlorbActionKind, target: ActionTarget): string 
       return `${base}?pane=${encode(target.paneId)}&item=${encode(target.itemId)}`;
     case 'focus':
       return `${base}?mode=${encode(target.mode)}`;
+    case 'app':
+      return `${base}?package=${encode(target.packageName)}`;
   }
 }
 

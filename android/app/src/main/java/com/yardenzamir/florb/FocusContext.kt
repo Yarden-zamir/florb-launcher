@@ -35,6 +35,14 @@ object FocusContext {
   private val tick = Runnable { evaluate() }
   private var app: Context? = null
   private var modes: List<FocusModes.Mode> = emptyList()
+  private var automations: List<Automations.Automation> = emptyList()
+  private val gate = Automations.Gate()
+  /** An action that waits until the launcher shows ([runPending]), and since when. */
+  private var pending: Pair<FlorbAction, Long>? = null
+
+  /** The rules of the modes and of the automations. */
+  private val rules: List<FocusRules.Rule>
+    get() = modes.mapNotNull { it.rule } + automations.map { it.rule }
 
   private var charging = false
   private var headphones = false
@@ -47,13 +55,37 @@ object FocusContext {
   private var wifiCallback: ConnectivityManager.NetworkCallback? = null
   private var bluetoothReceiver: BroadcastReceiver? = null
 
-  /** The modes of the layout changed. */
-  fun setModes(context: Context, next: List<FocusModes.Mode>) {
+  /** The modes or the automations of the layout changed. */
+  fun setRules(context: Context, nextModes: List<FocusModes.Mode>, nextAutomations: List<Automations.Automation>) {
     app = context.applicationContext
-    if (next == modes) return
-    modes = next
+    if (nextModes == modes && nextAutomations == automations) return
+    modes = nextModes
+    automations = nextAutomations
+    gate.keep(nextAutomations.map { it.id }.toSet())
     listen()
     evaluate()
+  }
+
+  /** The launcher shows: an action that waits runs now, unless it waited longer than [Automations.WAIT_MS]. */
+  fun runPending() {
+    val context = app ?: return
+    val (action, since) = pending ?: return
+    pending = null
+    if (System.currentTimeMillis() - since < Automations.WAIT_MS) main.post(Guard.runnable("automation") { FlorbActionActivity.run(context, action) })
+  }
+
+  private fun runAutomation(context: Context, automation: Automations.Automation, decision: Automations.Decision) {
+    val kind = automation.action::class.simpleName
+    when (decision) {
+      Automations.Decision.NOTHING -> return
+      Automations.Decision.TOO_SOON -> Diagnostics.record(Diagnostics.Tag.FOCUS, "Automation ${automation.id} did not run $kind: it ran less than 10 minutes ago")
+      Automations.Decision.HOUR_FULL -> Diagnostics.record(Diagnostics.Tag.FOCUS, "Automation ${automation.id} did not run $kind: ${Automations.PER_HOUR} automations ran in the last hour")
+      Automations.Decision.RUN -> {
+        val now = MainActivity.current?.isStartedNow() == true || Automations.runsAtOnce(automation.action)
+        Diagnostics.record(Diagnostics.Tag.FOCUS, "Automation ${automation.id} ${if (now) "ran" else "waits for the launcher to run"} $kind")
+        if (now) FlorbActionActivity.run(context, automation.action) else pending = automation.action to System.currentTimeMillis()
+      }
+    }
   }
 
   /** An Android access changed, or the launcher comes to the front: listen again and test the rules now. */
@@ -65,8 +97,8 @@ object FocusContext {
   /** `wifi` and `bluetooth` when a rule needs them and Android does not allow them (`FocusState.missing`). */
   fun missing(context: Context): List<String> =
     listOfNotNull(
-      "wifi".takeIf { modes.any { it.rule?.needsLocation == true } && !locationAllowed(context) },
-      "bluetooth".takeIf { modes.any { it.rule?.needsBluetooth == true } && !bluetoothAllowed(context) },
+      "wifi".takeIf { rules.any { it.needsLocation } && !locationAllowed(context) },
+      "bluetooth".takeIf { rules.any { it.needsBluetooth } && !bluetoothAllowed(context) },
     )
 
   fun locationAllowed(context: Context) = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
@@ -86,7 +118,9 @@ object FocusContext {
     val picked = FocusRules.pick(modes, facts)
     if (picked != Focus.state(context).rule) Diagnostics.record(Diagnostics.Tag.FOCUS, "The rules picked ${picked ?: "no mode"}")
     Focus.ruleMode(context, picked)
-    FocusRules.minutesToNextEdge(modes, minute)?.let { minutes ->
+    val time = System.currentTimeMillis()
+    for (automation in automations) runAutomation(context, automation, gate.step(automation.id, FocusRules.matches(automation.rule, facts), time))
+    FocusRules.minutesToNextEdge(rules, minute)?.let { minutes ->
       val seconds = now.get(Calendar.SECOND)
       main.postDelayed(tick, minutes * 60_000L - seconds * 1000L + 500)
     }
@@ -96,7 +130,7 @@ object FocusContext {
 
   private fun listen() {
     val context = app ?: return
-    val rules = modes.mapNotNull { it.rule }
+    val rules = rules
     val any = rules.isNotEmpty()
     val conditions = rules.flatMap { it.conditions }
     listenBattery(context, any && conditions.any { it is FocusRules.Condition.Charging })

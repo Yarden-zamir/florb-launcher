@@ -16,6 +16,7 @@ import { PAGE_DOTS_HOLD_MS, isIconPackId, type IconPackId, type MapCell, type Pa
 import { MAP_LIMIT, PANE_ID_LIMIT } from './actions';
 import { COLOR_SOURCES, InvalidDataError, KEYS, PANE_KEY_PREFIX, parseDock, parseIconTile, type ColorSource, type DockEntry, type GridItem, type IconTile, type LauncherData } from './model';
 import { isPackageName, type AppEntry, type FocusAccess, type FocusState, type Json } from './protocol';
+import { FLORB_ACTIONS, type FlorbActionKind } from './florbActions';
 import { parseContextRule, type ContextRule } from './rules/context';
 
 export const FOCUS_LIMITS = {
@@ -72,10 +73,46 @@ export type FocusMode = {
   readonly when?: ContextRule;
 };
 
-/** The modes in the order of the mode chips. */
-export type FocusData = { readonly modes: ReadonlyArray<FocusMode> };
+/**
+ * "When <rule> then <Florb action>" (README R83). The phone runs `then` when `when` starts to match, at most once in
+ * `AUTOMATION_LIMITS.everyMinutes` per automation and `AUTOMATION_LIMITS.perHour` in all (FocusContext.kt).
+ */
+export type Automation = {
+  /** A to z, 0 to 9 and '-', like a mode id: the diagnostic log names it. */
+  readonly id: string;
+  readonly name: string;
+  readonly when: ContextRule;
+  /** A `florb://action/<kind>` address of README R60, of a kind of `AUTOMATION_ACTIONS`. The phone checks it again. */
+  readonly then: string;
+};
 
-export const NO_FOCUS: FocusData = { modes: [] };
+export const AUTOMATION_LIMITS = { automations: 20, everyMinutes: 10, perHour: 10, address: 2200 } as const;
+
+/**
+ * The Florb actions that an automation may run: all of README R60 but the add sheet and the layout editor, which open
+ * a screen to type in or a browser, and with opening an app. Focus actions and Lock run at once; the others wait until
+ * the launcher shows.
+ */
+export const AUTOMATION_ACTIONS: ReadonlyArray<FlorbActionKind> = [
+  ...FLORB_ACTIONS.filter(action => action.kind !== 'add' && action.kind !== 'editor'),
+  { kind: 'app', label: 'Open an app', needs: 'app' },
+];
+
+/** The kind of a Florb action address, or null when it is not `florb://action/<kind>`. */
+export function actionKindOf(address: string): string | null {
+  const prefix = 'florb://action/';
+  if (!address.startsWith(prefix)) {
+    return null;
+  }
+  const rest = address.slice(prefix.length);
+  const end = rest.indexOf('?');
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
+/** The modes in the order of the mode chips, and the automations. */
+export type FocusData = { readonly modes: ReadonlyArray<FocusMode>; readonly automations: ReadonlyArray<Automation> };
+
+export const NO_FOCUS: FocusData = { modes: [], automations: [] };
 export const FOCUS_OFF: FocusState = { mode: null, allowAppsUntil: null, byHand: false, missing: [] };
 
 /** The Allow entries of the grid menu for the access that the rules need (`FocusState.missing`). */
@@ -244,6 +281,21 @@ function parseMode(value: unknown, what: string): FocusMode {
   };
 }
 
+function parseAutomation(value: unknown, what: string): Automation {
+  if (!isObject(value)) {
+    fail(`${what} is not an object`);
+  }
+  if (!isModeId(value.id)) {
+    fail(`${what}.id is not 1 to ${FOCUS_LIMITS.id} characters of a to z, 0 to 9 and -`);
+  }
+  const then = value.then;
+  const kind = typeof then === 'string' && then.length <= AUTOMATION_LIMITS.address ? actionKindOf(then) : null;
+  if (typeof then !== 'string' || kind === null || !AUTOMATION_ACTIONS.some(action => action.kind === kind)) {
+    fail(`${what}.then is not a florb://action/ address of ${AUTOMATION_ACTIONS.map(action => action.kind).join(', ')}`);
+  }
+  return { id: value.id, name: text(value.name, FOCUS_LIMITS.name, `${what}.name`), when: parseContextRule(value.when, `${what}.when`, fail), then };
+}
+
 export function parseFocus(value: unknown, what: string = KEYS.focus): FocusData {
   if (!isObject(value) || !Array.isArray(value.modes) || value.modes.length > FOCUS_LIMITS.modes) {
     fail(`${what}.modes is not a list of at most ${FOCUS_LIMITS.modes} modes`);
@@ -252,7 +304,15 @@ export function parseFocus(value: unknown, what: string = KEYS.focus): FocusData
   if (new Set(modes.map(mode => mode.id)).size !== modes.length) {
     fail(`${what} has two modes with the same id`);
   }
-  return { modes };
+  const list = value.automations ?? [];
+  if (!Array.isArray(list) || list.length > AUTOMATION_LIMITS.automations) {
+    fail(`${what}.automations is not a list of at most ${AUTOMATION_LIMITS.automations} automations`);
+  }
+  const automations = list.map((automation, index) => parseAutomation(automation, `${what}.automations[${index}]`));
+  if (new Set(automations.map(automation => automation.id)).size !== automations.length) {
+    fail(`${what} has two automations with the same id`);
+  }
+  return { modes, automations };
 }
 
 /** The modes of the stored launcher data. Missing key: no modes. A broken key throws `InvalidDataError`. */

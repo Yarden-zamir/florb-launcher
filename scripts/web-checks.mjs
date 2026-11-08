@@ -506,6 +506,26 @@ await check('shortcut, contact and link tiles go into folders and the dock, keep
   await context.close();
 });
 
+await check('the gesture picker offers "Open the last app", and the gesture asks the phone for it (R27, R60)', async () => {
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items: [appItem('maps', 0, 0, 'maps')] } });
+  const requests = [];
+  page.on('console', async message => requests.push(await Promise.all(message.args().map(arg => arg.jsonValue()))));
+  await longPressAt(page, 206, 600);
+  await page.locator('.menu').getByText('Gestures…', { exact: true }).click();
+  const sheet = page.locator('.sheet');
+  await sheet.getByText('Double-tap', { exact: true }).click();
+  await sheet.getByText('Open the last app', { exact: true }).click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('florb.launcher.data') ?? '{}').gestures?.doubleTap?.kind === 'lastApp');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(300);
+  await page.mouse.dblclick(206, 500);
+  await page.waitForTimeout(300);
+  assert(requests.some(args => args[1]?.type === 'openLastApp'), `no openLastApp request: ${JSON.stringify(requests)}`);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 await check('the action editor sets "open a pane as a mini pane", and the gesture sends openMiniPane next to the icon (R57)', async () => {
   const items = [appItem('cal', 1, 2, 'calendar'), { ...appItem('maps', 3, 2, 'maps'), gestures: { tap: { kind: 'miniPane', paneId: 'drawer', width: 280, height: 220 } } }];
   const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });

@@ -2,7 +2,7 @@
 // Browser checks of the layout editor (web/editor/dist) in headless Chromium. The API is the sync server's own code
 // (server/api.ts, bundled with rolldown) on memory storage, so the editor reads and writes what the real server would.
 // They cover the Android widget pane extras of README R73: size limits from the phone's widget report, adding a box
-// from the provider list, and the pane background; and the Focus modes card of README R81 and R82.
+// from the provider list, and the pane background; and the Focus modes card of README R81 to R83.
 //
 //   npm run build:editor && node scripts/editor-checks.mjs
 //
@@ -188,7 +188,7 @@ await check('focus modes: add a mode, put an off-map pane on a cell, hide the pa
     current = (await call('GET', '/api/config')).body.current;
   }
   const focus = current.config.appData['https://appassets.androidplatform.net'].focus;
-  assert.deepEqual(focus, { modes: [{ id: 'deep-work', name: 'Deep Work', panes: { aw: { x: 1, y: 0 } }, grids: {}, hideApps: [], pageDots: { shown: false, holdMs: 400 } }] });
+  assert.deepEqual(focus, { modes: [{ id: 'deep-work', name: 'Deep Work', panes: { aw: { x: 1, y: 0 } }, grids: {}, hideApps: [], pageDots: { shown: false, holdMs: 400 } }], automations: [] });
 });
 
 await check('focus rules: "Turn on when" makes a rule of a time window and a Wi-Fi name, and Save stores it (R82)', async () => {
@@ -225,6 +225,29 @@ await check('focus rules: "Turn on when" makes a rule of a time window and a Wi-
       { kind: 'wifi', ssid: 'Home net' },
     ],
   });
+});
+
+await check('automations: when headphones connect, turn on a focus mode; Save stores the Florb action (R83)', async () => {
+  const card = page.locator('.focus-card');
+  await card.getByPlaceholder('Headphones').fill('Music');
+  await card.getByPlaceholder('Headphones').press('Enter');
+  await card.getByRole('button', { name: 'Add automation' }).click();
+  const automation = card.locator('.focus-automation[data-automation="music"]');
+  await automation.waitFor();
+  await automation.locator('select[data-then]').selectOption('focus');
+  await automation.locator('.field-row').filter({ has: page.locator('.field-label').getByText('Mode', { exact: true }) }).locator('select').selectOption('deep-work');
+  await automation.locator('[data-then-address]').getByText('florb://action/focus?mode=deep-work').waitFor();
+  await page.screenshot({ path: join(SHOTS, 'editor-automation.png'), fullPage: true });
+  const before = (await call('GET', '/api/config')).body.current.revision;
+  await page.getByRole('button', { name: 'Save' }).click();
+  let current = (await call('GET', '/api/config')).body.current;
+  for (let tries = 0; current.revision === before && tries < 50; tries++) {
+    await page.waitForTimeout(100);
+    current = (await call('GET', '/api/config')).body.current;
+  }
+  assert.deepEqual(current.config.appData['https://appassets.androidplatform.net'].focus.automations, [
+    { id: 'music', name: 'Music', when: { match: 'all', conditions: [{ kind: 'headphones' }] }, then: 'florb://action/focus?mode=deep-work' },
+  ]);
 });
 
 await browser.close();
