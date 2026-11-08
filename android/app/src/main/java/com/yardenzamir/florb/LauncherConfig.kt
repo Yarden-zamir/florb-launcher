@@ -45,6 +45,16 @@ data class LauncherConfig(
 
   data class PageDots(val shown: Boolean, val holdMs: Long)
 
+  /**
+   * What safe mode shows (README R80): the Home pane alone when it is the bundled grid, else the empty Home grid of
+   * [FALLBACK]. The stored data stays, so the grid shows its apps. Not [complete]: nothing leaves the phone because a
+   * pane seems gone, for example the widgets of an Android widget pane.
+   */
+  fun safe(): LauncherConfig {
+    val home = (paneAt(0, 0)?.pane as? Pane)?.takeIf { it.bundled && it.url == FALLBACK_GRID }
+    return LauncherConfig(listOf(PaneEntry(0, 0, home ?: FALLBACK.panes.single().pane)), emptyList(), pageDots, appData, complete = false)
+  }
+
   companion object {
     private const val PREFS = "florb"
     private const val KEY = "config"
@@ -56,6 +66,8 @@ data class LauncherConfig(
     private const val OLD_WIDGET_PANE =
       "The pane has the layout of Florb 2.9 or earlier: a list of widgets, not a cell grid. Convert the layout once with bin/florb-remote.mjs convert-widget-grid (docs/remote.md)."
 
+    private const val FALLBACK_GRID = "${Pane.LAUNCHER_ORIGIN}/launcher/grid.html"
+
     /** Used until JavaScript saves the first configuration, and when the stored one cannot be read: an empty Home grid. */
     val FALLBACK =
       LauncherConfig(
@@ -63,7 +75,7 @@ data class LauncherConfig(
           PaneEntry(
             0,
             0,
-            Pane("home", "Home", "${Pane.LAUNCHER_ORIGIN}/launcher/grid.html", setOf(Pane.LAUNCHER_HOST), emptySet(), launcher = true),
+            Pane("home", "Home", FALLBACK_GRID, setOf(Pane.LAUNCHER_HOST), emptySet(), launcher = true),
           )
         ),
         offMap = emptyList(),

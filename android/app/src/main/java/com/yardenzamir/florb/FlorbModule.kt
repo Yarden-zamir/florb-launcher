@@ -22,54 +22,62 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
 
   override fun getConfig(): String = LauncherConfig.readJson(reactApplicationContext)
 
-  override fun setConfig(json: String) {
-    // Parse first, so a configuration that the pager cannot show never gets stored.
-    val config = LauncherConfig.parse(json)
-    LauncherConfig.writeJson(reactApplicationContext, json)
-    UiThreadUtil.runOnUiThread { launcher?.applyConfig(config) }
-  }
+  // The void methods run on React Native's module thread and answer nothing: a throw there ends the Home process, so
+  // each one is guarded (README R79). JavaScript checks its values first (src/store.ts), so a failure is a Florb bug.
 
-  override fun openSettings() {
-    reactApplicationContext.startActivity(
-      Intent(reactApplicationContext, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    )
-  }
+  override fun setConfig(json: String) =
+    Guard.run("setConfig") {
+      // Parse first, so a configuration that the pager cannot show never gets stored.
+      val config = LauncherConfig.parse(json)
+      LauncherConfig.writeJson(reactApplicationContext, json)
+      onUiThread("applyConfig") { launcher?.applyConfig(config) }
+    }
 
-  override fun openSearchSettings() {
-    reactApplicationContext.startActivity(
-      Intent(reactApplicationContext, MainActivity::class.java).putExtra(MainActivity.EXTRA_SEARCH_SETTINGS, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    )
-  }
+  override fun openSettings() =
+    Guard.run("openSettings") {
+      reactApplicationContext.startActivity(Intent(reactApplicationContext, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 
-  override fun setLauncherApps(json: String) {
-    LauncherAppList.update(reactApplicationContext, json)
-    UiThreadUtil.runOnUiThread { launcher?.appsChanged() }
-  }
+  override fun openSearchSettings() =
+    Guard.run("openSearchSettings") {
+      reactApplicationContext.startActivity(
+        Intent(reactApplicationContext, MainActivity::class.java).putExtra(MainActivity.EXTRA_SEARCH_SETTINGS, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      )
+    }
 
-  override fun showPage(x: Double, y: Double) {
-    UiThreadUtil.runOnUiThread { launcher?.showPage(x.toInt(), y.toInt()) }
-  }
+  override fun setLauncherApps(json: String) =
+    Guard.run("setLauncherApps") {
+      LauncherAppList.update(reactApplicationContext, json)
+      onUiThread("appsChanged") { launcher?.appsChanged() }
+    }
 
-  override fun pickElements(paneId: String) {
-    UiThreadUtil.runOnUiThread { launcher?.pickElements(paneId) }
-  }
+  override fun showPage(x: Double, y: Double) = onUiThread("showPage") { launcher?.showPage(x.toInt(), y.toInt()) }
 
-  override fun openAddSite(url: String) {
-    val address = url.takeIf { it.isNotEmpty() }
-    require(address == null || BridgeMessages.isHttpsAddress(address)) { "$url is not an https address" }
-    reactApplicationContext.startActivity(SheetActivity.intent(reactApplicationContext, SheetActivity.Mode.ADD_SITE, address).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-  }
+  override fun pickElements(paneId: String) = onUiThread("pickElements") { launcher?.pickElements(paneId) }
 
-  override fun openFlorbActions() {
-    reactApplicationContext.startActivity(SheetActivity.intent(reactApplicationContext, SheetActivity.Mode.ACTIONS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-  }
+  override fun openAddSite(url: String) =
+    Guard.run("openAddSite") {
+      val address = url.takeIf { it.isNotEmpty() }
+      require(address == null || BridgeMessages.isHttpsAddress(address)) { "The address is not an https address" }
+      reactApplicationContext.startActivity(SheetActivity.intent(reactApplicationContext, SheetActivity.Mode.ADD_SITE, address).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
 
-  override fun openSignIn(url: String) {
-    reactApplicationContext.startActivity(
-      Intent(reactApplicationContext, SignInActivity::class.java)
-        .putExtra(SignInActivity.EXTRA_URL, url)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    )
+  override fun openFlorbActions() =
+    Guard.run("openFlorbActions") {
+      reactApplicationContext.startActivity(SheetActivity.intent(reactApplicationContext, SheetActivity.Mode.ACTIONS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+  override fun openSignIn(url: String) =
+    Guard.run("openSignIn") {
+      reactApplicationContext.startActivity(
+        Intent(reactApplicationContext, SignInActivity::class.java)
+          .putExtra(SignInActivity.EXTRA_URL, url)
+          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      )
+    }
+
+  private fun onUiThread(label: String, block: () -> Unit) {
+    UiThreadUtil.runOnUiThread(Guard.runnable(label, block))
   }
 
   /** Runs work off the JavaScript thread: rendering a pack for every app, or checking a bundle, takes a moment. */
@@ -124,9 +132,7 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
 
   override fun launcherBundleStatus(promise: Promise) = offThread(promise) { LauncherBundles.status(reactApplicationContext).toString() }
 
-  private fun swapWhenHidden() {
-    android.os.Handler(android.os.Looper.getMainLooper()).post { MainActivity.current?.swapBundleIfHidden() }
-  }
+  private fun swapWhenHidden() = onUiThread("swapBundleIfHidden") { MainActivity.current?.swapBundleIfHidden() }
 
   companion object {
     const val NAME = "Florb"

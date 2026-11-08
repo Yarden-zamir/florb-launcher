@@ -22,7 +22,11 @@ class MainApplication : Application(), ReactApplication {
   override fun onCreate() {
     super.onCreate()
     Diagnostics.start(this)
-    LauncherBundles.load(this)
+    SafeMode.start(this)
+    // Safe mode shows the APK's pages only (README R80).
+    if (!SafeMode.active) LauncherBundles.load(this)
+    // A start that runs this long without a crash is a good start: earlier crashes no longer count.
+    android.os.Handler(mainLooper).postDelayed(Guard.runnable("good start") { SafeMode.startedWell(this) }, CrashLoop.WINDOW_MS)
     loadReactNative(this)
   }
 }

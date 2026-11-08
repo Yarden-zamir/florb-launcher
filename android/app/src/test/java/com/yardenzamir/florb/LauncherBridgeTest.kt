@@ -221,7 +221,7 @@ class LauncherBridgeTest {
   @Test
   fun `a request whose handler throws gets a failure and never kills the process`() {
     val request = Request.Hello(7)
-    val logged = mutableListOf<RuntimeException>()
+    val logged = mutableListOf<Exception>()
     val answer = BridgeMessages.answer(request, { throw IllegalArgumentException("Invalid lookup id: manifest-shortcut-wifi") }) { logged += it }
     assertEquals(false, answer.getBoolean("ok"))
     assertEquals(7, answer.getInt("id"))
@@ -231,7 +231,7 @@ class LauncherBridgeTest {
 
   @Test
   fun `a refused request fails with its reason, and a handled one succeeds, with nothing logged`() {
-    val logged = mutableListOf<RuntimeException>()
+    val logged = mutableListOf<Exception>()
     val refused = BridgeMessages.answer(Request.Hello(8), { throw Refused(8, "Contacts access is off") }) { logged += it }
     assertEquals("Contacts access is off", refused.getString("error"))
     assertEquals(true, BridgeMessages.answer(Request.Hello(9), { true }) { logged += it }.getBoolean("ok"))

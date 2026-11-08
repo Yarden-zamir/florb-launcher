@@ -42,7 +42,7 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
   private val rounds = InitRounds()
   private var visible: Boolean? = null
   private var destroyed = false
-  private val rebuild = Runnable { refreshInitLater() }
+  private val rebuild = Guard.runnable("init script of pane ${pane.id}") { refreshInitLater() }
 
   init {
     check(pane.launcher) { "Pane '${pane.id}' is not a launcher" }
@@ -82,10 +82,12 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
     if (destroyed || !rounds.dirty) return
     val round = rounds.begin()
     val state = buildState()
-    initBuilds.execute {
-      val script = initScriptFor(state)
-      mainThread.post { applyInit(round, script) }
-    }
+    initBuilds.execute(
+      Guard.runnable("init script of pane ${pane.id}") {
+        val script = initScriptFor(state)
+        mainThread.post(Guard.runnable("init script of pane ${pane.id}") { applyInit(round, script) })
+      }
+    )
   }
 
   /** The state on the UI thread. Its parts are never changed in place, so another thread can write it as text. */
@@ -162,10 +164,12 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
     if (request is BridgeMessages.Request.Hello) reply = replyProxy
     if (BridgeMessages.readsOffMainThread(request)) {
       // A read of the phone's data can take a second (a contacts query per shortcut): the UI thread must keep drawing.
-      (if (BridgeMessages.waitsForNetwork(request)) networkReads else phoneReads).execute {
-        val answer = answer(request)
-        mainThread.post { replyProxy.postMessage(answer.toString()) }
-      }
+      (if (BridgeMessages.waitsForNetwork(request)) networkReads else phoneReads).execute(
+        Guard.runnable("${request::class.simpleName} of pane ${pane.id}") {
+          val answer = answer(request)
+          mainThread.post(Guard.runnable("reply to ${request::class.simpleName} of pane ${pane.id}") { replyProxy.postMessage(answer.toString()) })
+        }
+      )
       return
     }
     val start = SystemClock.uptimeMillis()
@@ -481,6 +485,9 @@ object BridgeMessages {
 
   /** Requests that wait for the network: they get their own thread, so a slow answer never holds a search read. */
   fun waitsForNetwork(request: Request): Boolean = request is Request.Weather
+
+  /** The reads of the At a Glance tile (README R74): safe mode skips them (README R80). */
+  fun glanceReads(request: Request): Boolean = request is Request.UpcomingEvents || request is Request.Weather
 
   /** Requests that only the bundled pages may send ([Pane.bundled]): their answers hold contacts, events and shortcut names. */
   fun bundledOnly(request: Request): Boolean =
@@ -875,14 +882,15 @@ object BridgeMessages {
    * The reply to [request]: the value of [handle], or a failure. A [Refused] request fails with its reason. Any other
    * RuntimeException fails too, after [onError] logs it. One bad request never kills the process: Android starts the
    * Home app again at once, its pages send the same request again, and the screen flashes black in a loop (Florb 3.1
-   * to 3.4, `Invalid lookup id`). An Error (out of memory, stack overflow) still crashes.
+   * to 3.4, `Invalid lookup id`). Any other Exception too: Kotlin has no checked exceptions, so a [JSONException] or an
+   * IOException reaches here like a RuntimeException. An Error (out of memory, stack overflow) still crashes.
    */
-  fun answer(request: Request, handle: () -> Any, onError: (RuntimeException) -> Unit): JSONObject =
+  fun answer(request: Request, handle: () -> Any, onError: (Exception) -> Unit): JSONObject =
     try {
       success(request.id, handle())
     } catch (error: Refused) {
       failure(request.id, error.message ?: "Refused")
-    } catch (error: RuntimeException) {
+    } catch (error: Exception) {
       onError(error)
       failure(request.id, "Florb could not answer ${request::class.simpleName}: ${error.javaClass.simpleName}: ${error.message}")
     }

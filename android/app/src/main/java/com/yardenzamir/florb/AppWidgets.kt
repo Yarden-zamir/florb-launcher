@@ -116,13 +116,10 @@ class AppWidgets(
     }
   }
 
-  override fun onStart(owner: LifecycleOwner) {
-    host.startListening()
-  }
+  // Like Launcher3: the system service can throw here (a widget with a large update), and Home must stay (README R79).
+  override fun onStart(owner: LifecycleOwner) = Guard.run("widget host start") { host.startListening() }
 
-  override fun onStop(owner: LifecycleOwner) {
-    host.stopListening()
-  }
+  override fun onStop(owner: LifecycleOwner) = Guard.run("widget host stop") { host.stopListening() }
 
   // --- The grid -------------------------------------------------------------------------------------------------
 
@@ -772,7 +769,7 @@ class AppWidgets(
   private class Host(context: Context, private val onProvidersChange: () -> Unit) : AppWidgetHost(context, HOST_ID) {
     override fun onCreateView(context: Context, appWidgetId: Int, appWidget: AppWidgetProviderInfo?): AppWidgetHostView = FlorbWidgetHostView(context)
 
-    override fun onProvidersChanged() = onProvidersChange()
+    override fun onProvidersChanged() = Guard.run("widget providers changed") { onProvidersChange() }
   }
 
   companion object {

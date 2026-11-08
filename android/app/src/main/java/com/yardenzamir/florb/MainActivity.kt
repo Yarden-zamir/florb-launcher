@@ -50,6 +50,7 @@ import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import kotlin.system.exitProcess
 
 /**
  * The launcher. Its content is a native [LauncherPager] with one [PaneView] per pane of the configuration. The app
@@ -93,7 +94,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private var theme: JSONObject = JSONObject().put("lightWallpaper", false).put("palette", JSONObject.NULL)
   private val lightWallpaper: Boolean
     get() = theme.getBoolean("lightWallpaper")
-  private val wallpaperColorsChanged = WallpaperManager.OnColorsChangedListener { _, which -> if (which and WallpaperManager.FLAG_SYSTEM != 0) refreshTheme() }
+  private val wallpaperColorsChanged =
+    WallpaperManager.OnColorsChangedListener { _, which -> Guard.run("wallpaper colours") { if (which and WallpaperManager.FLAG_SYSTEM != 0) refreshTheme() } }
   /** `Recents` of protocol.ts: the last [RecentApps.read], for launcher panes only. */
   private var recents: JSONObject = RecentApps.NO_ACCESS
   /** Search providers ([Request.SearchProvider]): their names and icons by pane id, until the page says hello again. */
@@ -201,17 +203,36 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         addView(miniPane, fill())
         val side = (16 * resources.displayMetrics.density).toInt()
         addView(undo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM).apply { setMargins(side, 0, side, 0) })
+        if (SafeMode.active) addView(safeModeNotice(side), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.TOP))
       }
     super.setContentView(root)
     applyConfig(LauncherConfig.load(this))
   }
 
+  /** The notice of safe mode (README R80), below the status bar. "Try normal start" starts a new process. */
+  private fun safeModeNotice(side: Int): View {
+    val notice =
+      SafeModeNotice(this) {
+        SafeMode.leave(this)
+        startActivity(Intent.makeRestartActivityTask(ComponentName(this, MainActivity::class.java)))
+        // The signed bundle and the panes come at the start of a process (MainApplication).
+        exitProcess(0)
+      }
+    ViewCompat.setOnApplyWindowInsetsListener(notice) { view, insets ->
+      val top = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()).top
+      (view.layoutParams as? FrameLayout.LayoutParams)?.let { view.layoutParams = it.apply { setMargins(side, top + side / 2, side, 0) } }
+      insets
+    }
+    return notice
+  }
+
   /**
-   * Shows exactly the panes of [newConfig]. Panes that stay keep their state, for example a site's session. Launcher
-   * panes get the stored data that changed and the new page map.
+   * Shows exactly the panes of [layout] (in safe mode, [LauncherConfig.safe]). Panes that stay keep their state, for
+   * example a site's session. Launcher panes get the stored data that changed and the new page map.
    */
-  fun applyConfig(newConfig: LauncherConfig) {
+  fun applyConfig(layout: LauncherConfig) {
     val launcher = pager ?: return
+    val newConfig = if (SafeMode.active) layout.safe() else layout
     val paneHost = host ?: return
     val old = config
     config = newConfig
@@ -219,16 +240,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     mini?.paneId?.let { if (it !in byId) mini?.close(animate = false) }
     for ((id, view) in views.toMap()) {
       val next = byId[id] as? Pane
-      if (next == null || next.launcher != view.pane.launcher || next.origin != view.pane.origin) {
-        if (mini?.paneId == id) mini?.close(animate = false)
-        view.destroy()
-        views.remove(id)
-        holds.remove(id)
-        layers.remove(id)
-        providers.remove(id)
-        portalReports.remove(id)
-        portalSent.remove(id)
-      }
+      if (next == null || next.launcher != view.pane.launcher || next.origin != view.pane.origin) dropView(id)
     }
     // Panes that leave the layout, or whose grid left it, go home before the views change (README R68).
     applyPortals()
@@ -245,7 +257,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
             is Pane -> {
               val view =
                 views[pane.id]?.also { it.update(pane) }
-                  ?: PaneView(this, pane, this, ::onThemeColor, ::onAllowHost, ::onHideElement, ::onPickerDone)
+                  ?: PaneView(this, pane, this, ::onThemeColor, ::onAllowHost, ::onHideElement, ::onPickerDone, ::onRendererGone)
               views[pane.id] = view
               val entry = newConfig.entry(pane.id)
               view.setRefreshEnabled(entry != null && newConfig.paneAt(entry.x, entry.y + 1) == null)
@@ -269,6 +281,32 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       view.bridge?.stateChanged()
     }
     onPageShown(launcher.currentX, launcher.currentY)
+  }
+
+  /** Destroys the view of [paneId] and forgets what its page told the launcher. */
+  private fun dropView(paneId: String) {
+    val view = views.remove(paneId) ?: return
+    if (mini?.paneId == paneId) mini?.close(animate = false)
+    (view.parent as? ViewGroup)?.removeView(view)
+    view.destroy()
+    holds.remove(paneId)
+    layers.remove(paneId)
+    providers.remove(paneId)
+    portalReports.remove(paneId)
+    portalSent.remove(paneId)
+  }
+
+  /**
+   * The renderer of a pane's page ended (README R79): its view goes, and [applyConfig] makes a new one that loads the
+   * page again. Limit: a page that ends its renderer at each load loads again in a loop; Home keeps running, and each
+   * end is a diagnostic line. Revisit if the log shows such a loop.
+   */
+  private fun onRendererGone(view: PaneView) {
+    val id = view.pane.id
+    if (views[id] !== view) return
+    dropView(id)
+    // Not inside the WebView's own callback.
+    pager?.post(Guard.runnable("new view of pane $id") { if (!isDestroyed) applyConfig(config) })
   }
 
   /** What `panes` and `offMap` of the state hold: a change sends the `panes` event. */
@@ -373,7 +411,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       return
     }
     // A pane that does not draw (paused off screen) still answers in time.
-    pager?.postDelayed({ send() }, PORTAL_DRAW_MS)
+    pager?.postDelayed(Guard.runnable("portal states of $hostId") { send() }, PORTAL_DRAW_MS)
     for (view in waits) whenDrawn(view) { if (--left == 0) send() }
   }
 
@@ -408,7 +446,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         answer(null)
         return
       }
-    background.execute {
+    background.execute(Guard.runnable("portal picture") {
       val bytes = ByteArrayOutputStream()
       @Suppress("DEPRECATION")
       val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
@@ -416,7 +454,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       bitmap.recycle()
       val url = "data:image/webp;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
       runOnUiThread { if (!isDestroyed) answer(url) }
-    }
+    })
   }
 
   /**
@@ -508,7 +546,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     val id = config.paneAt(x, y)?.id
     if (id != shownPane) {
       shownPane = id
-      if (id != null && (x != 0 || y != 0)) background.execute { PaneShortcuts.shown(applicationContext, id) }
+      if (id != null && (x != 0 || y != 0)) background.execute(Guard.runnable("pane show count") { PaneShortcuts.shown(applicationContext, id) })
     }
     // Also without a change of page: a new launcher pane of [applyConfig] hears its `visible` here.
     applyVisibility()
@@ -654,7 +692,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private fun paneIds(): Set<String> = config.allPanes.map { it.id }.toSet()
 
   override fun glanceLine(pane: Pane, text: String) {
-    if (!glanceLines.set(pane.id, text)) return
+    if (SafeMode.active || !glanceLines.set(pane.id, text)) return
     val lines = glanceLines.json(paneIds())
     for (view in launcherViews()) {
       view.bridge?.send(BridgeMessages.event("glance").put("glance", lines))
@@ -688,17 +726,19 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   /** Reads the recent apps again (on resume: the person may have used an app or allowed usage access). */
   private fun refreshRecents() {
     val installed = LauncherAppList.packages
-    background.execute {
+    background.execute(Guard.runnable("recent apps") {
       val next = RecentApps.read(applicationContext, installed)
-      runOnUiThread {
-        if (isDestroyed || next.toString() == recents.toString()) return@runOnUiThread
-        recents = next
-        for (view in launcherViews()) {
-          view.bridge?.send(BridgeMessages.event("recents").put("recents", next))
-          view.bridge?.stateChanged()
+      runOnUiThread(
+        Guard.runnable("recent apps") {
+          if (isDestroyed || next.toString() == recents.toString()) return@runnable
+          recents = next
+          for (view in launcherViews()) {
+            view.bridge?.send(BridgeMessages.event("recents").put("recents", next))
+            view.bridge?.stateChanged()
+          }
         }
-      }
-    }
+      )
+    })
   }
 
   override fun handle(pane: Pane, request: Request): Any {
@@ -706,6 +746,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       if (packageName !in LauncherAppList.packages) throw Refused(request.id, "$packageName is not an installed app")
     }
     if (BridgeMessages.bundledOnly(request) && !pane.bundled) throw Refused(request.id, "Only the bundled launcher pages may search contacts, shortcuts and providers")
+    // Safe mode (README R80) skips the phone reads of At a Glance: the calendar, the location and the network.
+    if (SafeMode.active && BridgeMessages.glanceReads(request)) throw Refused(request.id, "Safe mode: Florb skips the At a Glance data")
     when (request) {
       is Request.Hello -> {
         // A page that loads again registers its search again, and reports its portals again from seq 1.
@@ -938,7 +980,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-    if (requestCode == PERMISSION_REQUEST) accessChanged()
+    Guard.run("permission result") { if (requestCode == PERMISSION_REQUEST) accessChanged() }
   }
 
   private var sentAccess = ""
@@ -1282,7 +1324,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     super.onActivityResult(requestCode, resultCode, data)
-    appWidgets.onActivityResult(requestCode, resultCode, data)
+    Guard.run("activity result $requestCode") { appWidgets.onActivityResult(requestCode, resultCode, data) }
   }
 
   /** Changes the pane [paneId] in the stored configuration, applies the result, and tells JavaScript. */
@@ -1352,6 +1394,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   /** The Home button opens the launcher again: show Home, and tell the launcher panes so they close menus and folders. */
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
+    Guard.run("new intent") { onIntent(intent) }
+  }
+
+  private fun onIntent(intent: Intent) {
     takeAction(intent)
     if (intent.getBooleanExtra(EXTRA_SEARCH_SETTINGS, false)) {
       openSearchSettings()
@@ -1461,9 +1507,13 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun onResume() {
     super.onResume()
+    Guard.run("resume") { resumed() }
+  }
+
+  private fun resumed() {
     miniClosedOnPause = false
     // After the first layout: a mini pane needs the window's size.
-    pendingAction?.let { action -> pager?.post { runAction(action) } }
+    pendingAction?.let { action -> pager?.post(Guard.runnable("action ${action::class.simpleName}") { runAction(action) }) }
     pendingAction = null
     LayoutStore.undo?.takeIf { it.fresh }?.let { undo ->
       LayoutStore.undo = null
@@ -1480,9 +1530,11 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun onStart() {
     super.onStart()
-    val launcher = pager ?: return
-    val view = config.paneAt(launcher.currentX, launcher.currentY)?.let { views[it.id] }
-    cover.show(launcher.currentX to launcher.currentY, view?.let { pane -> { done -> pane.whenDrawn(done) } })
+    Guard.run("start") {
+      val launcher = pager ?: return@run
+      val view = config.paneAt(launcher.currentX, launcher.currentY)?.let { views[it.id] }
+      cover.show(launcher.currentX to launcher.currentY, view?.let { pane -> { done -> pane.whenDrawn(done) } })
+    }
   }
 
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -1497,24 +1549,28 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   override fun onPause() {
-    // Another screen covers the launcher: the mini pane closes, and the copy of R49 shows the launcher without it. A
-    // screen that the pane in the card started keeps the card: it shows again on the return (README R72).
-    val keep = mini?.paneId?.let { it == miniScreenOf } == true
-    miniScreenOf = null
-    miniClosedOnPause = mini?.paneId != null && !keep
-    if (!keep) mini?.close(animate = false)
-    pager?.let { cover.capture(it.currentX to it.currentY) }
-    views.values.filter { it.picking }.forEach { it.stopPicker() }
-    // A drag that an app switch or the screen turning off interrupts must not stay between two pages.
-    pager?.settleNow()
-    views.values.forEach { it.flushCookies() }
+    Guard.run("pause") {
+      // Another screen covers the launcher: the mini pane closes, and the copy of R49 shows the launcher without it. A
+      // screen that the pane in the card started keeps the card: it shows again on the return (README R72).
+      val keep = mini?.paneId?.let { it == miniScreenOf } == true
+      miniScreenOf = null
+      miniClosedOnPause = mini?.paneId != null && !keep
+      if (!keep) mini?.close(animate = false)
+      pager?.let { cover.capture(it.currentX to it.currentY) }
+      views.values.filter { it.picking }.forEach { it.stopPicker() }
+      // A drag that an app switch or the screen turning off interrupts must not stay between two pages.
+      pager?.settleNow()
+      views.values.forEach { it.flushCookies() }
+    }
     super.onPause()
   }
 
   override fun onStop() {
     super.onStop()
-    swapBundleIfHidden()
-    PaneShortcuts.publish(this, config)
+    Guard.run("stop") {
+      swapBundleIfHidden()
+      PaneShortcuts.publish(this, config)
+    }
   }
 
   /**
@@ -1522,7 +1578,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
    * of the person: the bundled launcher panes load again from it.
    */
   fun swapBundleIfHidden() {
-    if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || !LauncherBundles.takeSwap()) return
+    // Safe mode shows the APK's pages only (README R80).
+    if (SafeMode.active || lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || !LauncherBundles.takeSwap()) return
     views.values.filter { it.pane.bundled }.forEach { it.loadStart() }
   }
 
