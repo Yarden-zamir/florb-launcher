@@ -64,6 +64,15 @@ class PortalsTest {
     assertNull(PortalRules.touchTarget(10f, 10f, shown, pageBusy = true))
   }
 
+  @Test
+  fun `a touch on a tile over a portal goes to the page (README R77)`() {
+    val shown = mapOf("a" to Box(0, 0, 100, 100))
+    val covers = listOf(PortalRules.coverPixels(BridgeMessages.Bounds(10.0, 10.0, 20.0, 20.0), 2f))
+    assertEquals(Box(20, 20, 60, 60), covers.single())
+    assertNull(PortalRules.touchTarget(30f, 30f, shown, pageBusy = false, covers = covers))
+    assertEquals("a", PortalRules.touchTarget(70f, 70f, shown, pageBusy = false, covers = covers))
+  }
+
   private fun refusal(text: String): Refused = assertThrows(Refused::class.java) { BridgeMessages.parse(text) }
 
   @Test

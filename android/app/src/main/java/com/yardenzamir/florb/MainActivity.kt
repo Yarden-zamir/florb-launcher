@@ -853,6 +853,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         val previous = portalReports[pane.id]
         if (previous != null && request.seq <= previous.seq) throw Refused(request.id, "seq ${request.seq} is not newer than ${previous.seq}")
         portalReports[pane.id] = request
+        views[pane.id]?.portals?.covers = request.covers.map { PortalRules.coverPixels(it, resources.displayMetrics.density) }
         applyPortals()
       }
       is Request.PortalSnapshot -> portalSnapshot(pane, request.itemId)

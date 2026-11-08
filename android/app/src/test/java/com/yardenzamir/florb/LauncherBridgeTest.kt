@@ -242,4 +242,13 @@ class LauncherBridgeTest {
   fun `an Error still crashes`() {
     assertThrows(StackOverflowError::class.java) { BridgeMessages.answer(Request.Hello(10), { throw StackOverflowError() }) {} }
   }
+
+  @Test
+  fun `reads the covers of a portals report and refuses bad ones (README R77)`() {
+    val report = BridgeMessages.parse("""{"id":1,"type":"portals","seq":1,"items":[],"covers":[{"x":1,"y":2,"width":3,"height":4}]}""") as Request.Portals
+    assertEquals(listOf(BridgeMessages.Bounds(1.0, 2.0, 3.0, 4.0)), report.covers)
+    assertEquals(emptyList<BridgeMessages.Bounds>(), (BridgeMessages.parse("""{"id":1,"type":"portals","seq":1,"items":[]}""") as Request.Portals).covers)
+    refusal("""{"id":1,"type":"portals","seq":1,"items":[],"covers":[{"x":1,"y":2,"width":-3,"height":4}]}""")
+    refusal("""{"id":1,"type":"portals","seq":1,"items":[],"covers":{}}""")
+  }
 }

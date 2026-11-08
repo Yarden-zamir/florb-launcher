@@ -9,7 +9,7 @@
  * the pane never shows twice and never shows an empty box.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { PortalBox, PortalState } from '../protocol';
+import type { Bounds, PortalBox, PortalState } from '../protocol';
 import { call, onPortalEvent } from '../store';
 import type { Shape } from './metrics';
 
@@ -46,7 +46,21 @@ export function portalBoxes(places: ReadonlyArray<PortalPlace>, moving: Readonly
  * Reports `places` to the phone and follows its answers. `moving`: the portals that drag or resize now; they get a
  * picture. Returns what each portal shows, and `picture(itemId)` to ask for a picture ahead of a move (a long press).
  */
-export function usePortals(places: ReadonlyArray<PortalPlace>, moving: ReadonlySet<string>): { view: (itemId: string) => PortalView; picture: (itemId: string) => void } {
+/** The parts of `boxes` (tiles that draw over the portals) that lie on a portal, rounded like the portal boxes (README R77). */
+export function portalCovers(places: ReadonlyArray<PortalPlace>, boxes: ReadonlyArray<Bounds>): Bounds[] {
+  return boxes.flatMap(box =>
+    places.flatMap(({ shape }) => {
+      const x = Math.max(box.x, shape.x);
+      const y = Math.max(box.y, shape.y);
+      const right = Math.min(box.x + box.width, shape.x + shape.width);
+      const bottom = Math.min(box.y + box.height, shape.y + shape.height);
+      return right > x && bottom > y ? [{ x: round(x), y: round(y), width: round(right - x), height: round(bottom - y) }] : [];
+    }),
+  );
+}
+
+/** `above`: the boxes of the tiles that draw over the portals; the phone sends a touch there to the page (README R77). */
+export function usePortals(places: ReadonlyArray<PortalPlace>, moving: ReadonlySet<string>, above: ReadonlyArray<Bounds> = []): { view: (itemId: string) => PortalView; picture: (itemId: string) => void } {
   const [pictures, setPictures] = useState<ReadonlyMap<string, string>>(new Map());
   const [states, setStates] = useState<{ readonly seq: number; readonly states: Readonly<Record<string, PortalState>> }>({ seq: 0, states: {} });
   /** The `seq` of the report that made each portal live again after a picture: the picture stays until then. */
@@ -57,7 +71,10 @@ export function usePortals(places: ReadonlyArray<PortalPlace>, moving: ReadonlyS
   const asked = useRef(new Set<string>());
 
   const boxes = portalBoxes(places, moving, pictures);
-  const text = JSON.stringify(boxes);
+  const covers = portalCovers(places, above);
+  const text = JSON.stringify({ boxes, covers });
+  const latestCovers = useRef(covers);
+  latestCovers.current = covers;
   const latest = useRef(boxes);
   latest.current = boxes;
   // Before the paint of the new boxes, so the phone moves its views in the same frame as far as it can.
@@ -78,7 +95,7 @@ export function usePortals(places: ReadonlyArray<PortalPlace>, moving: ReadonlyS
     if (back.size > 0) {
       setLiveSince(current => new Map([...current, ...back]));
     }
-    call({ type: 'portals', seq: now, items: latest.current });
+    call({ type: 'portals', seq: now, items: latest.current, covers: latestCovers.current });
   }, [text]);
 
   useEffect(

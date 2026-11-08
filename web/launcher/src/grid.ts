@@ -18,6 +18,57 @@ export function insideGrid(rect: Rect, size: GridSize): boolean {
   return rect.col >= 0 && rect.row >= 0 && rect.col + rect.w <= size.columns && rect.row + rect.h <= size.rows;
 }
 
+/** A widget or a portal: with Allow overlap, it shares cells with other tiles (README R77). */
+export function sharesCells(tile: Tile): boolean {
+  return tile.kind === 'widget' || tile.kind === 'portal';
+}
+
+/** True when two tiles may cover the same cells with Allow overlap: one of them is a widget or a portal. */
+export function mayOverlap(a: Tile, b: Tile): boolean {
+  return sharesCells(a) || sharesCells(b);
+}
+
+/** True when `rect` is inside the grid and each item under it, other than `ignoreId`, may overlap `tile`. */
+export function fitsOver(items: ReadonlyArray<GridItem>, rect: Rect, size: GridSize, tile: Tile, ignoreId?: string): boolean {
+  return insideGrid(rect, size) && items.every(item => item.id === ignoreId || !overlaps(item, rect) || mayOverlap(tile, item.tile));
+}
+
+/** The items that overlap another item. They are pinned: a drop or a change of columns or rows never pushes them (README R77). */
+export function pinnedIds(items: ReadonlyArray<GridItem>): Set<string> {
+  const pinned = new Set<string>();
+  items.forEach((item, index) => {
+    for (const other of items.slice(index + 1)) {
+      if (overlaps(item, other)) {
+        pinned.add(item.id);
+        pinned.add(other.id);
+      }
+    }
+  });
+  return pinned;
+}
+
+export const LAYER_MOVES = ['front', 'forward', 'backward', 'back'] as const;
+export type LayerMove = (typeof LAYER_MOVES)[number];
+
+/**
+ * The list with `id` moved in the order of layers: on top (`front`), one up, one down, or at the bottom (`back`). The
+ * last item draws on top. A grid with Allow overlap (README R77) and a canvas (README R75) use it.
+ */
+export function layered<T extends { readonly id: string }>(items: ReadonlyArray<T>, id: string, move: LayerMove): T[] {
+  const from = items.findIndex(item => item.id === id);
+  if (from === -1) {
+    return [...items];
+  }
+  const rest = items.filter(item => item.id !== id);
+  const to = { front: rest.length, forward: Math.min(rest.length, from + 1), backward: Math.max(0, from - 1), back: 0 }[move];
+  return [...rest.slice(0, to), items[from], ...rest.slice(to)];
+}
+
+/** The items in the order that they draw: portals first, because the pane of a portal shows behind the page (README R77). */
+export function drawOrder<T extends { readonly tile: { readonly kind: string } }>(items: ReadonlyArray<T>): T[] {
+  return [...items.filter(item => item.tile.kind === 'portal'), ...items.filter(item => item.tile.kind !== 'portal')];
+}
+
 /** The item that covers the cell, if any. */
 export function itemAt(
   items: ReadonlyArray<GridItem>,
@@ -62,12 +113,16 @@ export function moveItem(
   col: number,
   row: number,
   size: GridSize,
+  overlap = false,
 ): GridItem[] | null {
   const item = items.find(candidate => candidate.id === id);
-  if (item === undefined || !fits(items, { col, row, w: item.w, h: item.h }, size, id)) {
+  const rect = { col, row, w: item?.w ?? 1, h: item?.h ?? 1 };
+  if (item === undefined || !(overlap ? fitsOver(items, rect, size, item.tile, id) : fits(items, rect, size, id))) {
     return null;
   }
-  return items.map(candidate => (candidate.id === id ? { ...candidate, col, row } : candidate));
+  const moved = items.map(candidate => (candidate.id === id ? { ...candidate, col, row } : candidate));
+  // With Allow overlap, a tile that lands on others goes on top of them (README R77).
+  return overlap ? layered(moved, id, 'front') : moved;
 }
 
 /** Resizes a folder, the recent apps or a widget from the top-left cell. Returns null when the size does not fit or the item is a tile of one cell. */
@@ -77,12 +132,14 @@ export function resizeItem(
   w: number,
   h: number,
   size: GridSize,
+  overlap = false,
 ): GridItem[] | null {
   const item = items.find(candidate => candidate.id === id);
   if (item === undefined || isIconTile(item.tile) || w < 1 || h < 1) {
     return null;
   }
-  if (!fits(items, { col: item.col, row: item.row, w, h }, size, id)) {
+  const rect = { col: item.col, row: item.row, w, h };
+  if (!(overlap ? fitsOver(items, rect, size, item.tile, id) : fits(items, rect, size, id))) {
     return null;
   }
   return items.map(candidate => (candidate.id === id ? { ...candidate, w, h } : candidate));
@@ -291,14 +348,21 @@ export function makeRoom(
   rect: Rect,
   size: GridSize,
   movingId?: string,
+  /** With Allow overlap (README R77), the tile that lands: tiles that it may overlap stay where they are. */
+  over?: Tile,
 ): GridItem[] | null {
   if (!insideGrid(rect, size)) {
     return null;
   }
   const others = items.filter(item => item.id !== movingId);
-  const displaced = others.filter(item => overlaps(item, rect));
+  const displaced = others.filter(item => overlaps(item, rect) && (over === undefined || !mayOverlap(over, item.tile)));
   if (displaced.length === 0) {
     return [...items];
+  }
+  // A pinned tile (one that overlaps another) never moves: the drop cannot land there.
+  const pinned = pinnedIds(others);
+  if (displaced.some(item => pinned.has(item.id))) {
+    return null;
   }
   const reserved: GridItem = { id: '', ...rect, tile: { kind: 'app', packageName: '' } };
   const placed: GridItem[] = [reserved, ...others.filter(item => !overlaps(item, rect))];

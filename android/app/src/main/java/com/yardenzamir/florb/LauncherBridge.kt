@@ -186,6 +186,8 @@ interface LauncherHost {
 /** The messages of the bridge and their checks. No Android types, so JVM tests cover it (LauncherBridgeTest.kt). */
 object BridgeMessages {
   const val PROTOCOL = 1
+  /** The most boxes of `covers` in one `portals` report: the tiles of a grid or a canvas over its portals. */
+  const val COVERS_LIMIT = 400
   /** Characters of one message. A write of the largest allowed data fits. */
   const val MESSAGE_LIMIT = 256 * 1024
   const val KEY_LIMIT = 100
@@ -296,7 +298,8 @@ object BridgeMessages {
     /** Opens the address of a link tile of the sender's grid (README R47). The address comes from the layout, never from the message. */
     data class OpenLinkTile(override val id: Int, val itemId: String) : Request
     /** The portals of the sender's grid (README R68), report [seq]. The handler checks the panes and the page size. */
-    data class Portals(override val id: Int, val seq: Int, val items: List<PortalBox>) : Request
+    /** [covers]: boxes (CSS pixels) of tiles that draw over the portals; a touch there goes to the page only (README R77). */
+    data class Portals(override val id: Int, val seq: Int, val items: List<PortalBox>, val covers: List<Bounds> = emptyList()) : Request
     data class PortalSnapshot(override val id: Int, val itemId: String) : Request
     /** A new off-map pane: a `PaneSpec` of src/config.ts with `at: null`, never a launcher pane. The handler checks the rest. */
     data class AddPane(override val id: Int, val pane: JSONObject) : Request
@@ -520,7 +523,9 @@ object BridgeMessages {
       "portals" -> {
         val seq = message.opt("seq")
         if (seq !is Int || seq < 1) refuse("seq is not a whole number of 1 or more")
-        Request.Portals(id, seq, portalBoxes(message.opt("items"), ::refuse))
+        val covers = message.opt("covers")
+        if (covers != null && (covers !is JSONArray || covers.length() > COVERS_LIMIT)) refuse("covers is not a list of at most $COVERS_LIMIT")
+        Request.Portals(id, seq, portalBoxes(message.opt("items"), ::refuse), (0 until ((covers as? JSONArray)?.length() ?: 0)).map { bounds((covers as JSONArray).opt(it), ::refuse) ?: refuse("covers[$it] is missing") })
       }
       "portalSnapshot" -> Request.PortalSnapshot(id, text("itemId", ITEM_KEY_LIMIT))
       "addPane" -> {

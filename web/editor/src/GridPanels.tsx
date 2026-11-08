@@ -215,12 +215,12 @@ export function TilePanel({
   }
 
   const resize = (w: number, h: number) => {
-    const next = resizeItem(layout.items, item.id, w, h, size);
+    const next = resizeItem(layout.items, item.id, w, h, size, data.grid.allowOverlap);
     if (next !== null) {
       save({ ...layout, items: next });
     }
   };
-  const canResize = (w: number, h: number) => w >= 1 && h >= 1 && resizeItem(layout.items, item.id, w, h, size) !== null;
+  const canResize = (w: number, h: number) => w >= 1 && h >= 1 && resizeItem(layout.items, item.id, w, h, size, data.grid.allowOverlap) !== null;
   const sizeSteppers = (
     <>
       <Stepper label="Width" tip="Columns that the tile spans. It grows to the right and must fit next to the other tiles." value={item.w} min={1} max={canResize(item.w + 1, item.h) ? item.w + 1 : item.w} onChange={w => resize(w, item.h)} />
@@ -496,6 +496,12 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
       <Switch label="App names" tip="Show the name under each icon." checked={grid.showLabels} onChange={showLabels => set({ ...grid, showLabels })} />
       <Switch label="Dock" tip="Show the dock row at the bottom of every grid." checked={grid.dockEnabled} onChange={dockEnabled => set({ ...grid, dockEnabled })} />
       <Switch label="Lock layout" tip="On the phone: no moving, resizing or removing." checked={grid.lockLayout} onChange={lockLayout => set({ ...grid, lockLayout })} />
+      <Switch
+        label="Allow overlap"
+        tip="Widgets and portals share cells with icons (R77): a drop on them lands on top, and Bring to front or Send to back sets the order. A portal stays under the icons."
+        checked={grid.allowOverlap}
+        onChange={allowOverlap => set({ ...grid, allowOverlap })}
+      />
       <Segmented label="Colours" value={grid.colors} options={COLOR_SOURCES.map(value => ({ value, ...COLORS_TEXT[value] }))} onChange={colors => set({ ...grid, colors })} />
       <Segmented
         label="Notification dots"
