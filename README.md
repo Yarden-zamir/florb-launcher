@@ -113,7 +113,7 @@ A launcher pane is a web page that uses the bridge of `web/launcher/src/protocol
 
 1. Before the page's own scripts run, `window.__florbInit` holds the `LauncherState`: the pane id, the page map, the apps with icon addresses (and live icons, R36: draw them with `web/launcher/src/liveIcons.ts`), the stored data, the bar sizes and the theme (light or dark wallpaper, and the wallpaper's palette, R33).
 2. Send `{"type":"hello","id":1}` with `window.florb.postMessage` first. The reply is the newest state; events follow on `window.florb.onmessage`.
-3. Every request with an `id` gets a reply with `ok` and a `value` or an `error`.
+3. Every request with an `id` gets a reply with `ok` and a `value` or an `error`. A request that fails on the phone also gets an `error`: the phone logs it (tag `FlorbBridge`) and keeps running (`BridgeMessages.answer`).
 4. A swipe on the pane where the map has no pane in that direction comes as a `swipe` event. A pane decides what it does; the bundled panes run their gestures (R27).
 5. `recents` holds the apps that the person used last, after they allow Usage access (R31). A `recents` event brings changes; `openUsageAccess` opens the setting. `notifications` holds the dot count of each app (R32); a `notifications` event brings changes. Ask `{"type":"notifications","packageName":…}` for one app's notifications, and use `openNotification`, `dismissNotification` and `openNotificationAccess`.
 6. `insets.bottom` is the navigation bar. The page dots float over the pane above it: keep clear of `insets.bottom + insets.dots` and nothing sits under the dots.

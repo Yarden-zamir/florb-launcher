@@ -102,12 +102,7 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
         return
       }
     if (request is BridgeMessages.Request.Hello) reply = replyProxy
-    val answer =
-      try {
-        BridgeMessages.success(request.id, host.handle(pane, request))
-      } catch (error: BridgeMessages.Refused) {
-        BridgeMessages.failure(request.id, error.message ?: "Refused")
-      }
+    val answer = BridgeMessages.answer(request, { host.handle(pane, request) }) { error -> Log.e(TAG, "A ${request::class.simpleName} request of pane ${pane.id} failed", error) }
     replyProxy.postMessage(answer.toString())
     if (request is BridgeMessages.Request.Hello) {
       waiting?.let { replyProxy.postMessage(it.toString()) }
@@ -696,6 +691,22 @@ object BridgeMessages {
   fun success(id: Int, value: Any): JSONObject = JSONObject().put("type", "reply").put("id", id).put("ok", true).put("value", value)
 
   fun failure(id: Int, error: String): JSONObject = JSONObject().put("type", "reply").put("id", id).put("ok", false).put("error", error)
+
+  /**
+   * The reply to [request]: the value of [handle], or a failure. A [Refused] request fails with its reason. Any other
+   * RuntimeException fails too, after [onError] logs it. One bad request never kills the process: Android starts the
+   * Home app again at once, its pages send the same request again, and the screen flashes black in a loop (Florb 3.1
+   * to 3.4, `Invalid lookup id`). An Error (out of memory, stack overflow) still crashes.
+   */
+  fun answer(request: Request, handle: () -> Any, onError: (RuntimeException) -> Unit): JSONObject =
+    try {
+      success(request.id, handle())
+    } catch (error: Refused) {
+      failure(request.id, error.message ?: "Refused")
+    } catch (error: RuntimeException) {
+      onError(error)
+      failure(request.id, "Florb could not answer ${request::class.simpleName}: ${error.javaClass.simpleName}: ${error.message}")
+    }
 
   fun event(type: String): JSONObject = JSONObject().put("type", type)
 }
