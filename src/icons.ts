@@ -4,7 +4,8 @@ import type { LauncherApp } from './apps';
 import { isIconPackId, type FlorbPackId, type IconPackId, type Settings } from './config';
 import { downloadPack, parseLiveIcons, resolveIcon, type LoadedPack } from './iconPack';
 import type { LiveIcon } from '../web/launcher/src/protocol';
-import { createStore, subscribeApps, subscribeConfig, type AppsState } from './store';
+import { subscribeShownConfig } from './focus';
+import { createStore, subscribeApps, type AppsState } from './store';
 
 /**
  * The rendered icons of the active pack and of the icons picked for single apps. They load again when the pack,
@@ -172,7 +173,8 @@ export function watchIcons(): void {
       requestSources(settings.iconPackSources);
     }
   };
-  subscribeConfig(state => {
+  // The icon pack of the focus mode that is on (README R81), so a mode change renders its icons first.
+  subscribeShownConfig(state => {
     settings = state.kind === 'ready' ? state.config.settings : null;
     refreshIcons();
   });

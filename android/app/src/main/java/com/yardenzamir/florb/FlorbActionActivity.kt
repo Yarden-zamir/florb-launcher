@@ -70,6 +70,9 @@ class FlorbActionActivity : Activity() {
         is FlorbAction.AddSite -> start(SheetActivity.intent(context, SheetActivity.Mode.ADD_SITE, action.url))
         is FlorbAction.App -> openApp(context, action.packageName)
         FlorbAction.LastApp -> openLastApp(context)
+        is FlorbAction.Focus,
+        FlorbAction.FocusOff,
+        FlorbAction.NextFocus -> focus(context, action)
         FlorbAction.Home,
         FlorbAction.NextPane,
         FlorbAction.PreviousPane,
@@ -86,6 +89,38 @@ class FlorbActionActivity : Activity() {
               .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_NO_ANIMATION)
           )
       }
+    }
+
+    /**
+     * Turns a focus mode on or off by hand (README R81). It needs no launcher screen: the launcher follows when it shows.
+     * A toast says which mode is on, because the action shows nothing else.
+     */
+    private fun focus(context: Context, action: FlorbAction) {
+      val modes =
+        try {
+          FocusModes.modes(LauncherConfig.load(context))
+        } catch (_: FocusModes.Broken) {
+          Toast.makeText(context, context.getString(R.string.action_refused, "the focus modes of the layout do not read"), Toast.LENGTH_LONG).show()
+          return
+        }
+      val (mode, minutes) =
+        when (action) {
+          is FlorbAction.Focus -> {
+            if (modes.none { it.id == action.mode }) {
+              Toast.makeText(context, context.getString(R.string.action_refused, "the layout has no focus mode ${action.mode}"), Toast.LENGTH_LONG).show()
+              return
+            }
+            action.mode to action.minutes
+          }
+          FlorbAction.NextFocus -> {
+            val index = modes.indexOfFirst { it.id == Focus.mode(context) }
+            modes.getOrNull(index + 1)?.id to null
+          }
+          else -> null to null
+        }
+      Focus.choose(context, mode, minutes)
+      val name = modes.firstOrNull { it.id == mode }?.name
+      Toast.makeText(context, if (name == null) context.getString(R.string.focus_off) else context.getString(R.string.focus_on, name), Toast.LENGTH_SHORT).show()
     }
 
     private fun launcherApps(context: Context) = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps

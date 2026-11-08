@@ -17,13 +17,19 @@ import {
 } from '../../launcher/src/model';
 import { LAUNCHER_ORIGIN, type Json } from '../../launcher/src/protocol';
 import { parseSearchSettings, SEARCH_SETTINGS_KEY, toStored, type OrderedGroup, type SearchSettings } from '../../launcher/src/searchSettings';
+import { focusOf } from '../../launcher/src/focus';
 
 export type DataResult = { readonly kind: 'ok'; readonly data: LauncherData } | { readonly kind: 'broken'; readonly message: string };
 
-/** The data of the bundled launcher panes: grids, dock, grid settings. Broken data is a result, so the page can say so. */
+/**
+ * The data of the bundled launcher panes: grids, dock, grid settings. Broken data is a result, so the page can say so.
+ * The focus modes count too: the phone's pages do not open with modes that do not read (README R81).
+ */
 export function launcherData(config: Config): DataResult {
   try {
-    return { kind: 'ok', data: parseLauncherData(config.appData[LAUNCHER_ORIGIN] ?? {}) };
+    const stored = config.appData[LAUNCHER_ORIGIN] ?? {};
+    focusOf(stored);
+    return { kind: 'ok', data: parseLauncherData(stored) };
   } catch (problem) {
     if (problem instanceof InvalidDataError) {
       return { kind: 'broken', message: problem.message };

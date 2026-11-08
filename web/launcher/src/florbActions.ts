@@ -15,7 +15,7 @@ export const MINI_SIZES: ReadonlyArray<{ readonly name: MiniSizeName; readonly l
 ];
 
 /** What an action needs before it has an address. */
-export type ActionNeeds = 'none' | 'pane' | 'miniPane' | 'folder';
+export type ActionNeeds = 'none' | 'pane' | 'miniPane' | 'folder' | 'focus';
 
 /** An entry of the actions list. `alias`: the activity alias that apps without links can pick (AndroidManifest.xml). */
 export type FlorbActionKind = {
@@ -41,6 +41,9 @@ export const FLORB_ACTIONS: ReadonlyArray<FlorbActionKind> = [
   { kind: 'lock', label: 'Lock the screen', needs: 'none', alias: 'LockScreen' },
   { kind: 'lastApp', label: 'Open the last app', needs: 'none', alias: 'LastApp' },
   { kind: 'add', label: 'Add a site', needs: 'none', alias: 'AddSite' },
+  { kind: 'focus', label: 'Turn on a focus mode', needs: 'focus' },
+  { kind: 'focusOff', label: 'No focus mode', needs: 'none' },
+  { kind: 'nextFocus', label: 'Next focus mode', needs: 'none', alias: 'NextFocusMode' },
   { kind: 'settings', label: 'Florb settings', needs: 'none', alias: 'Settings' },
   { kind: 'editor', label: 'Open the layout editor', needs: 'none', alias: 'Editor' },
 ];
@@ -50,7 +53,9 @@ export type ActionTarget =
   | { readonly needs: 'none' }
   | { readonly needs: 'pane'; readonly x: number; readonly y: number }
   | { readonly needs: 'miniPane'; readonly paneId: string; readonly size: MiniSizeName }
-  | { readonly needs: 'folder'; readonly paneId: string; readonly itemId: string };
+  | { readonly needs: 'folder'; readonly paneId: string; readonly itemId: string }
+  /** A focus mode id (README R81). */
+  | { readonly needs: 'focus'; readonly mode: string };
 
 const encode = (value: string) => encodeURIComponent(value);
 
@@ -72,6 +77,8 @@ export function florbUri(action: FlorbActionKind, target: ActionTarget): string 
       return `${base}?pane=${encode(target.paneId)}&size=${target.size}`;
     case 'folder':
       return `${base}?pane=${encode(target.paneId)}&item=${encode(target.itemId)}`;
+    case 'focus':
+      return `${base}?mode=${encode(target.mode)}`;
   }
 }
 

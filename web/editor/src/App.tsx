@@ -10,6 +10,7 @@ import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
 import { widgetFrameSrc } from '../../launcher/src/widget';
 import { CanvasEditor } from './CanvasEditor';
 import { GridEditor, type Selection } from './GridEditor';
+import { FocusPanel } from './FocusPanel';
 import { GridSettingsPanel, TilePanel } from './GridPanels';
 import { HistoryPanel } from './HistoryPanel';
 import { packNote, useAppEntries, usePack } from './icons';
@@ -173,12 +174,15 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, polledAt,
       : [{ value: 'pane', text: 'Pane', tip: 'This pane: name, address and flags.' }];
   const activeTab = kind === 'grid' ? tab : 'pane';
   const map = (
-    <section class="card map-card">
+    <>
+      <section class="card map-card">
       <div class="section-label">Page map</div>
       <PaneMap config={config} selectedId={pane.id} onSelect={selectPane} edit={edit} notify={notify} />
       <p class="muted small">Swipe along a row or a column on the phone. Drag a pane to move it; drop it on a pane to swap the two. Drag a pane to Off the map, or back to a cell.</p>
       <PageDotsSettings dots={config.settings.pageDots} edit={edit} />
-    </section>
+      </section>
+      {data.kind === 'ok' && <FocusPanel config={config} data={data.data} apps={apps} installed={installed} edit={edit} notify={notify} />}
+    </>
   );
 
   return (

@@ -9,6 +9,7 @@ import {
   type AppShortcut,
   type CalendarEvent,
   type Contact,
+  type FocusState,
   type Json,
   type LauncherEvent,
   type LauncherState,
@@ -20,6 +21,7 @@ import {
   type ShortcutStart,
   type Weather,
 } from './protocol';
+import { FOCUS_ALLOW_MINUTES, FOCUS_OFF } from './focus';
 import { contactText } from './searchSources';
 
 type NativePort = {
@@ -158,6 +160,24 @@ function readStored(): Record<string, Json> {
   }
 }
 
+/** The focus mode of the browser stand-in (README R81), as the phone keeps it in Focus.kt. */
+const FOCUS_STORAGE_KEY = 'florb.focus';
+
+function readFocus(): FocusState {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem(FOCUS_STORAGE_KEY) ?? 'null');
+    if (typeof value === 'object' && value !== null && 'mode' in value && 'allowAppsUntil' in value) {
+      const { mode, allowAppsUntil } = value;
+      if ((mode === null || typeof mode === 'string') && (allowAppsUntil === null || typeof allowAppsUntil === 'number')) {
+        return { mode, allowAppsUntil };
+      }
+    }
+  } catch {
+    // A broken value counts as no mode.
+  }
+  return FOCUS_OFF;
+}
+
 function browserBridge(): Bridge {
   const data = readStored();
   const now = Date.now();
@@ -199,6 +219,7 @@ function browserBridge(): Bridge {
     notifications: { access: true, counts: { [apps[0].packageName]: 1, [apps[2].packageName]: 3 } },
     access: { contacts: true, calendar: true, location: false },
     glance: { groceries: 'Next order: Tuesday 9:00' },
+    focus: readFocus(),
   };
   const listeners = new Set<Listener>();
   let nextQuery = 1;
@@ -214,6 +235,12 @@ function browserBridge(): Bridge {
         data[key] = next[key] ?? null;
         listeners.forEach(listener => listener({ type: 'data', key, value: next[key] ?? null }));
       }
+    }
+  });
+  addEventListener('storage', event => {
+    if (event.key === FOCUS_STORAGE_KEY) {
+      const focus = readFocus();
+      listeners.forEach(listener => listener({ type: 'focus', focus }));
     }
   });
   // Escape stands in for the Back button of the phone.
@@ -325,6 +352,15 @@ function browserBridge(): Bridge {
           offMap = [...offMap, { id: added.id, label: added.label, sameOrigin: false, kind: added.appWidgets !== undefined ? 'appWidgets' : added.widget !== undefined ? 'widget' : 'site' }];
           setTimeout(() => listeners.forEach(listener => listener({ type: 'panes', panes: initial.panes, offMap })), 10);
           return true;
+        }
+        case 'setFocus':
+        case 'allowHiddenApps': {
+          // Like the phone (Focus.kt): the state is the browser's own, and every tab gets the change.
+          const focus: FocusState =
+            request.type === 'setFocus' ? { mode: request.mode, allowAppsUntil: null } : { ...readFocus(), allowAppsUntil: Date.now() + FOCUS_ALLOW_MINUTES * 60_000 };
+          localStorage.setItem(FOCUS_STORAGE_KEY, JSON.stringify(focus));
+          listeners.forEach(listener => listener({ type: 'focus', focus }));
+          return null;
         }
         case 'hello':
           return null;

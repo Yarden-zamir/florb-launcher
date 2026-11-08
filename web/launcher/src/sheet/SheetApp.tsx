@@ -27,8 +27,8 @@ export function readHash(hash: string): { readonly mode: SheetMode; readonly url
 
 export function SheetApp() {
   const state = useLauncher();
-  const result = useData(state.data);
-  const colors = result.kind === 'ok' ? result.data.grid.colors : 'fixed';
+  const result = useData(state);
+  const colors = result.kind === 'ok' ? result.colors : 'fixed';
   useLayoutEffect(() => applyTheme(state.theme, colors), [state.theme, colors]);
   const [{ mode, url }] = useState(() => readHash(location.hash));
   const [closing, setClosing] = useState(false);

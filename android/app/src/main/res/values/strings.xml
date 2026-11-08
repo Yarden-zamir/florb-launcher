@@ -64,6 +64,9 @@
     <string name="action_label_add_site">Florb: Add site</string>
     <string name="action_label_settings">Florb: Settings</string>
     <string name="action_label_editor">Florb: Layout editor</string>
+    <string name="action_label_next_focus">Florb: Next focus mode</string>
+    <string name="focus_on">%1$s is on</string>
+    <string name="focus_off">No focus mode</string>
     <string name="action_label_shortcut">Florb action</string>
     <string name="shortcut_search">Search</string>
     <string name="shortcut_add_site">Add site</string>

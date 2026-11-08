@@ -5,6 +5,7 @@
  */
 import { useState } from 'preact/hooks';
 import { FLORB_ACTIONS, MINI_SIZES, aliasComponent, florbUri, type ActionTarget, type FlorbActionKind } from '../florbActions';
+import { focusOf } from '../focus';
 import type { LauncherData } from '../model';
 import type { LauncherState, MiniSizeName } from '../protocol';
 import { call, notify } from '../store';
@@ -34,6 +35,7 @@ function useTarget(action: FlorbActionKind, state: LauncherState, data: Launcher
   const [paneId, setPaneId] = useState<string | null>(null);
   const [size, setSize] = useState<MiniSizeName>('medium');
   const [folder, setFolder] = useState<string | null>(null);
+  const [mode, setMode] = useState<string | null>(null);
   const label = (id: string) => [...state.panes, ...state.offMap].find(pane => pane.id === id)?.label ?? id;
   let target: ActionTarget | null = null;
   let name = action.label;
@@ -50,17 +52,21 @@ function useTarget(action: FlorbActionKind, state: LauncherState, data: Launcher
     const item = data.panes[paneId]?.items.find(entry => entry.id === folder);
     target = { needs: 'folder', paneId, itemId: folder };
     name = item?.tile.kind === 'folder' ? item.tile.name : 'Folder';
+  } else if (action.needs === 'focus' && mode !== null) {
+    target = { needs: 'focus', mode };
+    name = focusOf(state.data).modes.find(each => each.id === mode)?.name ?? 'Focus mode';
   }
-  return { target, name, paneId, setPaneId, size, setSize, folder, setFolder };
+  return { target, name, paneId, setPaneId, size, setSize, folder, setFolder, mode, setMode };
 }
 
 function ActionRow({ action, state, data, picker, open, onOpen }: { action: FlorbActionKind; state: LauncherState; data: LauncherData; picker: boolean; open: boolean; onOpen: () => void }) {
-  const { target, name, paneId, setPaneId, size, setSize, folder, setFolder } = useTarget(action, state, data);
+  const { target, name, paneId, setPaneId, size, setSize, folder, setFolder, mode, setMode } = useTarget(action, state, data);
   const uri = target === null ? null : florbUri(action, target);
   const alias = aliasComponent(action);
   const panes = action.needs === 'pane' ? state.panes : action.needs === 'folder' ? state.panes.filter(pane => pane.kind === 'grid' && pane.sameOrigin) : [...state.panes, ...state.offMap];
   const folders = paneId === null ? [] : (data.panes[paneId]?.items ?? []).filter(item => item.tile.kind === 'folder');
-  const needsChoice = action.needs !== 'none';
+  const needsChoice = action.needs !== 'none' && action.needs !== 'focus';
+  const modes = action.needs === 'focus' ? focusOf(state.data).modes : [];
   return (
     <div class={`fsheet-action${open ? ' open' : ''}`} data-kind={action.kind}>
       <button class="fsheet-action-head" aria-expanded={open} onClick={onOpen}>
@@ -75,6 +81,12 @@ function ActionRow({ action, state, data, picker, open, onOpen }: { action: Flor
                 setFolder(null);
               }} />
           )}
+          {action.needs === 'focus' &&
+            (modes.length === 0 ? (
+              <div class="fsheet-note">The layout has no focus modes. Make one in the layout editor.</div>
+            ) : (
+              <Chips label="Mode" options={modes.map(each => ({ key: each.id, label: each.name }))} value={mode ?? ''} onPick={setMode} />
+            ))}
           {action.needs === 'miniPane' && <Chips label="Size" options={MINI_SIZES.map(option => ({ key: option.name, label: option.label }))} value={size} onPick={setSize} />}
           {action.needs === 'folder' && paneId !== null && (
             <Chips label="Folder" options={folders.map(item => ({ key: item.id, label: item.tile.kind === 'folder' ? item.tile.name : '' }))} value={folder ?? ''} onPick={setFolder} />

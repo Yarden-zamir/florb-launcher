@@ -389,6 +389,9 @@ object BridgeMessages {
     data class Haptic(override val id: Int, val kind: String) : Request
     data class ExpandNotifications(override val id: Int) : Request
     data class LockScreen(override val id: Int) : Request
+    /** A focus mode by hand (README R81): a mode id ([FocusModes.isModeId]) or null, for [minutes] or until the rules change. */
+    data class SetFocus(override val id: Int, val mode: String?, val minutes: Int?) : Request
+    data class AllowHiddenApps(override val id: Int) : Request
     data class ShowPane(override val id: Int, val x: Int, val y: Int) : Request
     /** A pane in a floating card of at most [widthDp] × [heightDp], next to [anchor] (CSS pixels of the sender) when it is there (README R57). */
     data class OpenMiniPane(override val id: Int, val paneId: String, val widthDp: Int, val heightDp: Int, val anchor: Bounds?) : Request
@@ -611,6 +614,14 @@ object BridgeMessages {
       "haptic" -> Request.Haptic(id, text("kind", 10).also { if (it !in HAPTICS) refuse("kind is not a known haptic") })
       "expandNotifications" -> Request.ExpandNotifications(id)
       "lockScreen" -> Request.LockScreen(id)
+      "setFocus" -> {
+        val mode = message.opt("mode")
+        if (mode != JSONObject.NULL && (mode !is String || !FocusModes.isModeId(mode))) refuse("mode is not a mode id or null")
+        val minutes = message.opt("minutes")
+        if (minutes != null && (minutes !is Int || minutes !in Focus.MINUTES)) refuse("minutes is not a whole number from ${Focus.MINUTES.first} to ${Focus.MINUTES.last}")
+        Request.SetFocus(id, mode as? String, minutes as Int?)
+      }
+      "allowHiddenApps" -> Request.AllowHiddenApps(id)
       "showPane" -> Request.ShowPane(id, coordinate("x"), coordinate("y"))
       "openMiniPane" -> {
         fun size(name: String): Int {

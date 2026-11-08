@@ -725,6 +725,48 @@ button {
   text-overflow: ellipsis;
 }
 
+/* The focus mode chips of the grid menu (README R81). */
+.menu-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px 4px;
+}
+
+.menu-chip,
+.focus-hidden .chip {
+  border: 1px solid var(--folder-border);
+  background: transparent;
+  color: var(--panel-text);
+  font: inherit;
+  font-size: 13px;
+  border-radius: 999px;
+  padding: 6px 12px;
+}
+
+.menu-chip.selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #10131a;
+}
+
+.menu-note-line {
+  white-space: normal;
+  padding-top: 4px;
+}
+
+.focus-hidden {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 16px 0;
+  color: var(--label);
+  text-shadow: var(--label-shadow);
+  font-size: 13px;
+}
+
 .menu-entry {
   display: block;
   width: 100%;

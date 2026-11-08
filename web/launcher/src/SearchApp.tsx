@@ -10,8 +10,8 @@ import { SearchPanel } from './ui/SearchPanel';
 
 export function SearchApp() {
   const state = useLauncher();
-  const result = useData(state.data);
-  const colors = result.kind === 'ok' ? result.data.grid.colors : 'fixed';
+  const result = useData(state);
+  const colors = result.kind === 'ok' ? result.colors : 'fixed';
   // Before the first paint: the page never shows Florb's colours first and the wallpaper's a frame later.
   useLayoutEffect(() => applyTheme(state.theme, colors), [state.theme, colors]);
   // A new panel on Home, Back or when the pane leaves the screen: the query is gone.

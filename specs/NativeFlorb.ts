@@ -3,13 +3,16 @@ import { TurboModuleRegistry } from 'react-native';
 
 /**
  * The native side of Florb Launcher: android/app/src/main/java/com/yardenzamir/florb/FlorbModule.kt.
- * Events (DeviceEventEmitter): `florbConfigChanged`, after the native side changed the stored configuration.
+ * Events (DeviceEventEmitter): `florbConfigChanged`, after the native side changed the stored configuration;
+ * `florbFocusChanged`, after another focus mode came on (README R81).
  */
 export interface Spec extends TurboModule {
   /** The stored launcher configuration as JSON, or '' before the first save. */
   getConfig(): string;
   /** Stores the launcher configuration. The native pager rebuilds its pages from it. */
   setConfig(json: string): void;
+  /** The focus mode that shows now: JSON `FocusState` of web/launcher/src/protocol.ts (Focus.kt). */
+  getFocus(): string;
   /**
    * The installed apps for the launcher pages, as JSON `[{packageName, label, icon, ownIcon, hidden}]` with `file://`
    * icon addresses (src/launcherApps.ts). The native side sends them to every launcher page.

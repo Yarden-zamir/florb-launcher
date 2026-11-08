@@ -79,6 +79,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private var onScreenCells: Set<Pair<Int, Int>> = emptySet()
   /** Replaced, never changed in place. Read on WebView network threads too ([widgetTile]). */
   @Volatile private var config = LauncherConfig.FALLBACK
+  /** The stored layout; [config] is this layout in the focus mode that is on (README R81, [FocusModes]). */
+  private var storedConfig = LauncherConfig.FALLBACK
+  private var stopFocus: (() -> Unit)? = null
+  private var focusProblem: String? = null
   /** The views of panes that the phone cannot read (README R67). */
   private val problemViews = mutableMapOf<String, PaneProblemView>()
   private val views = mutableMapOf<String, PaneView>()
@@ -207,6 +211,19 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       }
     super.setContentView(root)
     applyConfig(LauncherConfig.load(this))
+    stopFocus = Focus.listen { focusChanged() }
+  }
+
+  /** Another focus mode is on, or its hidden apps show for a while: the panes and the launcher pages follow. */
+  private fun focusChanged() {
+    applyConfig(storedConfig)
+    val event = BridgeMessages.event("focus").put("focus", Focus.state(this).pageJson(System.currentTimeMillis()))
+    for (view in launcherViews()) {
+      view.bridge?.send(event)
+      view.bridge?.stateChanged()
+    }
+    // React Native applies the icon pack of the mode (src/focus.ts).
+    emit("florbFocusChanged")
   }
 
   /** The notice of safe mode (README R80), below the status bar. "Try normal start" starts a new process. */
@@ -227,13 +244,21 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   /**
-   * Shows exactly the panes of [layout] (in safe mode, [LauncherConfig.safe]). Panes that stay keep their state, for
+   * Shows exactly the panes of [stored] in the focus mode that is on (in safe mode, [LauncherConfig.safe]). Panes that stay keep their state, for
    * example a site's session. Launcher panes get the stored data that changed and the new page map.
    */
-  fun applyConfig(layout: LauncherConfig) {
+  fun applyConfig(stored: LauncherConfig) {
     val launcher = pager ?: return
-    val newConfig = if (SafeMode.active) layout.safe() else layout
     val paneHost = host ?: return
+    storedConfig = stored
+    // Safe mode (README R80) shows only Home, so no focus mode applies (README R81).
+    val newConfig =
+      if (SafeMode.active) stored.safe()
+      else
+        FocusModes.display(stored, Focus.mode(this)) { problem ->
+          if (problem != focusProblem) Diagnostics.record(Diagnostics.Tag.FOCUS, problem)
+          focusProblem = problem
+        }
     val old = config
     config = newConfig
     val byId = newConfig.allPanes.associateBy { it.id }
@@ -686,6 +711,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       .put("notifications", Notifications.state(this))
       .put("access", access())
       .put("glance", glanceLines.json(paneIds()))
+      .put("focus", Focus.state(this).pageJson(System.currentTimeMillis()))
 
   private val glanceLines = GlanceLines()
 
@@ -823,6 +849,12 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         )
       is Request.ExpandNotifications -> expandNotifications(this)
       is Request.LockScreen -> return LockService.lock()
+      is Request.SetFocus -> {
+        val modes = runCatching { FocusModes.modes(storedConfig) }.getOrElse { throw Refused(request.id, "The focus modes of the layout do not read") }
+        if (request.mode != null && modes.none { it.id == request.mode }) throw Refused(request.id, "The layout has no focus mode ${request.mode}")
+        Focus.choose(this, request.mode, request.minutes)
+      }
+      is Request.AllowHiddenApps -> Focus.allowHiddenApps(this)
       is Request.ShowPane -> {
         if (config.paneAt(request.x, request.y) == null) throw Refused(request.id, "No pane at ${request.x}, ${request.y}")
         showPage(request.x, request.y)
@@ -1481,7 +1513,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         else pageAction(JSONObject().put("kind", "folder").put("itemId", action.itemId), entry)
       }
       // Not launcher actions: FlorbActionActivity runs them.
-      FlorbAction.Notifications, FlorbAction.Lock, FlorbAction.Settings, FlorbAction.Editor, FlorbAction.ActionList, FlorbAction.LastApp, is FlorbAction.App, is FlorbAction.AddSite ->
+      FlorbAction.Notifications, FlorbAction.Lock, FlorbAction.Settings, FlorbAction.Editor, FlorbAction.ActionList, FlorbAction.LastApp, is FlorbAction.App, is FlorbAction.AddSite,
+      is FlorbAction.Focus, FlorbAction.FocusOff, FlorbAction.NextFocus ->
         FlorbActionActivity.run(this, action)
     }
   }
@@ -1526,6 +1559,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     refreshRecents()
     notificationsChanged()
     accessChanged()
+    Focus.refresh(this)
   }
 
   override fun onStart() {
@@ -1584,6 +1618,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   override fun onDestroy() {
+    stopFocus?.invoke()
+    stopFocus = null
     views.values.forEach { it.destroy() }
     views.clear()
     background.shutdownNow()

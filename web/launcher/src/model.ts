@@ -14,6 +14,7 @@
  * | `reflow` | `ReflowBase`: the layout before the last change of columns or rows (reflow.ts) |
  * | `tags` | `Tags` of apps (rules/tags.ts, README R71) |
  * | `canvas:<pane id>` | `CanvasData`, one per canvas pane (README R75) |
+ * | `focus` | `FocusData`: the focus modes (focus.ts, README R81) |
  *
  * The same tile can be on a grid any number of times: on the grid, in folders and in the dock (README R43). Each copy
  * has its own id, so a move, a remove, Undo, gestures and the icon size act on one copy.
@@ -275,6 +276,7 @@ export const KEYS = {
   gestures: 'gestures',
   reflow: 'reflow',
   tags: 'tags',
+  focus: 'focus',
   pane: (paneId: string) => `pane:${paneId}`,
   canvas: (paneId: string) => `canvas:${paneId}`,
 } as const;
@@ -386,6 +388,15 @@ function parseEntry(value: unknown, what: string): DockEntry {
     fail(`${what}.tile is a ${tile.kind}: only a tile of one cell goes into a folder or the dock`);
   }
   return { id: str(value.id, `${what}.id`), tile, ...parseExtras(value, tile, what) };
+}
+
+/** A tile of one cell (`IconTile`): what a focus mode shows in place of another (focus.ts). */
+export function parseIconTile(value: unknown, what: string): IconTile {
+  const tile = parseTile(value, what);
+  if (!isIconTile(tile)) {
+    fail(`${what} is a ${tile.kind}, not a tile of one cell`);
+  }
+  return tile;
 }
 
 function parseEntries(value: unknown, what: string): DockEntry[] {

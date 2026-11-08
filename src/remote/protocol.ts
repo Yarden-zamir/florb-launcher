@@ -299,7 +299,7 @@ export function parseWidgets(value: unknown): WidgetsReport {
 // --- Diagnostics (docs/remote.md RC18 to RC20) ------------------------------------------------------------------
 
 /** The tags of `Diagnostics.Tag` in Diagnostics.kt. */
-export const DIAGNOSTIC_TAGS = ['icons', 'bridge', 'exit', 'crash', 'pane', 'slow', 'page'] as const;
+export const DIAGNOSTIC_TAGS = ['icons', 'bridge', 'exit', 'crash', 'pane', 'slow', 'page', 'focus'] as const;
 export type DiagnosticTag = (typeof DIAGNOSTIC_TAGS)[number];
 
 /** One line of Florb's diagnostic log: a number that grows on the phone, the time in ms since 1970, a tag and a text. */

@@ -5,6 +5,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { BridgeError, connect } from './bridge';
 import { parseAction, type Action } from './actions';
+import { activeMode, changedKeys, focusOf } from './focus';
+import { InvalidDataError } from './model';
 import { setLiveIconsVisible } from './ui/liveVisibility';
 import type { Json, LauncherEvent, LauncherState, Request, SitePreview, SwipeDirection } from './protocol';
 
@@ -108,6 +110,8 @@ bridge.on(event => {
       return set({ ...state, access: event.access });
     case 'glance':
       return set({ ...state, glance: event.glance });
+    case 'focus':
+      return set({ ...state, focus: event.focus });
     case 'providerResults':
       providerListeners.forEach(listener => listener(event));
       return;
@@ -202,8 +206,36 @@ export function ask(request: Request): Promise<Json> {
   return bridge.request(request);
 }
 
-/** Writes several keys of the stored data. The page shows them at once; other panes get them from the launcher. */
+/**
+ * The name of the focus mode that shows one of `keys` in another way (focus.ts `changedKeys`), or null. A page shows
+ * that key with the mode's tiles, so a write of it would store them in the layout.
+ */
+function modeThatChanges(keys: ReadonlyArray<string>): string | null {
+  let focus;
+  try {
+    focus = focusOf(state.data);
+  } catch (problem) {
+    // Broken modes show nothing in another way: the page says that the data is broken (data.ts).
+    if (problem instanceof InvalidDataError) {
+      return null;
+    }
+    throw problem;
+  }
+  const mode = activeMode(focus, state.focus);
+  const changed = changedKeys(mode);
+  return mode !== null && keys.some(key => changed.has(key)) ? mode.name : null;
+}
+
+/**
+ * Writes several keys of the stored data. The page shows them at once; other panes get them from the launcher. While a
+ * focus mode changes one of the keys, nothing is written and a notice says why (README R81).
+ */
 export function setData(entries: Readonly<Record<string, Json>>): void {
+  const mode = modeThatChanges(Object.keys(entries));
+  if (mode !== null) {
+    notify(`${mode} changes these tiles. Turn off ${mode} to change them, or change ${mode} in the layout editor.`);
+    return;
+  }
   const data = { ...state.data };
   for (const [key, value] of Object.entries(entries)) {
     if (value === null) {

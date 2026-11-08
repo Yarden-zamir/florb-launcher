@@ -11,7 +11,7 @@
  * A long press opens a menu: Add to Home (README R47), the app's own entries, and for recent results Remove and Clear.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { addToHome, appEntries, launch, startShortcut, useApps } from '../data';
+import { addToHome, appEntries, launch, startShortcut, useApps, useShownApps } from '../data';
 import type { LauncherData } from '../model';
 import { press } from '../press';
 import {
@@ -254,7 +254,7 @@ const PERMISSION_NAMES: { readonly [P in Exclude<SearchPermission, 'location'>]:
 };
 
 export function SearchPanel({
-  state,
+  state: launcher,
   data,
   overlay,
   onDone,
@@ -272,6 +272,8 @@ export function SearchPanel({
   /** Opens with Search settings (the launcher settings' link). */
   settingsAtStart?: boolean;
 }) {
+  // Search does not find the apps that the focus mode hides (README R81).
+  const state = useShownApps(launcher);
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(settingsAtStart);
