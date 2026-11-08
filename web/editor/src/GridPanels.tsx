@@ -1,8 +1,8 @@
 /** The side panels of a grid pane: the selected tile or dock app, and the grid settings (R25). */
 import type { Config, PaneSpec } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
-import { addDynamic, addWidget, firstFree, moveInList, removeItem, resizeItem, updateDynamic, updateFolder, withIconScale } from '../../launcher/src/grid';
-import { COLOR_SOURCES, FOLDER_DENSITY_STEP, FOLDER_OPEN_DELAY_STEP, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SCALE, ICON_SHAPES, NAME_LIMIT, NOTIFICATION_DOTS, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type IconTile, type LauncherData } from '../../launcher/src/model';
+import { addDynamic, addGlance, addWidget, firstFree, moveInList, removeItem, resizeItem, updateDynamic, updateFolder, withIconScale } from '../../launcher/src/grid';
+import { COLOR_SOURCES, FOLDER_DENSITY_STEP, GLANCE_LINES, FOLDER_OPEN_DELAY_STEP, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SCALE, ICON_SHAPES, NAME_LIMIT, NOTIFICATION_DOTS, type ColorSource, type FolderOverflow, type GlanceTile, type NotificationDots, type GridItem, type GridSettings, type IconShape, type IconTile, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { KEYS, toJson } from '../../launcher/src/model';
 import { PRESETS } from '../../launcher/src/rules/presets';
@@ -16,6 +16,7 @@ import { setGridPane, setGridSettings, setLauncherKeys } from './layout';
 import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
 import { EXAMPLE_WIDGET } from '../../launcher/src/widget';
+import { withCity, withWeatherApp } from '../../launcher/src/glance';
 
 type Edit = (change: (config: Config) => Config | null) => void;
 
@@ -84,6 +85,7 @@ export function TilePanel({
 
   if (selection === null) {
     const withWidget = addWidget(layout.items, size, EXAMPLE_WIDGET);
+    const withGlance = addGlance(layout.items, size);
     const free = addDynamic(layout.items, size, PRESETS[0]) !== null;
     return (
       <div class="panel-body">
@@ -95,6 +97,13 @@ export function TilePanel({
             onClick={() => withWidget !== null && save({ ...layout, items: withWidget })}
           >
             Add widget
+          </Button>
+          <Button
+            tip={withGlance === null ? 'The grid has no free row.' : 'Add an At a Glance tile (R74): the date, the next event, the weather and status lines, at the first free row.'}
+            disabled={withGlance === null}
+            onClick={() => withGlance !== null && save({ ...layout, items: withGlance })}
+          >
+            Add At a Glance
           </Button>
         </div>
         <SectionLabel>Add dynamic folder</SectionLabel>
@@ -263,6 +272,70 @@ export function TilePanel({
         {sizeSteppers}
         <div class="button-row">
           <Button danger tip="Remove the portal from the grid. The pane stays in the layout." onClick={remove}>
+            Remove
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  if (item.tile.kind === 'glance') {
+    const tile = item.tile;
+    const setTile = (next: GlanceTile) => save({ ...layout, items: layout.items.map(other => (other.id === item.id ? { ...other, tile: next } : other)) });
+    const known = [...apps.values()].sort((a, b) => a.label.localeCompare(b.label));
+    return (
+      <div class="panel-body">
+        <SectionLabel>
+          At a Glance at column {item.col + 1}, row {item.row + 1}
+        </SectionLabel>
+        <p class="muted">The date, the next calendar event, the weather from Open-Meteo, and the status lines of panes (R74). The phone fills them in.</p>
+        {sizeSteppers}
+        <Stepper
+          label="Status lines"
+          tip="Rows kept for the status lines of panes (a page's meta florb-glance), so the tile never changes when a line comes."
+          value={tile.lines}
+          min={GLANCE_LINES[0]}
+          max={GLANCE_LINES[1]}
+          onChange={lines => setTile({ ...tile, lines })}
+        />
+        <Segmented
+          label="Temperature"
+          value={tile.units}
+          options={[
+            { value: 'celsius' as const, text: '°C', tip: 'Degrees Celsius.' },
+            { value: 'fahrenheit' as const, text: '°F', tip: 'Degrees Fahrenheit.' },
+          ]}
+          onChange={units => setTile({ ...tile, units })}
+        />
+        <Field
+          label="Weather city"
+          tip="The place of the weather. Empty: the phone's coarse location, after the person allows it on the phone."
+          value={tile.city ?? ''}
+          placeholder="Where the phone is"
+          onCommit={text => {
+            const next = withCity(tile, text);
+            if (next !== null) {
+              setTile(next);
+            }
+          }}
+        />
+        <label class="field-row" data-tip="The app that a tap on the weather opens. None: a web search for the weather.">
+          <span class="field-label">Weather app</span>
+          <select
+            class="field"
+            value={tile.weatherApp ?? ''}
+            onChange={event => setTile(withWeatherApp(tile, event.currentTarget.value === '' ? null : event.currentTarget.value))}
+          >
+            <option value="">A web search</option>
+            {tile.weatherApp !== undefined && !apps.has(tile.weatherApp) && <option value={tile.weatherApp}>{tile.weatherApp} (not installed)</option>}
+            {known.map(app => (
+              <option key={app.packageName} value={app.packageName}>
+                {app.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div class="button-row">
+          <Button danger tip="Remove the At a Glance tile from the grid." onClick={remove}>
             Remove
           </Button>
         </div>

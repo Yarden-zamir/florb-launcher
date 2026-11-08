@@ -12,6 +12,8 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Calendar events in search. Florb asks only when the person taps "Allow calendar" in search. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <!-- The weather of the At a Glance tile (README R74): coarse location only, asked after a tap on Allow. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Android widget panes: lets Florb bind a widget without Android's dialog when the system allows it. -->
     <uses-permission android:name="android.permission.BIND_APPWIDGET" tools:ignore="ProtectedPermissions" />
 

@@ -133,6 +133,8 @@ class SheetActivity : AppCompatActivity(), LauncherHost {
 
   override fun widgetTile(paneId: String, itemId: String): Widget? = null
 
+  override fun glanceLine(pane: Pane, text: String) = Unit
+
   override fun handle(pane: Pane, request: Request): Any {
     when (request) {
       is Request.Hello -> {

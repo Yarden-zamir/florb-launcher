@@ -644,6 +644,20 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       .put("recents", recents)
       .put("notifications", Notifications.state(this))
       .put("access", access())
+      .put("glance", glanceLines.json(paneIds()))
+
+  private val glanceLines = GlanceLines()
+
+  private fun paneIds(): Set<String> = config.allPanes.map { it.id }.toSet()
+
+  override fun glanceLine(pane: Pane, text: String) {
+    if (!glanceLines.set(pane.id, text)) return
+    val lines = glanceLines.json(paneIds())
+    for (view in launcherViews()) {
+      view.bridge?.send(BridgeMessages.event("glance").put("glance", lines))
+      view.bridge?.stateChanged()
+    }
+  }
 
   /** JavaScript sent a new app list ([LauncherAppList]). */
   fun appsChanged() {
@@ -805,6 +819,21 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       }
       is Request.OpenSystemSettings -> start(SearchIntents.settings(request.page))
       is Request.RequestPermission -> requestPermission(request.permission, pane.id)
+      is Request.UpcomingEvents -> {
+        if (!granted(BridgeMessages.Permission.CALENDAR)) throw Refused(request.id, "Calendar access is off")
+        return Glance.upcomingEvents(this, System.currentTimeMillis())
+      }
+      is Request.OpenCalendar -> start(Glance.calendarIntent(System.currentTimeMillis()))
+      is Request.Weather ->
+        return try {
+          Glance.weather(this, request.city, request.fahrenheit, granted(BridgeMessages.Permission.LOCATION), System.currentTimeMillis())
+        } catch (problem: IllegalStateException) {
+          throw Refused(request.id, problem.message ?: "No weather")
+        } catch (problem: java.io.IOException) {
+          throw Refused(request.id, "No connection to Open-Meteo")
+        } catch (problem: org.json.JSONException) {
+          throw Refused(request.id, "Open-Meteo sent an answer that Florb cannot read")
+        }
       is Request.AskProviders -> return askProviders(pane, request)
       is Request.SearchProvider -> providers[pane.id] = request
       is Request.SearchResults -> {
@@ -875,6 +904,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     when (permission) {
       BridgeMessages.Permission.CONTACTS -> Manifest.permission.READ_CONTACTS
       BridgeMessages.Permission.CALENDAR -> Manifest.permission.READ_CALENDAR
+      BridgeMessages.Permission.LOCATION -> Manifest.permission.ACCESS_COARSE_LOCATION
     }
 
   private fun granted(permission: BridgeMessages.Permission): Boolean = checkSelfPermission(androidPermission(permission)) == PackageManager.PERMISSION_GRANTED

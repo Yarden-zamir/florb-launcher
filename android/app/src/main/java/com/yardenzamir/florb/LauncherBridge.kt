@@ -110,7 +110,7 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
     if (request is BridgeMessages.Request.Hello) reply = replyProxy
     if (BridgeMessages.readsOffMainThread(request)) {
       // A read of the phone's data can take a second (a contacts query per shortcut): the UI thread must keep drawing.
-      phoneReads.execute {
+      (if (BridgeMessages.waitsForNetwork(request)) networkReads else phoneReads).execute {
         val answer = answer(request)
         mainThread.post { replyProxy.postMessage(answer.toString()) }
       }
@@ -136,6 +136,8 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
     private const val TAG = "FlorbBridge"
     /** One thread for the reads of [BridgeMessages.readsOffMainThread] of all panes: the answers keep their order. */
     private val phoneReads = Executors.newSingleThreadExecutor()
+    /** One thread for the requests of [BridgeMessages.waitsForNetwork] (the weather). */
+    private val networkReads = Executors.newSingleThreadExecutor()
     private val mainThread = Handler(Looper.getMainLooper())
     /** The name of the injected object: `window.florb`. */
     private const val NAME = "florb"
@@ -176,6 +178,9 @@ interface LauncherHost {
 
   /** The widget of the tile [itemId] on the grid pane [paneId] (README R38), or null. Called on a WebView network thread. */
   fun widgetTile(paneId: String, itemId: String): Widget?
+
+  /** The page of [pane] set its status line for the At a Glance tile (README R74); empty removes it. Called on the UI thread. */
+  fun glanceLine(pane: Pane, text: String)
 }
 
 /** The messages of the bridge and their checks. No Android types, so JVM tests cover it (LauncherBridgeTest.kt). */
@@ -278,6 +283,10 @@ object BridgeMessages {
     data class OpenContact(override val id: Int, val key: String, val target: ContactDetails.Target? = null) : Request
     data class SearchEvents(override val id: Int, val query: String) : Request
     data class OpenEvent(override val id: Int, val eventId: Long, val begin: Long, val end: Long) : Request
+    /** The At a Glance tile (README R74): the next events, the calendar app, and the weather at [city] or at the phone's coarse location. */
+    data class UpcomingEvents(override val id: Int) : Request
+    data class OpenCalendar(override val id: Int) : Request
+    data class Weather(override val id: Int, val city: String?, val fahrenheit: Boolean) : Request
     /** A typed phone number, email address, https address or place ([SearchRules.valid]). */
     data class QuickAction(override val id: Int, val action: SearchRules.QuickAction, val value: String) : Request
     data class OpenSystemSettings(override val id: Int, val page: SearchRules.SettingsPage) : Request
@@ -337,7 +346,9 @@ object BridgeMessages {
   /** Android permissions that search asks for, each after a tap on its Allow button. */
   enum class Permission(val json: String) {
     CONTACTS("contacts"),
-    CALENDAR("calendar");
+    CALENDAR("calendar"),
+    /** Coarse location, for the weather of the At a Glance tile (README R74). */
+    LOCATION("location");
 
     companion object {
       fun of(json: String): Permission? = entries.firstOrNull { it.json == json }
@@ -349,7 +360,10 @@ object BridgeMessages {
    * [LauncherHost.handle] must read no state of the UI thread for them.
    */
   fun readsOffMainThread(request: Request): Boolean =
-    request is Request.AllShortcuts || request is Request.SearchContacts || request is Request.SearchEvents
+    request is Request.AllShortcuts || request is Request.SearchContacts || request is Request.SearchEvents || request is Request.UpcomingEvents || waitsForNetwork(request)
+
+  /** Requests that wait for the network: they get their own thread, so a slow answer never holds a search read. */
+  fun waitsForNetwork(request: Request): Boolean = request is Request.Weather
 
   /** Requests that only the bundled pages may send ([Pane.bundled]): their answers hold contacts, events and shortcut names. */
   fun bundledOnly(request: Request): Boolean =
@@ -360,6 +374,9 @@ object BridgeMessages {
       request is Request.OpenContact ||
       request is Request.SearchEvents ||
       request is Request.OpenEvent ||
+      request is Request.UpcomingEvents ||
+      request is Request.OpenCalendar ||
+      request is Request.Weather ||
       request is Request.QuickAction ||
       request is Request.OpenSystemSettings ||
       request is Request.RequestPermission ||
@@ -484,6 +501,9 @@ object BridgeMessages {
       "searchContacts" -> Request.SearchContacts(id, text("query", QUERY_LIMIT))
       "openContact" -> Request.OpenContact(id, text("key", CONTACT_KEY_LIMIT), if (message.has("detail")) contactTarget(message, ::refuse) else null)
       "searchEvents" -> Request.SearchEvents(id, text("query", QUERY_LIMIT))
+      "upcomingEvents" -> Request.UpcomingEvents(id)
+      "openCalendar" -> Request.OpenCalendar(id)
+      "weather" -> Request.Weather(id, if (message.has("city")) text("city", Glance.CITY_LIMIT) else null, bool("fahrenheit"))
       "openEvent" -> Request.OpenEvent(id, long("eventId", 0), long("begin", Long.MIN_VALUE), long("end", Long.MIN_VALUE))
       "quickAction" -> {
         val action = SearchRules.QuickAction.of(text("action", 20)) ?: refuse("action is not a known quick action")
@@ -492,7 +512,7 @@ object BridgeMessages {
         Request.QuickAction(id, action, value)
       }
       "openSystemSettings" -> Request.OpenSystemSettings(id, SearchRules.SettingsPage.of(text("page", 40)) ?: refuse("page is not a known settings page"))
-      "requestPermission" -> Request.RequestPermission(id, Permission.of(text("permission", 20)) ?: refuse("permission is not contacts or calendar"))
+      "requestPermission" -> Request.RequestPermission(id, Permission.of(text("permission", 20)) ?: refuse("permission is not contacts, calendar or location"))
       "askProviders" -> Request.AskProviders(id, text("query", QUERY_LIMIT))
       "openProviderItem" -> Request.OpenProviderItem(id, text("paneId", PANE_ID_LIMIT), text("itemId", ITEM_ID_LIMIT))
       "openLinkTile" -> Request.OpenLinkTile(id, text("itemId", ITEM_KEY_LIMIT))

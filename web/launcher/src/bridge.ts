@@ -18,6 +18,7 @@ import {
   type SearchHandlerApps,
   type Shortcut,
   type ShortcutStart,
+  type Weather,
 } from './protocol';
 import { contactText } from './searchSources';
 
@@ -181,7 +182,10 @@ function browserBridge(): Bridge {
       { id: 'drawer', label: 'App list', x: 0, y: -1, sameOrigin: true, kind: 'drawer' },
       { id: 'search', label: 'Search', x: 0, y: 1, sameOrigin: true, kind: 'search' },
     ],
-    offMap: [{ id: 'calendar', label: 'Calendar widgets', sameOrigin: false, kind: 'appWidgets' }],
+    offMap: [
+      { id: 'calendar', label: 'Calendar widgets', sameOrigin: false, kind: 'appWidgets' },
+      { id: 'groceries', label: 'Groceries', sameOrigin: false, kind: 'site' },
+    ],
     apps,
     data,
     insets: { top: 24, bottom: 16, left: 0, right: 0, ime: 0, dots: 0 },
@@ -193,7 +197,8 @@ function browserBridge(): Bridge {
       usage: Object.fromEntries(apps.slice(0, 6).map((app, index) => [app.packageName, { last: now - index * 3_600_000, day: (6 - index) * 60_000, week: (index + 1) * 600_000, month: (index + 1) * 3_000_000 }])),
     },
     notifications: { access: true, counts: { [apps[0].packageName]: 1, [apps[2].packageName]: 3 } },
-    access: { contacts: true, calendar: true },
+    access: { contacts: true, calendar: true, location: false },
+    glance: { groceries: 'Next order: Tuesday 9:00' },
   };
   const listeners = new Set<Listener>();
   let nextQuery = 1;
@@ -274,6 +279,16 @@ function browserBridge(): Bridge {
         case 'searchEvents': {
           const needle = request.query.toLocaleLowerCase();
           return sampleEvents(Date.now()).filter(event => `${event.title} ${event.location ?? ''}`.toLocaleLowerCase().includes(needle)) satisfies CalendarEvent[];
+        }
+        case 'upcomingEvents':
+          return [
+            { id: 3, title: 'Standup', begin: Date.now() + 20 * 60_000, end: Date.now() + 50 * 60_000, allDay: false, color: '#33b679' },
+            ...sampleEvents(Date.now()).filter(event => event.end > Date.now()),
+          ] satisfies CalendarEvent[];
+        case 'weather': {
+          // Sample weather in place of Open-Meteo, a little later like the network.
+          const reply: Weather = { temperature: request.fahrenheit ? 64 : 18, code: 3, isDay: true, high: request.fahrenheit ? 70 : 21, low: request.fahrenheit ? 54 : 12, unit: request.fahrenheit ? 'f' : 'c', place: request.city ?? null, at: Date.now() };
+          return new Promise(resolve => setTimeout(() => resolve(reply), 120));
         }
         case 'askProviders': {
           // A sample provider, like a launcher site that answers searches (README "Make a launcher pane", step 8).

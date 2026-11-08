@@ -244,8 +244,8 @@ export type CalendarEvent = {
   readonly color?: string;
 };
 
-/** The Android permissions of search, each true when the person allowed it. */
-export type SearchAccess = { readonly contacts: boolean; readonly calendar: boolean };
+/** The Android permissions of search and of the At a Glance tile (README R74), each true when the person allowed it. */
+export type SearchAccess = { readonly contacts: boolean; readonly calendar: boolean; readonly location: boolean };
 export type SearchPermission = keyof SearchAccess;
 
 export const QUICK_ACTIONS = ['call', 'message', 'whatsapp', 'email', 'browse', 'maps', 'navigate', 'waze'] as const;
@@ -357,7 +357,17 @@ export type LauncherState = {
   readonly notifications: NotificationState;
   /** The Android permissions that search asks for (Contacts, Calendar). */
   readonly access: SearchAccess;
+  /**
+   * The status line of each pane that has one, by pane id (README R74): the `<meta name="florb-glance">` of its page,
+   * plain text of at most `GLANCE_LINE_LIMIT` characters. Only launcher panes get it.
+   */
+  readonly glance: Readonly<Record<string, string>>;
 };
+
+/** The longest status line of a pane. The same as `GlanceLines.TEXT_LIMIT`. */
+export const GLANCE_LINE_LIMIT = 80;
+/** The longest city of the At a Glance tile. The same as `Glance.CITY_LIMIT`. */
+export const GLANCE_CITY_LIMIT = 100;
 
 /** Haptic feedback kinds. */
 export const HAPTICS = ['pick', 'drop', 'tick'] as const;
@@ -427,6 +437,12 @@ export type Request =
   /** Calendar events that match, at most 6: `CalendarEvent[]`. Fails without `access.calendar`. */
   | { readonly type: 'searchEvents'; readonly query: string }
   | { readonly type: 'openEvent'; readonly eventId: number; readonly begin: number; readonly end: number }
+  /** At a Glance (README R74): the events that did not end, from 12 hours back to 7 days ahead, at most 10: `CalendarEvent[]`. Fails without `access.calendar`. */
+  | { readonly type: 'upcomingEvents' }
+  /** Opens the calendar app on today. */
+  | { readonly type: 'openCalendar' }
+  /** The weather at `city`, else at the phone's coarse location (with `access.location`): `Weather`. The phone builds the Open-Meteo address. */
+  | { readonly type: 'weather'; readonly city?: string; readonly fahrenheit: boolean }
   /** A typed phone number, email address, https address or place. The phone checks the text and makes the address. */
   | { readonly type: 'quickAction'; readonly action: QuickAction; readonly value: string }
   | { readonly type: 'openSystemSettings'; readonly page: SettingsPage }
@@ -547,6 +563,8 @@ export type LauncherEvent =
   | { readonly type: 'notifications'; readonly notifications: NotificationState }
   /** A permission of search changed. */
   | { readonly type: 'access'; readonly access: SearchAccess }
+  /** The status lines of the panes changed (README R74). */
+  | { readonly type: 'glance'; readonly glance: Readonly<Record<string, string>> }
   /** To a search provider: the person searches for `query`. Answer with `searchResults`. */
   | { readonly type: 'searchQuery'; readonly queryId: number; readonly query: string }
   /** To the page that asked (`askProviders`): one provider's answer. */
@@ -783,6 +801,40 @@ export function parseEvent(value: unknown, what: string): CalendarEvent {
     ...(value.location === undefined ? {} : { location: value.location }),
     ...(value.color === undefined ? {} : { color: value.color }),
   };
+}
+
+/**
+ * The weather of the At a Glance tile (README R74), from Open-Meteo: whole degrees in `unit`, the WMO weather `code`,
+ * today's high and low, the city's name when it came from a city, and when the phone asked (ms).
+ */
+export type Weather = {
+  readonly temperature: number;
+  readonly code: number;
+  readonly isDay: boolean;
+  readonly high: number;
+  readonly low: number;
+  readonly unit: 'c' | 'f';
+  readonly place: string | null;
+  readonly at: number;
+};
+
+/** The reply of `weather`. Throws a `TypeError` with the first problem. */
+export function parseWeather(value: unknown): Weather {
+  const whole = (field: unknown): field is number => typeof field === 'number' && Number.isSafeInteger(field);
+  if (
+    !isObject(value) ||
+    !whole(value.temperature) ||
+    !whole(value.code) ||
+    typeof value.isDay !== 'boolean' ||
+    !whole(value.high) ||
+    !whole(value.low) ||
+    (value.unit !== 'c' && value.unit !== 'f') ||
+    (value.place !== null && typeof value.place !== 'string') ||
+    !whole(value.at)
+  ) {
+    throw new TypeError('The weather has a field of the wrong type');
+  }
+  return { temperature: value.temperature, code: value.code, isDay: value.isDay, high: value.high, low: value.low, unit: value.unit, place: value.place, at: value.at };
 }
 
 /** The reply of `searchEvents`. */

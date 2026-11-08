@@ -15,8 +15,8 @@ import {
 import { badgeFor } from '../badges';
 import { appEntries, launch, savePane, startShortcut, useApps, useData } from '../data';
 import { applyDrop, entryOf, iconTileOf, packageOf, reorderedTiles, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
-import { addDynamic, addPortal, portalSize, removeFromFolder, removeItem, resizeItem, tileApps, updateDynamic, updateFolder, withIconScale } from '../grid';
-import { FOLDER_OVERFLOWS, KEYS, contactRequest, isFolder, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
+import { addDynamic, addGlance, addPortal, portalSize, removeFromFolder, removeItem, resizeItem, tileApps, updateDynamic, updateFolder, withIconScale } from '../grid';
+import { FOLDER_OVERFLOWS, KEYS, contactRequest, isFolder, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GlanceTile, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
 import { missingAccess, ruleApps } from '../rules/match';
 import { RECENT_RULE, type Preset } from '../rules/presets';
 import { withExclude, withPin, type AppRule } from '../rules/rule';
@@ -42,6 +42,8 @@ import { RuleSheet } from './RuleSheet';
 import { TagsSheet } from './TagsSheet';
 import type { Slot } from './FolderTile';
 import { WidgetFrame } from '../ui/WidgetFrame';
+import { GlanceSheet } from '../ui/GlanceSheet';
+import { GlanceView, glanceTap } from '../ui/GlanceView';
 import { widgetTileSrc } from '../widget';
 import { cellAt, cellBox, dockIcon, dockSlotX, folderBox, folderRadius, iconRadius, metrics, scaledIcon, tileShape, translate, type Box, type Shape } from './metrics';
 import { AddPaneSheet } from './AddPaneSheet';
@@ -97,6 +99,7 @@ const OWN_BEHAVIOUR: Record<TileKind, Record<ItemTrigger, string>> = {
   shortcut: { tap: 'Start the shortcut', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   contact: { tap: 'Open the contact', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
   link: { tap: 'Open the link', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
+  glance: { tap: 'Open the part under the finger', longPress: 'Menu', swipeUp: 'Turn the page', swipeDown: 'Turn the page' },
 };
 
 /** The touch area of the resize handle: larger than the arc that shows, and at least 44 pixels. */
@@ -105,6 +108,7 @@ const RESIZE_HIT = 52;
 /** The name of the recent apps that the action opens (actions.ts, the rule `RECENT_RULE`); a dynamic folder has its own name. */
 const RECENTS_ACTION_NAME = 'Recent apps';
 const WIDGET_NAME = 'Widget';
+const GLANCE_NAME = 'At a Glance';
 
 /** Opens Android's usage access settings for dynamic folders. */
 const allowUsageAccess = () => call({ type: 'openUsageAccess' });
@@ -146,7 +150,7 @@ function settledRect(element: HTMLElement, inner: Element): Box {
 /** The icon element of a tile view: the badge box when there is one, else the image or the letter. */
 const ICON_SELECTOR = '.icon-box, .icon, .icon-letter';
 
-const REMOVE_WHAT: Record<Exclude<TileKind, IconTile['kind']>, string> = { folder: 'folder', dynamic: 'dynamic folder', widget: 'widget', portal: 'portal' };
+const REMOVE_WHAT: Record<Exclude<TileKind, IconTile['kind']>, string> = { folder: 'folder', dynamic: 'dynamic folder', widget: 'widget', portal: 'portal', glance: 'At a Glance' };
 
 /** The size of the mini pane that a portal's menu opens (README R57: Medium). */
 const PORTAL_MINI = { width: 340, height: 400 } as const;
@@ -235,6 +239,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const [addingDynamic, setAddingDynamic] = useState(false);
   /** Long-press a dynamic folder > Edit rules…: its item id. */
   const [editingRule, setEditingRule] = useState<string | null>(null);
+  /** Long-press an At a Glance tile > Settings…: its item id (README R74). */
+  const [glanceFor, setGlanceFor] = useState<string | null>(null);
   /** Long-press an app > Tags…: its package name (README R71). */
   const [tagging, setTagging] = useState<string | null>(null);
   /** The name of the open folder is a text field (FolderOverlay.tsx). */
@@ -285,7 +291,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const live = useRef({ m, layout, data, apps, gridSize, geometry, openFolder, folderPage, paneId: state.paneId, dynamicSlots });
   live.current = { m, layout, data, apps, gridSize, geometry, openFolder, folderPage, paneId: state.paneId, dynamicSlots };
 
-  const sheets = sheet || gesturesFor !== null || addingAt !== null || addingDynamic || editingRule !== null || tagging !== null;
+  const sheets = sheet || gesturesFor !== null || addingAt !== null || addingDynamic || editingRule !== null || tagging !== null || glanceFor !== null;
   const layer = menu !== null || openFolder !== null || resizing !== null || scaling !== null || sheets || recentsOpen || searchOpen;
   const hold = openFolder !== null || resizing !== null || scaling !== null || sheets || recentsOpen || searchOpen || held || drag !== null;
   useEffect(() => {
@@ -309,6 +315,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     setAddingDynamic(false);
     setEditingRule(null);
     setTagging(null);
+    setGlanceFor(null);
   };
 
   // --- Actions (actions.ts) -----------------------------------------------------------------------------------
@@ -323,6 +330,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         : [
             { label: 'Add dynamic folder…', icon: 'recents' as const, run: () => setAddingDynamic(true) },
             { label: 'Add pane here…', icon: 'cover' as const, run: () => setAddingAt(cellAt(live.current.m, at.x, at.y)) },
+            { label: 'Add At a Glance', icon: 'calendar' as const, run: () => addGlanceRow() },
           ]),
       { label: 'Launcher settings', icon: 'settings' as const, run: () => call({ type: 'openSettings' }) },
       { label: 'Wallpaper', icon: 'wallpaper' as const, run: () => call({ type: 'pickWallpaper' }) },
@@ -357,6 +365,16 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     const next = addPortal(current.layout.items, current.gridSize, paneId, at);
     if (next === null) {
       notify('The grid has no free cell. Make room first.');
+      return;
+    }
+    save({ ...current.layout, items: next });
+  }
+
+  function addGlanceRow() {
+    const current = live.current;
+    const next = addGlance(current.layout.items, current.gridSize);
+    if (next === null) {
+      notify('The grid has no free row. Make room first.');
       return;
     }
     save({ ...current.layout, items: next });
@@ -506,6 +524,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         return tile.name;
       case 'widget':
         return WIDGET_NAME;
+      case 'glance':
+        return GLANCE_NAME;
       case 'portal':
         return paneName(tile.paneId);
       case 'shortcut':
@@ -991,6 +1011,16 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         };
       case 'widget':
         return { anchor: rectOf(element), title: WIDGET_NAME, entries: [gestures, ...(locked ? [] : [resize, removeEntry(item, WIDGET_NAME)])] };
+      case 'glance':
+        return {
+          anchor: rectOf(element),
+          title: GLANCE_NAME,
+          entries: [
+            { label: 'Settings…', icon: 'settings' as const, run: () => setGlanceFor(item.id) },
+            gestures,
+            ...(locked ? [] : [resize, removeEntry(item, GLANCE_NAME)]),
+          ],
+        };
       case 'portal': {
         // The pane takes taps and swipes, so a portal has no gestures.
         const name = paneName(tile.paneId);
@@ -1018,7 +1048,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   };
 
   /** A tap on a grid item without a tap gesture. */
-  const itemTap = (item: GridItem, element: HTMLElement) => {
+  /** `target`: what the finger touched first, for a tile with parts (the At a Glance tile). */
+  const itemTap = (item: GridItem, element: HTMLElement, target: EventTarget | null) => {
     const tile = item.tile;
     if (isIconTile(tile)) {
       openTile(tile, item.id, element);
@@ -1040,6 +1071,9 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         }
         return;
       }
+      case 'glance':
+        glanceTap(target, tile, state, rectOf(element));
+        return;
       case 'widget':
       case 'portal':
         return;
@@ -1048,9 +1082,10 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
 
   const pressItem = (item: GridItem) => (event: PointerEvent) => {
     const element = event.currentTarget as HTMLElement;
+    const target = event.target;
     press(event, {
       ...gestureHandlers(item.gestures, element, {
-        onTap: () => itemTap(item, element),
+        onTap: () => itemTap(item, element, target),
         onLongPress: () => longPress(itemMenu(item, element)),
       }),
       ...dragHandlers({ from: 'grid', item }, element),
@@ -1463,6 +1498,10 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
                 view={portals.view(item.id)}
                 onPointerDown={pressItem(item)}
               />
+            ) : tile.kind === 'glance' ? (
+              <div class="tile glance-tile press" onPointerDown={pressItem(item)} aria-label={GLANCE_NAME} data-florb-swipe={swipes || undefined}>
+                <GlanceView tile={tile} width={box.width} height={box.height} state={state} />
+              </div>
             ) : tile.kind === 'widget' ? (
               <div class="tile widget press" onPointerDown={pressItem(item)} aria-label={WIDGET_NAME} data-florb-swipe={swipes || undefined}>
                 <WidgetFrame src={widgetTileSrc(state.paneId, item.id, tile.widget)} title={WIDGET_NAME} />
@@ -1685,6 +1724,23 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
               bottom={state.insets.bottom + state.insets.dots}
               onChange={rule => saveRule(item.id, rule)}
               onClose={() => setEditingRule(null)}
+            />
+          );
+        })()}
+      {glanceFor !== null &&
+        (() => {
+          const item = layout.items.find(candidate => candidate.id === glanceFor);
+          if (item === undefined || item.tile.kind !== 'glance') {
+            return null;
+          }
+          return (
+            <GlanceSheet
+              tile={item.tile}
+              apps={state.apps}
+              bottom={state.insets.bottom + state.insets.dots}
+              locationAllowed={state.access.location}
+              onChange={(tile: GlanceTile) => save({ ...live.current.layout, items: live.current.layout.items.map(other => (other.id === glanceFor ? { ...other, tile } : other)) })}
+              onClose={() => setGlanceFor(null)}
             />
           );
         })()}

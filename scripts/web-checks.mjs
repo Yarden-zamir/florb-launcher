@@ -1876,6 +1876,59 @@ await check('Add pane here… makes a new Android widgets pane with a portal at 
   await context.close();
 });
 
+await check('At a Glance: rows keep their place when the event and the weather come; each part opens its target (R74)', async () => {
+  const glance = { kind: 'glance', lines: 1, units: 'celsius', city: 'Amsterdam' };
+  const items = [{ id: 'g', col: 0, row: 0, w: 5, h: 1, tile: glance }, appItem('cal', 1, 2, 'calendar')];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
+  const requests = [];
+  page.on('console', async message => requests.push(await Promise.all(message.args().map(arg => arg.jsonValue()))));
+  const rows = () => page.locator('.glance > div').evaluateAll(list => list.map(row => { const r = row.getBoundingClientRect(); return [r.top, r.height]; }));
+  await page.locator('.glance').waitFor();
+  const first = await rows();
+  const tileBox = await page.locator('.glance').boundingBox();
+  await page.locator('.glance-weather').getByText('18°').waitFor();
+  await page.locator('.glance-title').getByText('Standup').waitFor();
+  assert.deepEqual(await rows(), first, 'a row moved when the data came');
+  assert.deepEqual(await page.locator('.glance').boundingBox(), tileBox);
+  assert.equal(first.length, 3, 'the head, the event row and one status line');
+  assert.match(await page.locator('.glance-line').innerText(), /Groceries\s+Next order: Tuesday 9:00/);
+  assert.match(await page.locator('.glance-when').innerText(), /^In (19|20|21) min$/);
+  await page.locator('.glance').screenshot({ path: join(SHOTS, 'glance.png') });
+  await page.screenshot({ path: join(SHOTS, 'glance-home.png') });
+  const sent = async (type, part) => {
+    const box = await page.locator(part).boundingBox();
+    assert(box !== null, `no ${part}`);
+    await page.mouse.click(box.x + 4, box.y + box.height / 2);
+    await page.waitForTimeout(300);
+    const found = requests.map(args => args[1]).filter(request => request?.type === type).at(-1);
+    assert(found !== undefined, `no ${type} after a tap on ${part}: ${JSON.stringify(requests.map(args => args[1]?.type))}`);
+    return found;
+  };
+  await sent('openCalendar', '.glance-date');
+  assert.equal((await sent('openEvent', '.glance-title')).eventId, 3);
+  assert.equal((await sent('webSearch', '.glance-weather')).query, 'weather Amsterdam');
+  const mini = await sent('openMiniPane', '.glance-line .glance-part');
+  assert.equal(mini.paneId, 'groceries');
+  // Settings: two status lines keep the tile's box; the rows fit in it.
+  await longPress(page, page.locator('.glance'));
+  await page.locator('.menu').getByText('Settings…', { exact: true }).click();
+  await page.locator('.sheet').getByLabel('More Status lines').click();
+  await page.locator('.sheet-layer').click({ position: { x: 200, y: 40 } });
+  assert.equal((await stored(page))['pane:home'].items.find(item => item.id === 'g').tile.lines, 2);
+  const after = await rows();
+  assert.equal(after.length, 4);
+  assert(after.at(-1)[0] + after.at(-1)[1] <= tileBox.y + tileBox.height + 0.5, `the rows overflow the tile: ${JSON.stringify(after)} in ${JSON.stringify(tileBox)}`);
+  // Grid menu > Add At a Glance: a full-width row at the first free row.
+  await longPressAt(page, cellCentre(page, 2, 5).x, cellCentre(page, 2, 5).y);
+  await page.locator('.menu').getByText('Add At a Glance', { exact: true }).click();
+  await page.waitForTimeout(200);
+  const added = (await stored(page))['pane:home'].items.filter(item => item.tile.kind === 'glance' && item.id !== 'g');
+  assert.equal(added.length, 1);
+  assert.deepEqual([added[0].col, added[0].row, added[0].w, added[0].h], [0, 1, 5, 1]);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 console.log(`screenshots: ${SHOTS}`);
 
 await browser.close();
