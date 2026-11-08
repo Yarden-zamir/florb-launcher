@@ -159,6 +159,7 @@ class PaneView(
       visibility = GONE
       setOnClickListener {
         signingIn = false
+        bridge?.refreshInit()
         webView.loadUrl(this@PaneView.pane.url)
       }
     }
@@ -175,6 +176,7 @@ class PaneView(
       visibility = GONE
       setOnClickListener {
         visibility = GONE
+        bridge?.refreshInit()
         webView.reload()
       }
     }
@@ -480,6 +482,7 @@ class PaneView(
   }
 
   fun destroy() {
+    bridge?.destroy()
     popups.forEach { it.destroy() }
     popups.clear()
     webView.destroy()
