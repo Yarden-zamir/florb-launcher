@@ -8,6 +8,7 @@ import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Collections
 
 /**
  * Contacts in search with their details (README R53). The caller checks the Contacts permission first. Runs on the UI
@@ -16,8 +17,11 @@ import org.json.JSONObject
  */
 class ContactSearch(private val context: Context) {
   private val resolver = context.contentResolver
-  /** The app that opens the data rows of a MIME type, or null when none does. Apps rarely change this while Florb runs. */
-  private val appOfMime = mutableMapOf<String, String?>()
+  /**
+   * The app that opens the data rows of a MIME type, or null when none does. Apps rarely change this while Florb runs.
+   * Search reads it off the UI thread, an open of a contact on it.
+   */
+  private val appOfMime: MutableMap<String, String?> = Collections.synchronizedMap(mutableMapOf())
 
   private data class Found(val id: Long, val key: String, val name: String)
 

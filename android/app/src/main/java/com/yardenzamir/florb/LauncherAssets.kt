@@ -91,9 +91,10 @@ object LauncherAppList {
   private const val KEY = "launcherApps"
 
   /** `[{packageName, label, icon, ownIcon, hidden}]` with icon addresses on the launcher origin. */
-  var apps = JSONArray()
+  @Volatile var apps = JSONArray()
     private set
-  var packages: Set<String> = emptySet()
+  /** Read off the UI thread too (search, [BridgeMessages.readsOffMainThread]). */
+  @Volatile var packages: Set<String> = emptySet()
     private set
 
   /**
