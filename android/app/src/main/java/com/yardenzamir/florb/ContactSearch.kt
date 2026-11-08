@@ -139,10 +139,11 @@ class ContactSearch(private val context: Context) {
       }
   }
 
-  private fun lookupUri(key: String): Uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, Uri.encode(key))
-
   /** The contact card. */
   fun card(key: String): Intent = Intent(Intent.ACTION_VIEW, lookupUri(key))
+
+  /** True when the address book has a contact with the lookup key [key]. */
+  fun exists(key: String): Boolean = ContactsContract.Contacts.lookupContact(resolver, lookupUri(key)) != null
 
   /**
    * The intent of a detail of the contact [key] ([ContactDetails.Ref]), built from the contact's own data. Null when
@@ -165,6 +166,8 @@ class ContactSearch(private val context: Context) {
   }
 
   companion object {
+    fun lookupUri(key: String): Uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_LOOKUP_URI, Uri.encode(key))
+
     /** Contacts that each query reads at most before the ranking. */
     private const val CANDIDATES = 50
     /** A query with fewer digits does not search numbers. */

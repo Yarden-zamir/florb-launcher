@@ -450,16 +450,27 @@ object IconPacks {
 
   // --- Files ------------------------------------------------------------------------------------------------------
 
-  /** The cache folder of this pack revision. Removes the folders of older revisions of the same pack. */
+  /**
+   * The cache folder of this pack revision. Keeps the folder of the revision before it, whose files the launcher pages
+   * show until JavaScript sends the new app list, and removes older ones. Without that, a page that drew an icon of
+   * the old revision in that time got no file.
+   */
   private fun cacheDir(context: Context, pack: Pack): File {
     val root = cacheRoot(context)
     val dir = File(root, pack.revision)
     if (!dir.isDirectory) {
-      root.listFiles { file -> packOf(file.name) == packOf(pack.revision) }?.forEach { it.deleteRecursively() }
+      val older = root.listFiles { file -> file.isDirectory && packOf(file.name) == packOf(pack.revision) }?.toList().orEmpty()
+      staleRevisions(older.map { it.name }).forEach { File(root, it).deleteRecursively() }
       dir.mkdirs()
     }
     return dir
   }
+
+  /** The revision folders to remove before a new revision of the same pack: all but the newest ([revisionTime]). */
+  fun staleRevisions(names: List<String>): List<String> = names.sortedByDescending(::revisionTime).drop(1)
+
+  /** The time at the end of a revision folder name, or 0 for a name without one. */
+  private fun revisionTime(revision: String): Long = revision.substringAfterLast('-').toLongOrNull() ?: 0L
 
   /** `florb-<id>` or `android-<package>` of a revision folder name: the revision ends with `-<time>`. */
   private fun packOf(revision: String): String = revision.substringBeforeLast('-')

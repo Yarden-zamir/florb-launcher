@@ -1446,6 +1446,130 @@ await check('half a bridge: the page reloads at most 3 times, then names the mis
   await context.close();
 });
 
+await check('a shortcut tile without the Home role: each tap asks once, one notice with the Home app button (R63)', async () => {
+  const tile = { kind: 'shortcut', packageName: 'sample.contacts', shortcutId: '3589i7f.3789r1260', label: 'Ayelet Amir' };
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items: [{ id: 's1', col: 0, row: 0, w: 1, h: 1, tile }] } });
+  const asked = [];
+  page.on('console', message => message.text().includes('startShortcut') && asked.push(message.text()));
+  const item = page.locator('.item').first();
+  for (let tap = 0; tap < 3; tap++) {
+    await item.click();
+    await page.waitForTimeout(60);
+  }
+  await page.waitForTimeout(100);
+  assert.equal(asked.length, 3, `startShortcut requests: ${asked.length}`);
+  const notices = page.locator('.notice');
+  assert.equal(await notices.count(), 1, `notices: ${await notices.allTextContents()}`);
+  assert.match(await notices.first().textContent(), /not your default Home app.*The app opened instead/);
+  assert.equal(await notices.first().getByText('Home app', { exact: true }).count(), 1);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('app icons: a missing file loads again once, a broken one falls back to the own icon, then a letter; a slow one gets a tile; a new app list tries again', async () => {
+  const origin = `http://127.0.0.1:${address.port}`;
+  const app = (name, icon, ownIcon) => ({ packageName: `sample.${name.toLowerCase()}`, label: name, icon: `${origin}${icon}`, ownIcon: `${origin}${ownIcon}`, hidden: false });
+  const apps = [
+    app('Again', '/icons/pack/again.png', '/icons/app/own.png'),
+    app('Missing', '/icons/pack/missing.png', '/icons/app/own.png'),
+    app('Broken', '/icons/pack/broken.png', '/icons/app/empty.png'),
+    app('Slow', '/icons/pack/slow.png', '/icons/app/own.png'),
+  ];
+  const items = apps.map((entry, index) => ({ id: `a${index}`, col: index, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: entry.packageName } }));
+  const state = {
+    protocol: 1,
+    paneId: 'home',
+    panes: [{ id: 'home', x: 0, y: 0, sameOrigin: true, kind: 'grid' }],
+    offMap: [],
+    apps,
+    data: { grid: GRID, 'pane:home': { items } },
+    insets: { top: 24, bottom: 16, left: 0, right: 0, ime: 0, dots: 0 },
+    visible: true,
+    theme: { lightWallpaper: false, palette: { primary: '#b4c5ff', secondary: '#c1c6dd', surface: '#1a1b21' } },
+    recents: { access: false, apps: [] },
+    notifications: { access: false, counts: {} },
+    access: { contacts: false, calendar: false },
+  };
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, colorScheme: 'dark' });
+  context.setDefaultTimeout(5000);
+  const reads = {};
+  let openSlow = () => undefined;
+  const slowGate = new Promise(resolve => (openSlow = resolve));
+  await context.route(`${origin}/icons/**`, async route => {
+    const url = new URL(route.request().url());
+    const name = url.pathname.split('/').pop();
+    reads[name] = [...(reads[name] ?? []), url.search];
+    if ((name === 'again.png' && url.search === '') || name === 'missing.png') {
+      return route.fulfill({ status: 404, body: '' });
+    }
+    if (name === 'broken.png') {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: 'not a png' });
+    }
+    if (name === 'empty.png') {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: '' });
+    }
+    if (name === 'slow.png') {
+      await slowGate;
+    }
+    return route.fulfill({ status: 200, contentType: 'image/png', body: DOT_PNG });
+  });
+  // Florb's side of the bridge: the first state, and a port that answers hello with the state, other requests with null.
+  await context.addInitScript(first => {
+    window.__florbInit = first;
+    const port = {
+      onmessage: null,
+      postMessage(text) {
+        const { id, type } = JSON.parse(text);
+        const value = type === 'hello' ? first : null;
+        setTimeout(() => port.onmessage?.({ data: JSON.stringify({ type: 'reply', id, ok: true, value }) }), 0);
+      },
+    };
+    window.florb = port;
+    window.__send = event => port.onmessage?.({ data: JSON.stringify(event) });
+  }, state);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto(`${origin}/launcher/grid.html#pane=home`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.querySelectorAll('.item').length === 4).catch(problem => {
+      throw new Error(`${problem.message}; page errors: ${errors.join('; ')}`);
+    });
+    const shown = label =>
+      page.locator(`[aria-label="${label}"]`).first().evaluate(element => {
+        const image = element.querySelector('img.icon');
+        const letter = element.querySelector('.icon-letter');
+        return image === null
+          ? { letter: letter?.textContent ?? null }
+          : { src: image.getAttribute('src'), loaded: image.complete && image.naturalWidth > 0, pending: image.classList.contains('pending'), background: getComputedStyle(image).backgroundColor };
+      });
+    // A slow file: nothing for the first 400 ms (no flash), then a tile.
+    assert.equal((await shown('Slow')).background, 'rgba(0, 0, 0, 0)');
+    await page.waitForTimeout(700);
+    assert.notEqual((await shown('Slow')).background, 'rgba(0, 0, 0, 0)', 'a slow icon shows nothing');
+    openSlow();
+    await page.waitForFunction(() => [...document.querySelectorAll('img.icon')].every(image => image.complete));
+    await page.waitForTimeout(100);
+    const again = await shown('Again');
+    assert(again.src.endsWith('/icons/pack/again.png?retry=1') && again.loaded, `again: ${JSON.stringify(again)}`);
+    const missing = await shown('Missing');
+    assert(missing.src.endsWith('/icons/app/own.png') && missing.loaded, `missing: ${JSON.stringify(missing)}`);
+    assert.deepEqual(reads['missing.png'], ['', '?retry=1']);
+    assert.deepEqual(await shown('Broken'), { letter: 'B' });
+    const slow = await shown('Slow');
+    assert(slow.loaded && !slow.pending && slow.background === 'rgba(0, 0, 0, 0)', `slow: ${JSON.stringify(slow)}`);
+    // The phone sends the list again (for example after it wrote the files): the failed files load again.
+    const before = reads['broken.png'].length;
+    await page.evaluate(list => window.__send({ type: 'apps', apps: list }), apps);
+    await page.waitForTimeout(300);
+    assert(reads['broken.png'].length > before, 'a new app list did not read the failed file again');
+    assert.deepEqual(errors, []);
+  } finally {
+    openSlow();
+    await context.close();
+  }
+});
+
 console.log(`screenshots: ${SHOTS}`);
 
 await browser.close();

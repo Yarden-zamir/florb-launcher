@@ -13,12 +13,12 @@ import {
   type ItemTrigger,
 } from '../actions';
 import { badgeFor } from '../badges';
-import { appEntries, launch, savePane, useApps, useData } from '../data';
+import { appEntries, launch, savePane, startShortcut, useApps, useData } from '../data';
 import { applyDrop, entryOf, iconTileOf, packageOf, reorderedTiles, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
 import { addRecents, removeFromFolder, removeItem, resizeItem, tileApps, updateFolder, withIconScale } from '../grid';
 import { FOLDER_OVERFLOWS, KEYS, contactRequest, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
 import { IconScaleBar, roundScale } from './IconScaleBar';
-import { press, type Point } from '../press';
+import { cancelPress, press, type Point } from '../press';
 import type { LauncherState } from '../protocol';
 import { runAction } from '../runner';
 import { call, notify, onCommand, setData, useLauncher } from '../store';
@@ -346,6 +346,8 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           return;
         }
         if (command.type !== 'back') {
+          // A drag whose finger the page lost ends here, so its tile never stays hidden.
+          cancelPress();
           closeAll();
           const self = state.panes.find(pane => pane.id === state.paneId);
           if (command.type === 'home' && command.again && self?.x === 0 && self.y === 0) {
@@ -777,7 +779,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         launch(live.current.data, tile.packageName, element.querySelector(ICON_SELECTOR));
         return;
       case 'shortcut':
-        call({ type: 'startShortcut', packageName: tile.packageName, shortcutId: tile.shortcutId });
+        startShortcut(tile.packageName, tile.shortcutId);
         return;
       case 'contact':
         call(contactRequest(tile));

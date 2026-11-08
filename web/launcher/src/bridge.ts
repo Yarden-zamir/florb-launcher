@@ -15,6 +15,7 @@ import {
   type NotificationEntry,
   type Request,
   type Shortcut,
+  type ShortcutStart,
 } from './protocol';
 import { contactText } from './searchSources';
 
@@ -221,6 +222,12 @@ function browserBridge(): Bridge {
           return [] satisfies Shortcut[];
         case 'lockScreen':
           return false;
+        case 'startShortcut': {
+          // A browser is never the default Home app: the phone would open the app instead (README R63).
+          console.info('florb (browser):', request);
+          const reply: ShortcutStart = { opened: 'app', notHome: true };
+          return reply;
+        }
         case 'notifications':
           return [
             { key: 'sample-1', title: 'Dana', text: 'Are we still on for tonight?', time: Date.now() - 60_000, clearable: true },

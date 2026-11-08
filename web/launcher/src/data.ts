@@ -4,7 +4,7 @@ import { InvalidActionError } from './actions';
 import { addTile } from './grid';
 import { gridSettingsEntries } from './reflow';
 import { InvalidDataError, KEYS, parseLauncherData, toJson, type DockEntry, type GridPaneData, type GridSettings, type IconTile, type LauncherData } from './model';
-import type { AppEntry, Json, LauncherState } from './protocol';
+import { parseShortcutStart, type AppEntry, type Json, type LauncherState } from './protocol';
 import { call, getState, notify, setData } from './store';
 
 export type DataResult = { readonly kind: 'ok'; readonly data: LauncherData } | { readonly kind: 'broken'; readonly message: string };
@@ -79,6 +79,29 @@ export function addToHome(state: LauncherState, data: LauncherData, tile: IconTi
   }
   savePane(home, { items: next });
   notify('Added to Home.');
+}
+
+/**
+ * Starts an app shortcut (README R63). When the phone opened the contact or the app instead, a notice says why; when
+ * the cause is that Florb is not the default Home app, the notice has a button to that setting.
+ */
+export function startShortcut(packageName: string, shortcutId: string): void {
+  call({ type: 'startShortcut', packageName, shortcutId }).then(reply => {
+    if (reply === null) {
+      // `call` showed the problem.
+      return;
+    }
+    const { opened, notHome } = parseShortcutStart(reply);
+    if (opened === 'shortcut') {
+      return;
+    }
+    const instead = opened === 'contact' ? 'The contact opened instead.' : 'The app opened instead.';
+    if (notHome) {
+      notify(`Florb is not your default Home app, so Android does not let it start shortcuts. ${instead}`, { label: 'Home app', run: () => call({ type: 'openHomeSettings' }) }, 8000);
+    } else {
+      notify(`The shortcut did not start. ${instead}`);
+    }
+  });
 }
 
 /** Menu entries that every app has, after its own entries. */

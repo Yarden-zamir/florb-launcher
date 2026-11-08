@@ -46,10 +46,13 @@ let notices: ReadonlyArray<Notice> = [];
 const noticeListeners = new Set<() => void>();
 let nextNotice = 1;
 
-/** Shows a short message at the bottom of the page. It goes away after `ms`. */
+/**
+ * Shows a short message at the bottom of the page. It goes away after `ms`. The same text again replaces the notice
+ * that shows it, so a repeated tap or problem shows one notice, with its full time.
+ */
 export function notify(text: string, action?: Notice['action'], ms = 4000): void {
   const notice: Notice = { id: nextNotice++, text, action };
-  notices = [...notices.slice(-2), notice];
+  notices = [...notices.filter(shown => shown.text !== text).slice(-2), notice];
   noticeListeners.forEach(listener => listener());
   setTimeout(() => dismiss(notice.id), ms);
 }

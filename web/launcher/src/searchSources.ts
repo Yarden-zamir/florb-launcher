@@ -770,10 +770,16 @@ export function tileOf(result: SearchResult, apps: ReadonlyMap<string, AppEntry>
       return null;
     case 'app':
       return { kind: 'app', packageName: result.app.packageName };
-    case 'shortcut':
+    case 'shortcut': {
+      // A shortcut that stands for a contact gives a contact tile: it opens without the shortcut (README R63).
+      const contactKey = result.shortcut.contactKey;
+      if (contactKey !== undefined && contactKey.length <= TILE_LIMITS.lookupKey) {
+        return { kind: 'contact', lookupKey: contactKey, label: tileLabel(result.shortcut.label) };
+      }
       return result.shortcut.id.length > TILE_LIMITS.shortcutId
         ? null
         : { kind: 'shortcut', packageName: result.shortcut.packageName, shortcutId: result.shortcut.id, label: tileLabel(result.shortcut.label) };
+    }
     case 'contact':
       return result.contact.key.length > TILE_LIMITS.lookupKey ? null : { kind: 'contact', lookupKey: result.contact.key, label: tileLabel(result.contact.name) };
     case 'detail': {

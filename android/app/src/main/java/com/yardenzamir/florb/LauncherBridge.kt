@@ -219,6 +219,7 @@ object BridgeMessages {
     data class ChangeIcon(override val id: Int, val packageName: String) : Request
     data class SetAppHidden(override val id: Int, val packageName: String, val hidden: Boolean) : Request
     data class OpenSettings(override val id: Int) : Request
+    data class OpenHomeSettings(override val id: Int) : Request
     data class PickWallpaper(override val id: Int) : Request
     data class OpenAccessibilitySettings(override val id: Int) : Request
     data class OpenUsageAccess(override val id: Int) : Request
@@ -402,6 +403,7 @@ object BridgeMessages {
       "changeIcon" -> Request.ChangeIcon(id, packageName())
       "setAppHidden" -> Request.SetAppHidden(id, packageName(), bool("hidden"))
       "openSettings" -> Request.OpenSettings(id)
+      "openHomeSettings" -> Request.OpenHomeSettings(id)
       "pickWallpaper" -> Request.PickWallpaper(id)
       "openAccessibilitySettings" -> Request.OpenAccessibilitySettings(id)
       "openUsageAccess" -> Request.OpenUsageAccess(id)
