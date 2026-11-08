@@ -38,7 +38,7 @@ object LayoutStore {
   /** Takes [undo] back when the layout did not change since. Returns false when it did, or when nothing is to undo. */
   fun takeBack(context: Context, undo: Undo): Boolean {
     if (LauncherConfig.readJson(context) != undo.after) return false
-    store(context, undo.before, LauncherConfig.parse(undo.before))
+    store(context, undo.before, LauncherConfig.forDisplay(undo.before))
     if (this.undo == undo) this.undo = null
     return true
   }

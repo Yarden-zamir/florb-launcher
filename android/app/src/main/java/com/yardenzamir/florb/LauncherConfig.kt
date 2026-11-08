@@ -20,6 +20,11 @@ data class LauncherConfig(
   val pageDots: PageDots,
   /** `appData`: the stored data by origin. Each value is a JSON object of keys. Do not change these objects. */
   val appData: Map<String, JSONObject>,
+  /**
+   * False when the phone has no layout it can read: none yet ([FALLBACK]), or a stored one that it cannot read
+   * ([unreadable]). Then nothing leaves the phone because a pane seems gone, for example the widgets of a pane.
+   */
+  val complete: Boolean = true,
 ) {
 
   /** One pane on the page map. Home is at 0, 0; x grows to the right, y grows up. */
@@ -47,6 +52,9 @@ data class LauncherConfig(
     /** `DEFAULT_PAGE_DOTS` and `PAGE_DOTS_HOLD_MS` of src/config.ts. */
     val DEFAULT_PAGE_DOTS = PageDots(shown = true, holdMs = 400)
     private val HOLD_MS = 200L..1500L
+    /** The shape of `appWidgets` before the cell grid (README R59). */
+    private const val OLD_WIDGET_PANE =
+      "The pane has the layout of Florb 2.9 or earlier: a list of widgets, not a cell grid. Convert the layout once with bin/florb-remote.mjs convert-widget-grid (docs/remote.md)."
 
     /** Used until JavaScript saves the first configuration, and when the stored one cannot be read: an empty Home grid. */
     val FALLBACK =
@@ -61,6 +69,17 @@ data class LauncherConfig(
         offMap = emptyList(),
         pageDots = DEFAULT_PAGE_DOTS,
         appData = emptyMap(),
+        complete = false,
+      )
+
+    /** A stored layout that the phone cannot read: Home says so ([ProblemPane]), never an empty Home (README R67). */
+    fun unreadable(reason: String): LauncherConfig =
+      LauncherConfig(
+        listOf(PaneEntry(0, 0, ProblemPane("home", "Home", "grid", "Florb cannot read the launcher layout, so it cannot show Home or the other panes.\n\n$reason"))),
+        offMap = emptyList(),
+        pageDots = DEFAULT_PAGE_DOTS,
+        appData = emptyMap(),
+        complete = false,
       )
 
     fun readJson(context: Context): String =
@@ -70,18 +89,31 @@ data class LauncherConfig(
       context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, json).apply()
     }
 
-    fun load(context: Context): LauncherConfig {
-      val json = readJson(context)
-      return if (json.isEmpty()) FALLBACK else parse(json)
+    fun load(context: Context): LauncherConfig = forDisplay(readJson(context))
+
+    /**
+     * The stored layout [json] as the launcher shows it. Never throws: an Android widget pane that the phone cannot read
+     * becomes a [ProblemPane], and a layout that it cannot read at all becomes [unreadable]. Use [parse] to check a
+     * layout before it is stored.
+     */
+    fun forDisplay(json: String): LauncherConfig {
+      if (json.isEmpty()) return FALLBACK
+      return try {
+        parse(json, problemPanes = true)
+      } catch (error: IllegalArgumentException) {
+        unreadable(error.message ?: "The layout is not valid.")
+      }
     }
 
     /** Throws [IllegalArgumentException] for a configuration that the launcher cannot show. */
-    fun parse(json: String): LauncherConfig {
+    fun parse(json: String): LauncherConfig = parse(json, problemPanes = false)
+
+    private fun parse(json: String, problemPanes: Boolean): LauncherConfig {
       try {
         val root = JSONObject(json)
         require(root.getInt("version") == VERSION) { "The configuration is not version $VERSION" }
         val list = root.getJSONArray("panes")
-        val parsed = (0 until list.length()).map { parsePane(list.getJSONObject(it)) }
+        val parsed = (0 until list.length()).map { parsePane(list.getJSONObject(it), problemPanes) }
         val entries = parsed.mapNotNull { (cell, pane) -> cell?.let { PaneEntry(it.first, it.second, pane) } }
         val offMap = parsed.filter { it.first == null }.map { it.second }
         require(entries.any { it.x == 0 && it.y == 0 }) { "The configuration has no Home pane at 0, 0" }
@@ -99,13 +131,25 @@ data class LauncherConfig(
       }
     }
 
-    /** A pane and its map cell, or null for an off-map pane (`at: null`). A missing `at` is a broken layout. */
-    private fun parsePane(value: JSONObject): Pair<Pair<Int, Int>?, MapPane> {
+    /**
+     * A pane and its map cell, or null for an off-map pane (`at: null`). A missing `at` is a broken layout. With
+     * [problemPanes], an Android widget pane that the phone cannot read becomes a [ProblemPane].
+     */
+    private fun parsePane(value: JSONObject, problemPanes: Boolean): Pair<Pair<Int, Int>?, MapPane> {
       require(value.has("at")) { "A pane has no at" }
       val cell = if (value.isNull("at")) null else value.getJSONObject("at").let { it.getInt("x") to it.getInt("y") }
-      val grid = value.optJSONObject("appWidgets")
-      if (grid != null) {
-        return cell to AppWidgetPane(value.getString("id"), value.getString("label"), AppWidgetGrid.fromJson(grid))
+      if (value.has("appWidgets")) {
+        val id = value.getString("id")
+        val label = value.getString("label")
+        return try {
+          val grid = value.get("appWidgets")
+          require(grid !is JSONArray) { OLD_WIDGET_PANE }
+          require(grid is JSONObject) { "appWidgets is not a cell grid" }
+          cell to AppWidgetPane(id, label, AppWidgetGrid.fromJson(grid))
+        } catch (error: IllegalArgumentException) {
+          if (!problemPanes) throw error
+          cell to ProblemPane(id, label, "appWidgets", "Florb cannot read the Android widget pane \"$label\". Its widgets stay on this phone.\n\n${error.message}")
+        }
       }
       val widget = value.optJSONObject("widget")
       if (widget != null) {

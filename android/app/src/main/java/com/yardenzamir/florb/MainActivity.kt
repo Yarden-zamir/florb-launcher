@@ -67,6 +67,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private var onScreenCells: Set<Pair<Int, Int>> = emptySet()
   /** Replaced, never changed in place. Read on WebView network threads too ([widgetTile]). */
   @Volatile private var config = LauncherConfig.FALLBACK
+  /** The views of panes that the phone cannot read (README R67). */
+  private val problemViews = mutableMapOf<String, PaneProblemView>()
   private val views = mutableMapOf<String, PaneView>()
   /** A picture of the window for the return from another app (README R49). */
   private val cover by lazy { ReturnCover(window, checkNotNull(pager?.parent as? View) { "The cover needs the launcher views" }) }
@@ -100,11 +102,13 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       override fun handleOnBackPressed() {
         // A mini pane: an open layer of its launcher page closes first, else the card.
         mini?.paneId?.let { id ->
+          if (endWidgetEditing(id)) return
           if (id in layers) views[id]?.bridge?.send(BridgeMessages.event("back")) else mini?.close(animate = true)
           return
         }
         val current = pager ?: return
         val entry = config.paneAt(current.currentX, current.currentY) ?: return
+        if (endWidgetEditing(entry.id)) return
         // No PaneView: an Android widget pane, which goes to Home.
         val view = views[entry.id]
         when {
@@ -179,13 +183,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         addView(undo, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.BOTTOM).apply { setMargins(side, 0, side, 0) })
       }
     super.setContentView(root)
-    applyConfig(
-      try {
-        LauncherConfig.load(this)
-      } catch (_: IllegalArgumentException) {
-        LauncherConfig.FALLBACK
-      }
-    )
+    applyConfig(LauncherConfig.load(this))
   }
 
   /**
@@ -210,13 +208,16 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         providers.remove(id)
       }
     }
-    // A layout that could not be read never deletes widgets.
-    appWidgets.retain(newConfig.allPanes.filterIsInstance<AppWidgetPane>().map { it.id }.toSet(), deleteGone = newConfig !== LauncherConfig.FALLBACK)
+    // A layout that could not be read never deletes widgets, and a widget pane that could not be read keeps its own.
+    val widgetPanes = newConfig.allPanes.filter { it is AppWidgetPane || (it is ProblemPane && it.kind == "appWidgets") }
+    appWidgets.retain(widgetPanes.map { it.id }.toSet(), deleteGone = newConfig.complete)
+    problemViews.keys.retainAll(newConfig.allPanes.filterIsInstance<ProblemPane>().map { it.id }.toSet())
     val all =
       newConfig.allPanes.associate { pane ->
         pane.id to
           when (pane) {
             is AppWidgetPane -> appWidgets.view(pane)
+            is ProblemPane -> problemViews.getOrPut(pane.id) { PaneProblemView(this) }.also { it.show(pane) }
             is Pane -> {
               val view =
                 views[pane.id]?.also { it.update(pane) }
@@ -268,6 +269,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private fun launcherViews(): List<PaneView> = views.values.filter { it.bridge != null }
 
   private fun currentPane(): LauncherConfig.PaneEntry? = pager?.let { config.paneAt(it.currentX, it.currentY) }
+
+  /** Ends a resize in the Android widget pane [paneId] (README R59). True when one was open. */
+  private fun endWidgetEditing(paneId: String): Boolean = appWidgets.paneViews.firstOrNull { it.pane.id == paneId }?.endEditing() == true
 
   fun showPage(x: Int, y: Int) {
     pager?.showPage(x, y, animate = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -1003,7 +1007,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     }
     val updated = root.toString()
     LauncherConfig.writeJson(this, updated)
-    applyConfig(LauncherConfig.parse(updated))
+    applyConfig(LauncherConfig.forDisplay(updated))
     emit("florbConfigChanged")
   }
 

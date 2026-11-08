@@ -10,7 +10,14 @@ import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.DrawableContainer
+import android.graphics.drawable.DrawableWrapper
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
+import android.os.Build
+import android.os.Bundle
+import android.util.SizeF
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -22,8 +29,10 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.PopupMenu
+import android.widget.RemoteViews
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.annotation.RequiresApi
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.yardenzamir.florb.AppWidgetGrid.Handle
@@ -47,7 +56,7 @@ import kotlin.math.hypot
 class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actions: Actions) : FrameLayout(context) {
 
   interface Actions {
-    /** A long press on the empty cell [col], [row]. */
+    /** A long press on the empty cell [col], [row], after the haptic: shows the widget list or a notice, never nothing. */
     fun addAt(view: AppWidgetPaneView, col: Int, row: Int)
 
     /** A tap on card [card] of box [boxId], which has no widget on this phone. */
@@ -140,11 +149,10 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
     emptyHint.gravity = Gravity.CENTER
     addView(emptyHint, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER))
     layer.setOnLongClickListener {
-      val cell = layer.metrics.cellAt(layer.downX, layer.downY, pane.grid.columns, pane.grid.rows)
-      if (cell != null && pane.grid.boxes.none { it.span.overlaps(Span(cell.first, cell.second, 1, 1)) }) {
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-        actions.addAt(this, cell.first, cell.second)
-      }
+      // View gives the long-press haptic when this returns true, so true only with a result: [Actions.addAt] always
+      // shows the widget list or a notice. A long press next to a box or in a margin with no free cell does nothing.
+      val cell = pane.grid.emptyCellAt(layer.metrics, layer.downX, layer.downY) ?: return@setOnLongClickListener false
+      actions.addAt(this, cell.first, cell.second)
       true
     }
     ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
@@ -220,6 +228,17 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
     overlay.invalidate()
   }
 
+  /**
+   * Ends a resize and keeps the current size (README R59). True when a resize was open, so a tap outside a mini pane
+   * card or Back ends the resize first and does nothing else. A drag ends when the finger lifts; the box menu closes
+   * on its own on a tap outside it or Back.
+   */
+  fun endEditing(): Boolean {
+    if (resize == null) return false
+    endResize()
+    return true
+  }
+
   // --- Touches ----------------------------------------------------------------------------------------------------
 
   /** The point of a screen position in the grid layer, which scrolls. */
@@ -235,7 +254,7 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
     val (x, y) = inLayer(event.rawX, event.rawY)
     val handle = handleAt(state, x, y)
     if (handle == null) {
-      // A touch on the box goes to the box (a long press moves it); any other touch ends the resize.
+      // A touch on the box goes to the box: a long press moves it, a tap ends the resize. Any other touch ends it here.
       if (onBox(state, x, y)) return false
       endResize()
       return true
@@ -415,6 +434,12 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     ViewCompat.requestApplyInsets(this)
+  }
+
+  /** The pane moves to another place (a mini pane card closes or opens): a resize does not follow it there. */
+  override fun onDetachedFromWindow() {
+    endResize()
+    super.onDetachedFromWindow()
   }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -698,7 +723,8 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
       track(event)
       // After a long press or the start of a swipe the rest of the gesture is ours: the widget's views get ACTION_CANCEL.
-      return longPressed || swiping
+      // While the box resizes, every touch is ours: a tap ends the resize and never presses a button of the widget.
+      return longPressed || swiping || resize?.boxId == boxId
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -742,7 +768,10 @@ class AppWidgetPaneView(context: Context, pane: AppWidgetPane, private val actio
         MotionEvent.ACTION_POINTER_DOWN -> if (!longPressed && !swiping) cancelCheck()
         MotionEvent.ACTION_UP,
         MotionEvent.ACTION_CANCEL -> {
+          // A tap: the finger lifts before the long press, with no move past the slop.
+          val tap = waiting && event.actionMasked == MotionEvent.ACTION_UP
           cancelCheck()
+          if (tap && resize?.boxId == boxId) endResize()
           if (longPressed) onBoxUp(event.actionMasked == MotionEvent.ACTION_CANCEL)
           if (swiping) settle(event.x - downX)
           longPressed = false
@@ -839,5 +868,75 @@ class FlorbWidgetHostView(context: Context) : AppWidgetHostView(context) {
   private fun applyPadding() {
     val padding = currentPadding
     super.setPadding(padding.left, padding.top, padding.right, padding.bottom)
+  }
+
+  /**
+   * The corner radius of the box, in pixels. The widget's own background takes it too (README R59), so 0 is square
+   * also for a widget that draws round corners itself. Null until the pane sets it: the widget keeps its own corners.
+   */
+  var cornerRadius: Float? = null
+    set(value) {
+      if (field == value) return
+      field = value
+      applyCorners()
+    }
+
+  // Each RemoteViews apply can set the background and the outline again: the corners follow every apply.
+  override fun updateAppWidget(remoteViews: RemoteViews?) {
+    super.updateAppWidget(remoteViews)
+    applyCorners()
+  }
+
+  override fun onViewAdded(child: View?) {
+    super.onViewAdded(child)
+    applyCorners()
+  }
+
+  /** A new size can pick another layout of the widget's sized RemoteViews. */
+  @RequiresApi(Build.VERSION_CODES.S)
+  override fun updateAppWidgetSize(newOptions: Bundle, sizes: List<SizeF>) {
+    super.updateAppWidgetSize(newOptions, sizes)
+    applyCorners()
+  }
+
+  /**
+   * Gives the widget's background view ([WidgetCorners.findBackground]) the box radius: every shape in its background
+   * drawable takes the radius, and the view clips to a rectangle with the radius. The clip also cuts a background
+   * that is an image. Radius 0 turns the clip off, so the widget's own outline (for example from
+   * `setViewOutlinePreferredRadius`) rounds nothing.
+   */
+  private fun applyCorners() {
+    val radius = cornerRadius ?: return
+    val content = if (childCount > 0) getChildAt(0) else return
+    val background = WidgetCorners.findBackground(content, ViewTree, android.R.id.background) ?: return
+    background.background?.mutate()?.let { roundShapes(it, radius) }
+    if (background.outlineProvider !is BoxOutline || (background.outlineProvider as BoxOutline).radius != radius) {
+      background.outlineProvider = BoxOutline(radius)
+    }
+    background.clipToOutline = radius > 0f
+  }
+
+  /** Sets [radius] on every [GradientDrawable] in [drawable], through layers, wrappers and states. */
+  private fun roundShapes(drawable: Drawable, radius: Float) {
+    when (drawable) {
+      is GradientDrawable -> if (drawable.cornerRadii != null || drawable.cornerRadius != radius) drawable.cornerRadius = radius
+      is LayerDrawable -> (0 until drawable.numberOfLayers).forEach { index -> drawable.getDrawable(index)?.let { roundShapes(it, radius) } }
+      is DrawableWrapper -> drawable.drawable?.let { roundShapes(it, radius) }
+      is DrawableContainer -> (drawable.constantState as? DrawableContainer.DrawableContainerState)?.children?.filterNotNull()?.forEach { roundShapes(it, radius) }
+    }
+  }
+
+  private class BoxOutline(val radius: Float) : ViewOutlineProvider() {
+    override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, radius)
+  }
+
+  private object ViewTree : WidgetCorners.Tree<View> {
+    override fun id(view: View): Int = view.id
+
+    override fun children(view: View): List<View> = (view as? ViewGroup)?.let { group -> (0 until group.childCount).map(group::getChildAt) } ?: emptyList()
+
+    override fun visible(view: View): Boolean = view.visibility == View.VISIBLE
+
+    override fun hasBackground(view: View): Boolean = view.background?.let { it.isVisible && it.alpha > 0 } == true
   }
 }
