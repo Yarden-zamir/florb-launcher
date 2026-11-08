@@ -69,6 +69,11 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
    * ([onNewIntent]), so Home finds the card closed already; this tells it that Home closed a card.
    */
   private var miniClosedOnPause = false
+  /**
+   * The pane in the card that just started a screen of its own (Android's bind dialog, a widget's setup screen, a
+   * permission dialog): the card stays open over that screen and shows again on the return (README R72).
+   */
+  private var miniScreenOf: String? = null
   /** The map cells with a pixel on screen ([onPagesOnScreen]). */
   private var onScreenCells: Set<Pair<Int, Int>> = emptySet()
   /** Replaced, never changed in place. Read on WebView network threads too ([widgetTile]). */
@@ -79,7 +84,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   /** A picture of the window for the return from another app (README R49). */
   private val cover by lazy { ReturnCover(window, checkNotNull(pager?.parent as? View) { "The cover needs the launcher views" }) }
   /** Android widget panes (README R44). Made on first use: [setContentView] runs inside `super.onCreate`. */
-  private val appWidgets by lazy { AppWidgets(this, ::storeAppWidgetGrid).also { lifecycle.addObserver(it) } }
+  private val appWidgets by lazy { AppWidgets(this, ::storeAppWidgetGrid, ::screenOfPane).also { lifecycle.addObserver(it) } }
   /** Launcher panes that hold the pager (a drag, an open folder) and that have a layer open for Back, by pane id. */
   private val holds = mutableSetOf<String>()
   private val layers = mutableSetOf<String>()
@@ -182,7 +187,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     val park = FrameLayout(this).apply { visibility = View.INVISIBLE }
     val paneHost = PaneHost(this, park)
     host = paneHost
-    val miniPane = MiniPane(this, paneHost, this)
+    val miniPane = MiniPane(this, window, paneHost, this)
     mini = miniPane
     val undo = UndoBar(this)
     undoBar = undo
@@ -235,7 +240,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       newConfig.allPanes.associate { pane ->
         pane.id to
           when (pane) {
-            is AppWidgetPane -> appWidgets.view(pane)
+            is AppWidgetPane -> appWidgets.view(pane).also { it.lightWallpaper = lightWallpaper }
             is ProblemPane -> problemViews.getOrPut(pane.id) { PaneProblemView(this) }.also { it.show(pane) }
             is Pane -> {
               val view =
@@ -531,6 +536,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   // --- Mini pane ([MiniPane.Listener], README R57) ---------------------------------------------------------------
 
   override fun onMiniPaneOpened(paneId: String) {
+    appWidgets.paneViews.firstOrNull { it.pane.id == paneId }?.inMiniPane = true
     applyPortals()
     applyDotsHeight()
     applyOnScreen()
@@ -541,6 +547,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   override fun onMiniPaneClosed(paneId: String) {
+    appWidgets.paneViews.firstOrNull { it.pane.id == paneId }?.inMiniPane = false
     applyPortals()
     applyDotsHeight()
     applyOnScreen()
@@ -550,6 +557,23 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         it.stateChanged()
       }
     }
+  }
+
+  override fun expandMiniPane(paneId: String): Boolean {
+    val entry = config.entry(paneId) ?: return false
+    // A portal holds the view of a pane on the map (README R68): its map cell is empty, so it shows full screen here.
+    if (host?.portalOf(paneId) != null) return false
+    mini?.close(animate = false)
+    pager?.showPage(entry.x, entry.y, animate = false)
+    return true
+  }
+
+  /**
+   * Pane [paneId] starts a screen of its own now, for example Android's bind dialog; null: the start failed. When the
+   * pane is in the mini pane, the card stays open over that screen ([onPause]). The next pause or touch ends the wait.
+   */
+  private fun screenOfPane(paneId: String?) {
+    miniScreenOf = paneId?.takeIf { it == mini?.paneId }
   }
 
   override fun whenDrawn(view: View, done: () -> Unit) {
@@ -569,6 +593,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       if (quiet >= QUIET_FRAMES || framesLeft <= 0) done() else whenSettled(view, done, quiet, framesLeft - 1)
     }
   }
+
+  /** The Android widgets of the launcher, made on the UI thread, for the widget report (README R73). */
+  fun widgetReporter(): AppWidgets = appWidgets
 
   /** Opens [paneId] in the mini pane. [anchor] is in CSS pixels of [sender]'s view. */
   private fun openMiniPane(requestId: Int, sender: Pane?, paneId: String, widthDp: Int, heightDp: Int, anchor: BridgeMessages.Bounds?) {
@@ -777,7 +804,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         startFor(kind, if (generic) SearchIntents.maps(request.value) else SearchIntents.quick(request.action, request.value, LauncherAppList.packages))
       }
       is Request.OpenSystemSettings -> start(SearchIntents.settings(request.page))
-      is Request.RequestPermission -> requestPermission(request.permission)
+      is Request.RequestPermission -> requestPermission(request.permission, pane.id)
       is Request.AskProviders -> return askProviders(pane, request)
       is Request.SearchProvider -> providers[pane.id] = request
       is Request.SearchResults -> {
@@ -861,8 +888,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
    * Android's permission dialog. After a second refusal Android shows no dialog any more: then Florb's app settings
    * open, where the person can allow it.
    */
-  private fun requestPermission(permission: BridgeMessages.Permission) {
+  private fun requestPermission(permission: BridgeMessages.Permission, paneId: String) {
     if (granted(permission)) return
+    screenOfPane(paneId)
     val name = androidPermission(permission)
     val prefs = getSharedPreferences(PERMISSION_PREFS, Context.MODE_PRIVATE)
     val asked = "${permission.json}Asked"
@@ -1279,6 +1307,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     val next = WallpaperTheme.read(this)
     if (next.toString() == theme.toString()) return
     theme = next
+    appWidgets.paneViews.forEach { it.lightWallpaper = lightWallpaper }
     launcherViews().forEach {
       it.bridge?.send(BridgeMessages.event("theme").put("theme", next))
       it.bridge?.stateChanged()
@@ -1424,14 +1453,22 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
     // A finger acts on the live panes, never on the copy.
-    if (event.actionMasked == MotionEvent.ACTION_DOWN) cover.hide()
+    // A touch after a screen of the pane in the card did not start (for example a permission that Android grants at
+    // once) ends the wait for it: an app that a widget opens next closes the card as usual.
+    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+      cover.hide()
+      miniScreenOf = null
+    }
     return super.dispatchTouchEvent(event)
   }
 
   override fun onPause() {
-    // Another screen covers the launcher: the mini pane closes, and the copy of R49 shows the launcher without it.
-    miniClosedOnPause = mini?.paneId != null
-    mini?.close(animate = false)
+    // Another screen covers the launcher: the mini pane closes, and the copy of R49 shows the launcher without it. A
+    // screen that the pane in the card started keeps the card: it shows again on the return (README R72).
+    val keep = mini?.paneId?.let { it == miniScreenOf } == true
+    miniScreenOf = null
+    miniClosedOnPause = mini?.paneId != null && !keep
+    if (!keep) mini?.close(animate = false)
     pager?.let { cover.capture(it.currentX to it.currentY) }
     views.values.filter { it.picking }.forEach { it.stopPicker() }
     // A drag that an app switch or the screen turning off interrupts must not stay between two pages.

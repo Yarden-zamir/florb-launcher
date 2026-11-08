@@ -1,16 +1,31 @@
 package com.yardenzamir.florb
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.Rect
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.Window
+import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 
 /** A rectangle in window pixels. Plain numbers, so JVM tests cover the geometry ([PaneHostGeometry]). */
@@ -33,6 +48,7 @@ object PaneHostGeometry {
    * the cutout and the keyboard. The card keeps [margin] from the edges of [area], and shrinks to the room that is left.
    * With [anchor] (the tile that the trigger touched), the card is centred on it sideways and sits [gap] above it; when
    * it does not fit above, [gap] below it; else as near to it as the room allows. Without [anchor], in the middle.
+   * The card never leaves the room, also when the anchor is under the keyboard.
    */
   fun miniCard(area: Box, width: Int, height: Int, anchor: Box?, margin: Int, gap: Int): Box {
     require(width > 0 && height > 0 && margin >= 0 && gap >= 0) { "A mini pane needs a size, and a margin and a gap of 0 or more" }
@@ -51,8 +67,8 @@ object PaneHostGeometry {
       when {
         anchor.top - gap - h >= room.top -> anchor.top - gap - h
         anchor.bottom + gap + h <= room.bottom -> anchor.bottom + gap
-        else -> ((anchor.top + anchor.bottom) / 2 - h / 2).coerceIn(room.top, room.bottom - h)
-      }
+        else -> (anchor.top + anchor.bottom) / 2 - h / 2
+      }.coerceIn(room.top, room.bottom - h)
     return Box(x, y, x + w, y + h)
   }
 }
@@ -68,7 +84,8 @@ class PaneSlot(context: Context, val paneId: String) : FrameLayout(context) {
 /**
  * A rounded frame in the window that shows one pane's view at any box ([place]), for example the card of a mini pane.
  * Its parent is a [FrameLayout] that fills the window. The pane inside gets no bar insets: the frame never covers the
- * bars, so the pane keeps no room for them.
+ * bars, so the pane keeps no room for them. A frame that fills the window ([passInsets]) gives the pane the window's
+ * insets, as a map cell does.
  */
 @SuppressLint("ViewConstructor")
 class PaneFrame(context: Context, cornerPx: Float) : FrameLayout(context) {
@@ -80,6 +97,14 @@ class PaneFrame(context: Context, cornerPx: Float) : FrameLayout(context) {
       invalidateOutline()
     }
 
+  /** True: the pane inside gets the window's insets (the bars, the keyboard). False: none. */
+  var passInsets: Boolean = false
+    set(value) {
+      if (field == value) return
+      field = value
+      ViewCompat.requestApplyInsets(this)
+    }
+
   init {
     outlineProvider =
       object : ViewOutlineProvider() {
@@ -87,8 +112,8 @@ class PaneFrame(context: Context, cornerPx: Float) : FrameLayout(context) {
       }
     clipToOutline = true
     ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets ->
-      val none = WindowInsetsCompat.Builder().build()
-      for (index in 0 until childCount) ViewCompat.dispatchApplyWindowInsets(getChildAt(index), none)
+      val given = if (passInsets) insets else WindowInsetsCompat.Builder().build()
+      for (index in 0 until childCount) ViewCompat.dispatchApplyWindowInsets(getChildAt(index), given)
       WindowInsetsCompat.CONSUMED
     }
   }
@@ -188,14 +213,19 @@ class PaneHost(private val context: Context, private val park: FrameLayout) {
 }
 
 /**
- * The mini pane (README R57): one pane in a floating card over the screen, between the bars, next to the tile that the
- * trigger touched. It fills the window and takes no touch while it is closed. A tap outside the card closes it.
+ * The mini pane (README R57, R72): one pane in a floating card over the screen, between the bars, next to the tile that
+ * the trigger touched. It fills the window and takes no touch while it is closed. A tap outside the card closes it.
  *
  * The card shows once the pane drew at the card's size ([Listener.whenDrawn], at most [REVEAL_MS]), so the pane never
- * shows a frame of its old size or an empty frame.
+ * shows a frame of its old size or an empty frame. The card follows the keyboard: it slides with the keyboard's own
+ * animation to its place above it, and back.
+ *
+ * The expand button shows the pane full screen: in its map cell, or for a pane off the map, full screen in this layer
+ * ([Mode.FULL]) until Back. A picture of the card grows to the full screen and fades over the pane, so no frame of the
+ * pane at its old size shows.
  */
 @SuppressLint("ViewConstructor")
-class MiniPane(context: Context, private val host: PaneHost, private val listener: Listener) : FrameLayout(context) {
+class MiniPane(context: Context, private val window: Window, private val host: PaneHost, private val listener: Listener) : FrameLayout(context) {
 
   interface Listener {
     /** The pane's view is in the card now. */
@@ -206,32 +236,54 @@ class MiniPane(context: Context, private val host: PaneHost, private val listene
 
     /** Runs [done] once [view] drew a frame as it is now. */
     fun whenDrawn(view: View, done: () -> Unit)
+
+    /**
+     * The expand button: closes the card and shows [paneId] in its map cell, and returns true. False for a pane that has
+     * no map cell to show it (off the map, or a portal shows it): the mini pane shows it full screen itself.
+     */
+    fun expandMiniPane(paneId: String): Boolean
+  }
+
+  /** How the pane shows: in the floating card, or over the whole launcher (an off-map pane after expand). */
+  enum class Mode {
+    CARD,
+    FULL,
   }
 
   private val density = resources.displayMetrics.density
   private val card = PaneFrame(context, CORNER_DP * density).apply { elevation = ELEVATION_DP * density }
+  private val expandButton = ExpandButton(context)
   /** The size and anchor of the open card, to place it again when the room changes (the keyboard). */
   private var request: Triple<Int, Int, Box?>? = null
+  /** The box of the card now, in the pixels of this view. */
+  private var placed: Box? = null
   /** The bars, the cutout and the keyboard: the card stays out of them. */
   private var insets = Insets.NONE
   /** Counts opens and closes, so a late callback of an earlier card does nothing. */
   private var generation = 0
   /** A pane whose card fades out: it goes home at the end of the fade, or at once when another card opens. */
   private var leaving: String? = null
+  private var lightCard = false
 
   /** The pane in the card, or null. */
   var paneId: String? = null
     private set
 
+  var mode: Mode = Mode.CARD
+    private set
+
   init {
     visibility = GONE
     addView(card, LayoutParams(0, 0))
+    addView(expandButton, LayoutParams(0, 0))
+    expandButton.setOnClickListener { expand() }
     ViewCompat.setOnApplyWindowInsetsListener(this) { _, windowInsets ->
-      val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
-      insets = bars
+      insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
       place()
+      // The card's frame decides what the pane inside gets ([PaneFrame.passInsets]).
       windowInsets
     }
+    ViewCompat.setWindowInsetsAnimationCallback(this, KeyboardFollower())
   }
 
   /**
@@ -245,9 +297,13 @@ class MiniPane(context: Context, private val host: PaneHost, private val listene
     this.paneId = paneId
     val token = ++generation
     request = Triple(widthPx, heightPx, anchor)
+    lightCard = light
     card.setBackgroundColor(if (light) LIGHT_CARD else DARK_CARD)
+    expandButton.light = light
     card.animate().cancel()
+    expandButton.animate().cancel()
     card.alpha = 0f
+    expandButton.alpha = 0f
     visibility = VISIBLE
     place()
     ViewCompat.requestApplyInsets(this)
@@ -273,15 +329,31 @@ class MiniPane(context: Context, private val host: PaneHost, private val listene
       return
     }
     leaving = id
+    expandButton.animate().alpha(0f).setDuration(LEAVE_MS).start()
     card.animate().alpha(0f).scaleX(LEAVE_SCALE).scaleY(LEAVE_SCALE).setDuration(LEAVE_MS).withEndAction { if (leaving == id) finish(id) }.start()
   }
 
   private fun finish(id: String) {
     leaving = null
     card.animate().cancel()
+    expandButton.animate().cancel()
     host.giveBack(id)
-    if (paneId == null) visibility = GONE
+    if (paneId == null) {
+      visibility = GONE
+      setMode(Mode.CARD)
+    }
     listener.onMiniPaneClosed(id)
+  }
+
+  private fun setMode(next: Mode) {
+    mode = next
+    val full = next == Mode.FULL
+    card.corner = if (full) 0f else CORNER_DP * density
+    card.elevation = if (full) 0f else ELEVATION_DP * density
+    card.passInsets = full
+    card.translationY = 0f
+    expandButton.translationY = 0f
+    place()
   }
 
   private fun reveal() {
@@ -291,13 +363,144 @@ class MiniPane(context: Context, private val host: PaneHost, private val listene
     card.scaleX = ENTER_SCALE
     card.scaleY = ENTER_SCALE
     card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(ENTER_MS).start()
+    expandButton.animate().alpha(1f).setDuration(ENTER_MS).start()
   }
 
   private fun place() {
     val (width, height, anchor) = request ?: return
     if (this.width == 0 || this.height == 0) return
-    val area = Box(insets.left, insets.top, maxOf(insets.left, this.width - insets.right), maxOf(insets.top, this.height - insets.bottom))
-    card.place(PaneHostGeometry.miniCard(area, width, height, anchor, (MARGIN_DP * density).toInt(), (GAP_DP * density).toInt()))
+    val box =
+      if (mode == Mode.FULL) Box(0, 0, this.width, this.height)
+      else {
+        val area = Box(insets.left, insets.top, maxOf(insets.left, this.width - insets.right), maxOf(insets.top, this.height - insets.bottom))
+        PaneHostGeometry.miniCard(area, width, height, anchor, (MARGIN_DP * density).toInt(), (GAP_DP * density).toInt())
+      }
+    placed = box
+    card.place(box)
+    val size = (BUTTON_DP * density).toInt()
+    val inset = (BUTTON_INSET_DP * density).toInt()
+    // A card too small for the button keeps all of its room for the pane.
+    expandButton.visibility = if (mode == Mode.CARD && box.width >= 3 * size && box.height >= 3 * size) VISIBLE else GONE
+    expandButton.layoutParams =
+      LayoutParams(size, size, Gravity.TOP or Gravity.START).apply {
+        leftMargin = box.right - inset - size
+        topMargin = box.top + inset
+      }
+  }
+
+  /** The expand button (README R72): the pane full screen, with a picture of the card that grows over it. */
+  private fun expand() {
+    val id = paneId ?: return
+    val from = placed ?: return
+    val view = card.getChildAt(0) ?: return
+    if (mode != Mode.CARD) return
+    val token = generation
+    picture(from) { shot ->
+      if (token != generation || paneId != id) return@picture
+      val cover = shot?.let { Cover(it, windowBox(from)) }
+      if (!listener.expandMiniPane(id)) {
+        card.animate().cancel()
+        card.alpha = 1f
+        card.scaleX = 1f
+        card.scaleY = 1f
+        setMode(Mode.FULL)
+      }
+      cover?.let { grow ->
+        val timeout = Runnable { grow.start() }
+        postDelayed(timeout, REVEAL_MS)
+        listener.whenDrawn(view) {
+          removeCallbacks(timeout)
+          grow.start()
+        }
+      }
+    }
+  }
+
+  private fun windowBox(box: Box): Box {
+    val origin = IntArray(2).also(::getLocationInWindow)
+    return Box(box.left + origin[0], box.top + origin[1], box.right + origin[0], box.bottom + origin[1])
+  }
+
+  /** A copy of [box] of the window as it shows now, or null before Android 8 or when the copy fails. */
+  private fun picture(box: Box, done: (Bitmap?) -> Unit) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || box.width <= 0 || box.height <= 0) {
+      done(null)
+      return
+    }
+    val inWindow = windowBox(box)
+    val bitmap = Bitmap.createBitmap(box.width, box.height, Bitmap.Config.ARGB_8888)
+    PixelCopy.request(window, Rect(inWindow.left, inWindow.top, inWindow.right, inWindow.bottom), bitmap, { result -> done(if (result == PixelCopy.SUCCESS) bitmap else null) }, handler)
+  }
+
+  /** A picture of the card in the window's overlay, from the expand until the pane drew full screen; then it grows and fades. */
+  private inner class Cover(picture: Bitmap, private val from: Box) {
+    private val decor = window.decorView
+    private val drawable = BitmapDrawable(resources, picture).apply { setBounds(from.left, from.top, from.right, from.bottom) }
+    private var started = false
+
+    init {
+      decor.overlay.add(drawable)
+    }
+
+    fun start() {
+      if (started) return
+      started = true
+      ValueAnimator.ofFloat(0f, 1f).apply {
+        duration = EXPAND_MS
+        interpolator = DecelerateInterpolator()
+        addUpdateListener { animator ->
+          val f = animator.animatedValue as Float
+          fun lerp(a: Int, b: Int) = (a + (b - a) * f).toInt()
+          drawable.setBounds(lerp(from.left, 0), lerp(from.top, 0), lerp(from.right, decor.width), lerp(from.bottom, decor.height))
+          drawable.alpha = ((1f - f) * 255).toInt()
+          decor.invalidate()
+        }
+        addListener(
+          object : AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: Animator) = decor.overlay.remove(drawable)
+          }
+        )
+        start()
+      }
+    }
+  }
+
+  /**
+   * Moves the card with the keyboard's own animation. Android applies the end state of the insets first ([place] puts
+   * the card at its new box); the card then starts at its old place and slides to the new one, frame by frame.
+   */
+  private inner class KeyboardFollower : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_STOP) {
+    private var before: Box? = null
+    private var offset = 0f
+
+    override fun onPrepare(animation: WindowInsetsAnimationCompat) {
+      if (animation.typeMask and WindowInsetsCompat.Type.ime() != 0) before = placed
+    }
+
+    override fun onStart(animation: WindowInsetsAnimationCompat, bounds: WindowInsetsAnimationCompat.BoundsCompat): WindowInsetsAnimationCompat.BoundsCompat {
+      val start = before
+      val end = placed
+      offset = if (start != null && end != null && mode == Mode.CARD) (start.top - end.top).toFloat() else 0f
+      card.translationY = offset
+      expandButton.translationY = offset
+      return bounds
+    }
+
+    override fun onProgress(insets: WindowInsetsCompat, running: MutableList<WindowInsetsAnimationCompat>): WindowInsetsCompat {
+      val keyboard = running.firstOrNull { it.typeMask and WindowInsetsCompat.Type.ime() != 0 } ?: return insets
+      val shift = offset * (1f - keyboard.interpolatedFraction)
+      card.translationY = shift
+      expandButton.translationY = shift
+      return insets
+    }
+
+    override fun onEnd(animation: WindowInsetsAnimationCompat) {
+      if (animation.typeMask and WindowInsetsCompat.Type.ime() == 0) return
+      before = null
+      offset = 0f
+      card.translationY = 0f
+      expandButton.translationY = 0f
+    }
   }
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -318,19 +521,47 @@ class MiniPane(context: Context, private val host: PaneHost, private val listene
     return true
   }
 
+  /** A round button with the "open in full" arrows, in the colours of the card. */
+  private class ExpandButton(context: Context) : ImageView(context) {
+    var light: Boolean = false
+      set(value) {
+        field = value
+        background = GradientDrawable().apply {
+          shape = GradientDrawable.OVAL
+          setColor(if (value) LIGHT_BUTTON else DARK_BUTTON)
+        }
+        imageTintList = ColorStateList.valueOf(if (value) DARK_CARD else Color.WHITE)
+      }
+
+    init {
+      setImageResource(R.drawable.ic_open_in_full)
+      scaleType = ScaleType.CENTER_INSIDE
+      val pad = (7 * resources.displayMetrics.density).toInt()
+      setPadding(pad, pad, pad, pad)
+      contentDescription = context.getString(R.string.mini_pane_expand)
+      elevation = (ELEVATION_DP + 1) * resources.displayMetrics.density
+      light = false
+    }
+  }
+
   companion object {
     private const val CORNER_DP = 22f
     private const val ELEVATION_DP = 12f
     private const val MARGIN_DP = 12f
     private const val GAP_DP = 8f
+    private const val BUTTON_DP = 30f
+    private const val BUTTON_INSET_DP = 6f
     /** The longest wait for the pane's first frame in the card. */
     private const val REVEAL_MS = 400L
     private const val ENTER_MS = 140L
     private const val LEAVE_MS = 120L
+    private const val EXPAND_MS = 220L
     private const val ENTER_SCALE = 0.92f
     private const val LEAVE_SCALE = 0.96f
     /** `--card` of web/launcher/src/styles.css without its alpha, and a light card for light wallpapers. */
-    private const val DARK_CARD = 0xFF2E2E32.toInt()
-    private const val LIGHT_CARD = 0xFFF2F2F5.toInt()
+    const val DARK_CARD = 0xFF2E2E32.toInt()
+    const val LIGHT_CARD = 0xFFF2F2F5.toInt()
+    private const val DARK_BUTTON = 0xCC1C1C1F.toInt()
+    private const val LIGHT_BUTTON = 0xCCFFFFFF.toInt()
   }
 }

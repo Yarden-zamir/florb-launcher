@@ -4,6 +4,7 @@
  * and the tests use the same code.
  */
 import { InvalidConfigError, validateConfig, type Config } from '../config';
+import { isProviderName, type ResizeMode, type WidgetRules } from '../appWidgetGrid';
 
 /** The configuration that the server holds, with its revision. Revision 0 means "no configuration yet". */
 export type Stored = {
@@ -114,6 +115,37 @@ export type AppsReport = { readonly apps: ReadonlyArray<InstalledApp>; readonly 
 /** A phone has a few hundred apps. The limit only stops a broken client from filling the storage. */
 export const APPS_LIMIT = 3000;
 
+// --- Android widgets (README R73) -------------------------------------------------------------------------------
+
+/**
+ * One Android widget provider that is installed on the phone, with its size rules. No widget ids and nothing that a
+ * widget shows: the same kind of data as the app list.
+ */
+export type WidgetProvider = WidgetRules & {
+  /** `package/class`. */
+  readonly provider: string;
+  readonly label: string;
+  /** The label of the app of the provider. */
+  readonly app: string;
+};
+
+/** The part of each Android widget pane that its grid fills on the phone, in dp: the pane less the bars and the page dots. */
+export type WidgetPaneSize = { readonly width: number; readonly height: number };
+
+export type WidgetsReport = {
+  readonly providers: ReadonlyArray<WidgetProvider>;
+  /** By pane id. A pane that the phone did not lay out yet is missing. */
+  readonly panes: Readonly<Record<string, WidgetPaneSize>>;
+};
+
+export type WidgetsUpload = WidgetsReport & { readonly uploadedAt: number };
+
+/** A phone has a few hundred providers at most. The limit only stops a broken client from filling the storage. */
+export const WIDGET_PROVIDERS_LIMIT = 2000;
+const RESIZE_MODES: ReadonlyArray<ResizeMode> = ['none', 'horizontal', 'vertical', 'both'];
+/** dp sizes larger than any screen are a bug. */
+const DP_LIMIT = 10_000;
+
 // --- Parsing ----------------------------------------------------------------------------------------------------
 
 export class InvalidMessageError extends Error {}
@@ -197,6 +229,71 @@ export function parseApps(value: unknown): InstalledApp[] {
       packageName: text(app.packageName, `apps[${index}].packageName`, 200),
     };
   });
+}
+
+function dp(value: unknown, what: string): number {
+  const number = wholeNumber(value, what);
+  if (number > DP_LIMIT) {
+    throw new InvalidMessageError(`${what} is larger than ${DP_LIMIT} dp`);
+  }
+  return number;
+}
+
+/** Checks the widget report of the phone (`PUT /api/widgets`, docs/remote.md RC21). */
+export function parseWidgets(value: unknown): WidgetsReport {
+  if (!isObject(value) || !Array.isArray(value.providers) || !isObject(value.panes)) {
+    throw new InvalidMessageError('The body has no providers list and panes object');
+  }
+  if (value.providers.length > WIDGET_PROVIDERS_LIMIT) {
+    throw new InvalidMessageError(`More than ${WIDGET_PROVIDERS_LIMIT} widget providers`);
+  }
+  const providers = value.providers.map((raw, index): WidgetProvider => {
+    const what = `providers[${index}]`;
+    if (!isObject(raw)) {
+      throw new InvalidMessageError(`${what} is not an object`);
+    }
+    const provider = text(raw.provider, `${what}.provider`, 300);
+    if (!isProviderName(provider)) {
+      throw new InvalidMessageError(`${what}.provider is not an Android component name (package/class)`);
+    }
+    const resize = raw.resize;
+    if (typeof resize !== 'string' || !RESIZE_MODES.includes(resize as ResizeMode)) {
+      throw new InvalidMessageError(`${what}.resize is not one of ${RESIZE_MODES.join(', ')}`);
+    }
+    return {
+      provider,
+      label: text(raw.label, `${what}.label`, 200),
+      app: text(raw.app, `${what}.app`, 200),
+      minWidth: dp(raw.minWidth, `${what}.minWidth`),
+      minHeight: dp(raw.minHeight, `${what}.minHeight`),
+      minResizeWidth: dp(raw.minResizeWidth, `${what}.minResizeWidth`),
+      minResizeHeight: dp(raw.minResizeHeight, `${what}.minResizeHeight`),
+      maxResizeWidth: dp(raw.maxResizeWidth, `${what}.maxResizeWidth`),
+      maxResizeHeight: dp(raw.maxResizeHeight, `${what}.maxResizeHeight`),
+      targetCellWidth: dp(raw.targetCellWidth, `${what}.targetCellWidth`),
+      targetCellHeight: dp(raw.targetCellHeight, `${what}.targetCellHeight`),
+      resize: resize as ResizeMode,
+      paddingWidth: dp(raw.paddingWidth, `${what}.paddingWidth`),
+      paddingHeight: dp(raw.paddingHeight, `${what}.paddingHeight`),
+    };
+  });
+  const panes: Record<string, WidgetPaneSize> = {};
+  const entries = Object.entries(value.panes);
+  if (entries.length > 200) {
+    throw new InvalidMessageError('More than 200 panes');
+  }
+  for (const [id, size] of entries) {
+    if (id.length < 1 || id.length > 100 || !isObject(size)) {
+      throw new InvalidMessageError(`panes.${id.slice(0, 100)} is not a pane id with a size`);
+    }
+    const width = dp(size.width, `panes.${id}.width`);
+    const height = dp(size.height, `panes.${id}.height`);
+    if (width < 1 || height < 1) {
+      throw new InvalidMessageError(`panes.${id} has no size`);
+    }
+    panes[id] = { width, height };
+  }
+  return { providers, panes };
 }
 
 // --- Diagnostics (docs/remote.md RC18 to RC20) ------------------------------------------------------------------

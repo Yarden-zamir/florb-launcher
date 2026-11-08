@@ -7,9 +7,9 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { InvalidConfigError, type Config } from '../../../src/config';
-import { InvalidMessageError, type InstalledApp, type Stored } from '../../../src/remote/protocol';
+import { InvalidMessageError, type InstalledApp, type Stored, type WidgetsUpload } from '../../../src/remote/protocol';
 import type { Status } from '../../../server/api';
-import { getApps, getConfig, getStatus, putConfig, SignedOutError } from './api';
+import { getApps, getConfig, getStatus, getWidgets, putConfig, SignedOutError } from './api';
 
 export const POLL_MS = 4000;
 const UNDO_LIMIT = 100;
@@ -53,12 +53,14 @@ export function useSession() {
   const [session, setSession] = useState<Session>({ kind: 'loading' });
   const [status, setStatus] = useState<Status | null>(null);
   const [apps, setApps] = useState<ReadonlyArray<InstalledApp>>([]);
+  const [widgets, setWidgets] = useState<WidgetsUpload | null>(null);
   const [saving, setSaving] = useState(false);
   const [notices, setNotices] = useState<ReadonlyArray<Notice>>([]);
   const [polledAt, setPolledAt] = useState<number | null>(null);
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const appsAt = useRef<number | null>(null);
+  const widgetsAt = useRef<number | null>(null);
   const noticeId = useRef(0);
 
   const notify = useCallback((text: string, tone: Notice['tone'] = 'info') => {
@@ -111,6 +113,10 @@ export function useSession() {
       if (next.appsUploadedAt !== appsAt.current) {
         appsAt.current = next.appsUploadedAt;
         setApps((await getApps())?.apps ?? []);
+      }
+      if (next.widgetsUploadedAt !== widgetsAt.current) {
+        widgetsAt.current = next.widgetsUploadedAt;
+        setWidgets(await getWidgets());
       }
     } catch (problem) {
       if (sessionRef.current.kind === 'loading' && !(problem instanceof SignedOutError)) {
@@ -219,5 +225,5 @@ export function useSession() {
     }
   }, [fail, notify, saving, updateDraft]);
 
-  return { session, status, apps, saving, notices, polledAt, notify, edit, undo, redo, reload, keep, save };
+  return { session, status, apps, widgets, saving, notices, polledAt, notify, edit, undo, redo, reload, keep, save };
 }

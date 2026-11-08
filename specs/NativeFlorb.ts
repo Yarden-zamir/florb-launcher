@@ -29,6 +29,12 @@ export interface Spec extends TurboModule {
   /** Remote control: opens `url` in a sign-in WebView that shares the cookies of site pages (SignInActivity.kt). */
   openSignIn(url: string): void;
 
+  /**
+   * The Android widget report (README R73, `WidgetsReport` of src/remote/protocol.ts) as JSON: the installed providers
+   * with their size rules and the grid size of each widget pane. '' while the launcher does not run.
+   */
+  widgetReport(): Promise<string>;
+
   /** Florb's diagnostic log after the line `afterSeq` (Diagnostics.kt, README R69): JSON `[{seq, t, tag, text}]`. */
   readDiagnostics(afterSeq: number): Promise<string>;
 

@@ -1,0 +1,180 @@
+#!/usr/bin/env node
+// Browser checks of the layout editor (web/editor/dist) in headless Chromium. The API is the sync server's own code
+// (server/api.ts, bundled with rolldown) on memory storage, so the editor reads and writes what the real server would.
+// They cover the Android widget pane extras of README R73: size limits from the phone's widget report, adding a box
+// from the provider list, and the pane background.
+//
+//   npm run build:editor && node scripts/editor-checks.mjs
+//
+// playwright-core starts chrome-headless-shell from the Playwright browser cache (see scripts/web-checks.mjs).
+import { strict as assert } from 'node:assert';
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { dirname, extname, join, normalize } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { chromium } from 'playwright-core';
+import { build } from 'rolldown';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const assets = join(root, 'web/editor/dist');
+const work = mkdtempSync(join(tmpdir(), 'florb-editor-checks-'));
+const SHOTS = join(tmpdir(), 'florb-web-checks');
+mkdirSync(SHOTS, { recursive: true });
+
+// The server code and the seed layout, from their TypeScript sources.
+const entry = join(work, 'entry.ts');
+writeFileSync(
+  entry,
+  `export { handleApi } from ${JSON.stringify(join(root, 'server/api.ts'))};
+export { seedConfig } from ${JSON.stringify(join(root, 'src/seed.ts'))};
+export { newAndroidWidgetPane } from ${JSON.stringify(join(root, 'src/config.ts'))};`,
+);
+await build({ input: entry, platform: 'node', logLevel: 'warn', output: { file: join(work, 'entry.mjs'), format: 'esm' } });
+const { handleApi, seedConfig, newAndroidWidgetPane } = await import(pathToFileURL(join(work, 'entry.mjs')).href);
+
+const data = new Map();
+const storage = {
+  get: async key => structuredClone(data.get(key)),
+  put: async (key, value) => void data.set(key, structuredClone(value)),
+  delete: async key => data.delete(key),
+};
+const call = async (method, path, body) => {
+  const request = new Request(`http://editor.test${path}`, { method, headers: { 'content-type': 'application/json', 'x-florb-client': 'phone' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const response = await handleApi(storage, request, { identity: { name: 'checks' }, now: Date.now(), newId: () => crypto.randomUUID(), fetch });
+  return { status: response.status, body: await response.json() };
+};
+
+const CLOCK = 'com.example.clock/.DigitalWidget';
+const WEATHER = 'com.example.weather/.NowWidget';
+const seed = seedConfig([]);
+const pane = { ...newAndroidWidgetPane(null, 'aw'), label: 'Widgets' };
+const layout = { ...seed, panes: [...seed.panes, { ...pane, appWidgets: { ...pane.appWidgets, items: [{ id: 'w1', col: 0, row: 0, w: 2, h: 1, widgets: [CLOCK] }] } }] };
+assert.equal((await call('PUT', '/api/config', { baseRevision: 0, editedAt: 1, client: 'phone', config: layout })).status, 200);
+// The same numbers as AppWidgetGridTest.kt: cells of 100 × 120 dp in a pane of 440 × 776 dp.
+const rules = { minResizeWidth: 0, minResizeHeight: 0, maxResizeWidth: 0, maxResizeHeight: 0, targetCellWidth: 0, targetCellHeight: 0, paddingWidth: 0, paddingHeight: 0 };
+const report = {
+  providers: [
+    { ...rules, provider: CLOCK, label: 'Clock', app: 'Example clock', minWidth: 180, minHeight: 100, minResizeWidth: 100, minResizeHeight: 50, maxResizeWidth: 330, maxResizeHeight: 250, resize: 'both' },
+    { ...rules, provider: WEATHER, label: 'Weather now', app: 'Example weather', minWidth: 140, minHeight: 40, targetCellWidth: 3, targetCellHeight: 1, resize: 'none' },
+  ],
+  panes: { aw: { width: 440, height: 776 } },
+};
+assert.equal((await call('PUT', '/api/widgets', report)).status, 200);
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
+const server = createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const url = new URL(req.url ?? '/', 'http://editor.test');
+  if (url.pathname.startsWith('/api/')) {
+    const request = new Request(url, { method: req.method, headers: { 'content-type': 'application/json', 'x-florb-client': String(req.headers['x-florb-client'] ?? '') }, body: chunks.length > 0 ? Buffer.concat(chunks) : undefined });
+    const response = await handleApi(storage, request, { identity: { name: 'checks' }, now: Date.now(), newId: () => crypto.randomUUID(), fetch });
+    res.writeHead(response.status, { 'content-type': 'application/json' }).end(await response.text());
+    return;
+  }
+  const path = normalize(decodeURIComponent(url.pathname));
+  const file = join(assets, path.endsWith('/') ? `${path}index.html` : path);
+  if (!file.startsWith(assets) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
+    res.writeHead(404).end('Run npm run build:editor first.');
+    return;
+  }
+  res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const address = server.address();
+assert(address !== null && typeof address === 'object');
+
+const browser = await chromium.launch().catch(problem => {
+  console.error(`${problem instanceof Error ? problem.message : String(problem)}\nInstall the browser once: npx playwright-core install --only-shell chromium`);
+  process.exit(1);
+});
+const failures = [];
+const only = process.env.CHECKS;
+async function check(name, run) {
+  if (only !== undefined && !name.includes(only)) {
+    return;
+  }
+  try {
+    await run();
+    console.log(`ok   ${name}`);
+  } catch (problem) {
+    failures.push(name);
+    console.log(`FAIL ${name}\n     ${problem instanceof Error ? problem.message : String(problem)}`);
+  }
+}
+
+const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+// The fonts come from Google; the checks run without the network.
+await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+await page.goto(`http://127.0.0.1:${address.port}/editor/`);
+await page.locator('[data-tip^="Widgets, off the map"]').click();
+const phone = page.locator('.widget-grid-phone');
+await phone.waitFor();
+const boxes = phone.locator('.widget-grid-box');
+
+await check('a box resizes only within the limits of its widgets, from the phone report (R73)', async () => {
+  await page.getByText('The cells and the size limits are those of the phone.').waitFor();
+  await boxes.first().click();
+  await page.getByText('Size limits: 1 to 3 columns, 1 to 2 rows.').waitFor();
+  assert.equal(await phone.locator('.widget-grid-handle').count(), 8);
+  const handle = await phone.locator('.widget-grid-handle.right').boundingBox();
+  assert(handle !== null);
+  await page.mouse.move(handle.x + 9, handle.y + 9);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 400, handle.y + 9, { steps: 8 });
+  await page.mouse.up();
+  assert.equal((await boxes.first().locator('.widget-grid-size').textContent())?.trim(), '3 × 1');
+});
+
+await check('a click on an empty cell lists the phone widgets; a pick adds a box of its default size there (R73)', async () => {
+  // Row 3, column 1: the 14th cell of a 4-column grid.
+  await phone.locator('.widget-grid-cell').nth(13).click();
+  await page.getByText('Add a widget box').waitFor();
+  await page.getByPlaceholder('Search widgets').fill('weather');
+  const rows = page.locator('.widget-provider-list button');
+  assert.equal(await rows.count(), 1);
+  assert.match((await rows.first().textContent()) ?? '', /Example weather · 2 × 1/);
+  await rows.first().click();
+  assert.equal(await boxes.count(), 2);
+  // The phone's label, not the class name.
+  assert.equal(await boxes.nth(1).locator('.widget-grid-label').textContent(), 'Weather now');
+  await page.getByText('The widgets do not resize: 2 × 1 cells.').waitFor();
+  assert.equal(await phone.locator('.widget-grid-handle').count(), 0);
+});
+
+await check('the pane background: none, the card colour, a colour with its opacity, also on the preview (R73)', async () => {
+  const background = page.locator('.seg[aria-label="Background"]');
+  await background.getByRole('button', { name: 'Card' }).click();
+  assert.equal(await phone.evaluate(element => getComputedStyle(element).backgroundColor), 'rgba(46, 46, 50, 0.97)');
+  await background.getByRole('button', { name: 'Colour' }).click();
+  assert.equal(await phone.evaluate(element => getComputedStyle(element).backgroundColor), 'rgba(0, 0, 0, 0.5)');
+  await page.screenshot({ path: join(SHOTS, 'editor-widget-pane.png'), fullPage: true });
+});
+
+await check('Save writes the new box, the new size and the background to the server', async () => {
+  await page.getByRole('button', { name: 'Save' }).click();
+  let current = (await call('GET', '/api/config')).body.current;
+  for (let tries = 0; current.revision < 2 && tries < 50; tries++) {
+    await page.waitForTimeout(100);
+    current = (await call('GET', '/api/config')).body.current;
+  }
+  assert.equal(current.revision, 2);
+  const stored = current.config.panes.find(candidate => candidate.id === 'aw').appWidgets;
+  assert.equal(stored.background, '#00000080');
+  assert.deepEqual(
+    stored.items.map(item => [item.id, item.col, item.row, item.w, item.h, item.widgets[0]]),
+    [
+      ['w1', 0, 0, 3, 1, CLOCK],
+      ['w2', 1, 3, 2, 1, WEATHER],
+    ],
+  );
+});
+
+await browser.close();
+server.close();
+console.log(`Screenshots: ${SHOTS}`);
+if (failures.length > 0) {
+  console.log(`${failures.length} editor check(s) failed`);
+  process.exit(1);
+}

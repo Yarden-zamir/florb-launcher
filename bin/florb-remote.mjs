@@ -18,6 +18,7 @@ const USAGE = `florb-remote <command>
   status                 revision, last writer, when the phone was last seen
   get [--out <file>]     the current configuration as {revision, config, ...}
   apps                   the installed apps of the phone (label, packageName)
+  widgets                the phone's Android widget providers and widget pane sizes (README R73)
   diagnostics [--since <30m|2h|1d|ISO time>]
                          the phone's diagnostic log, oldest first: time, tag, text (docs/remote.md RC18)
   put <file> [--base N]  write a configuration; <file> is the output of "get" (its revision is the base)
@@ -132,6 +133,10 @@ async function main() {
     case 'apps': {
       const { report } = (await call('GET', '/api/apps')).body;
       return print(report ?? fail('the phone has not sent its apps yet'));
+    }
+    case 'widgets': {
+      const { report } = (await call('GET', '/api/widgets')).body;
+      return print(report ?? fail('the phone has not sent its widgets yet'));
     }
     case 'diagnostics': {
       const since = option(args, '--since');

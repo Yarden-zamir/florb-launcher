@@ -4,6 +4,7 @@ import { InvalidConfigError, PAGE_DOTS_HOLD_MS, isAndroidWidgetPane, isHomePane,
 import { packagesOn, removeItem, tileApps } from '../../launcher/src/grid';
 import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
+import type { WidgetsUpload } from '../../../src/remote/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
 import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
 import { widgetFrameSrc } from '../../launcher/src/widget';
@@ -28,14 +29,14 @@ function typingIn(target: EventTarget | null): boolean {
 }
 
 export function App() {
-  const { session, status, apps, saving, notices, polledAt, notify, edit, undo, redo, reload, keep, save } = useSession();
+  const { session, status, apps, widgets, saving, notices, polledAt, notify, edit, undo, redo, reload, keep, save } = useSession();
   return (
     <>
       <TooltipLayer />
       {session.kind === 'ready' ? (
         <Editor
           draft={session.draft}
-          {...{ status, apps, saving, polledAt, notify, edit, undo, redo, reload, keep, save }}
+          {...{ status, apps, widgets, saving, polledAt, notify, edit, undo, redo, reload, keep, save }}
         />
       ) : (
         <main class="center-message">
@@ -68,7 +69,7 @@ export function App() {
 
 type SessionApi = Omit<ReturnType<typeof useSession>, 'session' | 'notices'>;
 
-function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, edit, undo, redo, reload, keep, save }: SessionApi & { draft: Draft }) {
+function Editor({ draft, status, apps: installedApps, widgets, saving, polledAt, notify, edit, undo, redo, reload, keep, save }: SessionApi & { draft: Draft }) {
   const config = draft.config;
   const home = config.panes.find(isHomePane) ?? config.panes[0];
   const [selectedPaneId, setSelectedPaneId] = useState(home.id);
@@ -239,7 +240,7 @@ function Editor({ draft, status, apps: installedApps, saving, polledAt, notify, 
         ) : (
           <div class="pane-view">
             <div class="side-column">{map}</div>
-            <PaneSummary pane={pane} data={data.kind === 'ok' ? data.data : null} apps={apps} installed={installed} edit={edit} />
+            <PaneSummary pane={pane} data={data.kind === 'ok' ? data.data : null} apps={apps} installed={installed} widgets={widgets} edit={edit} />
           </div>
         )}
 
@@ -327,12 +328,14 @@ function PaneSummary({
   data,
   apps,
   installed,
+  widgets,
   edit,
 }: {
   pane: PaneSpec;
   data: LauncherData | null;
   apps: ReadonlyMap<string, AppEntry>;
   installed: ReadonlyArray<string>;
+  widgets: WidgetsUpload | null;
   edit: (change: (config: Config) => Config | null) => void;
 }) {
   if (launcherPaneKind(pane) === 'drawer' && data !== null) {
@@ -366,7 +369,7 @@ function PaneSummary({
     );
   }
   if (isAndroidWidgetPane(pane)) {
-    return <WidgetGridEditor pane={pane} edit={edit} />;
+    return <WidgetGridEditor pane={pane} widgets={widgets} edit={edit} />;
   }
   if (launcherPaneKind(pane) === 'search') {
     return (

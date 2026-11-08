@@ -93,6 +93,9 @@ function world(server: Stored | null, phone: Config | null, state: SyncState) {
     async putApps() {
       calls.push('apps');
     },
+    async putWidgets() {
+      calls.push('widgets');
+    },
     async putDiagnostics() {
       calls.push('diagnostics');
     },

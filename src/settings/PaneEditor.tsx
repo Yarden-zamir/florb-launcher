@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { PANE_CODE_LIMIT, defaultAppHosts, httpsHost, hostMatches, isAndroidWidgetPane, isWidgetPane, launcherPaneKind, withCode, type AndroidWidgetPaneSpec, type PaneSpec, type SitePaneSpec, type WidgetPaneSpec } from '../config';
 import { WIDGET_LIMITS, isWidgetHost } from '../../web/launcher/src/widget';
-import { APP_WIDGET_GRID_LIMITS, resizeGrid, type AppWidgetGrid } from '../appWidgetGrid';
+import { APP_WIDGET_GRID_LIMITS, backgroundChoice, colorParts, isPaneColor, paneColor, resizeGrid, withBackground, withBackgroundChoice, type AppWidgetGrid, type BackgroundChoice, type PaneColor } from '../appWidgetGrid';
 import Florb from '../../specs/NativeFlorb';
-import { Button, Section, Stepper, Toggle, palette } from './controls';
+import { Button, Choice, Section, Stepper, Toggle, palette } from './controls';
 
 function hostsFromText(value: string): string[] {
   return value
@@ -71,6 +71,10 @@ function AndroidWidgetPaneEditor({ pane, onSave, onDelete, onCancel }: EditorPro
         <Toggle label="Widget padding" detail="Android's default space around each widget. Off: widgets fill their cells." value={grid.padding} onChange={padding => setGrid({ ...grid, padding })} />
         <Stepper label="Corner radius (dp)" value={grid.radius} min={limits.radius[0]} max={limits.radius[1]} step={4} onChange={radius => setGrid({ ...grid, radius })} />
       </Section>
+      <Section title="Background" hint="none: the wallpaper shows. card: the colour of the launcher's menus. color: a colour of your choice, with its opacity.">
+        <Choice<BackgroundChoice> label="Pane background" options={['none', 'card', 'color']} value={backgroundChoice(grid.background)} onChange={choice => setGrid(withBackgroundChoice(grid, choice))} />
+        {grid.background !== undefined && grid.background !== 'card' && <PaneColorFields color={grid.background} onChange={color => setGrid(withBackground(grid, color))} />}
+      </Section>
       <Text style={styles.hint}>
         Add a widget: long-press an empty cell of the pane. Long-press a widget to move it, resize it, add a widget to its stack, change its padding and corners, set it up again or remove it. Swipe a stack sideways for its next widget.
       </Text>
@@ -81,6 +85,27 @@ function AndroidWidgetPaneEditor({ pane, onSave, onDelete, onCancel }: EditorPro
         {onDelete !== null && <Button label="Remove this pane" onPress={onDelete} danger />}
       </View>
     </ScrollView>
+  );
+}
+
+/** A colour (`#RRGGBB`, applied once it is valid) and its opacity for the background of an Android widget pane (README R73). */
+function PaneColorFields({ color, onChange }: { color: PaneColor; onChange: (color: PaneColor) => void }) {
+  const { rgb, opacity } = colorParts(color);
+  const [text, setText] = useState(rgb);
+  const change = (next: string) => {
+    setText(next);
+    if (isPaneColor(`${next}ff`)) {
+      onChange(paneColor(next, opacity));
+    }
+  };
+  return (
+    <>
+      <View style={styles.colorRow}>
+        <View style={[styles.swatch, { backgroundColor: color }]} />
+        <TextInput style={[styles.input, styles.code, styles.colorInput]} value={text} onChangeText={change} autoCapitalize="none" autoCorrect={false} maxLength={7} accessibilityLabel="Colour as #RRGGBB" />
+      </View>
+      <Stepper label="Opacity (%)" value={opacity} min={0} max={100} step={5} onChange={next => onChange(paneColor(rgb, next))} />
+    </>
   );
 }
 
@@ -349,6 +374,9 @@ const styles = StyleSheet.create({
   switchText: { flex: 1 },
   error: { color: palette.danger, marginBottom: 12, fontSize: 14 },
   code: { fontFamily: 'monospace', fontSize: 13, minHeight: 96, maxHeight: 240, textAlignVertical: 'top' },
+  colorRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+  swatch: { width: 40, height: 40, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, borderColor: palette.border },
+  colorInput: { flex: 1, minHeight: 0, marginTop: 0 },
   codeLabel: { marginTop: 12 },
   warning: { fontSize: 13, color: palette.danger, marginTop: 6 },
   buttons: { backgroundColor: palette.card, borderRadius: 16, overflow: 'hidden' },
