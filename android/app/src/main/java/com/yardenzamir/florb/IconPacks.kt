@@ -237,9 +237,8 @@ object IconPacks {
     /**
      * A dynamic clock as a face and upright hands (README R36): the face is the layer list without its hand layers,
      * each hand is the list with only that layer, at level 0. The page turns the hands. The layer list is the drawable,
-     * or the foreground of an adaptive icon (Launcher3's form; the Delta pack uses it): then a hand image also hides
-     * the adaptive background. Null when the drawable has no layer list of `RotateDrawable` hands that turn around
-     * their centre: then the static icon shows.
+     * or the foreground of an adaptive icon (Launcher3's form; the Delta pack uses it). Null when the drawable has no
+     * layer list of `RotateDrawable` hands that turn around their centre: then the static icon shows.
      */
     private fun renderClock(name: String, clock: Clock, dir: File): JSONObject? {
       val id = drawableId(name)
@@ -262,10 +261,9 @@ object IconPacks {
             val layer = list.getDrawable(index)
             if (visible == null) { if (index in hands) layer.alpha = 0 } else if (index != visible) layer.alpha = 0 else layer.level = 0
           }
-          if (visible != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            (drawable as? AdaptiveIconDrawable)?.background?.alpha = 0
-          }
-          if (!writePng(target, toBitmap(drawable))) return null
+          // An adaptive icon paints black under its layers, so a hand draws only the layer list, at the size of an adaptive layer.
+          val bitmap = if (visible != null && drawable !== list) composite(list, null, null, PorterDuff.Mode.DST_IN, null, scale = 1f, bleed = 1.5f) else toBitmap(drawable)
+          if (!writePng(target, bitmap)) return null
         }
         return Uri.fromFile(target).toString()
       }
