@@ -14,6 +14,19 @@ export function setLiveIconsVisible(next: boolean): void {
   }
 }
 
+/** True while the pane is on screen. */
+export function isPageVisible(): boolean {
+  return visible;
+}
+
+/** Calls `listener` at each change of `isPageVisible`. */
+export function onPageVisible(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 export function useLiveIconsVisible(): boolean {
   const [, setVersion] = useState(0);
   useEffect(() => {

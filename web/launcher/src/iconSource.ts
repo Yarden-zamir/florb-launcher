@@ -28,3 +28,25 @@ export function iconSource(addresses: ReadonlyArray<string>, failed: ReadonlyArr
   }
   return null;
 }
+
+/**
+ * What the icon self-check (ui/iconCheck.ts, README R62) does with one icon image:
+ * - `fail`: the image decoded to nothing, or it waited for its file for `STUCK_MS` or more. The next file or the letter
+ *   shows, as for a failed read.
+ * - `unmark`: the image drew, but its load event never came, so it still has the tile of a slow load.
+ * - null: nothing to repair.
+ */
+export type IconRepair = 'fail' | 'unmark';
+
+/** A load that takes this long counts as failed: an icon file is a local read of a few KB. */
+export const STUCK_MS = 5000;
+
+export function iconRepair(image: { readonly complete: boolean; readonly naturalWidth: number; readonly pending: boolean }, waitedMs: number): IconRepair | null {
+  if (image.complete) {
+    if (image.naturalWidth === 0) {
+      return 'fail';
+    }
+    return image.pending ? 'unmark' : null;
+  }
+  return waitedMs >= STUCK_MS ? 'fail' : null;
+}
