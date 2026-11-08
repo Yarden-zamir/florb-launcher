@@ -65,6 +65,13 @@ object PortalRules {
     return false
   }
 
+  /** A box of `covers` (README R77) in pixels of the WebView. */
+  fun coverPixels(bounds: BridgeMessages.Bounds, density: Float): Box {
+    val left = (bounds.x * density).roundToInt()
+    val top = (bounds.y * density).roundToInt()
+    return Box(left, top, ((bounds.x + bounds.width) * density).roundToInt(), ((bounds.y + bounds.height) * density).roundToInt())
+  }
+
   /**
    * The box of a portal in pixels of its host's WebView, or null when the box leaves the page ([pageWidth] ×
    * [pageHeight] CSS pixels) by more than [SLACK] CSS pixels, or has no size. The page reports CSS pixels.
@@ -84,8 +91,10 @@ object PortalRules {
    * Who gets a touch that starts at a point of the host page: the portal under it, while the page has no layer open
    * (a menu, a folder, a sheet) and holds no drag. Else the page alone. Returns the item id of the portal, or null.
    */
-  fun touchTarget(x: Float, y: Float, shown: Map<String, Box>, pageBusy: Boolean): String? {
+  fun touchTarget(x: Float, y: Float, shown: Map<String, Box>, pageBusy: Boolean, covers: List<Box> = emptyList()): String? {
     if (pageBusy) return null
+    // A tile that draws over a portal takes its own touches (README R77).
+    if (covers.any { x >= it.left && x < it.right && y >= it.top && y < it.bottom }) return null
     return shown.entries.firstOrNull { (_, box) -> x >= box.left && x < box.right && y >= box.top && y < box.bottom }?.key
   }
 }
@@ -167,6 +176,9 @@ class PortalLayer(
   fun frame(itemId: String): PaneFrame? = portals[itemId]?.frame
 
   /** The live portals that show a pane now, with their boxes: they take touches. */
+  /** Boxes of tiles of the page over its portals, in pixels: touches there stay with the page (README R77). */
+  var covers: List<Box> = emptyList()
+
   private fun shownBoxes(): Map<String, Box> = portals.filterValues { it.live && it.frame.childCount > 0 }.mapValues { it.value.box }
 
   /**
@@ -195,7 +207,7 @@ class PortalLayer(
    */
   fun dispatchToPortal(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-      touching = PortalRules.touchTarget(event.x, event.y, shownBoxes(), pageBusy)
+      touching = PortalRules.touchTarget(event.x, event.y, shownBoxes(), pageBusy, covers)
     }
     val id = touching ?: return false
     val frame = portals[id]?.frame
@@ -221,7 +233,7 @@ class PortalLayer(
 
   /** The content of the portal at a point of this layer, and the point in its own pixels, or null. */
   fun contentAt(x: Float, y: Float): Triple<View, Float, Float>? {
-    val id = PortalRules.touchTarget(x, y, shownBoxes(), pageBusy) ?: return null
+    val id = PortalRules.touchTarget(x, y, shownBoxes(), pageBusy, covers) ?: return null
     val portal = portals[id] ?: return null
     val content = portal.frame.getChildAt(0) ?: return null
     return Triple(content, x - portal.box.left, y - portal.box.top)

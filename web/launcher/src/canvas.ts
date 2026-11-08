@@ -2,6 +2,7 @@
  * The rules of a canvas pane (README R75): place, size, turn and layer its tiles. The page and the layout editor use
  * the same functions, so an edit there is the same edit as on the phone. Plain TypeScript without DOM types.
  */
+export { LAYER_MOVES, layered, type LayerMove } from './grid';
 import { CANVAS_LIMITS, CANVAS_SNAP, newId, type CanvasData, type CanvasItem, type CanvasTile, type TextTile } from './model';
 
 export const DEFAULT_TEXT: TextTile = { kind: 'text', text: 'Text', size: 24, bold: true, align: 'start' };
@@ -10,8 +11,6 @@ export const TURN_SNAP = 15;
 /** The size of one folder cell on a canvas: a folder of 2 × this has the slots of a 2 × 2 folder (README R40). */
 export const CANVAS_CELL = 88;
 
-export const LAYER_MOVES = ['front', 'forward', 'backward', 'back'] as const;
-export type LayerMove = (typeof LAYER_MOVES)[number];
 
 function clamp(value: number, [low, high]: readonly [number, number]): number {
   return Math.min(high, Math.max(low, value));
@@ -52,17 +51,6 @@ export function turned(item: CanvasItem, degrees: number, snap: boolean): Canvas
     angle = 180;
   }
   return angle === 0 ? rest : { ...rest, rotation: angle };
-}
-
-/** The items with `id` moved in the order of layers: on top (`front`), one up, one down, or at the bottom (`back`). */
-export function layered(items: ReadonlyArray<CanvasItem>, id: string, move: LayerMove): CanvasItem[] {
-  const from = items.findIndex(item => item.id === id);
-  if (from === -1) {
-    return [...items];
-  }
-  const rest = items.filter(item => item.id !== id);
-  const to = { front: rest.length, forward: Math.min(rest.length, from + 1), backward: Math.max(0, from - 1), back: 0 }[move];
-  return [...rest.slice(0, to), items[from], ...rest.slice(to)];
 }
 
 export function replaced(items: ReadonlyArray<CanvasItem>, next: CanvasItem): CanvasItem[] {

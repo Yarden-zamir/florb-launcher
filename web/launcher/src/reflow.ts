@@ -13,7 +13,7 @@
  * 5. Every size comes from the layout before the first change (`ReflowBase`), so a return to that size gives that
  *    layout back exactly. Any other change of the layout makes the current layout the new base.
  */
-import { entryOfItem, fits, itemOfEntry, nearestFree, type GridSize } from './grid';
+import { entryOfItem, fits, insideGrid, itemOfEntry, nearestFree, overlaps, pinnedIds, type GridSize } from './grid';
 import { KEYS, isIconTile, toJson, type DockEntry, type GridItem, type GridSettings, type LauncherData, type ReflowBase } from './model';
 import type { Json } from './protocol';
 
@@ -36,7 +36,13 @@ function shrinkSizes(item: GridItem, size: GridSize): Array<{ w: number; h: numb
 function place(items: ReadonlyArray<GridItem>, size: GridSize, reserved: GridItem | null): Placement {
   const placed: GridItem[] = reserved === null ? [] : [reserved];
   const moving: GridItem[] = [];
-  for (const item of items) {
+  // Tiles that overlap (README R77) keep their place first, while it is inside the grid; the others go around them.
+  const pinned = pinnedIds(items);
+  const stays = (item: GridItem) => pinned.has(item.id) && insideGrid(item, size) && (reserved === null || !overlaps(item, reserved));
+  for (const item of items.filter(stays)) {
+    placed.push(item);
+  }
+  for (const item of items.filter(candidate => !stays(candidate))) {
     (fits(placed, item, size) ? placed : moving).push(item);
   }
   const homeless: GridItem[] = [];

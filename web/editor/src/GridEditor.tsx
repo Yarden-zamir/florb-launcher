@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { PAGE_DOTS_HEIGHT, isLauncherPane, isOnMap, pageDotsHeight, type Config, type OnMapPane, type PageDots, type PaneSpec } from '../../../src/config';
 import { coverApp } from '../../launcher/src/actions';
 import { applyDrop, entryOf, reorderedTiles, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
-import { packagesOn, resizeItem, tileApps } from '../../launcher/src/grid';
+import { drawOrder, packagesOn, resizeItem, tileApps } from '../../launcher/src/grid';
 import { FolderTile } from '../../launcher/src/grid/FolderTile';
 import { dateText } from '../../launcher/src/glance';
 import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
@@ -125,7 +125,7 @@ export function GridEditor({
 
   const withTarget = (current: Omit<Drag, 'target' | 'preview'>): Drag => {
     const target = findTarget(current.pointer, current);
-    return { ...current, target, preview: target === null ? null : applyDrop(layout, current.source, target, gridSize, grid.columns) };
+    return { ...current, target, preview: target === null ? null : applyDrop(layout, current.source, target, gridSize, grid.columns, grid.allowOverlap) };
   };
 
   /** Starts a press. A move of a few pixels turns it into a drag; a release before that is a click. */
@@ -194,14 +194,14 @@ export function GridEditor({
     const move = (moveEvent: PointerEvent) => {
       const w = Math.max(1, Math.round((moveEvent.clientX - screen.left - box.x) / m.cellW));
       const h = Math.max(1, Math.round((moveEvent.clientY - screen.top - box.y) / m.cellH));
-      latest = { id: item.id, w, h, ok: resizeItem(layout.items, item.id, w, h, gridSize) !== null };
+      latest = { id: item.id, w, h, ok: resizeItem(layout.items, item.id, w, h, gridSize, grid.allowOverlap) !== null };
       setResize(latest);
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       setResize(null);
-      const next = latest.ok ? resizeItem(layout.items, item.id, latest.w, latest.h, gridSize) : null;
+      const next = latest.ok ? resizeItem(layout.items, item.id, latest.w, latest.h, gridSize, grid.allowOverlap) : null;
       if (next !== null && (latest.w !== item.w || latest.h !== item.h)) {
         save({ ...layout, items: next });
       }
@@ -272,7 +272,7 @@ export function GridEditor({
             style={{ width: `${size.width}px`, height: `${size.height}px` }}
             onPointerDown={() => onSelect(null)}
           >
-            {shown.items.map(item => {
+            {drawOrder(shown.items).map(item => {
               const box = cellBox(m, item);
               const tile = item.tile;
               const selected = selection?.kind === 'item' && selection.id === item.id;

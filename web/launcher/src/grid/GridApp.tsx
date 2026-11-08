@@ -15,7 +15,7 @@ import {
 import { badgeFor } from '../badges';
 import { ICON_SELECTOR, appEntries, launch, openIconTile, savePane, useApps, useData } from '../data';
 import { applyDrop, entryOf, iconTileOf, packageOf, reorderedTiles, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
-import { addDynamic, addGlance, addPortal, portalSize, removeFromFolder, removeItem, resizeItem, tileApps, updateDynamic, updateFolder, withIconScale } from '../grid';
+import { addDynamic, addGlance, addPortal, drawOrder, layered, portalSize, removeFromFolder, removeItem, resizeItem, tileApps, updateDynamic, updateFolder, withIconScale } from '../grid';
 import { FOLDER_OVERFLOWS, KEYS, isFolder, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GlanceTile, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
 import { missingAccess, ruleApps } from '../rules/match';
 import { RECENT_RULE, type Preset } from '../rules/presets';
@@ -622,7 +622,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       return null;
     }
     const { layout: lay, gridSize: grid, data: d } = live.current;
-    return applyDrop(lay, current.source, target, grid, d.grid.columns);
+    return applyDrop(lay, current.source, target, grid, d.grid.columns, d.grid.allowOverlap);
   };
 
   /** True when the drop moves tiles other than the dragged one: those wait for the finger to rest. */
@@ -927,6 +927,16 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
 
   const openEntry = { label: 'Open', icon: 'open' as const };
 
+  /** Bring to front and Send to back, with Allow overlap (README R77). A portal is always under the other tiles. */
+  const layerEntries = (item: GridItem) =>
+    !data.grid.allowOverlap || locked || item.tile.kind === 'portal'
+      ? []
+      : (['front', 'back'] as const).map(move => ({
+          label: move === 'front' ? 'Bring to front' : 'Send to back',
+          icon: 'cover' as const,
+          run: () => save({ ...live.current.layout, items: layered(live.current.layout.items, item.id, move) }),
+        }));
+
   /** The menu of a long press on a grid item. */
   const itemMenu = (item: GridItem, element: HTMLElement): MenuRequest => {
     const tile = item.tile;
@@ -934,7 +944,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
     const resize = { label: 'Resize', icon: 'resize' as const, run: () => setResizing({ id: item.id, w: item.w, h: item.h }) };
     if (isIconTile(tile)) {
       const scale = tile.kind === 'app' ? [scaleEntry({ kind: 'item', itemId: item.id })] : [];
-      return iconMenu(tile, element, [...(locked ? [] : [removeEntry(item, iconLabel(tile)), ...scale]), gestures]);
+      return iconMenu(tile, element, [...(locked ? [] : [removeEntry(item, iconLabel(tile)), ...scale]), gestures, ...layerEntries(item)]);
     }
     switch (tile.kind) {
       case 'folder': {
@@ -1216,7 +1226,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
       if (resizing === null) {
         return;
       }
-      const resized = resizeItem(items, resizing.id, resizing.w, resizing.h, gridSize);
+      const resized = resizeItem(items, resizing.id, resizing.w, resizing.h, gridSize, data.grid.allowOverlap);
       if (resized !== null) {
         save({ ...layout, items: resized });
         return;
@@ -1326,7 +1336,12 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   });
   // During a drag every portal may move (the tiles make room), so all show their pictures; a resize moves only its own.
   const movingPortals = new Set(portalPlaces.map(place => place.itemId).filter(itemId => drag !== null || itemId === resizing?.id));
-  const portals = usePortals(portalPlaces, movingPortals);
+  // Every other tile draws over the portals (README R77): a touch on its cells goes to the page.
+  const overPortals = portalPlaces.length === 0 ? [] : items.filter(item => item.tile.kind !== 'portal' && item.id !== draggedId).map(item => {
+    const box = cellBox(m, previewAt.get(item.id) ?? item);
+    return { x: box.x, y: box.y, width: box.width, height: box.height };
+  });
+  const portals = usePortals(portalPlaces, movingPortals, overPortals);
   // The dragged dock tile keeps its element until the drag ends: the touch belongs to it (press.ts).
   const previewDock = drag?.preview?.dock ?? layout.dock;
   const dockShown = drag?.source.from === 'dock' && !previewDock.some(entry => entry.id === draggedEntry?.id) ? [...previewDock, drag.source.entry] : previewDock;
@@ -1446,7 +1461,7 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           return dropSlot({ ...box, radius: folderRadius(data.grid.iconShape, m.iconSize, box) }, `drop-slot merge${drag?.preview === null ? ' blocked' : ''}`);
         })()}
 
-      {items.map(item => {
+      {drawOrder(items).map(item => {
         const at = item.id === draggedId ? item : previewAt.get(item.id) ?? item;
         const isResizing = resizing?.id === item.id;
         const w = isResizing ? resizing.w : item.w;

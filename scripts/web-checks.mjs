@@ -28,6 +28,7 @@ const dist = join(root, 'web/launcher/dist');
 const POLICY =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'";
 const WIDGET_HTML = '<!doctype html><style>html,body{margin:0;height:100%;background:transparent;color:#fff}</style><p style="margin:0">w</p>';
+const CARD_WIDGET_HTML = '<!doctype html><style>html,body{margin:0;height:100%;background:transparent}div{height:100%;border-radius:20px;background:#3f51b5;color:#fff;font:600 22px system-ui;display:grid;place-items:center}</style><div>Widget</div>';
 const MAGENTA = [255, 0, 255];
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css' };
@@ -208,11 +209,16 @@ const RECENT = '.folder-wrap[aria-label="Dynamic folder Recent"]';
 async function openPage(file, data, colorScheme = 'dark') {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, colorScheme });
   await context.addInitScript(stored => {
-    if (sessionStorage.getItem('florb.checks') === null) {
+    // The top page only: a sandboxed widget frame has no storage.
+    if (window === window.top && sessionStorage.getItem('florb.checks') === null) {
       sessionStorage.setItem('florb.checks', '1');
       localStorage.setItem('florb.launcher.data', stored);
     }
   }, JSON.stringify(data));
+  // Widget tiles: a card that shows, with the widget policy, like the phone serves them.
+  await context.route('https://tile.widget.florb.invalid/**', route =>
+    route.fulfill({ status: 200, contentType: 'text/html', headers: { 'Content-Security-Policy': POLICY }, body: CARD_WIDGET_HTML }),
+  );
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -1998,6 +2004,54 @@ await check('canvas: tiles anywhere, drag with snap, size and turn handles, laye
   assert.equal(text.tile.kind, 'text');
   assert.equal(text.tile.text, 'Hello');
   assert.equal(text.x % 8, 0);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('Allow overlap: an app drops on a widget on top, takes its own touches over a widget and a portal, and the portal report says so (R77)', async () => {
+  const widgetItem = { id: 'w', col: 0, row: 3, w: 3, h: 2, tile: { kind: 'widget', widget: { html: WIDGET_HTML, hosts: [] } } };
+  const portalItem = { id: 'p', col: 3, row: 0, w: 2, h: 2, tile: { kind: 'portal', paneId: 'calendar' } };
+  const items = [portalItem, appItem('cam', 4, 1, 'camera'), widgetItem, appItem('clock', 4, 6, 'clock')];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: { ...GRID, allowOverlap: true }, 'pane:home': { items } });
+  await page.locator('.tile.portal').waitFor();
+  await page.waitForTimeout(200);
+  // The app over the portal: the page draws it on top and reports its box as a cover.
+  const covers = await page.evaluate(() => window.__florbPortals.covers);
+  const cam = cellCentre(page, 4, 1);
+  assert(covers.some(box => cam.x >= box.x && cam.x <= box.x + box.width && cam.y >= box.y && cam.y <= box.y + box.height), `no cover at the app: ${JSON.stringify(covers)}`);
+  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.tile')?.getAttribute('aria-label'), cam), 'Camera');
+  // Drag the clock onto the widget: it lands there, on top, and the widget stays.
+  const from = cellCentre(page, 4, 6);
+  const to = cellCentre(page, 1, 4);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.waitForTimeout(600);
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  await page.waitForTimeout(400);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  const after = (await stored(page))['pane:home'].items;
+  assert.deepEqual([after.find(item => item.id === 'clock').col, after.find(item => item.id === 'clock').row], [1, 4]);
+  assert.deepEqual([after.find(item => item.id === 'w').col, after.find(item => item.id === 'w').row], [0, 3]);
+  assert.equal(after.at(-1).id, 'clock');
+  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.tile')?.getAttribute('aria-label'), to), 'Clock');
+  await page.screenshot({ path: join(SHOTS, 'overlap.png') });
+  // Send to back: the widget now draws over the clock and takes the touch there.
+  await longPress(page, page.locator('.tile[aria-label="Clock"]').first());
+  await page.locator('.menu').getByText('Send to back', { exact: true }).click();
+  await page.waitForTimeout(200);
+  assert.equal((await stored(page))['pane:home'].items[0].id, 'clock');
+  assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.tile')?.getAttribute('aria-label'), to), 'Widget');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('without Allow overlap, the menu has no layer entries (R77)', async () => {
+  const items = [{ id: 'w', col: 0, row: 3, w: 2, h: 1, tile: { kind: 'widget', widget: { html: WIDGET_HTML, hosts: [] } } }, appItem('clock', 4, 6, 'clock')];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
+  await longPress(page, page.locator('.tile[aria-label="Clock"]').first());
+  assert.equal(await page.locator('.menu').getByText('Bring to front', { exact: true }).count(), 0);
+  await page.keyboard.press('Escape');
   assert.deepEqual(errors, []);
   await context.close();
 });

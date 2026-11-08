@@ -467,7 +467,8 @@ export type Request =
    * The portals of this grid (README R68) after each change of their place, size or `live`. The phone puts each pane's
    * view behind the page at its box and answers with `portalStates` events. `seq` grows with each message.
    */
-  | { readonly type: 'portals'; readonly seq: number; readonly items: ReadonlyArray<PortalBox> }
+  /** `covers`: boxes of tiles that draw over a portal (README R77). A touch there goes to the page, not to the portal. */
+  | { readonly type: 'portals'; readonly seq: number; readonly items: ReadonlyArray<PortalBox>; readonly covers: ReadonlyArray<Bounds> }
   /** A picture of a shown portal: the answer is a `portalSnapshot` event. */
   | { readonly type: 'portalSnapshot'; readonly itemId: string }
   /**

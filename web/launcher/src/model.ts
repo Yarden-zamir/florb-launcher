@@ -227,6 +227,11 @@ export type GridSettings = {
   readonly folderDensity: number;
   /** Milliseconds that a drag rests on a folder before the folder opens under it (README R58). Missing: 600. */
   readonly folderOpenDelay: number;
+  /**
+   * Widgets and portals share cells with other tiles (README R77): a drop on them lands on top, and the order of the
+   * items is the order of the layers. Missing: false.
+   */
+  readonly allowOverlap: boolean;
 };
 
 export type DrawerSettings = { readonly columns: number };
@@ -257,6 +262,7 @@ export const DEFAULT_GRID: GridSettings = {
   colors: 'fixed',
   folderDensity: 1.5,
   folderOpenDelay: 600,
+  allowOverlap: false,
 };
 
 export const DEFAULT_DRAWER: DrawerSettings = { columns: 5 };
@@ -616,6 +622,7 @@ export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
     notificationDots: value.notificationDots === undefined ? DEFAULT_GRID.notificationDots : oneOf(value.notificationDots, NOTIFICATION_DOTS, `${what}.notificationDots`),
     folderDensity: value.folderDensity === undefined ? DEFAULT_GRID.folderDensity : parseFolderDensity(value.folderDensity, `${what}.folderDensity`),
     folderOpenDelay: value.folderOpenDelay === undefined ? DEFAULT_GRID.folderOpenDelay : inRange(value.folderOpenDelay, GRID_LIMITS.folderOpenDelay, `${what}.folderOpenDelay`),
+    allowOverlap: value.allowOverlap === undefined ? DEFAULT_GRID.allowOverlap : bool(value.allowOverlap, `${what}.allowOverlap`),
   };
 }
 

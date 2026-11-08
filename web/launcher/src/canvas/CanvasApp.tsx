@@ -10,7 +10,7 @@ import { badgeFor } from '../badges';
 import { added, canTurn, canvasIcon, DEFAULT_TEXT, folderCells, layered, moved, removed, replaced, resized, rotationOf, turned, type LayerMove } from '../canvas';
 import { appEntries, openIconTile, useApps, useData } from '../data';
 import { DEFAULT_GLANCE } from '../glance';
-import { tileApps } from '../grid';
+import { drawOrder, tileApps } from '../grid';
 import { EMPTY_CANVAS, KEYS, NAME_LIMIT, isIconTile, newId, toJson, type CanvasData, type CanvasItem, type CanvasTile, type DockEntry, type GlanceTile, type LauncherData, type TextTile } from '../model';
 import { cancelPress, press, type Point } from '../press';
 import type { Json, LauncherState } from '../protocol';
@@ -44,6 +44,14 @@ const ALIGN_NAMES = { start: 'Left', center: 'Centre', end: 'Right' } as const;
 const JUSTIFY = { start: 'flex-start', center: 'center', end: 'flex-end' } as const;
 
 type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+
+/** The upright box around an item that may be turned. */
+function aroundBox(item: CanvasItem): Box {
+  const angle = (rotationOf(item) * Math.PI) / 180;
+  const width = Math.abs(item.w * Math.cos(angle)) + Math.abs(item.h * Math.sin(angle));
+  const height = Math.abs(item.w * Math.sin(angle)) + Math.abs(item.h * Math.cos(angle));
+  return { x: item.x + item.w / 2 - width / 2, y: item.y + item.h / 2 - height / 2, width, height };
+}
 
 function rectOf(element: Element): Box {
   const rect = element.getBoundingClientRect();
@@ -176,7 +184,9 @@ function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
     const box = shown(item);
     return item.tile.kind === 'portal' ? [{ itemId: item.id, paneId: item.tile.paneId, shape: { x: box.x, y: box.y, width: box.w, height: box.h, radius: PORTAL_RADIUS } }] : [];
   });
-  const portals = usePortals(places, new Set(live === null ? [] : [live.id]));
+  // Tiles draw over the portals; a turned tile reports the box around it, so a touch near its corners goes to the page.
+  const overPortals = canvas.items.filter(item => item.tile.kind !== 'portal').map(item => aroundBox(shown(item)));
+  const portals = usePortals(places, new Set(live === null ? [] : [live.id]), overPortals);
   const paneName = (paneId: string) => [...state.panes, ...state.offMap].find(pane => pane.id === paneId)?.label ?? 'Pane';
 
   // --- Menus -------------------------------------------------------------------------------------------------------
@@ -640,7 +650,7 @@ function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
 
   return (
     <div class="canvas" style={{ position: 'fixed', inset: 0 }} onPointerDown={pressEmpty}>
-      {canvas.items.map(item => {
+      {drawOrder(canvas.items).map(item => {
         const box = shown(item);
         return (
           <div

@@ -22,6 +22,8 @@ export function GridSettingsSheet({ data, bottom, onClose, onGestures }: { data:
       <Toggle label="App names under icons" value={grid.showLabels} onChange={value => change('showLabels', value)} />
       <Toggle label="Dock" value={grid.dockEnabled} onChange={value => change('dockEnabled', value)} />
       <Toggle label="Lock layout" value={grid.lockLayout} onChange={value => change('lockLayout', value)} />
+      <Toggle label="Allow overlap" value={grid.allowOverlap} onChange={value => change('allowOverlap', value)} />
+      <div class="row-detail">Icons can sit on widgets and portals, and widgets on icons. Long-press a tile for Bring to front or Send to back. A portal stays under the icons.</div>
       <Choice label="Colours" options={COLOR_SOURCES} value={grid.colors} onChange={value => change('colors', value)} />
       <Choice label="Notification dots" options={NOTIFICATION_DOTS} value={grid.notificationDots} onChange={value => change('notificationDots', value)} />
       {!access && grid.notificationDots !== 'off' && (

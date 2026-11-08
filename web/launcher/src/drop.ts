@@ -2,7 +2,7 @@
  * What a drop does to a grid page and the dock. Pure rules, so tests cover them; GridApp.tsx only finds the target
  * under the finger and shows it.
  */
-import { dropOnItem, entryOfItem, fits, itemOfEntry, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, updateDynamic, updateFolder, type GridSize } from './grid';
+import { dropOnItem, entryOfItem, fits, fitsOver, itemOfEntry, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, updateDynamic, updateFolder, type GridSize } from './grid';
 import { isIconTile, takesTiles, type DockEntry, type GridItem, type IconTile } from './model';
 import { withPin } from './rules/rule';
 
@@ -118,7 +118,8 @@ function pinDrop(layout: Layout, source: DragSource, folderId: string): Layout |
  * The layout after the drop, or null when the drop is not possible there: then nothing changes and the tile goes
  * back. `dockLimit` is the number of dock places.
  */
-export function applyDrop(layout: Layout, source: DragSource, target: DropTarget, size: GridSize, dockLimit: number): Layout | null {
+/** `overlap`: the grid setting Allow overlap (README R77). */
+export function applyDrop(layout: Layout, source: DragSource, target: DropTarget, size: GridSize, dockLimit: number, overlap = false): Layout | null {
   const entry = entryOf(source);
   switch (target.kind) {
     case 'remove':
@@ -179,17 +180,18 @@ export function applyDrop(layout: Layout, source: DragSource, target: DropTarget
       const { w, h } = sizeOf(source);
       const rect = { col: target.col, row: target.row, w, h };
       if (source.from === 'grid') {
-        const room = makeRoom(layout.items, rect, size, source.item.id);
-        const moved = room === null ? null : moveItem(room, source.item.id, target.col, target.row, size);
+        const room = makeRoom(layout.items, rect, size, source.item.id, overlap ? source.item.tile : undefined);
+        const moved = room === null ? null : moveItem(room, source.item.id, target.col, target.row, size, overlap);
         return moved === null ? null : { ...layout, items: moved };
       }
       if (entry === null) {
         return null;
       }
       const lifted = lift(layout, source);
-      const room = makeRoom(lifted.items, rect, size);
-      // The drop lands where the finger is, or not at all.
-      return room === null || !fits(room, rect, size) ? null : { ...lifted, items: [...room, itemOfEntry(entry, target.col, target.row)] };
+      const room = makeRoom(lifted.items, rect, size, undefined, overlap ? entry.tile : undefined);
+      // The drop lands where the finger is, or not at all. A new item is last, so it is on top.
+      const lands = room !== null && (overlap ? fitsOver(room, rect, size, entry.tile) : fits(room, rect, size));
+      return room === null || !lands ? null : { ...lifted, items: [...room, itemOfEntry(entry, target.col, target.row)] };
     }
   }
 }
