@@ -19,7 +19,7 @@
  * Plain TypeScript without DOM types: React Native (src/seed.ts) and the tests use it too.
  */
 import { DEFAULT_GLOBAL_GESTURES, parseGlobalGestures, parseItemGestures, type GlobalGestures, type ItemGestures } from './actions';
-import { ADDRESS_LIMIT, DETAIL_ACTIONS, isHttpsAddress, parseDetailRef, type ContactAction, type DetailRef, type Json, type Request } from './protocol';
+import { ADDRESS_LIMIT, DETAIL_ACTIONS, GLANCE_CITY_LIMIT, isHttpsAddress, isPackageName, parseDetailRef, type ContactAction, type DetailRef, type Json, type Request } from './protocol';
 import { parseAppRule, type AppRule } from './rules/rule';
 import { parseTags, type Tags } from './rules/tags';
 import { parseWidget, type Widget } from './widget';
@@ -58,6 +58,22 @@ export type WidgetTile = { readonly kind: 'widget'; readonly widget: Widget };
  * the pane's name shows under it.
  */
 export type PortalTile = { readonly kind: 'portal'; readonly paneId: string; readonly showName?: true };
+/**
+ * At a Glance (README R74): the date, the next calendar event, the weather and the status lines of panes, like the
+ * Pixel launcher's. A tile of any size. `lines`: the rows kept for status lines (0 to 3), so the tile never changes
+ * when lines come. `city`: the weather's place; missing: the phone's coarse location. `weatherApp`: the app that a tap
+ * on the weather opens; missing: a web search for the weather.
+ */
+export type GlanceTile = {
+  readonly kind: 'glance';
+  readonly lines: number;
+  readonly units: TemperatureUnit;
+  readonly city?: string;
+  readonly weatherApp?: string;
+};
+export const TEMPERATURE_UNITS = ['celsius', 'fahrenheit'] as const;
+export type TemperatureUnit = (typeof TEMPERATURE_UNITS)[number];
+export const GLANCE_LINES = [0, 3] as const;
 export type AppTile = { readonly kind: 'app'; readonly packageName: string };
 /** An app shortcut (README R47). A tap starts it, like the `shortcut` action. */
 export type ShortcutTile = { readonly kind: 'shortcut'; readonly packageName: string; readonly shortcutId: string; readonly label: string };
@@ -77,7 +93,7 @@ export type ContactTile = {
 export type LinkTile = { readonly kind: 'link'; readonly url: string; readonly label: string; readonly icon?: string };
 /** A tile of one cell with an icon and a name. */
 export type IconTile = AppTile | ShortcutTile | ContactTile | LinkTile;
-export type Tile = IconTile | FolderTile | DynamicFolderTile | WidgetTile | PortalTile;
+export type Tile = IconTile | FolderTile | DynamicFolderTile | WidgetTile | PortalTile | GlanceTile;
 export type TileKind = Tile['kind'];
 
 const ICON_TILE_KINDS: ReadonlyArray<TileKind> = ['app', 'shortcut', 'contact', 'link'];
@@ -416,7 +432,19 @@ function parseTile(value: unknown, what: string): Tile {
     }
     return value.showName === true ? { ...tile, showName: true } : tile;
   }
+  if (value.kind === 'glance') {
+    return parseGlance(value, what);
+  }
   fail(`${what}.kind is unknown`);
+}
+
+function parseGlance(value: Record<string, unknown>, what: string): GlanceTile {
+  const tile: GlanceTile = { kind: 'glance', lines: inRange(value.lines, GLANCE_LINES, `${what}.lines`), units: oneOf(value.units, TEMPERATURE_UNITS, `${what}.units`) };
+  const city = value.city === undefined ? undefined : boundedText(value.city, GLANCE_CITY_LIMIT, `${what}.city`);
+  if (value.weatherApp !== undefined && !isPackageName(value.weatherApp)) {
+    fail(`${what}.weatherApp is not a package name`);
+  }
+  return { ...tile, ...(city === undefined ? {} : { city }), ...(value.weatherApp === undefined ? {} : { weatherApp: value.weatherApp as string }) };
 }
 
 export function parseItem(value: unknown, what: string): GridItem {

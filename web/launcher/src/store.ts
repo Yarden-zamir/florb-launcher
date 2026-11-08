@@ -106,6 +106,8 @@ bridge.on(event => {
       return set({ ...state, notifications: event.notifications });
     case 'access':
       return set({ ...state, access: event.access });
+    case 'glance':
+      return set({ ...state, glance: event.glance });
     case 'providerResults':
       providerListeners.forEach(listener => listener(event));
       return;
@@ -190,6 +192,14 @@ export function call(request: Request): Promise<Json> {
     reportProblem(problem);
     return null;
   });
+}
+
+/**
+ * Sends a request without a notice: a refusal rejects the promise. For requests that run on their own in the
+ * background (the weather and the events of At a Glance), where a notice on every refusal would only disturb.
+ */
+export function ask(request: Request): Promise<Json> {
+  return bridge.request(request);
 }
 
 /** Writes several keys of the stored data. The page shows them at once; other panes get them from the launcher. */

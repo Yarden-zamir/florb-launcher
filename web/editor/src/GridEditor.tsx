@@ -11,6 +11,7 @@ import { coverApp } from '../../launcher/src/actions';
 import { applyDrop, entryOf, reorderedTiles, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
 import { packagesOn, resizeItem, tileApps } from '../../launcher/src/grid';
 import { FolderTile } from '../../launcher/src/grid/FolderTile';
+import { dateText } from '../../launcher/src/glance';
 import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
 import { widgetFrameSrc } from '../../launcher/src/widget';
 import { cellBox, dockIcon, dockSlotX, folderBox, folderRadius, iconRadius, metrics, scaledIcon, tileShape, type Metrics, type Shape } from '../../launcher/src/grid/metrics';
@@ -306,6 +307,11 @@ export function GridEditor({
                         </div>
                       );
                     })()
+                  ) : tile.kind === 'glance' ? (
+                    <div class="tile glance-preview" data-tip="At a Glance (R74). The phone fills in the event, the weather and the status lines. Click to edit it on the right." onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
+                      <strong>{dateText(new Date())}</strong>
+                      <span class="muted small">Next event · weather{tile.city === undefined ? '' : ` in ${tile.city}`} · {tile.lines} status {tile.lines === 1 ? 'line' : 'lines'}</span>
+                    </div>
                   ) : tile.kind === 'widget' ? (
                     <div class="tile widget" data-tip="Widget. Click to edit its HTML on the right." onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
                       <WidgetFrame src={widgetFrameSrc(tile.widget)} title="Widget" />

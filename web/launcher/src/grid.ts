@@ -1,4 +1,5 @@
 import { isIconTile, newId, type DockEntry, type DynamicFolderTile, type FolderTile, type GridItem, type IconTile, type Tile } from './model';
+import { DEFAULT_GLANCE } from './glance';
 import type { Preset } from './rules/presets';
 import type { Widget } from './widget';
 
@@ -205,6 +206,7 @@ export function tileApps(tile: Tile): ReadonlyArray<string> {
     case 'dynamic':
     case 'widget':
     case 'portal':
+    case 'glance':
       return [];
   }
 }
@@ -243,6 +245,11 @@ function addWide(items: ReadonlyArray<GridItem>, size: GridSize, tile: Tile, h: 
     }
   }
   return null;
+}
+
+/** A full-width At a Glance tile (README R74) at the first free row, or null when no row is free. */
+export function addGlance(items: ReadonlyArray<GridItem>, size: GridSize): GridItem[] | null {
+  return addWide(items, size, DEFAULT_GLANCE, 1);
 }
 
 /** A full-width row of a dynamic folder of the preset at the first free row, or null when no row is free. */

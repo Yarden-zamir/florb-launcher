@@ -245,7 +245,7 @@ function useSearchSettings(state: LauncherState): SearchSettings {
   }, [stored]);
 }
 
-const PERMISSION_NAMES: { readonly [P in SearchPermission]: { readonly button: string; readonly text: string } } = {
+const PERMISSION_NAMES: { readonly [P in Exclude<SearchPermission, 'location'>]: { readonly button: string; readonly text: string } } = {
   contacts: {
     button: 'Allow contacts',
     text: 'Search can show your contacts with their numbers, emails and addresses. They stay on this phone: Florb never sends them to websites or to the sync server, unless you add a contact to Home.',

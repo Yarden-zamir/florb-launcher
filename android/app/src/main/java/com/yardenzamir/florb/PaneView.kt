@@ -130,6 +130,8 @@ class PaneView(
 
   /** Areas that scroll, in WebView pixels. Written on the JavaScript thread, read on the UI thread. */
   @Volatile private var scrollAreas: List<ScrollArea> = emptyList()
+  /** A secret of this view in [SCROLL_REPORTER], so only that script (main frame) can set the status line (README R74). */
+  private val glanceToken = java.util.UUID.randomUUID().toString()
 
   private class ScrollArea(
     val left: Float,
@@ -559,6 +561,19 @@ class PaneView(
       }
     }
 
+    /**
+     * [text]: the content of `<meta name="florb-glance">` of the main frame, or '' (README R74). Only [SCROLL_REPORTER]
+     * knows [token]; a frame of another origin cannot read it. The page must be on the pane's own hosts.
+     */
+    @JavascriptInterface
+    fun glanceLine(token: String, text: String) {
+      if (token != glanceToken) return
+      post {
+        val url = webView.url ?: return@post
+        if (pane.destination(url) == Pane.Destination.PAGE) launcherHost.glanceLine(pane, text.take(GlanceLines.TEXT_LIMIT * 4))
+      }
+    }
+
     /** [color]: the CSS colour of `<meta name="theme-color">`, or ''. */
     @JavascriptInterface
     fun themeColor(color: String) {
@@ -622,13 +637,13 @@ class PaneView(
     }
 
     override fun onPageCommitVisible(view: WebView, url: String) {
-      view.evaluateJavascript(SCROLL_REPORTER, null)
+      view.evaluateJavascript(SCROLL_REPORTER.replace(GLANCE_TOKEN, glanceToken), null)
       applyHiding()
     }
 
     override fun onPageFinished(view: WebView, url: String) {
       refresh.isRefreshing = false
-      view.evaluateJavascript(SCROLL_REPORTER, null)
+      view.evaluateJavascript(SCROLL_REPORTER.replace(GLANCE_TOKEN, glanceToken), null)
       applyHiding()
       if (picking) view.evaluateJavascript(PICKER, null)
     }
@@ -860,10 +875,14 @@ class PaneView(
      * directions: "up down left right") takes those swipes, for example an app icon with a swipe gesture. It scans for such elements on load and on
      * DOM changes, and measures them again after every scroll and resize, at most once per frame.
      */
+    /** The placeholder of the view's secret in [SCROLL_REPORTER]. */
+    private const val GLANCE_TOKEN = "__FLORB_GLANCE_TOKEN__"
+
     private const val SCROLL_REPORTER = """(function () {
   if (window.__florbPage || !window.FlorbPage) return;
   window.__florbPage = true;
   var candidates = [];
+  var lastGlance = null;
   var frame = 0;
   var scanTimer = 0;
   function scrolls(value) { return value === 'auto' || value === 'scroll'; }
@@ -876,6 +895,9 @@ class PaneView(
     }
     var meta = document.querySelector('meta[name="theme-color"]');
     window.FlorbPage.themeColor(meta ? meta.getAttribute('content') || '' : '');
+    var glance = document.querySelector('meta[name="florb-glance"]');
+    var line = glance ? glance.getAttribute('content') || '' : '';
+    if (line !== lastGlance) { lastGlance = line; window.FlorbPage.glanceLine('__FLORB_GLANCE_TOKEN__', line); }
     report();
   }
   function report() {

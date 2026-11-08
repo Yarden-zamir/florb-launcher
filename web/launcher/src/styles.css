@@ -1893,3 +1893,86 @@ button {
   justify-content: flex-start;
   padding: 8px 0;
 }
+
+/* At a Glance (README R74). Every row has a fixed height from --glance-unit, so nothing moves when data comes. */
+.glance {
+  display: grid;
+  grid-template-rows: calc(var(--glance-unit) * 1.4) repeat(auto-fill, var(--glance-unit));
+  align-content: center;
+  padding: 0 12px;
+  box-sizing: border-box;
+  color: var(--label);
+  text-shadow: var(--label-shadow);
+  overflow: hidden;
+  text-align: left;
+}
+.glance-head,
+.glance-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.glance-head {
+  font-size: calc(var(--glance-unit) * 0.95);
+  font-weight: 500;
+  line-height: calc(var(--glance-unit) * 1.4);
+}
+.glance-row {
+  font-size: calc(var(--glance-unit) * 0.62);
+  line-height: var(--glance-unit);
+  height: var(--glance-unit);
+}
+.glance-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.glance-date {
+  flex: 0 1 auto;
+}
+.glance-weather {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.glance-weather::before {
+  content: '';
+  width: 1px;
+  height: 0.9em;
+  background: currentColor;
+  opacity: 0.5;
+  margin-right: 4px;
+}
+.glance-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.glance-when,
+.glance-source,
+.glance-quiet {
+  flex: none;
+  opacity: 0.8;
+}
+.glance-source {
+  font-weight: 600;
+}
+.glance-line .glance-part {
+  display: block;
+  white-space: nowrap;
+}
+.glance-dot {
+  flex: none;
+  width: 0.6em;
+  height: 0.6em;
+  border-radius: 50%;
+}
+.tile.glance-tile {
+  padding: 0;
+}
+.glance {
+  flex: none;
+}
