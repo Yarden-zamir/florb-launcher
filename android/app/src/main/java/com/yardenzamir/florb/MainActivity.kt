@@ -328,8 +328,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   private fun onScreen(paneId: String, depth: Int = 0): Boolean {
     if (paneId == mini?.paneId) return true
-    // Portals never form a loop (PortalRules.assign); the depth only guards against a mistake there.
-    portalHosts[paneId]?.let { return depth < PORTAL_DEPTH && onScreen(it, depth + 1) }
+    portalHosts[paneId]?.let { return depth < PaneVisibility.PORTAL_DEPTH && onScreen(it, depth + 1) }
     val entry = config.entry(paneId) ?: return false
     return (entry.x to entry.y) in onScreenCells
   }
@@ -368,7 +367,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         val claim = shown[box.paneId]?.takeIf { it.hostId == hostId && it.itemId == box.itemId } ?: return@mapNotNull null
         Triple(box.itemId, checkNotNull(pixels[claim]) to (box.radius * density).toFloat(), box.live)
       }
-      val frames = layer.show(boxes)
+      val frames = layer.show(boxes, ::whenDrawn)
       for ((itemId, _, _) in boxes) {
         val box = portalReports[hostId]?.items?.first { it.itemId == itemId } ?: continue
         frames[itemId]?.let { paneHost.setPortal(box.paneId, it) }
@@ -378,6 +377,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     appWidgets.paneViews.forEach { it.inPortal = it.pane.id in portalHosts && !paneHost.isLent(it.pane.id) }
     applyDotsHeight()
     applyOnScreen()
+    applyVisibility()
     for ((hostId, report) in portalReports) {
       sendPortalStates(hostId, report, report.items.associate { box -> box.itemId to (states[PortalRules.Claim(hostId, box.itemId, box.paneId)] ?: State.UNAVAILABLE) })
     }
@@ -593,7 +593,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   /** True when the person sees the launcher pane [paneId] (`visible` of protocol.ts). */
-  private fun shownToPerson(paneId: String): Boolean = PaneVisibility.shown(paneId, currentPane()?.id, mini?.paneId)
+  private fun shownToPerson(paneId: String): Boolean = PaneVisibility.shown(paneId, currentPane()?.id, mini?.paneId, portalHosts)
 
   /** Each launcher pane hears a change of its `visible`, and loads again with it. */
   private fun applyVisibility() {
@@ -1615,8 +1615,6 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     private const val PERMISSION_REQUEST = 41
     /** The longest wait for a portal's pane to draw before its grid hears `shown` (README R68). */
     private const val PORTAL_DRAW_MS = 500L
-    /** Portals inside portals, at most: [PortalRules.assign] makes no loops, this only stops a mistake there. */
-    private const val PORTAL_DEPTH = 8
     /** WebP quality of portal pictures: they show only while a portal moves. */
     private const val PICTURE_QUALITY = 85
     /** The key `<permission>Asked` is true after the first dialog. */

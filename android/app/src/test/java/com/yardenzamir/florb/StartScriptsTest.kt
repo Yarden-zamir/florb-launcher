@@ -42,9 +42,21 @@ class StartScriptsTest {
 
   @Test
   fun `visible is the pane of the page or of the mini pane`() {
-    assertTrue(PaneVisibility.shown("home", "home", null))
-    assertTrue(PaneVisibility.shown("search", "home", "search"))
-    assertFalse(PaneVisibility.shown("drawer", "home", "search"))
-    assertFalse(PaneVisibility.shown("drawer", null, null))
+    assertTrue(PaneVisibility.shown("home", "home", null, emptyMap()))
+    assertTrue(PaneVisibility.shown("search", "home", "search", emptyMap()))
+    assertFalse(PaneVisibility.shown("drawer", "home", "search", emptyMap()))
+    assertFalse(PaneVisibility.shown("drawer", null, null, emptyMap()))
+  }
+
+  @Test
+  fun `a grid in a portal is visible while the grid of its portal is`() {
+    val hosts = mapOf("work" to "home", "inner" to "work")
+    assertTrue(PaneVisibility.shown("work", "home", null, hosts))
+    assertTrue(PaneVisibility.shown("inner", "home", null, hosts))
+    assertFalse(PaneVisibility.shown("work", "drawer", null, hosts))
+    // The grid of the portal is in the mini pane.
+    assertTrue(PaneVisibility.shown("work", "drawer", "home", hosts))
+    // A pane on the map that a portal shows has left its cell: its page shows no pane.
+    assertFalse(PaneVisibility.shown("work", "work", null, hosts))
   }
 }
