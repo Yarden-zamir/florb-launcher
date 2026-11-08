@@ -46,7 +46,8 @@ class FocusTest {
     val state = FocusState(FocusState.Manual(null, 5), "work", 9)
     assertEquals(state, FocusState.fromJson(state.toJson().toString()))
     assertEquals(FocusState(), FocusState.fromJson("{broken"))
-    assertEquals("""{"mode":null,"allowAppsUntil":9}""", state.pageJson(0).toString())
+    val page = state.pageJson(0)
+    assertEquals(listOf(JSONObject.NULL, 9L, true), listOf(page.opt("mode"), page.getLong("allowAppsUntil"), page.getBoolean("byHand")))
   }
 
   @Test

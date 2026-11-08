@@ -15,7 +15,8 @@
 import { PAGE_DOTS_HOLD_MS, isIconPackId, type IconPackId, type MapCell, type PageDots } from '../../../src/config';
 import { MAP_LIMIT, PANE_ID_LIMIT } from './actions';
 import { COLOR_SOURCES, InvalidDataError, KEYS, PANE_KEY_PREFIX, parseDock, parseIconTile, type ColorSource, type DockEntry, type GridItem, type IconTile, type LauncherData } from './model';
-import { isPackageName, type AppEntry, type FocusState, type Json } from './protocol';
+import { isPackageName, type AppEntry, type FocusAccess, type FocusState, type Json } from './protocol';
+import { parseContextRule, type ContextRule } from './rules/context';
 
 export const FOCUS_LIMITS = {
   modes: 12,
@@ -64,13 +65,47 @@ export type FocusMode = {
   readonly pageDots?: PageDots;
   /** Package names that the app list and search do not show, until "Show hidden apps" (`allowAppsUntil`). */
   readonly hideApps: ReadonlyArray<string>;
+  /**
+   * The phone turns the mode on while this rule matches (README R82). When the rules of several modes match, the
+   * first of them in `modes` wins. Missing: only by hand.
+   */
+  readonly when?: ContextRule;
 };
 
 /** The modes in the order of the mode chips. */
 export type FocusData = { readonly modes: ReadonlyArray<FocusMode> };
 
 export const NO_FOCUS: FocusData = { modes: [] };
-export const FOCUS_OFF: FocusState = { mode: null, allowAppsUntil: null };
+export const FOCUS_OFF: FocusState = { mode: null, allowAppsUntil: null, byHand: false, missing: [] };
+
+/** The Allow entries of the grid menu for the access that the rules need (`FocusState.missing`). */
+export const FOCUS_ACCESS_ALLOW: Readonly<Record<FocusAccess, string>> = {
+  wifi: 'Allow precise Location for Wi-Fi rules',
+  bluetooth: 'Allow Nearby devices for Bluetooth rules',
+};
+
+/**
+ * The line under the mode chips of the grid menu: why an Allow entry is there, else what the mode locks, else what
+ * picked the mode. Null for none.
+ */
+export function focusNote(state: FocusState, mode: FocusMode | null, locks: boolean): string | null {
+  const why: Record<FocusAccess, string> = {
+    wifi: 'Android shows the Wi-Fi name only with precise Location access.',
+    bluetooth: 'Android shows the names of Bluetooth devices only with Nearby devices access.',
+  };
+  if (state.missing.length > 0) {
+    return `Some rules cannot see their conditions. ${state.missing.map(access => why[access]).join(' ')} The name stays on this phone.`;
+  }
+  if (locks && mode !== null) {
+    return `${mode.name} changes these tiles. Turn it off to move them.`;
+  }
+  return null;
+}
+
+/** True when a mode of `focus` has a rule: the grid menu then offers "Auto". */
+export function hasRules(focus: FocusData): boolean {
+  return focus.modes.some(mode => mode.when !== undefined);
+}
 
 // --- Parsing --------------------------------------------------------------------------------------------------------
 
@@ -172,7 +207,7 @@ function parsePageDots(value: unknown, what: string): PageDots {
   return { shown: value.shown, holdMs };
 }
 
-const MODE_KEYS = ['id', 'name', 'panes', 'grids', 'dock', 'iconPack', 'colors', 'pageDots', 'hideApps'];
+const MODE_KEYS = ['id', 'name', 'panes', 'grids', 'dock', 'iconPack', 'colors', 'pageDots', 'hideApps', 'when'];
 
 function parseMode(value: unknown, what: string): FocusMode {
   if (!isObject(value)) {
@@ -205,6 +240,7 @@ function parseMode(value: unknown, what: string): FocusMode {
     ...(value.colors === undefined ? {} : { colors: value.colors as ColorSource }),
     ...(value.pageDots === undefined ? {} : { pageDots: parsePageDots(value.pageDots, `${what}.pageDots`) }),
     hideApps: ids(value.hideApps, FOCUS_LIMITS.apps, `${what}.hideApps`, isPackageName),
+    ...(value.when === undefined ? {} : { when: parseContextRule(value.when, `${what}.when`, fail) }),
   };
 }
 

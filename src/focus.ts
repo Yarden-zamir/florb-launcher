@@ -6,17 +6,23 @@ import { DeviceEventEmitter } from 'react-native';
 import Florb from '../specs/NativeFlorb';
 import { FOCUS_OFF, activeMode, focusOf } from '../web/launcher/src/focus';
 import { InvalidDataError } from '../web/launcher/src/model';
-import { LAUNCHER_ORIGIN, type FocusState } from '../web/launcher/src/protocol';
+import { FOCUS_ACCESS, LAUNCHER_ORIGIN, type FocusAccess, type FocusState } from '../web/launcher/src/protocol';
 import type { Config } from './config';
 import { createStore, subscribeConfig, type ConfigState } from './store';
 
 /** `Florb.getFocus()`. A reply that does not read is a bug of the native side: it throws. */
 export function parseFocusState(json: string): FocusState {
   const value: unknown = JSON.parse(json);
-  if (typeof value === 'object' && value !== null && 'mode' in value && 'allowAppsUntil' in value) {
-    const { mode, allowAppsUntil } = value;
-    if ((mode === null || typeof mode === 'string') && (allowAppsUntil === null || typeof allowAppsUntil === 'number')) {
-      return { mode, allowAppsUntil };
+  if (typeof value === 'object' && value !== null && 'mode' in value && 'allowAppsUntil' in value && 'byHand' in value && 'missing' in value) {
+    const { mode, allowAppsUntil, byHand, missing } = value;
+    if (
+      (mode === null || typeof mode === 'string') &&
+      (allowAppsUntil === null || typeof allowAppsUntil === 'number') &&
+      typeof byHand === 'boolean' &&
+      Array.isArray(missing) &&
+      missing.every(each => (FOCUS_ACCESS as ReadonlyArray<unknown>).includes(each))
+    ) {
+      return { mode, allowAppsUntil, byHand, missing: missing as FocusAccess[] };
     }
   }
   throw new TypeError('Florb.getFocus() is not a FocusState');

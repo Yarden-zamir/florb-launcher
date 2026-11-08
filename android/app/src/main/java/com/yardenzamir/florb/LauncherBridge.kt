@@ -392,6 +392,7 @@ object BridgeMessages {
     /** A focus mode by hand (README R81): a mode id ([FocusModes.isModeId]) or null, for [minutes] or until the rules change. */
     data class SetFocus(override val id: Int, val mode: String?, val minutes: Int?) : Request
     data class AllowHiddenApps(override val id: Int) : Request
+    data class FocusAuto(override val id: Int) : Request
     data class ShowPane(override val id: Int, val x: Int, val y: Int) : Request
     /** A pane in a floating card of at most [widthDp] × [heightDp], next to [anchor] (CSS pixels of the sender) when it is there (README R57). */
     data class OpenMiniPane(override val id: Int, val paneId: String, val widthDp: Int, val heightDp: Int, val anchor: Bounds?) : Request
@@ -472,7 +473,11 @@ object BridgeMessages {
     CONTACTS("contacts"),
     CALENDAR("calendar"),
     /** Coarse location, for the weather of the At a Glance tile (README R74). */
-    LOCATION("location");
+    LOCATION("location"),
+    /** Precise location, for the Wi-Fi name of focus rules (README R82). */
+    WIFI("wifi"),
+    /** Android's Nearby devices access, for the names of Bluetooth devices in focus rules. */
+    BLUETOOTH("bluetooth");
 
     companion object {
       fun of(json: String): Permission? = entries.firstOrNull { it.json == json }
@@ -622,6 +627,7 @@ object BridgeMessages {
         Request.SetFocus(id, mode as? String, minutes as Int?)
       }
       "allowHiddenApps" -> Request.AllowHiddenApps(id)
+      "focusAuto" -> Request.FocusAuto(id)
       "showPane" -> Request.ShowPane(id, coordinate("x"), coordinate("y"))
       "openMiniPane" -> {
         fun size(name: String): Int {
@@ -648,7 +654,7 @@ object BridgeMessages {
         Request.QuickAction(id, action, value)
       }
       "openSystemSettings" -> Request.OpenSystemSettings(id, SearchRules.SettingsPage.of(text("page", 40)) ?: refuse("page is not a known settings page"))
-      "requestPermission" -> Request.RequestPermission(id, Permission.of(text("permission", 20)) ?: refuse("permission is not contacts, calendar or location"))
+      "requestPermission" -> Request.RequestPermission(id, Permission.of(text("permission", 20)) ?: refuse("permission is not contacts, calendar, location, wifi or bluetooth"))
       "askProviders" -> Request.AskProviders(id, text("query", QUERY_LIMIT))
       "openProviderItem" -> Request.OpenProviderItem(id, text("paneId", PANE_ID_LIMIT), text("itemId", ITEM_ID_LIMIT))
       "openLinkTile" -> Request.OpenLinkTile(id, text("itemId", ITEM_KEY_LIMIT))

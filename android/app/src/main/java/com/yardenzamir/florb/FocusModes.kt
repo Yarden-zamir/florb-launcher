@@ -13,8 +13,11 @@ object FocusModes {
   const val ID_LIMIT = 40
   private const val ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
 
-  /** [panes]: a cell by pane id, or null to take the pane off the map. [pageDots]: null keeps the layout's. */
-  data class Mode(val id: String, val name: String, val panes: Map<String, Pair<Int, Int>?>, val pageDots: LauncherConfig.PageDots?)
+  /**
+   * [panes]: a cell by pane id, or null to take the pane off the map. [pageDots]: null keeps the layout's. [rule]: the
+   * context rule of `when` (README R82), or null for a mode by hand only.
+   */
+  data class Mode(val id: String, val name: String, val panes: Map<String, Pair<Int, Int>?>, val pageDots: LauncherConfig.PageDots?, val rule: FocusRules.Rule? = null)
 
   class Broken(message: String) : Exception(message)
 
@@ -32,7 +35,8 @@ object FocusModes {
         val cells = mode.getJSONObject("panes")
         val panes = cells.keys().asSequence().associateWith { paneId -> if (cells.isNull(paneId)) null else cells.getJSONObject(paneId).let { it.getInt("x") to it.getInt("y") } }
         val dots = mode.optJSONObject("pageDots")?.let { LauncherConfig.PageDots(it.getBoolean("shown"), it.getLong("holdMs")) }
-        Mode(id, mode.getString("name"), panes, dots)
+        val rule = mode.optJSONObject("when")?.let { FocusRules.parse(it, "focus.modes[$index].when") }
+        Mode(id, mode.getString("name"), panes, dots, rule)
       }
     } catch (error: JSONException) {
       throw Broken("focus does not read: ${error.message}")

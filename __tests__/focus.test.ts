@@ -1,4 +1,5 @@
 import {
+  FOCUS_OFF,
   activeMode,
   changedKeys,
   focusOf,
@@ -55,8 +56,8 @@ describe('focus modes', () => {
 
   it('applies no mode for null, or for an id that the layout lost', () => {
     const focus = focusOf(stored);
-    expect(activeMode(focus, { mode: 'work', allowAppsUntil: null })?.name).toBe('Work');
-    expect(activeMode(focus, { mode: 'gone', allowAppsUntil: null })).toBeNull();
+    expect(activeMode(focus, { ...FOCUS_OFF, mode: 'work', allowAppsUntil: null })?.name).toBe('Work');
+    expect(activeMode(focus, { ...FOCUS_OFF, mode: 'gone' })).toBeNull();
     const data = parseLauncherData(stored);
     expect(withMode(data, null)).toBe(data);
   });
@@ -84,10 +85,10 @@ describe('focus modes', () => {
 
   it('hides the apps of the mode until the person shows them for a while', () => {
     const apps = [entry('com.instagram'), entry('com.mail')];
-    const hidden = hiddenByMode(work, { mode: 'work', allowAppsUntil: null }, 1000);
+    const hidden = hiddenByMode(work, { ...FOCUS_OFF, mode: 'work', allowAppsUntil: null }, 1000);
     expect(withoutHidden(apps, hidden).map(each => each.packageName)).toEqual(['com.mail']);
-    expect(hiddenByMode(work, { mode: 'work', allowAppsUntil: 2000 }, 1000).size).toBe(0);
-    expect(hiddenByMode(work, { mode: 'work', allowAppsUntil: 1000 }, 1000).size).toBe(1);
+    expect(hiddenByMode(work, { ...FOCUS_OFF, mode: 'work', allowAppsUntil: 2000 }, 1000).size).toBe(0);
+    expect(hiddenByMode(work, { ...FOCUS_OFF, mode: 'work', allowAppsUntil: 1000 }, 1000).size).toBe(1);
     expect(withoutHidden(apps, new Set())).toBe(apps);
   });
 

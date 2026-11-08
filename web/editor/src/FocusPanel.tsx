@@ -30,6 +30,7 @@ import {
   type Tile,
 } from '../../launcher/src/model';
 import { LAUNCHER_ORIGIN, type AppEntry } from '../../launcher/src/protocol';
+import { CONTEXT_CONDITION_KINDS, CONTEXT_LABELS, CONTEXT_LIMITS, WEEKDAYS, WEEKDAY_NAMES, clock, contextText, newContextCondition, parseClock, type ContextCondition, type ContextRule } from '../../launcher/src/rules/context';
 import { setLauncherKeys } from './layout';
 import { Button, Field, SectionLabel, Segmented } from './ui';
 
@@ -67,7 +68,7 @@ function candidateCells(config: Config): MapCell[] {
 }
 
 /** `mode` without the key `key`: the mode then follows the layout there. */
-function without<K extends 'dock' | 'iconPack' | 'colors' | 'pageDots'>(
+function without<K extends 'dock' | 'iconPack' | 'colors' | 'pageDots' | 'when'>(
   mode: FocusMode,
   key: K,
 ): FocusMode {
@@ -363,6 +364,8 @@ function ModeForm({
         </Button>
       </div>
 
+      <WhenFields rule={mode.when} onChange={when => onChange(when === undefined ? without(mode, 'when') : { ...mode, when })} />
+
       <SectionLabel>Panes</SectionLabel>
       {config.panes.map(pane => {
         const at = mode.panes[pane.id];
@@ -624,5 +627,78 @@ function ModeForm({
         }
       />
     </div>
+  );
+}
+
+/** "Turn on when": the context rule of a mode (README R82). The phone tests it; the first mode that matches wins. */
+function WhenFields({ rule, onChange }: { rule: ContextRule | undefined; onChange: (rule: ContextRule | undefined) => void }) {
+  const setCondition = (index: number, condition: ContextCondition) => rule !== undefined && onChange({ ...rule, conditions: rule.conditions.map((each, at) => (at === index ? condition : each)) });
+  const remove = (index: number) => {
+    if (rule === undefined) {
+      return;
+    }
+    const conditions = rule.conditions.filter((_, at) => at !== index);
+    onChange(conditions.length === 0 ? undefined : { ...rule, conditions });
+  };
+  return (
+    <>
+      <SectionLabel>Turn on when</SectionLabel>
+      <p class="muted small">
+        The phone tests the rule, and the first mode in the list whose rule matches is on. A mode that you pick on the phone holds until the rules pick another mode. Wi-Fi and Bluetooth names are what you type here; the phone reads its own networks and keeps them.
+      </p>
+      <Segmented
+        label="Rule"
+        value={rule === undefined ? 'none' : rule.match}
+        options={[
+          { value: 'none', text: 'By hand only', tip: 'No rule: the mode is on only when someone picks it.' },
+          { value: 'all', text: 'All of', tip: 'On while every condition matches.' },
+          { value: 'any', text: 'Any of', tip: 'On while one condition matches.' },
+        ]}
+        onChange={value => onChange(value === 'none' ? undefined : { match: value, conditions: rule?.conditions ?? [newContextCondition('time')] })}
+      />
+      {rule?.conditions.map((condition, index) => (
+        <div key={index} class="focus-condition" data-kind={condition.kind}>
+          <div class="field-row">
+            <span class="field-label">{contextText(condition)}</span>
+            <Button tip="Remove this condition." onClick={() => remove(index)}>
+              Remove
+            </Button>
+          </div>
+          {condition.kind === 'time' && (
+            <>
+              <Field label="From" tip="Start, HH:MM in 24 hours." value={clock(condition.from)} mono onCommit={text => { const from = parseClock(text); if (from !== null) setCondition(index, { ...condition, from }); }} />
+              <Field label="To" tip="End, HH:MM in 24 hours. An end before the start runs past midnight. The same time as the start is the whole day." value={clock(condition.to)} mono onCommit={text => { const to = parseClock(text); if (to !== null) setCondition(index, { ...condition, to }); }} />
+              <div class="seg focus-days" role="group" aria-label="Days">
+                {WEEKDAYS.map(day => (
+                  <button
+                    key={day}
+                    type="button"
+                    aria-pressed={condition.days.includes(day)}
+                    data-tip="The days on which the window starts."
+                    onClick={() => {
+                      const days = condition.days.includes(day) ? condition.days.filter(each => each !== day) : [...condition.days, day].sort();
+                      if (days.length > 0) setCondition(index, { ...condition, days });
+                    }}
+                  >
+                    {WEEKDAY_NAMES[day]}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {condition.kind === 'wifi' && <Field label="Network name" tip="The Wi-Fi name (SSID), in any case." value={condition.ssid} onCommit={ssid => ssid.trim() !== '' && setCondition(index, { ...condition, ssid: ssid.slice(0, CONTEXT_LIMITS.name) })} />}
+          {condition.kind === 'bluetooth' && <Field label="Device name" tip="The name of the Bluetooth device as the phone shows it, in any case." value={condition.name} onCommit={name => name.trim() !== '' && setCondition(index, { ...condition, name: name.slice(0, CONTEXT_LIMITS.name) })} />}
+        </div>
+      ))}
+      {rule !== undefined && rule.conditions.length < CONTEXT_LIMITS.conditions && (
+        <div class="button-row">
+          {CONTEXT_CONDITION_KINDS.map(kind => (
+            <Button key={kind} tip={`Add a condition: ${CONTEXT_LABELS[kind]}.`} onClick={() => onChange({ ...rule, conditions: [...rule.conditions, newContextCondition(kind)] })}>
+              + {CONTEXT_LABELS[kind]}
+            </Button>
+          ))}
+        </div>
+      )}
+    </>
   );
 }

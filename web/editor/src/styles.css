@@ -1443,3 +1443,12 @@ textarea.field.code {
 .focus-mode select {
   max-width: 60%;
 }
+.focus-condition {
+  display: grid;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+.focus-days button {
+  min-width: 40px;
+}
