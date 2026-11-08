@@ -12,8 +12,8 @@ import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Florb from '../../specs/NativeFlorb';
 import { createStore, getConfigState, onLocalConfigChange, saveConfig, subscribeApps } from '../store';
-import { parseStored, type InstalledApp, type Stored, type WriteRequest } from './protocol';
-import { checkServer, chooseOnline, choosePhone, syncApps, syncConfig, type LocalSide, type RemoteCalls, type SyncResult, type SyncState, type WriteReply } from './sync';
+import { parseDiagnostics, parseStored, type DiagnosticLine, type InstalledApp, type Stored, type WriteRequest } from './protocol';
+import { checkServer, chooseOnline, choosePhone, syncApps, syncConfig, syncDiagnostics, type LocalSide, type RemoteCalls, type SyncResult, type SyncState, type WriteReply } from './sync';
 
 export const DEFAULT_SERVER = 'https://florb-sync.yarden-zamir.com';
 
@@ -30,6 +30,10 @@ export type RemoteSettings = SyncState & {
   readonly server: string;
   /** The app list that the server has (src/remote/sync.ts `appsKey`). */
   readonly appsKey: string;
+  /** Send Florb's diagnostic log with each sync (docs/remote.md RC19). On by default. */
+  readonly diagnostics: boolean;
+  /** The newest diagnostic line that the server has. */
+  readonly diagnosticsSeq: number;
 };
 
 export type RemoteStatus =
@@ -41,7 +45,7 @@ export type RemoteStatus =
   | { readonly kind: 'synced'; readonly revision: number; readonly at: number; readonly note: string }
   | { readonly kind: 'error'; readonly message: string; readonly at: number };
 
-const DEFAULTS: RemoteSettings = { enabled: false, server: DEFAULT_SERVER, syncedRevision: 0, dirty: false, editedAt: 0, appsKey: '' };
+const DEFAULTS: RemoteSettings = { enabled: false, server: DEFAULT_SERVER, syncedRevision: 0, dirty: false, editedAt: 0, appsKey: '', diagnostics: true, diagnosticsSeq: 0 };
 
 const settingsStore = createStore<RemoteSettings>(DEFAULTS);
 const statusStore = createStore<RemoteStatus>({ kind: 'off' });
@@ -70,6 +74,8 @@ function parseSaved(raw: string | null): RemoteSettings {
     dirty: saved.dirty === true,
     editedAt: typeof saved.editedAt === 'number' ? saved.editedAt : 0,
     appsKey: typeof saved.appsKey === 'string' ? saved.appsKey : '',
+    diagnostics: saved.diagnostics !== false,
+    diagnosticsSeq: typeof saved.diagnosticsSeq === 'number' ? saved.diagnosticsSeq : 0,
   };
 }
 
@@ -108,7 +114,14 @@ const http: RemoteCalls = {
   async putApps(apps: ReadonlyArray<InstalledApp>): Promise<void> {
     await call('PUT', '/api/apps', { apps });
   },
+  async putDiagnostics(lines: ReadonlyArray<DiagnosticLine>): Promise<void> {
+    await call('PUT', '/api/diagnostics', { lines });
+  },
 };
+
+async function readDiagnostics(afterSeq: number): Promise<DiagnosticLine[]> {
+  return parseDiagnostics({ lines: JSON.parse(await Florb.readDiagnostics(afterSeq)) as unknown });
+}
 
 let apps: ReadonlyArray<InstalledApp> | null = null;
 let running: Promise<void> | null = null;
@@ -140,6 +153,9 @@ async function runOnce(): Promise<void> {
     }
     if (apps !== null) {
       update({ appsKey: await syncApps(http, apps, settingsStore.get().appsKey) });
+    }
+    if (settingsStore.get().diagnostics) {
+      update({ diagnosticsSeq: await syncDiagnostics(http, readDiagnostics, settingsStore.get().diagnosticsSeq) });
     }
     statusStore.set({ kind: 'synced', revision: state.syncedRevision, at: Date.now(), note: NOTES[result.kind] });
   } catch (error) {
@@ -208,6 +224,14 @@ export function setRemoteEnabled(enabled: boolean): void {
   syncNow();
 }
 
+/** Turns the upload of the diagnostic log on or off (docs/remote.md RC19). */
+export function setDiagnosticsEnabled(diagnostics: boolean): void {
+  update({ diagnostics });
+  if (diagnostics) {
+    syncNow();
+  }
+}
+
 /** First link: the user picked a layout. "phone" replaces the online one (the server keeps it in its history). */
 export function chooseLayout(side: 'phone' | 'online'): void {
   const status = statusStore.get();
@@ -229,7 +253,7 @@ export function setRemoteServer(url: string): boolean {
   if (server === null) {
     return false;
   }
-  update({ server, syncedRevision: 0, appsKey: '' });
+  update({ server, syncedRevision: 0, appsKey: '', diagnosticsSeq: 0 });
   syncNow();
   return true;
 }

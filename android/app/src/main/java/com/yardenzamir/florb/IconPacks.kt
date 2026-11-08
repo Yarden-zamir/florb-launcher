@@ -44,6 +44,10 @@ import org.xmlpull.v1.XmlPullParserFactory
 object IconPacks {
   private const val TAG = "FlorbIcons"
   private const val SIZE = 192
+  /** The part of the icon that a monochrome layer must cover, else the own icon shows ([drawsSomething]). */
+  private const val MIN_COVERAGE = 0.005
+  /** The drawing rule of fallback files. Change it when the rule changes, so old files are drawn again. */
+  private const val FALLBACK_RENDER = "r2"
   private const val MAX_DOWNLOAD = 2 * 1024 * 1024
 
   /** Intent actions that icon pack apps answer to. The same list as Lawnchair and other open launchers. */
@@ -73,8 +77,8 @@ object IconPacks {
 
     fun render(name: String): Bitmap?
 
-    /** The app's own icon in the pack's style, or null when the pack has no fallback. */
-    fun fallback(own: Drawable): Bitmap?
+    /** The app's own icon of [packageName] in the pack's style, or null when the pack has no fallback. */
+    fun fallback(own: Drawable, packageName: String): Bitmap?
 
     /**
      * The live icon of an app (`LiveIcon` of web/launcher/src/protocol.ts, README R36) with `file://` addresses, or
@@ -106,12 +110,18 @@ object IconPacks {
 
     private val live = json.optJSONObject("live") ?: JSONObject()
 
-    override fun fallback(own: Drawable): Bitmap? {
+    override fun fallback(own: Drawable, packageName: String): Bitmap? {
       val spec = fallback ?: return null
       val (background, mask, overlay) = fallbackLayers ?: return null
       val scale = spec.optDouble("scale", 1.0).toFloat()
       val tint = if (spec.isNull("monochrome")) null else spec.optString("monochrome").takeIf { it.isNotEmpty() }
-      val glyph = tint?.let { monochromeLayer(own, android.graphics.Color.parseColor(it)) }
+      val glyph =
+        tint?.let { monochromeLayer(own, android.graphics.Color.parseColor(it)) }?.takeIf { layer ->
+          // Some apps have a monochrome layer that draws nothing: their tile then showed as an empty box.
+          drawsSomething(layer, bleed = 1.5f, scale).also { draws ->
+            if (!draws) Diagnostics.record(Diagnostics.Tag.ICONS, "$packageName: the monochrome layer draws nothing, the own icon shows")
+          }
+        }
       // The monochrome layer is an adaptive icon layer: 108 units with the glyph in the middle 72, so it draws 1.5 times larger.
       return if (glyph != null) composite(glyph, background, mask, PorterDuff.Mode.DST_IN, overlay, scale, bleed = 1.5f)
       else composite(own, background, mask, PorterDuff.Mode.DST_IN, overlay, scale)
@@ -201,7 +211,7 @@ object IconPacks {
       Triple(back?.let(::render), mask?.let(::render), upon?.let(::render))
     }
 
-    override fun fallback(own: Drawable): Bitmap? {
+    override fun fallback(own: Drawable, packageName: String): Bitmap? {
       val (backBitmap, maskBitmap, uponBitmap) = layers
       if (backBitmap == null && maskBitmap == null && uponBitmap == null) {
         return null
@@ -425,11 +435,12 @@ object IconPacks {
         } catch (_: PackageManager.NameNotFoundException) {
           return@forEach
         }
-      val file = File(dir, "fallback-${safe(packageName)}-$updated.png")
+      // FALLBACK_RENDER in the name: a file of an older drawing rule is drawn again.
+      val file = File(dir, "fallback-$FALLBACK_RENDER-${safe(packageName)}-$updated.png")
       val rendered =
         file.isFile ||
           (try {
-            pack.fallback(activity.getIcon(0))?.let { writePng(file, it) } ?: false
+            pack.fallback(activity.getIcon(0), packageName)?.let { writePng(file, it) } ?: false
           } catch (error: Exception) {
             Log.w(TAG, "Cannot draw the fallback icon of $packageName", error)
             false
@@ -581,6 +592,22 @@ object IconPacks {
     drawable.setBounds(0, 0, SIZE, SIZE)
     drawable.draw(Canvas(bitmap))
     return bitmap
+  }
+
+  /**
+   * True when [layer], drawn at [scale] times [bleed] of the icon, covers at least [MIN_COVERAGE] of the icon with
+   * pixels that are more than a quarter opaque.
+   */
+  private fun drawsSomething(layer: Drawable, bleed: Float, scale: Float): Boolean {
+    val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+    val inner = (SIZE * scale * bleed).toInt()
+    val offset = (SIZE - inner) / 2
+    layer.setBounds(offset, offset, offset + inner, offset + inner)
+    layer.draw(Canvas(bitmap))
+    val pixels = IntArray(SIZE * SIZE)
+    bitmap.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
+    bitmap.recycle()
+    return pixels.count { (it ushr 24) > 0x40 } >= SIZE * SIZE * MIN_COVERAGE
   }
 
   /** The monochrome layer of an adaptive icon (Android 13 and later) in [colour], or null when the app has none. */

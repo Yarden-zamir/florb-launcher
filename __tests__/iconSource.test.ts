@@ -1,4 +1,4 @@
-import { iconSource, withRetry } from '../web/launcher/src/iconSource';
+import { iconRepair, iconSource, STUCK_MS, withRetry } from '../web/launcher/src/iconSource';
 
 describe('the icon file that an app shows', () => {
   const pack = 'https://appassets.androidplatform.net/icons/pack/r-1/icon-a.png';
@@ -15,5 +15,27 @@ describe('the icon file that an app shows', () => {
   it('skips an app without an icon file', () => {
     expect(iconSource(['', own], [])).toBe(own);
     expect(iconSource(['', ''], [])).toBeNull();
+  });
+});
+
+describe('the icon self-check', () => {
+  const loaded = { complete: true, naturalWidth: 192, pending: false };
+
+  it('leaves an image that drew', () => {
+    expect(iconRepair(loaded, 0)).toBeNull();
+  });
+
+  it('fails an image that decoded to nothing, at once', () => {
+    expect(iconRepair({ ...loaded, naturalWidth: 0 }, 0)).toBe('fail');
+  });
+
+  it('fails a load only after it waited STUCK_MS', () => {
+    const waiting = { complete: false, naturalWidth: 0, pending: true };
+    expect(iconRepair(waiting, STUCK_MS - 1)).toBeNull();
+    expect(iconRepair(waiting, STUCK_MS)).toBe('fail');
+  });
+
+  it('takes the slow-load tile off an image whose load event never came', () => {
+    expect(iconRepair({ ...loaded, pending: true }, 0)).toBe('unmark');
   });
 });

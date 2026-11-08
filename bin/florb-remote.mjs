@@ -17,6 +17,8 @@ const USAGE = `florb-remote <command>
   status                 revision, last writer, when the phone was last seen
   get [--out <file>]     the current configuration as {revision, config, ...}
   apps                   the installed apps of the phone (label, packageName)
+  diagnostics [--since <30m|2h|1d|ISO time>]
+                         the phone's diagnostic log, oldest first: time, tag, text (docs/remote.md RC18)
   put <file> [--base N]  write a configuration; <file> is the output of "get" (its revision is the base)
                          or a bare configuration with --base. Exit 3 when an older edit loses a conflict
   history                the kept versions, newest first
@@ -99,6 +101,18 @@ async function write(config, baseRevision) {
   }
 }
 
+/** The --since value as ms since 1970: a duration back from now (30m, 2h, 1d) or an ISO time. */
+function sinceTime(value) {
+  const units = { m: 60_000, h: 3_600_000, d: 86_400_000 };
+  const unit = units[value.slice(-1)];
+  const count = Number(value.slice(0, -1));
+  if (unit !== undefined && value.length > 1 && Number.isFinite(count) && count >= 0) {
+    return Date.now() - count * unit;
+  }
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? fail(`--since needs a duration like 30m, 2h or 1d, or an ISO time, not "${value}"`) : time;
+}
+
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   switch (command) {
@@ -115,6 +129,14 @@ async function main() {
     case 'apps': {
       const { report } = (await call('GET', '/api/apps')).body;
       return print(report ?? fail('the phone has not sent its apps yet'));
+    }
+    case 'diagnostics': {
+      const since = option(args, '--since');
+      const { lines } = (await call('GET', `/api/diagnostics?since=${since === undefined ? 0 : sinceTime(since)}`)).body;
+      for (const line of lines) {
+        process.stdout.write(`${new Date(line.t).toISOString()}  ${line.tag.padEnd(6)}  ${line.text}\n`);
+      }
+      return lines.length === 0 ? process.stderr.write('florb-remote: no diagnostic lines in that time\n') : undefined;
     }
     case 'put': {
       const file = args[0] ?? fail('put needs a file');

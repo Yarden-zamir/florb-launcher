@@ -3,7 +3,7 @@
  * configuration. src/remote/runtime.ts runs it; __tests__/remote.test.ts checks it.
  */
 import type { Config } from '../config';
-import { sameConfig, type InstalledApp, type Stored, type WriteRequest } from './protocol';
+import { DIAGNOSTICS_PER_UPLOAD, sameConfig, type DiagnosticLine, type InstalledApp, type Stored, type WriteRequest } from './protocol';
 
 export type SyncState = {
   /** The server revision that the local configuration matches. 0 before the first sync. */
@@ -20,6 +20,7 @@ export type RemoteCalls = {
   getConfig(): Promise<Stored | null>;
   putConfig(write: WriteRequest): Promise<WriteReply>;
   putApps(apps: ReadonlyArray<InstalledApp>): Promise<void>;
+  putDiagnostics(lines: ReadonlyArray<DiagnosticLine>): Promise<void>;
 };
 
 export type LocalSide = {
@@ -145,4 +146,20 @@ export function checkServer(url: string): string | null {
     return trimmed;
   }
   return null;
+}
+
+/**
+ * Sends the diagnostic lines after `lastSeq` (docs/remote.md RC19), in uploads of at most `DIAGNOSTICS_PER_UPLOAD`
+ * lines. Returns the newest line that the server has. `read` answers all lines when `lastSeq` is past the phone's
+ * newest line (the log started again).
+ */
+export async function syncDiagnostics(remote: RemoteCalls, read: (afterSeq: number) => Promise<ReadonlyArray<DiagnosticLine>>, lastSeq: number): Promise<number> {
+  const lines = await read(lastSeq);
+  let sent = lastSeq;
+  for (let start = 0; start < lines.length; start += DIAGNOSTICS_PER_UPLOAD) {
+    const part = lines.slice(start, start + DIAGNOSTICS_PER_UPLOAD);
+    await remote.putDiagnostics(part);
+    sent = part[part.length - 1].seq;
+  }
+  return sent;
 }

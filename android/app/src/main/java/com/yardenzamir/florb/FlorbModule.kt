@@ -92,6 +92,9 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
   override fun removeIconPack(packId: String, promise: Promise) =
     offThread(promise) { IconPacks.remove(reactApplicationContext, packId); null }
 
+  override fun readDiagnostics(afterSeq: Double, promise: Promise) =
+    offThread(promise) { Diagnostics.after(afterSeq.toLong()).toString() }
+
   override fun loadIconPack(packId: String, promise: Promise) =
     offThread(promise) { IconPacks.load(reactApplicationContext, packId).toString() }
 

@@ -7,7 +7,10 @@ import {
   addToHistory,
   decideWrite,
   InvalidMessageError,
+  keepNewestDiagnostics,
   parseApps,
+  parseDiagnostics,
+  type DiagnosticLine,
   parseWriteRequest,
   type AppsReport,
   type Kept,
@@ -40,7 +43,7 @@ export type Status = {
 /** Requests above this size are refused. A layout is a few tens of KB. */
 export const BODY_LIMIT = 512 * 1024;
 
-const KEYS = { current: 'current', history: 'history', apps: 'apps', seen: 'seen' } as const;
+const KEYS = { current: 'current', history: 'history', apps: 'apps', seen: 'seen', diagnostics: 'diagnostics' } as const;
 
 type Context = {
   readonly identity: Identity;
@@ -168,6 +171,20 @@ export async function handleApi(storage: Storage, request: Request, context: Con
         const report: AppsReport = { apps: parseApps(await readBody(request)), uploadedAt: context.now };
         await storage.put(KEYS.apps, report);
         return json({ uploadedAt: report.uploadedAt });
+      }
+      case 'GET /api/diagnostics': {
+        const since = Number(new URL(request.url).searchParams.get('since') ?? '0');
+        if (!Number.isFinite(since)) {
+          return problem(400, 'since is not a number of ms since 1970');
+        }
+        const lines = (await storage.get<DiagnosticLine[]>(KEYS.diagnostics)) ?? [];
+        return json({ lines: lines.filter(line => line.t >= since) });
+      }
+      case 'PUT /api/diagnostics': {
+        const added = parseDiagnostics(await readBody(request));
+        const kept = keepNewestDiagnostics((await storage.get<DiagnosticLine[]>(KEYS.diagnostics)) ?? [], added);
+        await storage.put(KEYS.diagnostics, kept);
+        return json({ kept: kept.length });
       }
       case 'GET /api/history':
         return json({ history: (await storage.get<KeptSummary[]>(KEYS.history)) ?? [] });

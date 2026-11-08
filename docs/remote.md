@@ -6,13 +6,14 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 
 | Part | File | Job |
 |---|---|---|
-| Sync server | `server/worker.ts`, `server/api.ts` | A kitshn Worker app with one Durable Object. It stores the configuration, its history and the app list. |
+| Sync server | `server/worker.ts`, `server/api.ts` | A kitshn Worker app with one Durable Object. It stores the configuration, its history, the app list and the phone's diagnostic log. |
 | Access check | `server/access.ts` | Verifies the Cloudflare Access token on each request. |
 | Rules | `src/remote/protocol.ts` | The message types, the validation and the conflict rule. The server and the tests use this one copy. |
 | Phone sync | `src/remote/sync.ts`, `src/remote/runtime.ts` | One sync step, and the loop that runs it. |
 | Phone settings | `src/settings/RemoteSection.tsx` | Settings > Remote control. |
 | Phone sign-in | `SignInActivity.kt` | The Access login in a WebView. |
-| Agent CLI | `bin/florb-remote.mjs` | Read and write the configuration from a computer. |
+| Agent CLI | `bin/florb-remote.mjs` | Read and write the configuration, and read the diagnostic log, from a computer. |
+| Diagnostic log | `Diagnostics.kt`, `web/launcher/src/ui/iconCheck.ts` | Florb's diagnostic lines on the phone (README R69). |
 | Layout editor | `web/editor/` | A web page at `/editor/` to change the layout with the mouse (see "Layout editor"). |
 | Dev server | `scripts/sync-dev-server.mjs` | The sync server on your computer, with a stand-in for Access and the editor files. |
 
@@ -39,8 +40,11 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC15. The editor saves through `PUT /api/config` with `client: "editor"`, the revision that the draft started from and the time of the last edit (RC3). A save that loses the conflict rule shows the server version with the same two choices. The server's `validateConfig` is the only gate for a write; the editor runs the same check to show a problem before the save.
 - RC16. `GET /api/icon-pack/<id>` answers the Florb pack at the address that the stored configuration names for `<id>` in `settings.iconPackSources`. The server fetches no other address, and uses the checks of `downloadPack` (https only, no cookies, the size and time limits, the pack format, the pack id). The editor checks the pack again with `parseIconPack`.
 - RC17. The editor draws grid panes with the launcher's code (`metrics`, `FolderTile`, `Icon`) and changes them with the launcher's rules (`applyDrop`, `resizeItem`, `gridSettingsEntries` in `reflow.ts`), so a change in the editor is the same change as on the phone. History > Restore loads a kept version into the draft; Save writes it as a new revision.
+- RC18. `PUT /api/diagnostics` takes `{lines: [{seq, t, tag, text}]}`: at most 500 lines (`DIAGNOSTICS_PER_UPLOAD`), a tag of `DIAGNOSTIC_TAGS` (icons, bridge, exit, crash, pane, slow, page), a text of at most 300 characters. A request that breaks a rule stores nothing. The server adds the lines after the stored ones and keeps the newest lines whose JSON is at most 200 KB (`DIAGNOSTICS_KEEP`). `GET /api/diagnostics?since=<ms>` answers the lines at that time or later, oldest first. Both have the Access check of every `/api/` request.
+- RC19. With Remote control on and Settings > Remote control > "Send diagnostics to my sync server" on (the default), each sync (RC5) sends the lines after the last line that the server took (`diagnosticsSeq`). A phone whose log started again sends all its lines. A new server address starts from the first line.
+- RC20. A diagnostic line holds no private data: no contact data, no notification text, no search query, no address beyond a host, no exception message. Package names, pane ids, request kinds, exception classes, times and counts are allowed. `bin/florb-remote.mjs diagnostics [--since 30m|2h|1d|<ISO time>]` prints the lines.
 
-`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16 and the Access check. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
+`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16, RC18, RC19 and the Access check. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
 
 ## Sign-in
 
@@ -60,6 +64,7 @@ Requires Node 22 or later and `cloudflared` (`brew install cloudflared`).
 R=~/Github/florb-launcher/main/bin/florb-remote.mjs
 $R status                       # revision, last writer, when the phone was last seen
 $R apps                         # installed apps: label and packageName
+$R diagnostics --since 2h       # the phone's diagnostic log of the last 2 hours (RC18 to RC20)
 $R get --out /tmp/florb.json    # {revision, config, editedAt, savedAt, by}
 # Change /tmp/florb.json, for example with jq. Keep "revision": it is the base of the write.
 $R put /tmp/florb.json          # exit 3 when an older edit loses a conflict

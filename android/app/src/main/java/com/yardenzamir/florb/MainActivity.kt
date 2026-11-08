@@ -22,6 +22,7 @@ import android.provider.ContactsContract
 import android.provider.Settings
 import android.util.Base64
 import android.util.Log
+import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -144,6 +145,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     Notifications.onChange = ::notificationsChanged
     if (BuildConfig.WEB_DEBUG) android.webkit.WebView.setWebContentsDebuggingEnabled(true)
     LauncherAppList.restore(this)
+    Diagnostics.recordExits(this)
     theme = WallpaperTheme.read(this)
     // No scrim behind three-button navigation: the panes and the page dots draw up to the navigation bar on the
     // wallpaper, and the scrim showed as a dark band at the bottom.
@@ -460,7 +462,35 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     cover.hide()
     // At once: the pane in the card may be the one that slides in, and its view must be in its cell.
     mini?.close(animate = false)
+    val from = shownPane
     onPageShown(x, y)
+    watchSwitch(from, shownPane)
+  }
+
+  /**
+   * Watches the frames of a page switch for [SWITCH_WATCH_MS] and records the longest frame when it is longer than
+   * [Diagnostics.SLOW_FRAME_MS], with the slow UI-thread work of that time (README R69).
+   */
+  private fun watchSwitch(from: String?, to: String?) {
+    val started = System.currentTimeMillis()
+    val choreographer = Choreographer.getInstance()
+    var last = 0L
+    var longest = 0L
+    choreographer.postFrameCallback(
+      object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+          val now = frameTimeNanos / 1_000_000
+          if (last != 0L) longest = maxOf(longest, now - last)
+          last = now
+          if (System.currentTimeMillis() - started < SWITCH_WATCH_MS) {
+            choreographer.postFrameCallback(this)
+          } else if (longest > Diagnostics.SLOW_FRAME_MS) {
+            val work = Diagnostics.workSince(started - SWITCH_WATCH_MS).joinToString(", ").ifEmpty { "none noted" }
+            Diagnostics.record(Diagnostics.Tag.SLOW, "page $from to $to: a frame of $longest ms; slow UI-thread work: $work")
+          }
+        }
+      }
+    )
   }
 
   private var shownPane: String? = null
@@ -781,6 +811,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         start(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
       }
       is Request.OpenAddSite -> start(SheetActivity.intent(this, SheetActivity.Mode.ADD_SITE, request.url))
+      is Request.Diagnostic -> Diagnostics.record(Diagnostics.Tag.PAGE, "pane ${pane.id}: ${request.text}")
       is Request.PreviewSite,
       is Request.PreviewFrame,
       is Request.AddSite,
@@ -1449,6 +1480,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     private const val SETTLE_FRAMES = 30
     private const val CONTACTS_SHOWN = 8
     private const val SHORTCUTS_SHOWN = 500
+    /** How long [watchSwitch] watches the frames of a page switch: the slide takes at most 380 ms. */
+    private const val SWITCH_WATCH_MS = 1000L
     /** `ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION` (Android 11): a shortcut to a person's chat. */
     private const val CONVERSATION_CATEGORY = "android.shortcut.conversation"
     private const val PERMISSION_REQUEST = 41
