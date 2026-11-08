@@ -28,13 +28,23 @@ import {
   type SearchPermission,
 } from '../protocol';
 import { formatContactDate, formatEventTime } from '../searchFormat';
-import { forget, parseRecentResults, recentKey, recentOf, remember, resultOf, RECENT_RESULTS_KEY, type RecentResult } from '../searchRecents';
-import { ALL_SOURCES_ON, isOn, parseSearchSettings, SEARCH_SETTINGS_KEY, SEARCH_SOURCES, withSource, type SearchSettings } from '../searchSettings';
+import { forget, keepRecent, parseRecentResults, recentKey, recentOf, remember, resultOf, RECENT_RESULTS_KEY, type RecentResult } from '../searchRecents';
+import {
+  DEFAULT_SEARCH_SETTINGS,
+  HANDLER_KINDS,
+  isOn,
+  parseSearchSettings,
+  SEARCH_SETTINGS_KEY,
+  SWIPE_ACTION_NAMES,
+  withBlocked,
+  type SearchSettings,
+  type SwipeAction,
+} from '../searchSettings';
 import {
   ACTION_GLYPHS,
-  buttonsOf,
+  appOfRow,
+  chipsOf,
   contactText,
-  DETAIL_GLYPHS,
   detailGlyph,
   detailLabel,
   localResults,
@@ -43,13 +53,19 @@ import {
   SEARCH_LIMITS,
   shortcutsByPerson,
   stillMatching,
+  swipeRun,
+  swipeTypeOf,
   tileOf,
+  type Chip,
+  type ChipContext,
   type SearchResult,
+  type SwipeRun,
 } from '../searchSources';
-import { call, notify, onProviderResults, setData } from '../store';
+import { call, notify, onProviderResults } from '../store';
 import { Icon } from './Icon';
 import { Menu, type MenuEntry, type MenuRequest } from './Menu';
-import { Sheet, SheetButton, Toggle } from './Sheet';
+import { startRowSwipe, type SwipeSide } from './rowSwipe';
+import { saveSearchSettings, SearchSettingsSheet } from './SearchSettingsSheet';
 import { ContactIcon, GlyphIcon, RemoteIcon, ShortcutIcon } from './TileIcon';
 
 type Answer<T> = { readonly query: string; readonly rows: ReadonlyArray<T> };
@@ -213,7 +229,7 @@ function useProviders(query: string, on: boolean): ReadonlyArray<readonly [strin
     .sort(([, a], [, b]) => a.name.localeCompare(b.name));
 }
 
-/** The stored source switches. Broken settings go back to all sources on, with a notice: search works on. */
+/** The stored search settings. Broken settings go back to the defaults, with a notice: search works on. */
 function useSearchSettings(state: LauncherState): SearchSettings {
   const stored = state.data[SEARCH_SETTINGS_KEY];
   return useMemo(() => {
@@ -221,8 +237,8 @@ function useSearchSettings(state: LauncherState): SearchSettings {
       return parseSearchSettings(stored);
     } catch (problem) {
       if (problem instanceof TypeError) {
-        notify(`The search settings are broken, so every source is on: ${problem.message}`);
-        return ALL_SOURCES_ON;
+        notify(`The search settings are broken, so search uses the defaults: ${problem.message}`);
+        return DEFAULT_SEARCH_SETTINGS;
       }
       throw problem;
     }
@@ -243,6 +259,7 @@ export function SearchPanel({
   overlay,
   onDone,
   onQuery,
+  settingsAtStart = false,
 }: {
   state: LauncherState;
   data: LauncherData;
@@ -252,10 +269,12 @@ export function SearchPanel({
   onDone: () => void;
   /** Called with true while the panel has something that Back closes (a query or a menu), and false again. */
   onQuery?: (open: boolean) => void;
+  /** Opens with Search settings (the launcher settings' link). */
+  settingsAtStart?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<MenuRequest | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(settingsAtStart);
   const input = useRef<HTMLInputElement>(null);
   const settings = useSearchSettings(state);
   const shortcuts = useAllShortcuts();
@@ -273,21 +292,23 @@ export function SearchPanel({
   onQueryNow.current = onQuery;
   useEffect(() => onQueryNow.current?.(layered), [layered]);
 
-  // An overlay takes the keyboard at once; a search pane when it comes on screen.
+  // An overlay takes the keyboard at once; a search pane when it comes on screen. With "Keyboard at once" off, a tap on
+  // the field opens it.
   useLayoutEffect(() => {
-    if (overlay || state.visible) {
+    if ((overlay || state.visible) && settings.keyboardAtOnce && !settingsAtStart) {
       input.current?.focus();
       call({ type: 'showKeyboard' });
-    } else {
+    } else if (!overlay && !state.visible) {
       input.current?.blur();
     }
-  }, [overlay, state.visible]);
+  }, [overlay, state.visible, settings.keyboardAtOnce, settingsAtStart]);
 
   const people = useMemo(() => {
     if (shortcuts === null || !isOn(settings, 'shortcuts')) {
       return new Map();
     }
-    return shortcutsByPerson(shortcuts, personShortcuts(shortcuts), apps);
+    const visible = new Map([...apps].filter(([packageName]) => !settings.handlers.hidden.includes(packageName)));
+    return shortcutsByPerson(shortcuts, personShortcuts(shortcuts), visible);
   }, [shortcuts, settings, apps]);
 
   const recentKeys = useMemo(() => recents.map(recentKey), [recents]);
@@ -298,11 +319,11 @@ export function SearchPanel({
     }
     return [
       ...localResults(query, state.apps, shortcuts, { settings, recentKeys }),
-      ...phoneRows(query, phone.contacts, people, phone.events, phone.settled),
+      ...phoneRows(query, phone.contacts, people, phone.events, phone.settled, settings),
       // Providers wait for the phone's answer, so they never move down when it comes.
       ...(phone.settled
         ? providers.flatMap(([paneId, answer]) =>
-            answer.rows.map(
+            answer.rows.slice(0, settings.max.providerItems).map(
               (item): SearchResult => ({
                 kind: 'provider',
                 key: `provider:${paneId}/${item.id}`,
@@ -317,8 +338,30 @@ export function SearchPanel({
     ];
   }, [query, state.apps, shortcuts, settings, recentKeys, phone, people, providers]);
 
-  // Entries whose app is gone do not show; they stay stored until they fall off the end.
-  const recentRows = useMemo(() => recents.flatMap(recent => resultOf(recent, apps) ?? []), [recents, apps]);
+  // Entries whose app is gone or hidden do not show; they stay stored until they fall off the end.
+  const recentRows = useMemo(
+    () =>
+      recents
+        .slice(0, settings.recents.keep)
+        .flatMap(recent => resultOf(recent, apps) ?? [])
+        .filter(result => {
+          const app = appOfRow(result);
+          return app === null || !settings.handlers.hidden.includes(app.packageName);
+        }),
+    [recents, apps, settings],
+  );
+
+  // The shortcuts of each app that are no person shortcuts, for the chips of app rows.
+  const chipContext = useMemo((): ChipContext => {
+    const persons = shortcuts === null ? new Set<string>() : personShortcuts(shortcuts);
+    const byApp = new Map<string, AppShortcut[]>();
+    for (const shortcut of shortcuts ?? []) {
+      if (!persons.has(`${shortcut.packageName}/${shortcut.id}`)) {
+        byApp.set(shortcut.packageName, [...(byApp.get(shortcut.packageName) ?? []), shortcut]);
+      }
+    }
+    return { settings, installed, apps, shortcutsOf: packageName => (isOn(settings, 'shortcuts') ? byApp.get(packageName) ?? [] : []) };
+  }, [shortcuts, settings, installed, apps]);
 
   const finish = () => {
     setQuery('');
@@ -384,20 +427,75 @@ export function SearchPanel({
         throw new TypeError(`No way to open ${JSON.stringify(result satisfies never)}`);
     }
     const recent = recentOf(result);
-    if (recent !== null) {
-      updateRecents(list => remember(list, recent));
+    if (recent !== null && settings.recents.record && settings.recents.keep > 0) {
+      updateRecents(list => keepRecent(remember(list, recent), settings.recents.keep));
     }
     finish();
   };
 
+  /** Runs a swipe action of a row (README R66). */
+  const runSwipe = (run: SwipeRun, element: Element) => {
+    switch (run.kind) {
+      case 'open':
+        open(run.result, element.querySelector('.icon, .icon-letter'));
+        return;
+      case 'addToHome':
+        addToHome(state, data, run.tile);
+        return;
+      case 'appInfo':
+        call({ type: 'appInfo', packageName: run.packageName });
+        finish();
+        return;
+      case 'uninstall':
+        call({ type: 'uninstall', packageName: run.packageName });
+        finish();
+        return;
+      case 'copy':
+        navigator.clipboard.writeText(run.text).then(
+          () => notify(`Copied ${run.text}`),
+          () => notify('The clipboard refused the copy'),
+        );
+        return;
+    }
+  };
+
+  /** The swipe actions of a row that it can do, by finger direction. */
+  const swipesOf = (result: SearchResult): ReadonlyMap<SwipeSide, { readonly action: SwipeAction; readonly run: SwipeRun }> => {
+    const type = swipeTypeOf(result);
+    const sides = new Map<SwipeSide, { action: SwipeAction; run: SwipeRun }>();
+    if (type === null) {
+      return sides;
+    }
+    for (const side of ['right', 'left'] as const) {
+      const action = settings.swipes[type][side];
+      const run = action === null ? null : swipeRun(result, action, apps, settings.engine);
+      if (action !== null && run !== null) {
+        sides.set(side, { action, run });
+      }
+    }
+    return sides;
+  };
+
+  /** Hides an app from search, or blocks it for one kind of action (README R64). */
+  const neverShow = (packageName: string, handler: Chip['handler'] | null) => {
+    saveSearchSettings(withBlocked(settings, handler, packageName));
+    const name = apps.get(packageName)?.label ?? packageName;
+    notify(handler === null ? `${name} is hidden from search.` : `${name} no longer shows for ${HANDLER_KINDS.find(kind => kind.id === handler)?.label.toLocaleLowerCase()}.`, {
+      label: 'Search settings',
+      run: () => setSettingsOpen(true),
+    });
+  };
+
   /** The menu of a long press on a row, or null when the row has no entries (a sum or a unit). */
   const rowMenu = (result: SearchResult, element: Element, recent: boolean): MenuRequest | null => {
-    const tile = tileOf(result, apps);
+    const tile = tileOf(result, apps, settings.engine);
+    const app = appOfRow(result);
     const entries: MenuEntry[] = [
       ...(tile === null ? [] : [{ label: 'Add to Home', icon: 'home' as const, run: () => addToHome(state, data, tile) }]),
       // A typed link: the add sheet with its live preview (README R61).
       ...(result.kind === 'quick' && result.action === 'browse' ? [{ label: 'Add site to Florb…', icon: 'grid' as const, run: () => call({ type: 'openAddSite', url: result.value }) }] : []),
       ...(result.kind === 'app' ? appEntries(result.app.packageName) : []),
+      ...(app === null ? [] : [{ label: `Never show ${app.label} in search`, icon: 'remove' as const, run: () => neverShow(app.packageName, null) }]),
       ...(recent
         ? [
             { label: 'Remove from recent', icon: 'remove' as const, run: () => updateRecents(list => forget(list, result.key)) },
@@ -411,53 +509,103 @@ export function SearchPanel({
     return { anchor: rectOf(element), title: titleOf(result, apps, recent), entries, ...(result.kind === 'app' ? { shortcutsOf: result.app.packageName } : {}) };
   };
 
+  /** The menu of a long press on a chip: Add to Home of its result, and never to show its app here. */
+  const chipMenu = (chip: Chip, element: Element): MenuRequest | null => {
+    const tile = tileOf(chip.result, apps, settings.engine);
+    const app = chip.packageName === undefined ? undefined : apps.get(chip.packageName);
+    const entries: MenuEntry[] = [
+      ...(tile === null ? [] : [{ label: 'Add to Home', icon: 'home' as const, run: () => addToHome(state, data, tile) }]),
+      ...(app === undefined ? [] : [{ label: `Never show ${app.label} here`, icon: 'remove' as const, run: () => neverShow(app.packageName, chip.handler) }]),
+    ];
+    return entries.length === 0 ? null : { anchor: rectOf(element), title: chip.label, entries };
+  };
+
+  const showMenu = (request: MenuRequest | null) => {
+    if (request !== null) {
+      call({ type: 'haptic', kind: 'pick' });
+      input.current?.blur();
+      setMenu(request);
+    }
+  };
+
+  /**
+   * A row (README R65): the icon, the name and its second text on the first line; the chips under it, which wrap. The
+   * name has the whole width, so a chip never cuts it. A row knows its chips when it comes, so it never grows later.
+   */
   const row = (result: SearchResult, top: boolean, recent: boolean) => {
-    const buttons = buttonsOf(result, installed);
-    const sub = result.kind === 'detail' && !recent;
+    const chips = recent ? [] : chipsOf(result, chipContext);
+    const swipes = swipesOf(result);
+    const sides = new Set(swipes.keys());
     return (
       <div
         key={result.key}
-        class={`search-row${top ? ' top' : ''}${sub ? ' sub' : ''}${result.kind === 'contact' ? ' group' : ''}`}
+        class={`search-row${top ? ' top' : ''}${chips.length > 0 ? ' with-chips' : ''}`}
+        data-florb-swipe={sides.size === 0 ? undefined : [...sides].join(' ')}
         onPointerDown={event => {
           const element = event.currentTarget as HTMLElement;
           press(event, {
             onTap: () => open(result, element.querySelector('.icon, .icon-letter')),
             onLongPress: () => {
-              const request = rowMenu(result, element, recent);
-              if (request !== null) {
-                call({ type: 'haptic', kind: 'pick' });
-                input.current?.blur();
-                setMenu(request);
-              }
+              showMenu(rowMenu(result, element, recent));
               return false;
             },
           });
+          const body = element.querySelector<HTMLElement>('.search-row-body');
+          if (body !== null) {
+            startRowSwipe(event, element, body, sides, side => {
+              const swipe = swipes.get(side);
+              if (swipe !== undefined) {
+                runSwipe(swipe.run, element);
+              }
+            });
+          }
         }}
       >
-        <span class="search-icon">
-          <ResultIcon result={result} data={data} apps={apps} sub={sub} />
-        </span>
-        <div class="search-words">
-          <div class="search-title">{titleOf(result, apps, recent)}</div>
-          <div class="search-subtitle">{subtitleOf(result, apps, recent)}</div>
+        {[...swipes].map(([side, swipe]) => (
+          <div key={side} class={`swipe-under ${side} action-${swipe.action}`} aria-hidden="true">
+            {SWIPE_ACTION_NAMES[swipe.action]}
+          </div>
+        ))}
+        <div class="search-row-body">
+          <div class="search-line">
+            <span class="search-icon">
+              <ResultIcon result={result} data={data} />
+            </span>
+            <div class="search-words">
+              <div class="search-title">{titleOf(result, apps, recent)}</div>
+              <div class="search-subtitle">{subtitleOf(result, apps, recent)}</div>
+            </div>
+          </div>
+          {chips.length > 0 && (
+            <div class="search-chips">
+              {chips.map(chip => (
+                <button
+                  key={chip.key}
+                  class="search-chip"
+                  aria-label={chip.label}
+                  onPointerDown={event => {
+                    event.stopPropagation();
+                    const element = event.currentTarget as HTMLElement;
+                    press(event, {
+                      onTap: () => open(chip.result, null),
+                      onLongPress: () => {
+                        showMenu(chipMenu(chip, element));
+                        return false;
+                      },
+                    });
+                  }}
+                >
+                  {chip.packageName !== undefined ? (
+                    <Icon app={apps.get(chip.packageName)} size={CHIP_ICON} shape={data.grid.iconShape} badge={null} />
+                  ) : (
+                    <span class="chip-glyph">{chip.glyph}</span>
+                  )}
+                  <span class="search-chip-label">{chip.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
-        {buttons.length > 0 && (
-          <span class="search-buttons">
-            {buttons.map(button => (
-              <button
-                key={button.key}
-                class="search-button"
-                aria-label={button.label}
-                onPointerDown={event => {
-                  event.stopPropagation();
-                  press(event, { onTap: () => open(button.result, null) });
-                }}
-              >
-                {button.packageName !== undefined ? <Icon app={apps.get(button.packageName)} size={BUTTON_ICON} shape={data.grid.iconShape} badge={null} /> : button.glyph}
-              </button>
-            ))}
-          </span>
-        )}
       </div>
     );
   };
@@ -480,7 +628,7 @@ export function SearchPanel({
           enterKeyHint="go"
           onInput={event => setQuery(event.currentTarget.value)}
           onKeyDown={event => {
-            if (event.key === 'Enter' && results[0] !== undefined) {
+            if (event.key === 'Enter' && settings.enterOpensFirst && results[0] !== undefined) {
               open(results[0], null);
             }
           }}
@@ -533,14 +681,13 @@ export function SearchPanel({
       </div>
       {menu !== null && <Menu request={menu} onClose={() => setMenu(null)} />}
       {settingsOpen && (
-        <Sheet title="Search settings" bottom={state.insets.bottom + state.insets.dots} onClose={() => setSettingsOpen(false)}>
-          {SEARCH_SOURCES.map(source => (
-            <Toggle key={source.id} label={source.label} value={isOn(settings, source.id)} onChange={on => setData({ [SEARCH_SETTINGS_KEY]: withSource(settings, source.id, on) })} />
-          ))}
-          {missing.map(permission => (
-            <SheetButton key={permission} label={PERMISSION_NAMES[permission].button} onPress={() => call({ type: 'requestPermission', permission })} />
-          ))}
-        </Sheet>
+        <SearchSettingsSheet
+          settings={settings}
+          apps={state.apps}
+          bottom={state.insets.bottom + state.insets.dots}
+          permissions={missing.map(permission => ({ label: PERMISSION_NAMES[permission].button, run: () => call({ type: 'requestPermission', permission }) }))}
+          onClose={() => setSettingsOpen(false)}
+        />
       )}
     </div>
   );
@@ -630,11 +777,10 @@ const GLYPHS = { calc: '=', convert: '⇄', web: '⌕', setting: '⚙' } as cons
 const QUICK_GLYPHS = { ...ACTION_GLYPHS, whatsapp: ACTION_GLYPHS.message, waze: ACTION_GLYPHS.navigate } as const;
 /** The icon size of a row. `.search-icon` in styles.css has the same size. */
 const ROW_ICON = 36;
-/** The icon of an app row of a contact, and of a button. */
-const SMALL_ICON = 24;
-const BUTTON_ICON = 22;
+/** The icon of an app in a chip. */
+const CHIP_ICON = 16;
 
-function ResultIcon({ result, data, apps, sub }: { result: SearchResult; data: LauncherData; apps: ReadonlyMap<string, AppEntry>; sub: boolean }) {
+function ResultIcon({ result, data }: { result: SearchResult; data: LauncherData }) {
   const shape = data.grid.iconShape;
   switch (result.kind) {
     case 'app':
@@ -651,20 +797,9 @@ function ResultIcon({ result, data, apps, sub }: { result: SearchResult; data: L
       return <GlyphIcon glyph={QUICK_GLYPHS[result.action]} size={ROW_ICON} shape="rounded" />;
     case 'contact':
       return <ContactIcon lookupKey={result.contact.key} name={result.contact.name} size={ROW_ICON} privateImages />;
-    case 'detail': {
-      const { detail } = result;
-      if (!sub) {
-        // A recent detail: the contact's photo with the action's sign.
-        return <ContactIcon lookupKey={result.contact.key} name={result.contact.name} size={ROW_ICON} privateImages badge={detailGlyph(detail.kind, result.action)} />;
-      }
-      return detail.kind === 'app' ? (
-        <span class="detail-app">
-          <Icon app={detail.packageName === undefined ? undefined : apps.get(detail.packageName)} size={SMALL_ICON} shape={shape} badge={null} />
-        </span>
-      ) : (
-        <span class="detail-glyph">{DETAIL_GLYPHS[detail.kind]}</span>
-      );
-    }
+    case 'detail':
+      // A detail shows as its own row only among the recent results: the contact's photo with the action's sign.
+      return <ContactIcon lookupKey={result.contact.key} name={result.contact.name} size={ROW_ICON} privateImages badge={detailGlyph(result.detail.kind, result.action)} />;
     case 'people':
       return <GlyphIcon glyph={result.name.slice(0, 1).toLocaleUpperCase()} size={ROW_ICON} shape="round" />;
     case 'event':

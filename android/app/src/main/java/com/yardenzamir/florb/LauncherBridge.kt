@@ -220,6 +220,7 @@ object BridgeMessages {
     data class SetAppHidden(override val id: Int, val packageName: String, val hidden: Boolean) : Request
     data class OpenSettings(override val id: Int) : Request
     data class OpenHomeSettings(override val id: Int) : Request
+    data class SearchHandlers(override val id: Int) : Request
     data class PickWallpaper(override val id: Int) : Request
     data class OpenAccessibilitySettings(override val id: Int) : Request
     data class OpenUsageAccess(override val id: Int) : Request
@@ -308,6 +309,7 @@ object BridgeMessages {
   /** Requests that only the bundled pages may send ([Pane.bundled]): their answers hold contacts, events and shortcut names. */
   fun bundledOnly(request: Request): Boolean =
     request is Request.AllShortcuts ||
+      request is Request.SearchHandlers ||
       request is Request.SearchContacts ||
       request is Request.OpenContact ||
       request is Request.SearchEvents ||
@@ -404,6 +406,7 @@ object BridgeMessages {
       "setAppHidden" -> Request.SetAppHidden(id, packageName(), bool("hidden"))
       "openSettings" -> Request.OpenSettings(id)
       "openHomeSettings" -> Request.OpenHomeSettings(id)
+      "searchHandlers" -> Request.SearchHandlers(id)
       "pickWallpaper" -> Request.PickWallpaper(id)
       "openAccessibilitySettings" -> Request.OpenAccessibilitySettings(id)
       "openUsageAccess" -> Request.OpenUsageAccess(id)

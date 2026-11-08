@@ -212,6 +212,13 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
   const renamingNow = useRef(false);
   renamingNow.current = renaming;
   const [searchOpen, setSearchOpen] = useState(false);
+  /** The search opens with Search settings (launcher settings' link). Any other search opens without them. */
+  const [searchSettings, setSearchSettings] = useState(false);
+  useEffect(() => {
+    if (!searchOpen) {
+      setSearchSettings(false);
+    }
+  }, [searchOpen]);
   /** The page of the open folder or recent apps. It belongs to one overlay: another one opens on its first page. */
   const [overlayPage, setOverlayPage] = useState<{ readonly overlay: string; readonly page: number } | null>(null);
   const overlayKey = recentsOpen ? 'recents' : openFolder;
@@ -349,6 +356,11 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
           // A drag whose finger the page lost ends here, so its tile never stays hidden.
           cancelPress();
           closeAll();
+          if (command.type === 'searchSettings') {
+            setSearchSettings(true);
+            setSearchOpen(true);
+            return;
+          }
           const self = state.panes.find(pane => pane.id === state.paneId);
           if (command.type === 'home' && command.again && self?.x === 0 && self.y === 0) {
             runLive.current(live.current.data.gestures.home);
@@ -1428,7 +1440,18 @@ function Grid({ state, data }: { state: LauncherState; data: LauncherData }) {
         />
       )}
       {gesturesFor !== null && renderGestures(gesturesFor)}
-      {searchOpen && <SearchPanel state={state} data={data} overlay onDone={() => setSearchOpen(false)} />}
+      {searchOpen && (
+        <SearchPanel
+          state={state}
+          data={data}
+          overlay
+          settingsAtStart={searchSettings}
+          onDone={() => {
+            setSearchOpen(false);
+            setSearchSettings(false);
+          }}
+        />
+      )}
       <Notices above={m.dockH} />
     </div>
   );

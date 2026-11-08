@@ -35,6 +35,12 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     )
   }
 
+  override fun openSearchSettings() {
+    reactApplicationContext.startActivity(
+      Intent(reactApplicationContext, MainActivity::class.java).putExtra(MainActivity.EXTRA_SEARCH_SETTINGS, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+  }
+
   override fun setLauncherApps(json: String) {
     LauncherAppList.update(reactApplicationContext, json)
     UiThreadUtil.runOnUiThread { launcher?.appsChanged() }

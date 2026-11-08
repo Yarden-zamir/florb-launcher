@@ -1080,22 +1080,137 @@ button {
   padding: 0 8px;
 }
 
+/* A row (README R65): the first line has the icon and the words; chips go under it. Rows that swipe (R66) slide their
+   body over the action under it. */
 .search-row {
+  position: relative;
+  border-radius: 16px;
+  color: #fff;
+  touch-action: pan-y;
+}
+
+.search-row-body {
+  position: relative;
+  padding: 0 12px;
+  border-radius: 16px;
+}
+
+.search-line {
   display: flex;
   align-items: center;
   gap: 14px;
   height: 56px;
-  padding: 0 12px;
-  border-radius: 16px;
-  color: #fff;
 }
 
-.search-row.top {
+.search-row.top .search-row-body {
   background: rgba(255, 255, 255, 0.1);
 }
 
-.search-row.pressed {
+.search-row.pressed .search-row-body {
   background: rgba(255, 255, 255, 0.16);
+}
+
+/* The chips: the start lines up with the words, and they wrap. */
+.search-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 0 10px 50px;
+  margin-top: -4px;
+}
+
+.search-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 10px 0 6px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-size: 13px;
+}
+
+.search-chip.pressed {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.search-chip .icon-box,
+.search-chip .icon,
+.search-chip .icon-letter {
+  flex: none;
+}
+
+.chip-glyph {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.search-chip-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The action under a sliding row. */
+.swipe-under {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  padding: 0 22px;
+  border-radius: 16px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fff;
+  background: #5c6370;
+  opacity: 0;
+}
+
+.swipe-under.right {
+  justify-content: flex-start;
+}
+
+.swipe-under.left {
+  justify-content: flex-end;
+}
+
+.search-row.to-right .swipe-under.right,
+.search-row.to-left .swipe-under.left {
+  opacity: 0.55;
+}
+
+.search-row.armed .swipe-under {
+  opacity: 1;
+}
+
+.search-row.swiping .search-row-body {
+  background: #26262c;
+}
+
+.swipe-under.action-call,
+.swipe-under.action-whatsapp {
+  background: #2e8b57;
+}
+
+.swipe-under.action-message,
+.swipe-under.action-email {
+  background: #3d6fd6;
+}
+
+.swipe-under.action-navigate {
+  background: #1f8f8f;
+}
+
+.swipe-under.action-addToHome {
+  background: #7b55c7;
+}
+
+.swipe-under.action-uninstall {
+  background: #c0392b;
 }
 
 .search-words {
@@ -1162,11 +1277,6 @@ button {
   padding: 8px 12px;
 }
 
-/* A detail of a contact (README R53): under its contact, with a sign or the app's icon in the icon box. */
-.search-row.sub {
-  height: 50px;
-}
-
 .detail-glyph,
 .detail-app,
 .event-icon {
@@ -1202,27 +1312,43 @@ button {
   line-height: 1;
 }
 
-/* Other actions on the same thing, at the end of a row: Message, an app, Waze. Each takes its own tap. */
-.search-buttons {
-  flex: none;
-  display: flex;
+/* Search settings (ui/SearchSettingsSheet.tsx). */
+.sheet h3 {
+  margin: 18px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--panel-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.row.wrap {
+  flex-wrap: wrap;
+  height: auto;
   gap: 6px;
+  padding-top: 8px;
+  padding-bottom: 8px;
 }
 
-.search-button {
+.order-row.lifted {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+}
+
+.drag-handle {
+  color: var(--panel-muted);
+  font-size: 18px;
+}
+
+.settings-apps {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
-  font-size: 17px;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 0;
 }
 
-.search-button.pressed {
-  background: rgba(255, 255, 255, 0.22);
+.swipe-type {
+  padding: 6px 0;
 }
 
 .search-settings-link {

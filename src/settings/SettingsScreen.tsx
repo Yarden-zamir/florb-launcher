@@ -328,6 +328,10 @@ export function SettingsScreen({ config }: { config: Config }) {
           />
         </Section>
 
+        <Section title="Search" hint="Sources and their order, what contacts show, the web search engine, recent results, the apps for calls, messages, email and maps, hidden apps, and swipe actions.">
+          <Button label="Search settings" onPress={() => Florb.openSearchSettings()} />
+        </Section>
+
         <Section title="Gestures">
           <Row
             label="Gestures and actions"

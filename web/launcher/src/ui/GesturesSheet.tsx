@@ -196,7 +196,7 @@ function Choice({ label, onPick }: { label: string; onPick: () => void }) {
   );
 }
 
-function AppList({ title, apps, bottom, onPick, onClose }: { title: string; apps: ReadonlyArray<AppEntry>; bottom: number; onPick: (app: AppEntry) => void; onClose: () => void }) {
+export function AppList({ title, apps, bottom, onPick, onClose }: { title: string; apps: ReadonlyArray<AppEntry>; bottom: number; onPick: (app: AppEntry) => void; onClose: () => void }) {
   const [query, setQuery] = useState('');
   const sorted = useMemo(() => byLabel(apps), [apps]);
   const shown = searchApps(sorted, query);

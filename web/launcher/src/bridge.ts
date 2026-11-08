@@ -14,6 +14,7 @@ import {
   type LauncherState,
   type NotificationEntry,
   type Request,
+  type SearchHandlerApps,
   type Shortcut,
   type ShortcutStart,
 } from './protocol';
@@ -222,6 +223,17 @@ function browserBridge(): Bridge {
           return [] satisfies Shortcut[];
         case 'lockScreen':
           return false;
+        case 'searchHandlers': {
+          const reply: SearchHandlerApps = {
+            call: ['sample.phone'],
+            message: ['sample.messages', 'com.whatsapp'],
+            email: ['sample.gmail'],
+            navigate: ['sample.maps', 'com.waze'],
+            link: ['sample.chrome'],
+            web: ['sample.chrome'],
+          };
+          return reply;
+        }
         case 'startShortcut': {
           // A browser is never the default Home app: the phone would open the app instead (README R63).
           console.info('florb (browser):', request);

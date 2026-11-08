@@ -22,7 +22,20 @@ import {
   type SettingsPage,
 } from './protocol';
 import { matchRank, searchApps } from './search';
-import { isOn, type SearchSettings } from './searchSettings';
+import { formatContactDate } from './searchFormat';
+import {
+  DEFAULT_SEARCH_SETTINGS,
+  isHidden,
+  isOn,
+  mayHandle,
+  webSearchAddress,
+  type Engine,
+  type HandlerKind,
+  type OrderedGroup,
+  type SearchSettings,
+  type SwipeAction,
+  type SwipeType,
+} from './searchSettings';
 
 /** A shortcut with its app. */
 export type ShortcutOfApp = { readonly shortcut: AppShortcut; readonly app: AppEntry };
@@ -447,22 +460,28 @@ function wordStarts(text: string, needle: string): boolean {
   return lower.startsWith(needle) || lower.split(' ').some(word => word.startsWith(needle));
 }
 
-/** Shortcuts whose name, or whose app's name, has a word that starts with the query. */
+/**
+ * Shortcuts whose name, or whose app's name, has a word that starts with the query, at most `limit`. With `anywhere`,
+ * the query can also be inside a word.
+ */
 export function searchShortcuts(
   shortcuts: ReadonlyArray<AppShortcut>,
   apps: ReadonlyMap<string, AppEntry>,
   query: string,
+  limit: number = SEARCH_LIMITS.shortcuts,
+  anywhere = false,
 ): ReadonlyArray<ShortcutOfApp> {
   const needle = query.trim().toLocaleLowerCase();
   if (needle === '') {
     return [];
   }
+  const fits = (text: string) => (anywhere ? text.toLocaleLowerCase().includes(needle) : wordStarts(text, needle));
   const found: ShortcutOfApp[] = [];
   for (const shortcut of shortcuts) {
     const app = apps.get(shortcut.packageName);
-    if (app !== undefined && (wordStarts(shortcut.label, needle) || wordStarts(app.label, needle))) {
+    if (app !== undefined && (fits(shortcut.label) || fits(app.label))) {
       found.push({ shortcut, app });
-      if (found.length === SEARCH_LIMITS.shortcuts) {
+      if (found.length === limit) {
         break;
       }
     }
@@ -504,16 +523,9 @@ export function contactText(contact: Contact): string {
   return [contact.name, contact.nickname ?? '', contact.organization ?? '', ...values, ...numbers].join(' ');
 }
 
-/**
- * The rows of one contact: the head with the person's app shortcuts as buttons, then one row per detail. A phone's app
- * rows are buttons of the phone's row.
- */
+/** The row of one contact (README R65): its details and the person's app shortcuts are chips of the row (`chipsOf`). */
 export function contactRows(contact: Contact, shortcuts: ReadonlyArray<ShortcutOfApp>): ReadonlyArray<SearchResult> {
-  const name: ContactName = { key: contact.key, name: contact.name };
-  return [
-    { kind: 'contact', key: `contact:${contact.key}`, contact, shortcuts },
-    ...contact.details.map((detail): SearchResult => detailResult(name, detail, DETAIL_ACTIONS[detail.kind][0])),
-  ];
+  return [{ kind: 'contact', key: `contact:${contact.key}`, contact, shortcuts }];
 }
 
 export function detailResult(contact: ContactName, detail: ContactDetail, action: ContactAction): SearchResult {
@@ -532,19 +544,24 @@ export function phoneRows(
   people: ReadonlyMap<string, { readonly name: string; readonly shortcuts: ReadonlyArray<ShortcutOfApp> }>,
   events: ReadonlyArray<CalendarEvent>,
   settled = true,
+  settings: SearchSettings = DEFAULT_SEARCH_SETTINGS,
 ): ReadonlyArray<SearchResult> {
   const needle = query.trim().toLocaleLowerCase();
   if (needle === '') {
     return [];
   }
+  // Person shortcuts of a hidden app, or of an app that may not message, never show (README R64).
+  const allowed = (list: ReadonlyArray<ShortcutOfApp>) => (settings.contactApps ? list.filter(({ app }) => mayHandle(settings, 'message', app.packageName)) : []);
+  const shown = (contacts ?? []).slice(0, settings.max.contacts);
   const names = new Set((contacts ?? []).map(contact => contact.name.trim().toLocaleLowerCase()));
-  const rows: SearchResult[] = (contacts ?? []).flatMap(contact => contactRows(contact, people.get(contact.name.trim().toLocaleLowerCase())?.shortcuts ?? []));
+  const rows: SearchResult[] = shown.flatMap(contact => contactRows(contact, allowed(people.get(contact.name.trim().toLocaleLowerCase())?.shortcuts ?? [])));
   for (const [key, person] of contacts === null || settled ? people : []) {
-    if (!names.has(key) && wordStarts(person.name, needle)) {
-      rows.push({ kind: 'people', key: `people:${key}`, name: person.name, shortcuts: person.shortcuts });
+    const shortcuts = allowed(person.shortcuts);
+    if (!names.has(key) && shortcuts.length > 0 && wordStarts(person.name, needle)) {
+      rows.push({ kind: 'people', key: `people:${key}`, name: person.name, shortcuts });
     }
   }
-  for (const event of events) {
+  for (const event of events.slice(0, settings.max.events)) {
     rows.push({ kind: 'event', key: `event:${event.id}`, event });
   }
   return rows;
@@ -560,61 +577,66 @@ export type LocalOptions = {
 };
 
 /**
- * The results that the page knows at once, in their fixed order: what typed text does (a call, an email, a link,
- * directions, app actions), the calculator, a conversion, apps (the whole name first, then by rank, then the ones that
- * the person opened last), settings pages, shortcuts, web search and maps last (not for a typed number, email or link). The results that come later
- * (contacts, events, providers) go after these, so a late answer never moves a row that shows. Enter opens the first
- * row. Person shortcuts (`personShortcuts`) are not here: they go with the contacts.
+ * The results that the page knows at once, in groups (`ORDERED_GROUPS`) in the order of the settings. By default: what
+ * typed text does (a call, an email, a link, directions, app actions), the calculator and a conversion, apps (the whole
+ * name first, then by rank, then the ones that the person opened last), settings pages, shortcuts, web search and maps
+ * last (not for a typed number, email or link). The results that come later (contacts, events, providers) go after
+ * these, so a late answer never moves a row that shows. Enter opens the first row. Person shortcuts (`personShortcuts`)
+ * are not here: they go with the contacts. Hidden apps (README R64) give no row.
  */
 export function localResults(
   query: string,
   apps: ReadonlyArray<AppEntry>,
   shortcuts: ReadonlyArray<AppShortcut>,
-  options: LocalOptions = { settings: { off: new Set() }, recentKeys: [] },
+  options: LocalOptions = { settings: DEFAULT_SEARCH_SETTINGS, recentKeys: [] },
 ): ReadonlyArray<SearchResult> {
   const text = query.trim();
   if (text === '') {
     return [];
   }
-  const on = (source: Parameters<typeof isOn>[1]) => isOn(options.settings, source);
-  const results: SearchResult[] = [];
-  const quick = (action: QuickAction, value: string) => results.push({ kind: 'quick', key: `quick:${action}:${value}`, action, value });
+  const { settings } = options;
+  const on = (source: Parameters<typeof isOn>[1]) => isOn(settings, source);
+  const visible = apps.filter(app => !isHidden(settings, app.packageName));
+  const groups: { [G in OrderedGroup]: SearchResult[] } = { typed: [], math: [], apps: [], settings: [], shortcuts: [], web: [] };
+  const quick = (group: SearchResult[], action: QuickAction, value: string) => group.push({ kind: 'quick', key: `quick:${action}:${value}`, action, value });
   const phone = on('typed') && isPhoneNumber(text) && digitCount(text) >= TYPED_PHONE_DIGITS;
   if (phone) {
-    quick('call', text);
+    quick(groups.typed, 'call', text);
   } else if (on('typed') && isEmailAddress(text)) {
-    quick('email', text);
+    quick(groups.typed, 'email', text);
   } else if (on('typed') && typedAddress(text) !== null) {
-    quick('browse', typedAddress(text) as string);
+    quick(groups.typed, 'browse', typedAddress(text) as string);
   }
+  const typedValue = groups.typed.length > 0;
   const place = afterVerb(text, NAVIGATE_VERBS);
   if (on('maps') && place !== null) {
-    quick('navigate', place);
+    quick(groups.typed, 'navigate', place);
   }
-  const byName = new Map(apps.map(app => [app.packageName, app]));
+  const byName = new Map(visible.map(app => [app.packageName, app]));
   if (on('appActions')) {
     for (const [verbs, action] of [
       [UNINSTALL_VERBS, 'uninstall'],
       [INFO_VERBS, 'info'],
     ] as const) {
       const name = afterVerb(text, verbs);
-      for (const app of name === null ? [] : searchApps(apps, name).slice(0, SEARCH_LIMITS.appActions)) {
-        results.push({ kind: 'appAction', key: `appAction:${action}:${app.packageName}`, app, action });
+      for (const app of name === null ? [] : searchApps(visible, name).slice(0, SEARCH_LIMITS.appActions)) {
+        groups.typed.push({ kind: 'appAction', key: `appAction:${action}:${app.packageName}`, app, action });
       }
     }
   }
   // A number such as 054-123-4567 is no sum.
   const sum = on('math') && !phone ? calculate(text) : null;
   if (sum !== null) {
-    results.push({ kind: 'calc', key: 'calc', title: sum.expression, value: sum.value });
+    groups.math.push({ kind: 'calc', key: 'calc', title: sum.expression, value: sum.value });
   }
   const conversion = on('math') ? convertUnits(text) : null;
   if (conversion !== null) {
-    results.push({ kind: 'convert', key: 'convert', title: conversion.title, value: conversion.value });
+    groups.math.push({ kind: 'convert', key: 'convert', title: conversion.title, value: conversion.value });
   }
   const needle = text.toLocaleLowerCase();
   const recent = new Map(options.recentKeys.map((key, index) => [key, index]));
-  const ranked = searchApps(apps, text)
+  // `start`: only the start of the name or of a word; rank 2 is a match inside a word or the package name.
+  const ranked = searchApps(visible, text)
     .map((app, order) => ({
       app,
       order,
@@ -622,13 +644,14 @@ export function localResults(
       rank: matchRank(app, needle) ?? 3,
       recent: recent.get(`app:${app.packageName}`) ?? Number.MAX_SAFE_INTEGER,
     }))
+    .filter(entry => settings.match === 'anywhere' || entry.rank < 2)
     .sort((a, b) => a.exact - b.exact || a.rank - b.rank || a.recent - b.recent || a.order - b.order);
-  for (const { app } of ranked.slice(0, SEARCH_LIMITS.apps)) {
-    results.push({ kind: 'app', key: `app:${app.packageName}`, app });
+  for (const { app } of ranked.slice(0, settings.max.apps)) {
+    groups.apps.push({ kind: 'app', key: `app:${app.packageName}`, app });
   }
   if (on('settings')) {
-    for (const setting of searchSettingPages(text)) {
-      results.push({ kind: 'setting', key: `setting:${setting.id}`, setting });
+    for (const setting of searchSettingPages(text).slice(0, settings.max.settings)) {
+      groups.settings.push({ kind: 'setting', key: `setting:${setting.id}`, setting });
     }
   }
   if (on('shortcuts')) {
@@ -637,27 +660,42 @@ export function localResults(
       shortcuts.filter(entry => !people.has(shortcutKey(entry))),
       byName,
       text,
+      settings.max.shortcuts,
+      settings.match === 'anywhere',
     )) {
-      results.push({ kind: 'shortcut', key: `shortcut:${shortcutKey(shortcut)}`, shortcut, app });
+      groups.shortcuts.push({ kind: 'shortcut', key: `shortcut:${shortcutKey(shortcut)}`, shortcut, app });
     }
   }
   if (on('web')) {
-    results.push({ kind: 'web', key: 'web', query: text });
+    groups.web.push({ kind: 'web', key: 'web', query: text });
   }
   // A number, an email or a link is no place.
-  if (on('maps') && place === null && results[0]?.kind !== 'quick') {
-    quick('maps', text);
+  if (on('maps') && place === null && !typedValue) {
+    quick(groups.web, 'maps', text);
   }
-  return results;
+  return settings.order.flatMap(group => groups[group]);
 }
 
-/** A small button at the end of a row: another action on the same thing. It opens `result`. */
-export type RowButton = { readonly key: string; readonly label: string; readonly glyph?: string; readonly packageName?: string; readonly result: SearchResult };
+/**
+ * A chip under a row (README R65): another action on the same thing, with a short label that tells it apart from the
+ * other chips of the row. It opens `result`. `handler`: the kind of action that its app does (README R64).
+ */
+export type Chip = {
+  readonly key: string;
+  readonly label: string;
+  readonly glyph?: string;
+  readonly packageName?: string;
+  readonly handler: HandlerKind | null;
+  readonly result: SearchResult;
+};
 
-/** Glyphs of the actions, for buttons and detail rows. */
+/** The old name of a chip. */
+export type RowButton = Chip;
+
+/** Glyphs of the actions, for chips and detail rows. */
 export const ACTION_GLYPHS = { call: '✆', message: '✉︎', email: '@', navigate: '➤', maps: '⌖', browse: '↗', waze: 'W', whatsapp: 'W' } as const;
 
-/** Signs of the detail kinds, for detail rows and contact tiles with a detail (README R55). */
+/** Signs of the detail kinds, for chips and contact tiles with a detail (README R55). */
 export const DETAIL_GLYPHS: { readonly [K in ContactDetailKind]: string } = {
   phone: ACTION_GLYPHS.call,
   email: ACTION_GLYPHS.email,
@@ -673,53 +711,290 @@ export function detailGlyph(kind: ContactDetailKind, action: ContactAction): str
   return action === 'message' ? ACTION_GLYPHS.message : action === 'waze' ? ACTION_GLYPHS.waze : DETAIL_GLYPHS[kind];
 }
 
+/** The kind of action of a detail's action, for the handler settings; null for one that opens the contact card. */
+export function handlerOf(kind: ContactDetailKind, action: ContactAction): HandlerKind | null {
+  switch (kind) {
+    case 'phone':
+      return action === 'call' ? 'call' : 'message';
+    case 'email':
+      return 'email';
+    case 'address':
+      return 'navigate';
+    case 'website':
+      return 'link';
+    case 'app':
+      return 'message';
+    case 'event':
+    case 'note':
+      return null;
+  }
+}
+
+/** What a chip needs besides its row. */
+export type ChipContext = {
+  readonly settings: SearchSettings;
+  readonly installed: ReadonlySet<string>;
+  readonly apps: ReadonlyMap<string, AppEntry>;
+  /** The shortcuts of an app that are no person shortcuts, by rank. */
+  readonly shortcutsOf: (packageName: string) => ReadonlyArray<AppShortcut>;
+};
+
+/** The chips of an app row: its shortcuts, at most this many. */
+export const APP_CHIPS = 4;
+
+function lastDigits(text: string): string {
+  const digits = [...text].filter(char => char >= '0' && char <= '9').join('');
+  return digits.length <= 4 ? digits : `…${digits.slice(-4)}`;
+}
+
+function short(text: string, length = 24): string {
+  return text.length <= length ? text : `${text.slice(0, length - 1)}…`;
+}
+
+/** The chips of one contact: one per detail, with the apps of a number after it. */
+function contactChips(contact: Contact, shortcuts: ReadonlyArray<ShortcutOfApp>, context: ChipContext): Chip[] {
+  const { settings, apps } = context;
+  const name: ContactName = { key: contact.key, name: contact.name };
+  // `same`: chips of one kind and label (two Mobile numbers, WhatsApp on two numbers); `tell` tells them apart.
+  const chips: Array<Chip & { readonly same: string; readonly tell: string }> = [];
+  const add = (detail: ContactDetail, label: string, tell: string) => {
+    const action = DETAIL_ACTIONS[detail.kind][0];
+    const handler = handlerOf(detail.kind, action);
+    if (detail.packageName !== undefined && (handler === null ? isHidden(settings, detail.packageName) : !mayHandle(settings, handler, detail.packageName))) {
+      return;
+    }
+    const result = detailResult(name, detail, action);
+    chips.push({
+      key: result.key,
+      label,
+      same: `${detail.kind}/${detail.packageName ?? detail.label}`,
+      tell,
+      handler,
+      result,
+      ...(detail.packageName === undefined ? { glyph: detailGlyph(detail.kind, action) } : { packageName: detail.packageName }),
+    });
+  };
+  const appName = (detail: ContactDetail) => (detail.packageName === undefined ? undefined : apps.get(detail.packageName)?.label) ?? detail.value;
+  for (const detail of contact.details) {
+    if (detail.kind === 'app') {
+      if (settings.contactApps) {
+        add(detail, appName(detail), detail.value);
+      }
+      continue;
+    }
+    if (!settings.contactDetails.has(detail.kind)) {
+      continue;
+    }
+    const base = [detail.label, ...(detail.primary ? ['Default'] : [])].join(' · ');
+    switch (detail.kind) {
+      case 'phone':
+        add(detail, base, lastDigits(detail.value));
+        if (settings.contactApps) {
+          for (const app of detail.apps) {
+            add(app, appName(app), lastDigits(detail.value));
+          }
+        }
+        break;
+      case 'event':
+        add(detail, `${detail.label} · ${formatContactDate(detail.value)}`, detail.value);
+        break;
+      case 'note':
+        add(detail, short(detail.value), detail.value);
+        break;
+      case 'website':
+        add(detail, short(detail.value.replace('https://', '').replace('http://', '')), detail.value);
+        break;
+      case 'address': {
+        add(detail, base, short(detail.value));
+        if (context.installed.has(WAZE) && mayHandle(settings, 'navigate', WAZE)) {
+          const result = detailResult(name, detail, 'waze');
+          chips.push({ key: result.key, label: 'Waze', same: `waze/${WAZE}`, tell: short(detail.value), handler: 'navigate', packageName: WAZE, result });
+        }
+        break;
+      }
+      default:
+        add(detail, base, short(detail.value));
+    }
+  }
+  for (const { shortcut, app } of shortcuts) {
+    const result: SearchResult = { kind: 'shortcut', key: `shortcut:${shortcutKey(shortcut)}`, shortcut, app };
+    chips.push({ key: result.key, label: app.label, same: `shortcut/${app.packageName}`, tell: '', handler: 'message', packageName: app.packageName, result });
+  }
+  // Chips of the same kind and label act on different numbers or addresses: the label says which.
+  const counts = new Map<string, number>();
+  for (const chip of chips) {
+    counts.set(chip.same, (counts.get(chip.same) ?? 0) + 1);
+  }
+  return chips.map(({ same, tell, ...chip }) => ((counts.get(same) ?? 0) > 1 && tell !== '' ? { ...chip, label: `${chip.label} ${tell}` } : chip));
+}
+
 /**
- * The buttons of a row: Message and the apps of a number, Waze for an address or a place, Navigate for an event's
- * place, WhatsApp for a typed number with a country code, and the apps of a person. Waze and WhatsApp show only when
- * they are installed.
+ * The chips of a row: the details of a contact and the person's apps; the apps of a person; Message and WhatsApp for a
+ * typed number; Navigate and Waze for a place; Navigate for an event's place; the shortcuts of an app. Waze and WhatsApp
+ * show only when they are installed, and no chip shows an app that the search settings hide or block for its action.
  */
-export function buttonsOf(result: SearchResult, installed: ReadonlySet<string>): ReadonlyArray<RowButton> {
-  const button = (label: string, target: SearchResult, look: { glyph: string } | { packageName: string }): RowButton => ({ key: target.key, label, result: target, ...look });
+export function chipsOf(result: SearchResult, context: ChipContext): ReadonlyArray<Chip> {
+  const { settings, installed } = context;
   const quick = (action: QuickAction, value: string): SearchResult => ({ kind: 'quick', key: `quick:${action}:${value}`, action, value });
+  const chip = (label: string, target: SearchResult, handler: HandlerKind | null, look: { glyph: string } | { packageName: string }): Chip => ({
+    key: target.key,
+    label,
+    handler,
+    result: target,
+    ...look,
+  });
+  const appAllowed = (handler: HandlerKind, packageName: string) => installed.has(packageName) && mayHandle(settings, handler, packageName);
   switch (result.kind) {
     case 'contact':
+      return contactChips(result.contact, result.shortcuts, context);
     case 'people':
       return result.shortcuts.map(({ shortcut, app }) =>
-        button(app.label, { kind: 'shortcut', key: `shortcut:${shortcutKey(shortcut)}`, shortcut, app }, { packageName: app.packageName }),
+        chip(app.label, { kind: 'shortcut', key: `shortcut:${shortcutKey(shortcut)}`, shortcut, app }, 'message', { packageName: app.packageName }),
       );
-    case 'detail': {
-      const { detail, contact } = result;
-      if (detail.kind === 'phone') {
-        return [
-          button('Message', detailResult(contact, detail, 'message'), { glyph: ACTION_GLYPHS.message }),
-          ...detail.apps.flatMap(app =>
-            app.packageName === undefined ? [] : [button(app.value, detailResult(contact, app, 'open'), { packageName: app.packageName })],
-          ),
-        ];
-      }
-      if (detail.kind === 'address' && installed.has(WAZE)) {
-        return [button('Waze', detailResult(contact, detail, 'waze'), { packageName: WAZE })];
-      }
-      return [];
-    }
     case 'quick':
       if (result.action === 'call') {
         return [
-          button('Message', quick('message', result.value), { glyph: ACTION_GLYPHS.message }),
-          ...(result.value.startsWith('+') && installed.has(WHATSAPP) ? [button('WhatsApp', quick('whatsapp', result.value), { packageName: WHATSAPP })] : []),
+          chip('Message', quick('message', result.value), 'message', { glyph: ACTION_GLYPHS.message }),
+          ...(result.value.startsWith('+') && appAllowed('message', WHATSAPP) ? [chip('WhatsApp', quick('whatsapp', result.value), 'message', { packageName: WHATSAPP })] : []),
         ];
       }
       if (result.action === 'maps' || result.action === 'navigate') {
         return [
-          ...(result.action === 'maps' ? [button('Navigate', quick('navigate', result.value), { glyph: ACTION_GLYPHS.navigate })] : []),
-          ...(installed.has(WAZE) ? [button('Waze', quick('waze', result.value), { packageName: WAZE })] : []),
+          ...(result.action === 'maps' ? [chip('Navigate', quick('navigate', result.value), 'navigate', { glyph: ACTION_GLYPHS.navigate })] : []),
+          ...(appAllowed('navigate', WAZE) ? [chip('Waze', quick('waze', result.value), 'navigate', { packageName: WAZE })] : []),
         ];
       }
       return [];
     case 'event':
-      return result.event.location === undefined ? [] : [button('Navigate', quick('navigate', result.event.location.slice(0, 500)), { glyph: ACTION_GLYPHS.navigate })];
+      return result.event.location === undefined ? [] : [chip('Navigate', quick('navigate', result.event.location.slice(0, 500)), 'navigate', { glyph: ACTION_GLYPHS.navigate })];
+    case 'app':
+      return context
+        .shortcutsOf(result.app.packageName)
+        .slice(0, APP_CHIPS)
+        .map(shortcut => chip(shortcut.label, { kind: 'shortcut', key: `shortcut:${shortcutKey(shortcut)}`, shortcut, app: result.app }, null, { glyph: '›' }));
     default:
       return [];
+  }
+}
+
+/** The app of a row: an app, a shortcut or an app action. Long press offers to hide it from search (README R64). */
+export function appOfRow(result: SearchResult): AppEntry | null {
+  return result.kind === 'app' || result.kind === 'shortcut' || result.kind === 'appAction' ? result.app : null;
+}
+
+// --- Swipes ------------------------------------------------------------------------------------------------------
+
+/** The type of a row for its swipe actions (README R66), or null for a row without them. */
+export function swipeTypeOf(result: SearchResult): SwipeType | null {
+  switch (result.kind) {
+    case 'contact':
+    case 'detail':
+      return 'contact';
+    case 'app':
+      return 'app';
+    case 'shortcut':
+      return 'shortcut';
+    case 'event':
+      return 'event';
+    case 'quick':
+      return result.action === 'call' ? 'number' : result.action === 'email' ? 'email' : result.action === 'browse' ? 'web' : null;
+    case 'web':
+      return 'web';
+    case 'provider':
+      return 'provider';
+    default:
+      return null;
+  }
+}
+
+/** What a swipe does: open a result, or one of the row's own actions. */
+export type SwipeRun =
+  | { readonly kind: 'open'; readonly result: SearchResult }
+  | { readonly kind: 'addToHome'; readonly tile: IconTile }
+  | { readonly kind: 'appInfo' | 'uninstall'; readonly packageName: string }
+  | { readonly kind: 'copy'; readonly text: string };
+
+/** The first detail of a kind, the default one first. */
+function firstDetail(contact: Contact, kind: ContactDetailKind): ContactDetail | undefined {
+  const all = contact.details.filter(detail => detail.kind === kind);
+  return all.find(detail => detail.primary) ?? all[0];
+}
+
+/**
+ * What `action` does on `result`, or null when the row cannot do it (a contact without a number for Call, an event
+ * without a place for Navigate). A contact's Call, Message, Email and Navigate act on its default detail of that kind.
+ */
+export function swipeRun(result: SearchResult, action: SwipeAction, apps: ReadonlyMap<string, AppEntry>, engine: Engine): SwipeRun | null {
+  const open = (target: SearchResult): SwipeRun => ({ kind: 'open', result: target });
+  const home = (): SwipeRun | null => {
+    const tile = tileOf(result, apps, engine);
+    return tile === null ? null : { kind: 'addToHome', tile };
+  };
+  const quick = (quickAction: QuickAction, value: string): SearchResult => ({ kind: 'quick', key: `quick:${quickAction}:${value}`, action: quickAction, value });
+  switch (result.kind) {
+    case 'contact': {
+      const name: ContactName = { key: result.contact.key, name: result.contact.name };
+      const on = (kind: ContactDetailKind, detailAction: ContactAction): SwipeRun | null => {
+        const detail = firstDetail(result.contact, kind);
+        return detail === undefined ? null : open(detailResult(name, detail, detailAction));
+      };
+      switch (action) {
+        case 'call':
+          return on('phone', 'call');
+        case 'message':
+          return on('phone', 'message');
+        case 'email':
+          return on('email', 'email');
+        case 'navigate':
+          return on('address', 'navigate');
+        case 'open':
+          return open(result);
+        case 'addToHome':
+          return home();
+        default:
+          return null;
+      }
+    }
+    case 'detail': {
+      const wanted: ContactAction | null = action === 'call' || action === 'message' || action === 'email' || action === 'navigate' ? action : null;
+      if (action === 'addToHome') {
+        return home();
+      }
+      if (action === 'open') {
+        return open(result);
+      }
+      return wanted !== null && DETAIL_ACTIONS[result.detail.kind].includes(wanted) ? open(detailResult(result.contact, result.detail, wanted)) : null;
+    }
+    case 'app':
+      return action === 'open' ? open(result) : action === 'addToHome' ? home() : action === 'appInfo' || action === 'uninstall' ? { kind: action, packageName: result.app.packageName } : null;
+    case 'shortcut':
+    case 'provider':
+      return action === 'open' ? open(result) : action === 'addToHome' ? home() : null;
+    case 'event':
+      return action === 'open' ? open(result) : action === 'navigate' && result.event.location !== undefined ? open(quick('navigate', result.event.location.slice(0, 500))) : null;
+    case 'web':
+      return action === 'open' ? open(result) : action === 'addToHome' ? home() : action === 'copy' ? { kind: 'copy', text: result.query } : null;
+    case 'quick':
+      switch (action) {
+        case 'call':
+          return result.action === 'call' ? open(result) : null;
+        case 'message':
+          return result.action === 'call' ? open(quick('message', result.value)) : null;
+        case 'whatsapp':
+          return result.action === 'call' && result.value.startsWith('+') ? open(quick('whatsapp', result.value)) : null;
+        case 'email':
+          return result.action === 'email' ? open(result) : null;
+        case 'open':
+          return result.action === 'browse' ? open(result) : null;
+        case 'addToHome':
+          return home();
+        case 'copy':
+          return { kind: 'copy', text: result.value };
+        default:
+          return null;
+      }
+    default:
+      return null;
   }
 }
 
@@ -735,10 +1010,6 @@ export function stillMatching<T>(rows: ReadonlyArray<T>, query: string, titleOf:
   return needle === '' ? [] : rows.filter(row => titleOf(row).toLocaleLowerCase().includes(needle));
 }
 
-/** The address of a web search for `query`. The same address as `MainActivity.WEB_SEARCH`, for a link tile. */
-export function webSearchAddress(query: string): string {
-  return `https://www.google.com/search?q=${encodeURIComponent(query)}`;
-}
 
 /** A tile name within `TILE_LIMITS.label`. */
 function tileLabel(text: string): string {
@@ -759,7 +1030,8 @@ export function detailLabel(detail: ContactDetail, apps: ReadonlyMap<string, App
  * fit the tile limits (`TILE_LIMITS`), so a tile never breaks the stored grid. A contact detail gives a contact tile
  * with the detail's kind, label and place, never its number or address (README R55).
  */
-export function tileOf(result: SearchResult, apps: ReadonlyMap<string, AppEntry> = new Map()): IconTile | null {
+/** The tile of Add to Home. A web search becomes a link to the search of `engine`. */
+export function tileOf(result: SearchResult, apps: ReadonlyMap<string, AppEntry> = new Map(), engine: Engine = DEFAULT_SEARCH_SETTINGS.engine): IconTile | null {
   switch (result.kind) {
     case 'calc':
     case 'convert':
@@ -796,7 +1068,7 @@ export function tileOf(result: SearchResult, apps: ReadonlyMap<string, AppEntry>
     case 'quick':
       return result.action === 'browse' ? { kind: 'link', url: result.value, label: tileLabel(result.value.slice('https://'.length)) } : null;
     case 'web': {
-      const url = webSearchAddress(result.query);
+      const url = webSearchAddress(result.query, engine);
       return isHttpsAddress(url) ? { kind: 'link', url, label: tileLabel(result.query) } : null;
     }
     case 'provider':

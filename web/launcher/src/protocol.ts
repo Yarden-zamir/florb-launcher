@@ -389,6 +389,8 @@ export type Request =
   // Search: only the bundled pages may send the next ones, because their answers hold private data.
   /** The shortcuts of every app: `AppShortcut[]`. Empty unless Florb is the default Home app. */
   | { readonly type: 'allShortcuts' }
+  /** The apps that can do each kind of search action (README R64): `SearchHandlerApps`. Bundled pages only. */
+  | { readonly type: 'searchHandlers' }
   /** Contacts that match by name, nickname, number, email, address, organization or website, at most 8: `Contact[]`. Fails without `access.contacts`. */
   | { readonly type: 'searchContacts'; readonly query: string }
   /** The contact card, or with `detail` the action on that detail, which the phone finds again in the contact's own data. */
@@ -485,6 +487,8 @@ export type LauncherEvent =
   | { readonly type: 'data'; readonly key: string; readonly value: Json }
   /** The Home button. `again`: the launcher was on screen on Home already. */
   | { readonly type: 'home'; readonly again: boolean }
+  /** Launcher settings > Search settings: open search with its settings (README R64). */
+  | { readonly type: 'searchSettings' }
   /** A swipe on this pane where the map has no pane in that direction. Pull to refresh stays with websites. */
   | { readonly type: 'swipe'; readonly direction: SwipeDirection }
   | { readonly type: 'back' }
@@ -558,6 +562,26 @@ export function isDataKey(value: unknown): value is string {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The kinds of search actions that apps handle. The same list as `SearchPolicy.Kind` in SearchPolicy.kt. */
+export const SEARCH_HANDLER_KINDS = ['call', 'message', 'email', 'navigate', 'link', 'web'] as const;
+export type SearchHandlerKind = (typeof SEARCH_HANDLER_KINDS)[number];
+export type SearchHandlerApps = { readonly [K in SearchHandlerKind]: ReadonlyArray<string> };
+
+/** The reply of `searchHandlers`. Throws on a field of the wrong type. */
+export function parseSearchHandlers(value: unknown): SearchHandlerApps {
+  if (!isObject(value)) {
+    throw new TypeError('The search handlers are not an object');
+  }
+  const list = (kind: SearchHandlerKind): ReadonlyArray<string> => {
+    const apps = value[kind];
+    if (!Array.isArray(apps) || !apps.every(isPackageName)) {
+      throw new TypeError(`The apps for ${kind} are not a list of package names`);
+    }
+    return apps;
+  };
+  return { call: list('call'), message: list('message'), email: list('email'), navigate: list('navigate'), link: list('link'), web: list('web') };
 }
 
 /** The reply of `allShortcuts`. Throws on a field of the wrong type. */

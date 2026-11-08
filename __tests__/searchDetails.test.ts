@@ -3,7 +3,7 @@ import { parseContacts, type AppEntry, type AppShortcut, type CalendarEvent, typ
 import { formatContactDate, formatEventTime } from '../web/launcher/src/searchFormat';
 import { parseSearchSettings, withSource } from '../web/launcher/src/searchSettings';
 import {
-  buttonsOf,
+  chipsOf,
   contactText,
   detailResult,
   isPhoneNumber,
@@ -106,7 +106,7 @@ describe('contacts with details (R53)', () => {
     expect(localResults('dana', apps, shortcuts).map(result => result.kind)).not.toContain('shortcut');
     expect(localResults('new', apps, shortcuts).map(result => result.key)).toContain('shortcut:com.cal/f');
     const rows = phoneRows('dan', [dana], people, []);
-    expect(rows.map(row => row.kind)).toEqual(['contact', 'detail', 'detail', 'detail', 'detail']);
+    expect(rows.map(row => row.kind)).toEqual(['contact']);
     const head = rows[0];
     expect(head.kind === 'contact' && head.shortcuts.map(entry => entry.app.label)).toEqual(['Messages', 'Phone', 'Gmail']);
     // Yoni has no contact: one row with his apps. With contacts off, Dana gets one too.
@@ -117,14 +117,13 @@ describe('contacts with details (R53)', () => {
     expect(phoneRows('yo', null, people, [], false).map(row => row.key)).toEqual(['people:yoni bar']);
   });
 
-  it('gives each detail its action, with Message, the apps of a number and Waze as buttons', () => {
-    const [, phone, home, kindle, address] = phoneRows('dan', [dana], people, []);
-    expect(phone.kind === 'detail' && phone.action).toBe('call');
-    expect(home.kind === 'detail' && [home.action, home.detail.label, home.detail.primary]).toEqual(['email', 'Home', true]);
-    expect(kindle.kind === 'detail' && kindle.detail.label).toBe('kindle');
-    expect(buttonsOf(phone, installed).map(button => button.label)).toEqual(['Message', 'Message +972 54-123-4567']);
-    expect(buttonsOf(address, installed).map(button => button.result.key)).toEqual(['detail:0r1-dana/address/Home/0/waze']);
-    expect(buttonsOf(address, new Set())).toEqual([]);
+  it('gives a contact one row with a chip per detail and per app, each with a label that tells them apart (R65)', () => {
+    const [row] = phoneRows('dan', [dana], people, []);
+    const context = { settings: parseSearchSettings(undefined), installed, apps: byName, shortcutsOf: () => [] };
+    const chips = chipsOf(row, context);
+    // An email and an address of the same label differ by their sign; two numbers of one label by their digits.
+    expect(chips.map(chip => chip.label)).toEqual(['Mobile · Default', 'WhatsApp', 'Home · Default', 'kindle', 'Home', 'Waze', 'Messages', 'Phone', 'Gmail']);
+    expect(chips.map(chip => chip.result.kind === 'detail' && chip.result.action).slice(0, 5)).toEqual(['call', 'open', 'email', 'email', 'navigate']);
   });
 
   it('matches every detail so rows stay while they fit, digits without their format', () => {

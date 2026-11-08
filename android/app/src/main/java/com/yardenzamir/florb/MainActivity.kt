@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.WallpaperManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -470,6 +471,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         return startShortcut(request)
       }
       is Request.OpenHomeSettings -> start(Intent(Settings.ACTION_HOME_SETTINGS))
+      is Request.SearchHandlers -> return searchHandlers()
       is Request.AppInfo -> {
         installed(request.packageName)
         start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${request.packageName}")))
@@ -523,7 +525,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       is Request.OpenMiniPane -> openMiniPane(request.id, pane, request.paneId, request.widthDp, request.heightDp, request.anchor)
       is Request.SetData -> writeData(pane, request)
       is Request.ShowKeyboard -> if (currentPane()?.id == pane.id || mini?.paneId == pane.id) views[pane.id]?.showKeyboard()
-      is Request.WebSearch -> start(Intent(Intent.ACTION_VIEW, Uri.parse(WEB_SEARCH + Uri.encode(request.query))).addCategory(Intent.CATEGORY_BROWSABLE))
+      is Request.WebSearch ->
+        startFor(SearchPolicy.Kind.WEB, SearchIntents.browse(SearchPolicy.webAddress(searchPolicy().webTemplate, request.query, Uri::encode)))
       is Request.AllShortcuts -> return allShortcuts()
       is Request.SearchContacts -> {
         if (!granted(BridgeMessages.Permission.CONTACTS)) throw Refused(request.id, "Contacts access is off")
@@ -533,7 +536,11 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         if (!granted(BridgeMessages.Permission.CONTACTS)) throw Refused(request.id, "Contacts access is off")
         val target = request.target
         if (target == null) start(contactSearch.card(request.key))
-        else start(contactSearch.intentFor(request.key, target.ref, target.action, LauncherAppList.packages) ?: throw Refused(request.id, "That contact detail is gone"))
+        else {
+          val intent = contactSearch.intentFor(request.key, target.ref, target.action, LauncherAppList.packages) ?: throw Refused(request.id, "That contact detail is gone")
+          val kind = SearchPolicy.kindOf(target.ref.kind, target.action)
+          if (kind == null) start(intent) else startFor(kind, intent)
+        }
       }
       is Request.SearchEvents -> {
         if (!granted(BridgeMessages.Permission.CALENDAR)) throw Refused(request.id, "Calendar access is off")
@@ -543,7 +550,13 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         if (!granted(BridgeMessages.Permission.CALENDAR)) throw Refused(request.id, "Calendar access is off")
         start(CalendarSearch.intentFor(this, request.eventId, request.begin, request.end) ?: throw Refused(request.id, "That event is gone"))
       }
-      is Request.QuickAction -> start(SearchIntents.quick(request.action, request.value, LauncherAppList.packages))
+      is Request.QuickAction -> {
+        val handlers = searchPolicy().handlers
+        val kind = SearchPolicy.kindOf(request.action)
+        // A default or a block for directions goes through the maps intent that every maps app takes.
+        val generic = request.action == SearchRules.QuickAction.NAVIGATE && (handlers.defaults[kind] != null || !handlers.allows(kind, SearchIntents.MAPS_PACKAGE))
+        startFor(kind, if (generic) SearchIntents.maps(request.value) else SearchIntents.quick(request.action, request.value, LauncherAppList.packages))
+      }
       is Request.OpenSystemSettings -> start(SearchIntents.settings(request.page))
       is Request.RequestPermission -> requestPermission(request.permission)
       is Request.AskProviders -> return askProviders(pane, request)
@@ -765,6 +778,79 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     throw Refused(request.id, "Android did not open the shortcut or its app.")
   }
 
+  /**
+   * Launcher settings > Search settings (README R64): the search pane of the map with its settings open, else Home,
+   * whose grid opens its search with the settings. Known limit: when Android had closed this activity, the link only
+   * opens the launcher; revisit if that happens often.
+   */
+  private fun openSearchSettings() {
+    val target = config.panes.firstOrNull { it.pane.kind == "search" } ?: config.paneAt(0, 0) ?: return
+    showPage(target.x, target.y)
+    views[target.id]?.bridge?.send(BridgeMessages.event("searchSettings"))
+  }
+
+  /** The search settings that the phone applies ([SearchPolicy]). Broken settings count as the defaults: search works on. */
+  private fun searchPolicy(): SearchPolicy.Settings =
+    try {
+      SearchPolicy.parse(config.appData[Pane.LAUNCHER_ORIGIN]?.opt(SearchPolicy.KEY))
+    } catch (error: IllegalArgumentException) {
+      Log.w(TAG, "The search settings are broken: ${error.message}")
+      SearchPolicy.DEFAULTS
+    }
+
+  /**
+   * Starts a search intent of [kind] in the app that the search settings pick (README R64): the person's default, else
+   * Android's default, never a hidden or blocked app. An intent for one app ([Intent.getPackage]) only checks that app.
+   */
+  private fun startFor(kind: SearchPolicy.Kind, intent: Intent) {
+    val handlers = searchPolicy().handlers
+    val explicit = intent.`package`
+    if (explicit != null) {
+      if (!handlers.allows(kind, explicit)) throw Refused(null, "${appName(explicit)} is blocked for ${kind.json} in Search settings.")
+      start(intent)
+      return
+    }
+    val matches = packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+    val candidates = matches.map { it.activityInfo.packageName }
+    val resolved = packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+    when (val choice = SearchPolicy.choose(kind, candidates, resolved?.takeIf { it in candidates }, handlers)) {
+      is SearchPolicy.Choice.App -> start(intent.setPackage(choice.packageName))
+      SearchPolicy.Choice.AndroidDefault -> start(intent)
+      is SearchPolicy.Choice.Chooser -> {
+        val excluded = matches.filter { it.activityInfo.packageName !in choice.allowed }.map { ComponentName(it.activityInfo.packageName, it.activityInfo.name) }
+        start(Intent.createChooser(intent, null).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, excluded.toTypedArray()))
+      }
+      SearchPolicy.Choice.Nobody -> throw Refused(null, "Search settings block every app that can do this.")
+    }
+  }
+
+  /** The installed apps that can do each kind of search action, for Search settings (`SearchHandlerApps` of protocol.ts). */
+  private fun searchHandlers(): JSONObject {
+    val samples =
+      mapOf(
+        SearchPolicy.Kind.CALL to SearchIntents.dial("0"),
+        SearchPolicy.Kind.MESSAGE to SearchIntents.message("0"),
+        SearchPolicy.Kind.EMAIL to SearchIntents.email("a@example.com"),
+        SearchPolicy.Kind.NAVIGATE to SearchIntents.maps("x"),
+        SearchPolicy.Kind.LINK to SearchIntents.browse("https://example.com"),
+        SearchPolicy.Kind.WEB to SearchIntents.browse("https://example.com"),
+      )
+    val installed = LauncherAppList.packages
+    return JSONObject().also { json ->
+      for ((kind, intent) in samples) {
+        val apps = packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY).map { it.activityInfo.packageName }.distinct().filter { it in installed }
+        json.put(kind.json, JSONArray(apps))
+      }
+    }
+  }
+
+  private fun appName(packageName: String): String =
+    try {
+      packageManager.getApplicationLabel(packageManager.getApplicationInfo(packageName, 0)).toString()
+    } catch (_: PackageManager.NameNotFoundException) {
+      packageName
+    }
+
   private fun start(intent: Intent) {
     try {
       startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -972,6 +1058,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     takeAction(intent)
+    if (intent.getBooleanExtra(EXTRA_SEARCH_SETTINGS, false)) {
+      openSearchSettings()
+      return
+    }
     if (intent.hasCategory(Intent.CATEGORY_HOME)) {
       // Like Launcher3: the window has focus and the intent did not bring the launcher to the front.
       val inFront = hasWindowFocus() && (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0
@@ -1145,12 +1235,13 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   companion object {
+    /** Opens Search settings ([openSearchSettings]). */
+    const val EXTRA_SEARCH_SETTINGS = "com.yardenzamir.florb.SEARCH_SETTINGS"
     private const val TAG = "Florb"
     private var instance: WeakReference<MainActivity>? = null
     /** A `florb://` address of [FlorbActionActivity] (README R60). */
     const val EXTRA_ACTION = "florbAction"
     /** Web search in the browser. The launcher makes the address; a page gives only the words. */
-    private const val WEB_SEARCH = "https://www.google.com/search?q="
     private const val OPEN_SEARCHES = 20
     /** [whenSettled]: frames without a layout pass, and the most frames to wait. */
     private const val QUIET_FRAMES = 3
