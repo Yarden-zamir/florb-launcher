@@ -293,6 +293,9 @@ export type ProviderItem = {
   readonly url?: string;
 };
 
+/** Characters of a `diagnostic` line. The same as `Diagnostics.TEXT_LIMIT`: the phone refuses a longer line. */
+export const DIAGNOSTIC_TEXT_LIMIT = 300;
+
 /** Characters of an https address in a message or a tile. The same as `BridgeMessages.ADDRESS_LIMIT`. */
 export const ADDRESS_LIMIT = 2000;
 
