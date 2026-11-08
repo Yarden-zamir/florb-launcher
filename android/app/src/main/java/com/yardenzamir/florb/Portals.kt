@@ -5,6 +5,8 @@ import android.content.Context
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.core.view.drawToBitmap
 import kotlin.math.roundToInt
 
 /**
@@ -114,7 +116,8 @@ class PortalLayer(
   /** Runs its argument once the page drew its newest frame: a view hides only after the page shows its picture. */
   private val whenPageDrawn: (() -> Unit) -> Unit,
 ) : FrameLayout(context) {
-  private class Portal(val frame: PaneFrame, var box: Box, var live: Boolean)
+  /** [cover]: a picture of the pane over its new box after a move without a drag ([coverMove]). */
+  private class Portal(val frame: PaneFrame, var box: Box, var live: Boolean, var cover: PaneFrame? = null)
 
   private val portals = linkedMapOf<String, Portal>()
   /** The portal that has the current touch, by item id. */
@@ -140,13 +143,16 @@ class PortalLayer(
 
   /**
    * Shows a frame for each of [boxes] (item id to its box in pixels, its corner in pixels and `live`), and removes the
-   * others. A frame that is not live stays in place with alpha 0: the page shows a picture there. Returns the frames.
+   * others. A frame that is not live stays in place with alpha 0: the page shows a picture there. A live frame that
+   * moves gets a picture until its pane drew at the new box ([whenDrawn]). Returns the frames.
    */
-  fun show(boxes: List<Triple<String, Pair<Box, Float>, Boolean>>): Map<String, PaneFrame> {
+  fun show(boxes: List<Triple<String, Pair<Box, Float>, Boolean>>, whenDrawn: (View, () -> Unit) -> Unit): Map<String, PaneFrame> {
     val ids = boxes.map { it.first }.toSet()
     for (id in portals.keys - ids) {
       if (touching == id) cancelTouch()
-      removeView(portals.remove(id)?.frame)
+      val portal = portals.remove(id)
+      removeView(portal?.frame)
+      removeView(portal?.cover)
     }
     for ((id, place, live) in boxes) {
       val (box, corner) = place
@@ -158,7 +164,15 @@ class PortalLayer(
           }
         }
       portal.frame.corner = corner
-      if (portal.box != box) portal.frame.place(box)
+      if (portal.box != box) {
+        if (portal.live && live) coverMove(portal, box, corner, whenDrawn)
+        portal.frame.place(box)
+      }
+      // A drag: the page shows its own picture.
+      if (!live) portal.cover?.let { cover ->
+        removeView(cover)
+        portal.cover = null
+      }
       portal.box = box
       if (portal.live != live && !live && touching == id) cancelTouch()
       val hides = portal.live && !live
@@ -174,6 +188,38 @@ class PortalLayer(
   }
 
   fun frame(itemId: String): PaneFrame? = portals[itemId]?.frame
+
+  /**
+   * A live portal moves without a drag (a change of columns, Undo; README R68). The page has no picture then, and a
+   * website shows empty for some frames at its new box. So a picture of the pane, taken at the old box, covers the new
+   * box until the pane drew there, at most [COVER_MS]. A second move before that moves the same picture.
+   */
+  private fun coverMove(portal: Portal, box: Box, corner: Float, whenDrawn: (View, () -> Unit) -> Unit) {
+    portal.cover?.let { cover ->
+      cover.corner = corner
+      cover.place(box)
+      return
+    }
+    val content = portal.frame.getChildAt(0) ?: return
+    if (portal.frame.width == 0 || portal.frame.height == 0) return
+    val picture =
+      try {
+        portal.frame.drawToBitmap()
+      } catch (_: IllegalStateException) {
+        return
+      }
+    val cover = PaneFrame(context, corner).apply { place(box) }
+    cover.addView(ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_XY; setImageBitmap(picture) })
+    addView(cover)
+    portal.cover = cover
+    val remove = Guard.runnable("portal cover") {
+      if (portal.cover === cover) portal.cover = null
+      removeView(cover)
+    }
+    postDelayed(remove, COVER_MS)
+    // After the next frame: the pane then has its new box, and its next drawn frame is at that box.
+    postOnAnimation(Guard.runnable("portal cover") { whenDrawn(content) { removeCallbacks(remove); remove.run() } })
+  }
 
   /** The live portals that show a pane now, with their boxes: they take touches. */
   /** Boxes of tiles of the page over its portals, in pixels: touches there stay with the page (README R77). */
@@ -244,5 +290,10 @@ class PortalLayer(
     copy.offsetLocation(-frame.left.toFloat(), -frame.top.toFloat())
     frame.dispatchTouchEvent(copy)
     copy.recycle()
+  }
+
+  companion object {
+    /** The longest time that a picture covers a portal after a move ([coverMove]). */
+    const val COVER_MS = 500L
   }
 }
