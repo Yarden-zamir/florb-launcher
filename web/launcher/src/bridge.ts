@@ -159,9 +159,13 @@ function readStored(): Record<string, Json> {
 
 function browserBridge(): Bridge {
   const data = readStored();
+  const now = Date.now();
+  const day = 86_400_000;
+  // Sample facts for dynamic folders (README R70): every third app is a game, the first apps are new.
   const apps: AppEntry[] = SAMPLE_APPS.map((label, index) => {
     const icon = sampleIcon(label, index);
-    return { packageName: `sample.${label.toLowerCase()}`, label, icon, ownIcon: icon, hidden: false };
+    const installed = now - (index + 1) * 5 * day;
+    return { packageName: `sample.${label.toLowerCase()}`, label, icon, ownIcon: icon, hidden: false, installed, updated: installed + day, ...(index % 3 === 0 ? { category: 'game' as const } : {}) };
   });
   for (const [packageName, label] of SAMPLE_NAMED_APPS) {
     const icon = sampleIcon(label, apps.length);
@@ -183,7 +187,11 @@ function browserBridge(): Bridge {
     insets: { top: 24, bottom: 16, left: 0, right: 0, ime: 0, dots: 0 },
     visible: true,
     theme: { lightWallpaper: false, palette: { primary: '#b4c5ff', secondary: '#c1c6dd', surface: '#1a1b21' } },
-    recents: { access: true, apps: apps.slice(0, 6).map(app => app.packageName) },
+    recents: {
+      access: true,
+      apps: apps.slice(0, 6).map(app => app.packageName),
+      usage: Object.fromEntries(apps.slice(0, 6).map((app, index) => [app.packageName, { last: now - index * 3_600_000, day: (6 - index) * 60_000, week: (index + 1) * 600_000, month: (index + 1) * 3_000_000 }])),
+    },
     notifications: { access: true, counts: { [apps[0].packageName]: 1, [apps[2].packageName]: 3 } },
     access: { contacts: true, calendar: true },
   };

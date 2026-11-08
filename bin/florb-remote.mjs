@@ -6,6 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { convert19 } from './convert-1.9.mjs';
 import { convert26 } from './convert-2.6.mjs';
 import { convertV1 } from './convert-v1.mjs';
+import { convertDynamicFolders } from './convert-dynamic-folders.mjs';
 import { convertWidgetGrid } from './convert-widget-grid.mjs';
 
 let SERVER = process.env.FLORB_REMOTE_URL ?? 'https://florb-sync.yarden-zamir.com';
@@ -30,6 +31,8 @@ const USAGE = `florb-remote <command>
                          recent apps without a name) to 2.6 and write it.
   convert-widget-grid [--dry-run] convert the Android widget panes of a layout of 2.9 or earlier (a column of
                          providers) to the cell grid and write it.
+  convert-dynamic-folders [--dry-run] convert the recent apps tiles of a layout of 3.7 or earlier to dynamic folders
+                         with the Recent rule (README R70) and write it.
                          --dry-run prints the result and writes nothing. The old version stays in the history
 
 Server: ${SERVER} (set FLORB_REMOTE_URL to change it).`;
@@ -200,6 +203,20 @@ async function main() {
       const converted = convertWidgetGrid(current.config);
       if (converted === current.config) {
         fail('the configuration on the server has no Android widget pane of 2.9 or earlier: nothing to convert');
+      }
+      if (args.includes('--dry-run')) {
+        return print(converted);
+      }
+      return write(converted, current.revision);
+    }
+    case 'convert-dynamic-folders': {
+      const { current } = (await call('GET', '/api/config')).body;
+      if (current === null) {
+        fail('the server has no configuration');
+      }
+      const converted = convertDynamicFolders(current.config);
+      if (converted === current.config) {
+        fail('the configuration on the server has no recent apps tile: nothing to convert');
       }
       if (args.includes('--dry-run')) {
         return print(converted);

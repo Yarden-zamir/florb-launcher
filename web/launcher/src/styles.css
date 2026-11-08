@@ -1871,3 +1871,25 @@ button {
   gap: 8px;
   justify-content: flex-end;
 }
+
+/* Dynamic folders (README R70): the rule editor and the tags of an app. */
+.rule-preview-icons {
+  /* Two rows of icons at most, so the controls below never move when the matched apps change. */
+  height: 78px;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.rule-condition {
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
+  margin: 6px 0;
+}
+
+.rule-chips {
+  justify-content: flex-start;
+  padding: 8px 0;
+}

@@ -142,14 +142,14 @@ describe('tiles from a list (the recent apps, the app list of the layout editor)
 describe('the drop target under a point', () => {
   const settings = { ...DEFAULT_GRID, columns: 3, rows: 2, showLabels: false };
   const m = metrics(settings, 300, 600, { top: 24, bottom: 16, left: 0, right: 0, ime: 0, dots: 0 });
-  const layout: Layout = { items: [app('a', 0, 0), { id: 'r', col: 2, row: 0, w: 1, h: 1, tile: { kind: 'recents', name: 'Recent' } }], dock: [] };
+  const layout: Layout = { items: [app('a', 0, 0), { id: 'p', col: 2, row: 0, w: 1, h: 1, tile: { kind: 'portal', paneId: 'widgets' } }], dock: [] };
   const centre = (col: number, row: number) => {
     const box = cellBox(m, { col, row, w: 1, h: 1 });
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
   const source: DragSource = { from: 'list', entry: entry('n') };
 
-  it('merges on the centre of a tile, takes a free cell, and the dock below the grid; the recent apps take no tile', () => {
+  it('merges on the centre of a tile, takes a free cell, and the dock below the grid; a portal takes no tile', () => {
     expect(gridTarget(m, layout, settings, source, { x: 0, y: 0 }, centre(0, 0))).toEqual({ kind: 'merge', itemId: 'a' });
     expect(gridTarget(m, layout, settings, source, { x: 0, y: 0 }, centre(1, 1))).toEqual({ kind: 'cell', col: 1, row: 1 });
     expect(gridTarget(m, layout, settings, source, { x: 0, y: 0 }, centre(2, 0))).toEqual({ kind: 'cell', col: 2, row: 0 });

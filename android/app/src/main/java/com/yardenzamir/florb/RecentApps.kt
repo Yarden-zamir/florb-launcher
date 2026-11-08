@@ -10,19 +10,27 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * The apps that the person used last (`Recents` of web/launcher/src/protocol.ts), from [UsageStatsManager]. Android
- * gives them only after the person allows usage access for Florb (Settings > Usage access). Only launcher panes get
- * the list (MainActivity.stateFor); it never goes to websites or to the sync server.
+ * The apps that the person used last and how long (`Recents` and `AppUsage` of web/launcher/src/protocol.ts), from
+ * [UsageStatsManager]. Android gives them only after the person allows usage access for Florb (Settings > Usage
+ * access). Only launcher panes get them (MainActivity.stateFor); they never go to websites or to the sync server.
  */
 object RecentApps {
   /** The same as `RECENTS_LIMIT` in protocol.ts. */
   const val LIMIT = 20
 
+  private const val DAY_MS = 24L * 60 * 60 * 1000
+
   /** How far back the list looks. Apps that the person did not open in this time do not show. */
-  private const val WINDOW_MS = 3L * 24 * 60 * 60 * 1000
+  private const val WINDOW_MS = 3L * DAY_MS
+
+  /** The foreground time windows of `AppUsage`: the same names as `USAGE_WINDOWS` in protocol.ts, with their days. */
+  val WINDOWS = listOf("day" to 1, "week" to 7, "month" to 30)
 
   val NO_ACCESS: JSONObject
-    get() = JSONObject().put("access", false).put("apps", JSONArray())
+    get() = JSONObject().put("access", false).put("apps", JSONArray()).put("usage", JSONObject())
+
+  /** The use of one app: its last time on screen, and its milliseconds on screen in each of [WINDOWS]. */
+  data class Usage(val last: Long, val foreground: Map<String, Long>)
 
   fun hasAccess(context: Context): Boolean {
     val ops = context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -46,8 +54,30 @@ object RecentApps {
       events.getNextEvent(event)
       if (event.eventType == resumed()) opened.add(event.packageName to event.timeStamp)
     }
-    val apps = newestFirst(opened, installed - context.packageName)
-    return JSONObject().put("access", true).put("apps", JSONArray(apps))
+    val allowed = installed - context.packageName
+    val apps = newestFirst(opened, allowed)
+    val stats = WINDOWS.associate { (name, days) -> name to usage.queryAndAggregateUsageStats(now - days * DAY_MS, now) }
+    val lastUsed = stats.getValue("month").mapValues { it.value.lastTimeUsed }
+    val foreground = stats.mapValues { (_, byApp) -> byApp.mapValues { it.value.totalTimeInForeground } }
+    val byApp = usageOf(opened, lastUsed, foreground, allowed)
+    val json = JSONObject()
+    for ((packageName, use) in byApp) {
+      json.put(packageName, JSONObject().put("last", use.last).also { entry -> WINDOWS.forEach { (name, _) -> entry.put(name, use.foreground.getValue(name)) } })
+    }
+    return JSONObject().put("access", true).put("apps", JSONArray(apps)).put("usage", json)
+  }
+
+  /**
+   * The use of each [allowed] app that was on screen: the last time is the newer of the events ([opened]) and the
+   * stats ([lastUsed]); the foreground time of each window comes from [foreground] by window name, 0 when missing.
+   * No Android types: JVM tests.
+   */
+  fun usageOf(opened: List<Pair<String, Long>>, lastUsed: Map<String, Long>, foreground: Map<String, Map<String, Long>>, allowed: Set<String>): Map<String, Usage> {
+    val last = HashMap<String, Long>()
+    for ((packageName, time) in opened + lastUsed.toList()) {
+      if (packageName in allowed && time > 0 && time > (last[packageName] ?: 0L)) last[packageName] = time
+    }
+    return last.mapValues { (packageName, time) -> Usage(time, WINDOWS.associate { (name, _) -> name to (foreground[name]?.get(packageName) ?: 0L) }) }
   }
 
   /** Each app once, at its last use, newest first, only [allowed] apps, at most [LIMIT]. No Android types: JVM tests. */

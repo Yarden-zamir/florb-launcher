@@ -15,6 +15,9 @@ const PATHS = {
   recents: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 7v5l3 2',
   check: 'M5 12l5 5 9-10',
   home: 'M4 11l8-7 8 7M6 10v10h12V10',
+  tag: 'M4 4h8l8 8-8 8-8-8zM8.5 8.5h.01',
+  rules: 'M4 6h10M4 12h16M4 18h7M17 4v4M14 16l3 3 4-5',
+  pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
 } as const;
 
 export type MenuIconName = keyof typeof PATHS;

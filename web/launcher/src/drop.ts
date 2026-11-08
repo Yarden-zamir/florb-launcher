@@ -2,12 +2,13 @@
  * What a drop does to a grid page and the dock. Pure rules, so tests cover them; GridApp.tsx only finds the target
  * under the finger and shows it.
  */
-import { dropOnItem, entryOfItem, fits, itemOfEntry, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, updateFolder, type GridSize } from './grid';
+import { dropOnItem, entryOfItem, fits, itemOfEntry, makeRoom, moveInList, moveItem, removeFromFolder, removeItem, updateDynamic, updateFolder, type GridSize } from './grid';
 import { isIconTile, takesTiles, type DockEntry, type GridItem, type IconTile } from './model';
+import { withPin } from './rules/rule';
 
 /**
  * What a long press picked up. A tile of one cell can come from the grid, a folder or the dock, or from a list
- * outside the layout (the recent apps, the app list of the layout editor), which adds a copy with a new id.
+ * outside the layout (a dynamic folder, the app list of the layout editor), which adds a copy with a new id.
  */
 export type DragSource =
   | { readonly from: 'grid'; readonly item: GridItem }
@@ -18,20 +19,21 @@ export type DragSource =
 export type DropTarget =
   /** The tile's top-left cell. Tiles under it move to the nearest free cells. */
   | { readonly kind: 'cell'; readonly col: number; readonly row: number }
-  /** Onto a tile of one cell (makes a folder) or a folder (joins it). */
+  /** Onto a tile of one cell (makes a folder), a folder (joins it) or a dynamic folder (pins an app, README R70). */
   | { readonly kind: 'merge'; readonly itemId: string }
   /** The tile's place in the dock after the drop. */
   | { readonly kind: 'dock'; readonly index: number }
   /**
    * At this place in the tile list of a folder: the open folder, or the folder tile on the grid that the tile came
-   * from. A tile from the same folder moves there; any other tile of one cell goes in there (README R58).
+   * from. A tile from the same folder moves there; any other tile of one cell goes in there (README R58). In an open
+   * dynamic folder the place does not count: an app is pinned last (README R70).
    */
   | { readonly kind: 'folder'; readonly folderId: string; readonly index: number }
   | { readonly kind: 'remove' };
 
 export type Layout = { readonly items: ReadonlyArray<GridItem>; readonly dock: ReadonlyArray<DockEntry> };
 
-/** The source as an entry of a folder or the dock, or null for a folder, the recent apps or a widget. */
+/** The source as an entry of a folder or the dock, or null for a tile of more than one cell. */
 export function entryOf(source: DragSource): DockEntry | null {
   if (source.from === 'grid') {
     return isIconTile(source.item.tile) ? entryOfItem(source.item) : null;
@@ -39,7 +41,7 @@ export function entryOf(source: DragSource): DockEntry | null {
   return source.entry;
 }
 
-/** The tile of one cell that the source carries, or null for a folder, the recent apps or a widget. */
+/** The tile of one cell that the source carries, or null for a tile of more than one cell. */
 export function iconTileOf(source: DragSource): IconTile | null {
   return entryOf(source)?.tile ?? null;
 }
@@ -94,6 +96,25 @@ function indexOfId(list: ReadonlyArray<DockEntry>, id: string): number {
 }
 
 /**
+ * A drop of `source` on the dynamic folder `folderId` (README R70): the app moves into the folder's pinned apps, last.
+ * Null for a tile that is no app, and for a full pinned list. The same layout when the app is pinned already and comes
+ * from the dynamic folder itself.
+ */
+function pinDrop(layout: Layout, source: DragSource, folderId: string): Layout | null {
+  const folder = layout.items.find(item => item.id === folderId);
+  const tile = iconTileOf(source);
+  if (folder?.tile.kind !== 'dynamic' || tile?.kind !== 'app') {
+    return null;
+  }
+  const rule = withPin(folder.tile.rule, tile.packageName);
+  if (rule === null) {
+    return null;
+  }
+  const lifted = lift(layout, source);
+  return rule === folder.tile.rule && lifted === layout ? layout : { ...lifted, items: updateDynamic(lifted.items, folderId, dynamic => ({ ...dynamic, rule })) };
+}
+
+/**
  * The layout after the drop, or null when the drop is not possible there: then nothing changes and the tile goes
  * back. `dockLimit` is the number of dock places.
  */
@@ -119,6 +140,9 @@ export function applyDrop(layout: Layout, source: DragSource, target: DropTarget
     }
     case 'folder': {
       const folder = layout.items.find(item => item.id === target.folderId);
+      if (folder?.tile.kind === 'dynamic') {
+        return pinDrop(layout, source, folder.id);
+      }
       if (entry === null || folder === undefined || folder.tile.kind !== 'folder') {
         return null;
       }
@@ -141,6 +165,9 @@ export function applyDrop(layout: Layout, source: DragSource, target: DropTarget
         return layout;
       }
       const onto = layout.items.find(item => item.id === target.itemId);
+      if (onto?.tile.kind === 'dynamic') {
+        return pinDrop(layout, source, onto.id);
+      }
       if (entry === null || onto === undefined || !takesTiles(onto.tile) || (source.from === 'grid' && source.item.id === target.itemId)) {
         return null;
       }

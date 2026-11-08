@@ -1,4 +1,5 @@
 import { convert26 } from '../bin/convert-2.6.mjs';
+import { convertDynamicFolders } from '../bin/convert-dynamic-folders.mjs';
 import { convertV1 } from '../bin/convert-v1.mjs';
 import { isLauncherPane, launcherPaneKind, validateConfig } from '../src/config';
 import { parseLauncherData } from '../web/launcher/src/model';
@@ -81,7 +82,8 @@ describe('2.5 to 2.6', () => {
     const stored = converted.appData[LAUNCHER_ORIGIN];
     expect(stored.dockGestures).toBeUndefined();
     expect(stored.dockIconScales).toBeUndefined();
-    const data = parseLauncherData(stored);
+    // A recent apps tile is a dynamic folder now (README R70): convert it too, so the parser of the phone reads the result.
+    const data = parseLauncherData(convertDynamicFolders(converted).appData[LAUNCHER_ORIGIN]);
     expect(data.dock).toEqual([
       { id: 'dock:com.phone', tile: { kind: 'app', packageName: 'com.phone' }, iconScale: 1.25 },
       { id: 'dock:com.chrome', tile: { kind: 'app', packageName: 'com.chrome' }, gestures: { swipeUp: { kind: 'search' } } },
@@ -91,7 +93,7 @@ describe('2.5 to 2.6', () => {
       ...data25['pane:home'].items[0],
       tile: { kind: 'folder', name: 'Office', overflow: 'preview', tiles: [{ id: 'office:com.docs', tile: { kind: 'app', packageName: 'com.docs' } }, { id: 'office:com.sheets', tile: { kind: 'app', packageName: 'com.sheets' } }] },
     });
-    expect(recents.tile).toEqual({ kind: 'recents', name: 'Recent' });
+    expect(recents.tile).toMatchObject({ kind: 'dynamic', name: 'Recent' });
     expect([shortcut, camera]).toEqual(data25['pane:home'].items.slice(2));
     expect(data.reflow?.dock).toEqual([{ id: 'dock:com.phone', tile: { kind: 'app', packageName: 'com.phone' }, iconScale: 1.25 }]);
     expect(data.reflow?.panes.home[0].tile).toMatchObject({ kind: 'folder', tiles: [{ id: 'x:com.x1' }, { id: 'x:com.x2' }] });

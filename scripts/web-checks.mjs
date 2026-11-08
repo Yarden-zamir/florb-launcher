@@ -199,6 +199,10 @@ const NINE = ['camera', 'chrome', 'clock', 'calendar', 'maps', 'photos', 'messag
 const appItem = (id, col, row, name) => ({ id, col, row, w: 1, h: 1, tile: { kind: 'app', packageName: `sample.${name}` } });
 const folderItem = (id, col, row, w, h, apps) => ({ id, col, row, w, h, tile: { kind: 'folder', name: id, tiles: apps.map(name => ({ id: `${id}:${name}`, tile: { kind: 'app', packageName: name } })), overflow: 'preview' } });
 const dockOf = (...names) => names.map(name => ({ id: `dock:${name}`, tile: { kind: 'app', packageName: `sample.${name}` } }));
+/** The Recent rule (web/launcher/src/rules/presets.ts) and a dynamic folder of it (README R70). */
+const RECENT_RULE = { match: 'all', conditions: [{ kind: 'used', days: 3 }], exclude: [], pinned: [], hidden: false, sort: { by: 'recent' }, limit: 20 };
+const dynamicTile = (name, rule = RECENT_RULE) => ({ kind: 'dynamic', name, rule, overflow: 'preview' });
+const RECENT = '.folder-wrap[aria-label="Dynamic folder Recent"]';
 
 /** A launcher page with this stored data, in a phone-sized window. */
 async function openPage(file, data, colorScheme = 'dark') {
@@ -537,9 +541,9 @@ await check('the action editor sets "open a pane as a mini pane", and the gestur
 });
 
 await check('the recent apps look and act like a folder: the icon box, the density slots, a name; they open full screen (R31)', async () => {
-  const items = [{ id: 'r', col: 0, row: 3, w: 2, h: 1, tile: { kind: 'recents', name: 'Recent' } }, folderItem('Office', 2, 3, 1, 1, NINE.slice(0, 4)), appItem('calc', 3, 3, 'clock')];
+  const items = [{ id: 'r', col: 0, row: 3, w: 2, h: 1, tile: dynamicTile('Recent') }, folderItem('Office', 2, 3, 1, 1, NINE.slice(0, 4)), appItem('calc', 3, 3, 'clock')];
   const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
-  const recents = await shapeOf(page, '.folder-wrap[aria-label="Recent"] > .folder-box');
+  const recents = await shapeOf(page, `${RECENT} > .folder-box`);
   const office = await shapeOf(page, '.folder-wrap[aria-label="Folder Office"] > .folder-box');
   const cellW = (412 - 16) / 5;
   assert(Math.abs(recents.y - office.y) < 1 && Math.abs(recents.height - office.height) < 1, 'not one icon high like the folder');
@@ -547,11 +551,11 @@ await check('the recent apps look and act like a folder: the icon box, the densi
   assert(recents.x + recents.width < office.x, 'the recent apps cover the folder next to them');
   assert(Math.abs(recents.radius - office.radius) < 0.5, 'another corner than the folder');
   // 2 × 1 at density 1.5: 3 slots; with 6 recent apps the last one opens the rest.
-  assert.equal(await page.locator('.folder-wrap[aria-label="Recent"] .folder-slot').count(), 3);
+  assert.equal(await page.locator(`${RECENT} .folder-slot`).count(), 3);
   const labelTops = await page.locator('.label').evaluateAll(labels => Object.fromEntries(labels.map(label => [label.textContent, Math.round(label.getBoundingClientRect().top)])));
   assert.equal(labelTops.Recent, labelTops.Office, 'the name is not on the name line');
   await page.screenshot({ path: join(SHOTS, 'recents-tile.png'), clip: { x: 0, y: 360, width: 412, height: 130 } });
-  await page.locator('.folder-wrap[aria-label="Recent"] > .label').click();
+  await page.locator(`${RECENT} > .label`).click();
   await page.locator('.overlay').waitFor();
   assert.equal(await page.locator('.overlay-title').inputValue(), 'Recent');
   assert.equal(await page.locator('.overlay-slot').count(), 6);
@@ -562,11 +566,11 @@ await check('the recent apps look and act like a folder: the icon box, the densi
 });
 
 await check('rename in the open folder and the open recent apps: in place, Enter keeps, empty and Back keep the old name (R52)', async () => {
-  const items = [folderItem('Office', 0, 0, 1, 1, NINE.slice(0, 4)), { id: 'r', col: 0, row: 2, w: 2, h: 1, tile: { kind: 'recents', name: 'Recent' } }];
+  const items = [folderItem('Office', 0, 0, 1, 1, NINE.slice(0, 4)), { id: 'r', col: 0, row: 2, w: 2, h: 1, tile: dynamicTile('Recent') }];
   const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
   const title = page.locator('.overlay-title');
   const nameOf = async id => (await stored(page))['pane:home'].items.find(item => item.id === id).tile.name;
-  for (const [id, open, name] of [['Office', '.folder-wrap[aria-label="Folder Office"]', 'Office'], ['r', '.folder-wrap[aria-label="Recent"] > .label', 'Recent']]) {
+  for (const [id, open, name] of [['Office', '.folder-wrap[aria-label="Folder Office"]', 'Office'], ['r', `${RECENT} > .label`, 'Recent']]) {
     await page.locator(open).click();
     await title.waitFor();
     const before = await title.boundingBox();
@@ -608,6 +612,72 @@ await check('rename in the open folder and the open recent apps: in place, Enter
   await context.close();
 });
 
+// --- Dynamic folders (R70) and tags (R71) ------------------------------------------------------------------------
+
+const slotNames = (page, scope) => page.locator(`${scope} .folder-slot`).evaluateAll(slots => slots.map(slot => slot.getAttribute('aria-label')));
+
+await check('Add dynamic folder: a preset fills itself, Edit rules changes it live, and nothing else moves (R70)', async () => {
+  const items = [appItem('calc', 0, 0, 'clock'), folderItem('Office', 1, 0, 1, 1, NINE.slice(0, 4))];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
+  const before = await page.locator('.item').evaluateAll(tiles => tiles.map(tile => tile.style.transform));
+  await longPressAt(page, 206, 600);
+  await page.locator('.menu').getByText('Add dynamic folder…', { exact: true }).click();
+  await page.locator('.sheet').getByText('Games', { exact: true }).click();
+  const added = (await stored(page))['pane:home'].items.at(-1);
+  assert.deepEqual([added.col, added.row, added.w, added.h], [0, 1, 5, 1]);
+  assert.deepEqual(added.tile.rule.conditions, [{ kind: 'category', category: 'game' }]);
+  const games = '.folder-wrap[aria-label="Dynamic folder Games"]';
+  // The sample games (every third sample app), A to Z; 5 × 1 at density 1.5 has 7 slots.
+  assert.deepEqual(await slotNames(page, games), ['Calendar', 'Camera', 'Messages', 'YouTube']);
+  assert.deepEqual((await page.locator('.item').evaluateAll(tiles => tiles.map(tile => tile.style.transform))).slice(0, 2), before, 'another tile moved');
+  const box = await shapeOf(page, `${games} > .folder-box`);
+  await page.screenshot({ path: join(SHOTS, 'dynamic-games.png'), clip: { x: 0, y: 0, width: 412, height: 260 } });
+
+  await longPress(page, page.locator(`${games} > .label`));
+  await page.locator('.menu').getByText('Edit rules…', { exact: true }).click();
+  const sheet = page.locator('.sheet');
+  await sheet.waitFor();
+  assert.equal(await sheet.locator('.rule-preview-icons > *').count(), 4);
+  const previewBox = await sheet.locator('.rule-preview').boundingBox();
+  await sheet.getByText('Newest install', { exact: true }).click();
+  assert.deepEqual((await stored(page))['pane:home'].items.at(-1).tile.rule.sort, { by: 'installed' });
+  // The sample apps install one after another: the first app is the newest.
+  assert.deepEqual(await slotNames(page, games), ['Camera', 'Calendar', 'Messages', 'YouTube']);
+  await sheet.getByLabel('Less At most').click();
+  assert.equal((await stored(page))['pane:home'].items.at(-1).tile.rule.limit, 19);
+  await sheet.getByText('Has notifications', { exact: true }).click();
+  // Sample notifications: Camera and Clock; Camera is the game.
+  assert.deepEqual(await slotNames(page, games), ['Camera']);
+  // The sheet scrolls to the condition buttons; the preview keeps its size.
+  const previewAfter = await sheet.locator('.rule-preview').boundingBox();
+  assert.deepEqual([previewAfter?.width, previewAfter?.height], [previewBox?.width, previewBox?.height], 'the preview changed its size');
+  sameShape(await shapeOf(page, `${games} > .folder-box`), box, 'the folder box after a rule change');
+  await page.screenshot({ path: join(SHOTS, 'dynamic-rules.png') });
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('Tags… on an app, and a dynamic folder of a tag (R71, R70)', async () => {
+  const items = [appItem('calc', 0, 0, 'clock')];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
+  await longPress(page, page.locator('.tile[aria-label="Clock"]'));
+  await page.locator('.menu').getByText('Tags…', { exact: true }).click();
+  await page.locator('.sheet input[aria-label="New tag"]').fill(' Work ');
+  await page.keyboard.press('Enter');
+  assert.deepEqual((await stored(page)).tags, { 'sample.clock': ['Work'] });
+  await page.locator('.sheet input[aria-label="New tag"]').fill('work');
+  await page.keyboard.press('Enter');
+  assert.deepEqual((await stored(page)).tags, { 'sample.clock': ['Work'] }, 'the same tag in another case went in twice');
+  await page.screenshot({ path: join(SHOTS, 'tags-sheet.png') });
+  await page.keyboard.press('Escape');
+  await longPressAt(page, 206, 600);
+  await page.locator('.menu').getByText('Add dynamic folder…', { exact: true }).click();
+  await page.locator('.sheet').getByText('Tag: Work', { exact: true }).click();
+  assert.deepEqual(await slotNames(page, '.folder-wrap[aria-label="Dynamic folder Work"]'), ['Clock']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 // --- Drags in big folders with touch (README R6): the open folder, its pages, a large folder tile, the recent apps ---
 
 /** The grid of the phone where folders hold many apps: 5 × 6, big square icons, no dock. */
@@ -618,7 +688,7 @@ const BIG_ITEMS = [
   folderItem('location', 3, 0, 2, 1, appsNamed('place', 22)),
   folderItem('finance', 0, 0, 1, 2, appsNamed('money', 14)),
   folderItem('tools', 3, 1, 2, 1, appsNamed('tool', 13)),
-  { id: 'recent', col: 4, row: 4, w: 1, h: 2, tile: { kind: 'recents', name: 'Recent' } },
+  { id: 'recent', col: 4, row: 4, w: 1, h: 2, tile: dynamicTile('Recent') },
   appItem('clock', 3, 5, 'clock'),
 ];
 
@@ -790,7 +860,7 @@ await check('touch: reorder an app inside a large folder tile, drag one out to t
 await check('touch: drag a recent app out of the open recent apps to the grid (R6, R31)', async () => {
   const session = await openTouchGrid();
   const { page, context, errors, drag, tap } = session;
-  await tap(await centreOf(page.locator('.folder-wrap[aria-label="Recent"] > .label')));
+  await tap(await centreOf(page.locator(`${RECENT} > .label`)));
   await page.locator('.overlay').waitFor();
   await page.waitForTimeout(200);
   await drag(await centreOf(page.locator('.overlay-slot').first()), [{ x: 206, y: 880, rest: 200 }, await freeCell(page)]);
@@ -802,7 +872,7 @@ await check('touch: drag a recent app out of the open recent apps to the grid (R
 
 await check('touch: drag a recent app out of the recent apps tile to the grid (R6, R31)', async () => {
   const { page, context, errors, drag } = await openTouchGrid();
-  const slot = page.locator('.folder-wrap[aria-label="Recent"] .folder-slot').first();
+  const slot = page.locator(`${RECENT} .folder-slot`).first();
   const label = await slot.getAttribute('aria-label');
   await drag(await centreOf(slot), [await freeCell(page)]);
   const items = (await stored(page))['pane:home'].items;
@@ -947,7 +1017,7 @@ await check('touch: a dock app and an app from another open folder go to a place
   await tap({ x: 206, y: 890 });
   await page.locator('.overlay').waitFor({ state: 'detached' });
   // A copy of a recent app from the recent apps tile.
-  const recent = page.locator('.folder-wrap[aria-label="Recent"] .folder-slot').first();
+  const recent = page.locator(`${RECENT} .folder-slot`).first();
   const label = await recent.getAttribute('aria-label');
   await finger.press(await centreOf(recent));
   await finger.to(await boxOf(page, 'tools'), 900);
@@ -956,6 +1026,25 @@ await check('touch: a dock app and an app from another open folder go to a place
   await finger.lift();
   assert.equal(await page.locator('.overlay-slot').first().getAttribute('aria-label'), label, 'the recent app is not at the first place');
   assert.equal((await folderTiles(page, 'tools')).length, 16);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('touch: an app that drops on a dynamic folder goes first in it as a pin; Leave out hides an app (R70)', async () => {
+  const { page, context, errors, finger } = await openTouchGrid();
+  assert.equal((await slotNames(page, RECENT))[0], 'Camera');
+  await finger.press(await clockOf(page));
+  await finger.to(await centreOf(page.locator(`${RECENT} > .folder-box`)), 150);
+  await finger.lift();
+  const recent = (await stored(page))['pane:home'].items.find(item => item.id === 'recent');
+  assert.deepEqual(recent.tile.rule.pinned, ['sample.clock']);
+  assert(!(await itemIds(page)).includes('clock'), 'the app stayed on the grid');
+  await page.locator('.notice', { hasText: 'Pinned Clock in Recent' }).waitFor();
+  assert.equal((await slotNames(page, RECENT))[0], 'Clock');
+  await longPress(page, page.locator(`${RECENT} .folder-slot[aria-label="Camera"]`));
+  await page.locator('.menu').getByText('Leave out of this folder', { exact: true }).click();
+  assert.deepEqual((await stored(page))['pane:home'].items.find(item => item.id === 'recent').tile.rule.exclude, ['sample.camera']);
+  assert.deepEqual((await slotNames(page, RECENT)).slice(0, 2), ['Clock', 'Chrome'], 'the app still shows');
   assert.deepEqual(errors, []);
   await context.close();
 });
@@ -1363,7 +1452,7 @@ const SHEET_STATE = {
   insets: { top: 24, bottom: 24, left: 0, right: 0, ime: 0, dots: 0 },
   visible: true,
   theme: { lightWallpaper: false, palette: null },
-  recents: { access: false, apps: [] },
+  recents: { access: false, apps: [], usage: {} },
   notifications: { access: false, counts: {} },
   access: { contacts: false, calendar: false },
 };
@@ -1589,7 +1678,7 @@ await check('app icons: a missing file loads again once, a broken one falls back
     insets: { top: 24, bottom: 16, left: 0, right: 0, ime: 0, dots: 0 },
     visible: true,
     theme: { lightWallpaper: false, palette: { primary: '#b4c5ff', secondary: '#c1c6dd', surface: '#1a1b21' } },
-    recents: { access: false, apps: [] },
+    recents: { access: false, apps: [], usage: {} },
     notifications: { access: false, counts: {} },
     access: { contacts: false, calendar: false },
   };

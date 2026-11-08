@@ -12,8 +12,8 @@ type Point = { readonly x: number; readonly y: number };
  * its Remove area.
  *
  * - The dock takes a tile of one cell from 4 pixels above its top.
- * - A tile of one cell on the centre of another (45 % of the icon size), or anywhere on a folder, merges. The recent
- *   apps and widgets take no tile.
+ * - A tile of one cell on the centre of another (45 % of the icon size), or anywhere on a folder or a dynamic folder,
+ *   merges (a dynamic folder pins an app, README R70). Widgets and portals take no tile.
  * - A tile from a folder tile of more than one cell, back on that folder tile, moves to the slot under the point.
  * - A folder lands by its top-left corner, where the ghost shows it: `offset` is where the finger holds the tile.
  */
@@ -32,8 +32,8 @@ export function gridTarget(m: Metrics, layout: Layout, grid: GridSettings, sourc
     }
     const occupant = itemAt(layout.items, col, row, source.from === 'grid' ? source.item.id : undefined);
     if (occupant !== undefined && takesTiles(occupant.tile)) {
-      if (occupant.tile.kind === 'folder') {
-        const index = source.from === 'folder' && source.folderId === occupant.id ? folderSlotAt(m, grid, occupant, at) : null;
+      if (occupant.tile.kind === 'folder' || occupant.tile.kind === 'dynamic') {
+        const index = occupant.tile.kind === 'folder' && source.from === 'folder' && source.folderId === occupant.id ? folderSlotAt(m, grid, occupant, at) : null;
         return index === null ? { kind: 'merge', itemId: occupant.id } : { kind: 'folder', folderId: occupant.id, index };
       }
       const icon = tileShape(m, grid, cellBox(m, occupant), occupant.tile, occupant.iconScale ?? 1);
