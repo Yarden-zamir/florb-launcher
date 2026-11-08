@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { MINI_PANE_SIZES, SIMPLE_ACTIONS, TRIGGER_LABELS, actionLabel, type Action, type GlobalTrigger, type ItemTrigger, type NameLookup, type SimpleActionKind } from '../actions';
 import { press } from '../press';
-import { MINI_PANE_SIZE, type AppEntry, type MapPane, type PaneRef, type Shortcut } from '../protocol';
+import { MINI_PANE_SIZE, PANE_KIND_NAMES, type AppEntry, type MapPane, type PaneRef, type Shortcut } from '../protocol';
 import { byLabel, searchApps } from '../search';
 import { call } from '../store';
 import { Icon } from './Icon';
@@ -92,14 +92,7 @@ type Stage =
   | { readonly kind: 'miniPane' }
   | { readonly kind: 'miniSize'; readonly pane: PaneRef };
 
-const KIND_NAMES: Readonly<Record<PaneRef['kind'], string>> = {
-  grid: 'App grid',
-  drawer: 'App list',
-  search: 'Search',
-  site: 'Website',
-  widget: 'Widget',
-  appWidgets: 'Android widgets',
-};
+const KIND_NAMES = PANE_KIND_NAMES;
 
 const SIMPLE_KINDS = Object.keys(SIMPLE_ACTIONS) as SimpleActionKind[];
 

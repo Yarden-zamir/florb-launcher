@@ -2,18 +2,11 @@ import { useState } from 'preact/hooks';
 import { DEFAULT_APP_WIDGET_GRID } from '../../../../src/appWidgetGrid';
 import { newAndroidWidgetPane, newId, newSitePane, newWidgetPane, type PaneSpec } from '../../../../src/config';
 import { press } from '../press';
-import type { PaneKind, PaneRef } from '../protocol';
+import { PANE_KIND_NAMES, type PaneRef } from '../protocol';
 import { Sheet, SheetButton } from '../ui/Sheet';
 import { EXAMPLE_WIDGET } from '../widget';
 
-const KIND_NAMES: Readonly<Record<PaneKind, string>> = {
-  grid: 'App grid',
-  drawer: 'App list',
-  search: 'Search',
-  site: 'Website',
-  widget: 'Widget',
-  appWidgets: 'Android widgets',
-};
+const KIND_NAMES = PANE_KIND_NAMES;
 
 /**
  * Grid menu > "Add pane here…" (README R68): pick a pane of the layout for a portal, or make a new off-map pane for it.

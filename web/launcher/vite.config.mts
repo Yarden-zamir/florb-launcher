@@ -15,7 +15,7 @@ export default defineConfig({
     // One small file per page; no source maps in the APK.
     sourcemap: false,
     rollupOptions: {
-      input: { grid: `${import.meta.dirname}/grid.html`, drawer: `${import.meta.dirname}/drawer.html`, search: `${import.meta.dirname}/search.html`, sheet: `${import.meta.dirname}/sheet.html` },
+      input: { grid: `${import.meta.dirname}/grid.html`, drawer: `${import.meta.dirname}/drawer.html`, search: `${import.meta.dirname}/search.html`, sheet: `${import.meta.dirname}/sheet.html`, canvas: `${import.meta.dirname}/canvas.html` },
     },
   },
 });

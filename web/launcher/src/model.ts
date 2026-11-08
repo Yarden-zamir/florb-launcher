@@ -13,6 +13,7 @@
  * | `gestures` | `GlobalGestures` (actions.ts) |
  * | `reflow` | `ReflowBase`: the layout before the last change of columns or rows (reflow.ts) |
  * | `tags` | `Tags` of apps (rules/tags.ts, README R71) |
+ * | `canvas:<pane id>` | `CanvasData`, one per canvas pane (README R75) |
  *
  * The same tile can be on a grid any number of times: on the grid, in folders and in the dock (README R43). Each copy
  * has its own id, so a move, a remove, Undo, gestures and the icon size act on one copy.
@@ -99,8 +100,8 @@ export type TileKind = Tile['kind'];
 const ICON_TILE_KINDS: ReadonlyArray<TileKind> = ['app', 'shortcut', 'contact', 'link'];
 
 /** True for a tile of one cell: it never resizes, and it goes into folders and the dock. */
-export function isIconTile(tile: Tile): tile is IconTile {
-  return ICON_TILE_KINDS.includes(tile.kind);
+export function isIconTile(tile: Tile | TextTile): tile is IconTile {
+  return (ICON_TILE_KINDS as ReadonlyArray<string>).includes(tile.kind);
 }
 
 /**
@@ -145,6 +146,45 @@ export type GridItem = {
 };
 
 export type GridPaneData = { readonly items: ReadonlyArray<GridItem> };
+
+export const TEXT_ALIGNS = ['start', 'center', 'end'] as const;
+export type TextAlign = (typeof TEXT_ALIGNS)[number];
+/** A text label on a canvas (README R75): plain text in the label colour. Only a canvas holds it. */
+export type TextTile = { readonly kind: 'text'; readonly text: string; readonly size: number; readonly bold: boolean; readonly align: TextAlign };
+/** What a canvas holds: any tile of a grid, or a text label. */
+export type CanvasTile = Tile | TextTile;
+
+/**
+ * A tile on a canvas (README R75): its box in CSS pixels from the pane's top left, and its turn in degrees. The order of
+ * `CanvasData.items` is the order of the layers: the last one is on top.
+ */
+export type CanvasItem = {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  /** Degrees clockwise. Missing: 0. A portal never turns: the pane's own view behind the page cannot. */
+  readonly rotation?: number;
+  readonly tile: CanvasTile;
+};
+
+export type CanvasData = {
+  /** Moves and sizes snap to `CANVAS_SNAP` pixels, and turns to 15°. */
+  readonly snap: boolean;
+  readonly items: ReadonlyArray<CanvasItem>;
+};
+
+export const CANVAS_SNAP = 8;
+export const CANVAS_LIMITS = {
+  items: 200,
+  size: [24, 4000],
+  position: [-4000, 8000],
+  rotation: [-180, 180],
+  textSize: [10, 120],
+  text: 500,
+} as const;
+export const EMPTY_CANVAS: CanvasData = { snap: true, items: [] };
 
 /**
  * The layout before the last change of columns or rows, and its size. Every new size is computed from it, so a return
@@ -230,9 +270,11 @@ export const KEYS = {
   reflow: 'reflow',
   tags: 'tags',
   pane: (paneId: string) => `pane:${paneId}`,
+  canvas: (paneId: string) => `canvas:${paneId}`,
 } as const;
 
 export const PANE_KEY_PREFIX = 'pane:';
+export const CANVAS_KEY_PREFIX = 'canvas:';
 
 // --- Parsing ------------------------------------------------------------------------------------------------------
 
@@ -487,6 +529,50 @@ function parseItems(value: unknown, what: string): GridItem[] {
   return items;
 }
 
+function parseCanvasItem(value: unknown, what: string): CanvasItem {
+  if (!isObject(value)) {
+    fail(`${what} is not an object`);
+  }
+  const tile: CanvasTile =
+    isObject(value.tile) && value.tile.kind === 'text'
+      ? {
+          kind: 'text',
+          text: boundedText(value.tile.text, CANVAS_LIMITS.text, `${what}.tile.text`),
+          size: inRange(value.tile.size, CANVAS_LIMITS.textSize, `${what}.tile.size`),
+          bold: bool(value.tile.bold, `${what}.tile.bold`),
+          align: oneOf(value.tile.align, TEXT_ALIGNS, `${what}.tile.align`),
+        }
+      : parseTile(value.tile, `${what}.tile`);
+  const rotation = value.rotation === undefined ? 0 : inRange(value.rotation, CANVAS_LIMITS.rotation, `${what}.rotation`);
+  if (rotation !== 0 && tile.kind === 'portal') {
+    fail(`${what} is a portal that turns: a portal cannot turn`);
+  }
+  return {
+    id: str(value.id, `${what}.id`),
+    x: inRange(value.x, CANVAS_LIMITS.position, `${what}.x`),
+    y: inRange(value.y, CANVAS_LIMITS.position, `${what}.y`),
+    w: inRange(value.w, CANVAS_LIMITS.size, `${what}.w`),
+    h: inRange(value.h, CANVAS_LIMITS.size, `${what}.h`),
+    ...(rotation === 0 ? {} : { rotation }),
+    tile,
+  };
+}
+
+export function parseCanvas(value: unknown, what = 'canvas'): CanvasData {
+  if (!isObject(value) || !Array.isArray(value.items)) {
+    fail(`${what}.items is not a list`);
+  }
+  if (value.items.length > CANVAS_LIMITS.items) {
+    fail(`${what} has more than ${CANVAS_LIMITS.items} items`);
+  }
+  const items = value.items.map((item, index) => parseCanvasItem(item, `${what}.items[${index}]`));
+  const ids = items.flatMap(item => [item.id, ...(item.tile.kind === 'folder' ? item.tile.tiles.map(entry => entry.id) : [])]);
+  if (new Set(ids).size !== ids.length) {
+    fail(`${what} has two items or folder tiles with the same id`);
+  }
+  return { snap: bool(value.snap, `${what}.snap`), items };
+}
+
 export function parseDock(value: unknown, what = 'dock'): DockEntry[] {
   const entries = parseEntries(value, what);
   if (new Set(entries.map(entry => entry.id)).size !== entries.length) {
@@ -553,6 +639,8 @@ export type LauncherData = {
   readonly known: ReadonlyArray<string> | null;
   /** Grid panes by pane id. A pane without stored data is empty. */
   readonly panes: Readonly<Record<string, GridPaneData>>;
+  /** Canvas panes by pane id (README R75). A canvas without stored data is `EMPTY_CANVAS`. */
+  readonly canvases: Readonly<Record<string, CanvasData>>;
   readonly gestures: GlobalGestures;
   /** Null when no change of columns or rows is kept. */
   readonly reflow: ReflowBase | null;
@@ -561,9 +649,12 @@ export type LauncherData = {
 
 export function parseLauncherData(data: Readonly<Record<string, Json>>): LauncherData {
   const panes: Record<string, GridPaneData> = {};
+  const canvases: Record<string, CanvasData> = {};
   for (const [key, value] of Object.entries(data)) {
     if (key.startsWith(PANE_KEY_PREFIX)) {
       panes[key.slice(PANE_KEY_PREFIX.length)] = parseGridPane(value, key);
+    } else if (key.startsWith(CANVAS_KEY_PREFIX)) {
+      canvases[key.slice(CANVAS_KEY_PREFIX.length)] = parseCanvas(value, key);
     }
   }
   return {
@@ -572,6 +663,7 @@ export function parseLauncherData(data: Readonly<Record<string, Json>>): Launche
     drawer: data[KEYS.drawer] === undefined ? DEFAULT_DRAWER : parseDrawerSettings(data[KEYS.drawer]),
     known: data[KEYS.known] === undefined ? null : parsePackageList(data[KEYS.known], KEYS.known),
     panes,
+    canvases,
     gestures: data[KEYS.gestures] === undefined ? DEFAULT_GLOBAL_GESTURES : parseGlobalGestures(data[KEYS.gestures]),
     reflow: data[KEYS.reflow] === undefined ? null : parseReflowBase(data[KEYS.reflow]),
     tags: data[KEYS.tags] === undefined ? {} : parseTags(data[KEYS.tags], KEYS.tags, fail),
@@ -579,7 +671,7 @@ export function parseLauncherData(data: Readonly<Record<string, Json>>): Launche
 }
 
 /** Plain JSON for storage. The types are JSON already; this only tells TypeScript. */
-export function toJson(value: GridSettings | DrawerSettings | GridPaneData | ReflowBase | ReadonlyArray<string> | ReadonlyArray<DockEntry> | GlobalGestures | Tags): Json {
+export function toJson(value: GridSettings | DrawerSettings | GridPaneData | CanvasData | ReflowBase | ReadonlyArray<string> | ReadonlyArray<DockEntry> | GlobalGestures | Tags): Json {
   return value as unknown as Json;
 }
 

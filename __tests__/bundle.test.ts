@@ -9,7 +9,7 @@ type KeyPair = { publicKey: unknown; privateKey: unknown };
 const { generateKeyPairSync } = require('node:crypto') as { generateKeyPairSync: (type: 'ed25519') => KeyPair };
 const { readFileSync } = require('node:fs') as { readFileSync: (path: string, encoding: 'utf8') => string };
 
-const files = { 'grid.html': '<p>grid</p>', 'drawer.html': '<p>drawer</p>', 'search.html': '<p>search</p>', 'sheet.html': '<p>sheet</p>', 'assets/a.js': 'let a = "ü";' };
+const files = { 'grid.html': '<p>grid</p>', 'drawer.html': '<p>drawer</p>', 'search.html': '<p>search</p>', 'sheet.html': '<p>sheet</p>', 'canvas.html': '<p>canvas</p>', 'assets/a.js': 'let a = "ü";' };
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 
 describe('signed bundles', () => {

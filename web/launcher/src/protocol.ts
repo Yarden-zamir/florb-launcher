@@ -17,6 +17,7 @@ export const LAUNCHER_ORIGIN = 'https://appassets.androidplatform.net';
 export const GRID_URL = `${LAUNCHER_ORIGIN}/launcher/grid.html`;
 export const DRAWER_URL = `${LAUNCHER_ORIGIN}/launcher/drawer.html`;
 export const SEARCH_URL = `${LAUNCHER_ORIGIN}/launcher/search.html`;
+export const CANVAS_URL = `${LAUNCHER_ORIGIN}/launcher/canvas.html`;
 
 export const PROTOCOL_VERSION = 1;
 
@@ -92,9 +93,20 @@ export type LiveIcon =
       readonly defaultMinute: number;
     };
 
-export const PANE_KINDS = ['grid', 'drawer', 'search', 'site', 'widget', 'appWidgets'] as const;
-/** `grid`, `drawer` and `search`: the bundled app grid, app list and search. `widget`: a widget pane. `appWidgets`: an Android widget pane. `site`: any other web page. */
+export const PANE_KINDS = ['grid', 'drawer', 'search', 'canvas', 'site', 'widget', 'appWidgets'] as const;
+/** `grid`, `drawer`, `search` and `canvas`: the bundled app grid, app list, search and canvas (README R75). `widget`: a widget pane. `appWidgets`: an Android widget pane. `site`: any other web page. */
 export type PaneKind = (typeof PANE_KINDS)[number];
+
+/** The name of each kind of pane, for lists of panes. */
+export const PANE_KIND_NAMES: Readonly<Record<PaneKind, string>> = {
+  grid: 'App grid',
+  drawer: 'App list',
+  search: 'Search',
+  canvas: 'Canvas',
+  site: 'Website',
+  widget: 'Widget',
+  appWidgets: 'Android widgets',
+};
 
 /** A pane of the layout. `sameOrigin` is true for panes that share this pane's stored data. */
 export type PaneRef = { readonly id: string; readonly label: string; readonly sameOrigin: boolean; readonly kind: PaneKind };

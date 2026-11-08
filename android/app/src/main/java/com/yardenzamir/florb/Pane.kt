@@ -44,7 +44,7 @@ data class Pane(
   override val onWallpaper: Boolean
     get() = launcher || widget != null
 
-  /** `PaneKind` of protocol.ts: "grid", "drawer" and "search" for the bundled pages, "widget", else "site". */
+  /** `PaneKind` of protocol.ts: "grid", "drawer", "search" and "canvas" for the bundled pages, "widget", else "site". */
   override val kind: String
     get() =
       if (widget != null) "widget"
@@ -52,6 +52,7 @@ data class Pane(
         "$LAUNCHER_ORIGIN/launcher/grid.html" -> "grid"
         "$LAUNCHER_ORIGIN/launcher/drawer.html" -> "drawer"
         "$LAUNCHER_ORIGIN/launcher/search.html" -> "search"
+        "$LAUNCHER_ORIGIN/launcher/canvas.html" -> "canvas"
         else -> "site"
       }
 
