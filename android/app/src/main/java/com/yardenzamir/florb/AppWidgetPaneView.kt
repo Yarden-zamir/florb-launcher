@@ -37,6 +37,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.yardenzamir.florb.AppWidgetGrid.Handle
 import com.yardenzamir.florb.AppWidgetGrid.Limits
+import java.util.Collections
+import java.util.WeakHashMap
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -914,31 +916,49 @@ class FlorbWidgetHostView(context: Context) : AppWidgetHostView(context) {
   }
 
   /**
-   * Gives the widget's background view ([WidgetCorners.findBackground]) the box radius: every shape in its background
-   * drawable takes the radius, and the view clips to a rectangle with the radius. The clip also cuts a background
-   * that is an image. Radius 0 turns the clip off, so the widget's own outline (for example from
-   * `setViewOutlinePreferredRadius`) rounds nothing.
+   * Gives the widget's background view ([WidgetCorners.backgroundToRound]) the box radius: each rectangle with round
+   * corners in its background drawable takes the radius, and the view clips to a rectangle with the radius while the
+   * radius is greater than 0. Radius 0 turns the clip off, so the widget's own outline (for example from
+   * `setViewOutlinePreferredRadius`) rounds nothing. A background with no such rectangle (a circle, a path, an image)
+   * stays as it is, with no clip: the box clip cuts it at the box corners.
    */
   private fun applyCorners() {
     val radius = cornerRadius ?: return
     val content = if (childCount > 0) getChildAt(0) else return
-    val background = WidgetCorners.findBackground(content, ViewTree, android.R.id.background) ?: return
-    background.background?.mutate()?.let { roundShapes(it, radius) }
-    if (background.outlineProvider !is BoxOutline || (background.outlineProvider as BoxOutline).radius != radius) {
-      background.outlineProvider = BoxOutline(radius)
+    val background = WidgetCorners.backgroundToRound(content, ViewTree, android.R.id.background) ?: return
+    val drawable = background.background ?: return
+    if (WidgetCorners.roundRects(drawable, ::part).isEmpty()) return
+    // mutate() keeps the change out of the app's shared drawable state. It can make new child drawables (a layer
+    // list does), so the shapes come from the drawable after it.
+    drawable.mutate()
+    WidgetCorners.roundRects(drawable, ::part).forEach { shape ->
+      check(shape is GradientDrawable) { "Only a GradientDrawable takes the box radius" }
+      if (shape.cornerRadii != null || shape.cornerRadius != radius) shape.cornerRadius = radius
+      rounded += shape
     }
+    if (radius > 0f && (background.outlineProvider as? BoxOutline)?.radius != radius) background.outlineProvider = BoxOutline(radius)
     background.clipToOutline = radius > 0f
   }
 
-  /** Sets [radius] on every [GradientDrawable] in [drawable], through layers, wrappers and states. */
-  private fun roundShapes(drawable: Drawable, radius: Float) {
+  /** The rectangles that took the box radius: one with radius 0 stays a round rectangle for the next radius. */
+  private val rounded: MutableSet<GradientDrawable> = Collections.newSetFromMap(WeakHashMap())
+
+  private fun part(drawable: Drawable): WidgetCorners.Part<Drawable> =
     when (drawable) {
-      is GradientDrawable -> if (drawable.cornerRadii != null || drawable.cornerRadius != radius) drawable.cornerRadius = radius
-      is LayerDrawable -> (0 until drawable.numberOfLayers).forEach { index -> drawable.getDrawable(index)?.let { roundShapes(it, radius) } }
-      is DrawableWrapper -> drawable.drawable?.let { roundShapes(it, radius) }
-      is DrawableContainer -> (drawable.constantState as? DrawableContainer.DrawableContainerState)?.children?.filterNotNull()?.forEach { roundShapes(it, radius) }
+      is GradientDrawable ->
+        when (drawable.shape) {
+          GradientDrawable.RECTANGLE -> WidgetCorners.Part.Gradient(WidgetCorners.Shape.RECTANGLE, drawable.cornerRadii != null || drawable.cornerRadius > 0f || drawable in rounded)
+          GradientDrawable.OVAL -> WidgetCorners.Part.Gradient(WidgetCorners.Shape.OVAL, rounded = false)
+          GradientDrawable.LINE -> WidgetCorners.Part.Gradient(WidgetCorners.Shape.LINE, rounded = false)
+          GradientDrawable.RING -> WidgetCorners.Part.Gradient(WidgetCorners.Shape.RING, rounded = false)
+          // Android has no other shape. If one comes, it is not a round rectangle: leave it.
+          else -> WidgetCorners.Part.Other
+        }
+      is LayerDrawable -> WidgetCorners.Part.Group((0 until drawable.numberOfLayers).mapNotNull(drawable::getDrawable))
+      is DrawableWrapper -> WidgetCorners.Part.Group(listOfNotNull(drawable.drawable))
+      is DrawableContainer -> WidgetCorners.Part.Group((drawable.constantState as? DrawableContainer.DrawableContainerState)?.children?.filterNotNull().orEmpty())
+      else -> WidgetCorners.Part.Other
     }
-  }
 
   private class BoxOutline(val radius: Float) : ViewOutlineProvider() {
     override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, radius)
@@ -952,5 +972,7 @@ class FlorbWidgetHostView(context: Context) : AppWidgetHostView(context) {
     override fun visible(view: View): Boolean = view.visibility == View.VISIBLE
 
     override fun hasBackground(view: View): Boolean = view.background?.let { it.isVisible && it.alpha > 0 } == true
+
+    override fun clipsToOwnOutline(view: View): Boolean = view.clipToOutline && view.outlineProvider !is BoxOutline
   }
 }
