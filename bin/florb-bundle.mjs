@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Makes and checks signed bundles of the launcher pages (README R39, docs/bundles.md).
 //
-//   bin/florb-bundle.mjs build --out <file> [--dist web/launcher/dist] [--key <private key PEM>] [--version <text>] [--min-app <code>] [--sequence <n>]
+//   bin/florb-bundle.mjs build --out <file> [--dist web/launcher/dist] [--key <private key PEM>] [--version <text>] [--app-version <code>] [--sequence <n>]
 //   bin/florb-bundle.mjs verify <file> [--public-key <public key PEM>]
 //
 // build reads the private key from ~/.config/florb/bundle-signing-key.pem unless --key names another file. It never
-// prints, copies or uploads the key. Run `npm run build:web` first. --min-app defaults to the versionCode of
-// android/app/build.gradle; --version defaults to "<versionName>+<git commit>". --sequence defaults to one more than the
+// prints, copies or uploads the key. Run `npm run build:web` first. --app-version defaults to the versionCode of
+// android/app/build.gradle (the phone serves the bundle only to that version code, docs/bundles.md RB9); --version defaults to "<versionName>+<git commit>". --sequence defaults to one more than the
 // number in bundle-sequence.txt next to the key; build writes the highest sequence that it signed there (docs/bundles.md RB8).
 
 import { execFileSync } from 'node:child_process';
@@ -83,16 +83,16 @@ function build(args) {
   }
   const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
   const version = option(args, '--version') ?? `${gradle('versionName')}+${commit}`;
-  const minAppVersionCode = Number(option(args, '--min-app') ?? gradle('versionCode'));
+  const appVersionCode = Number(option(args, '--app-version') ?? gradle('versionCode'));
   const sequenceFile = join(dirname(keyFile), 'bundle-sequence.txt');
   const last = lastSequence(sequenceFile);
   const flag = option(args, '--sequence');
   const sequence = flag === undefined ? last + 1 : Number(flag);
-  const text = makeBundle({ files: filesOf(option(args, '--dist') ?? join(root, 'web/launcher/dist')), version, minAppVersionCode, sequence, privateKey });
+  const text = makeBundle({ files: filesOf(option(args, '--dist') ?? join(root, 'web/launcher/dist')), version, appVersionCode, sequence, privateKey });
   writeFileSync(out, text);
   writeFileSync(sequenceFile, `${Math.max(last, sequence)}\n`);
   const { files } = checkBundle(text, createPublicKey(privateKey));
-  console.log(`${out}: bundle ${version}, sequence ${sequence}, app version code ${minAppVersionCode} or later, ${Object.keys(files).length} files, ${text.length} characters`);
+  console.log(`${out}: bundle ${version}, sequence ${sequence}, only for app version code ${appVersionCode}, ${Object.keys(files).length} files, ${text.length} characters`);
 }
 
 function check(args) {
@@ -102,7 +102,7 @@ function check(args) {
   }
   const keyFile = option(args, '--public-key');
   const result = checkBundle(readFileSync(file, 'utf8'), keyFile === undefined ? undefined : createPublicKey(readFileSync(keyFile)));
-  console.log(`${file}: signature OK; bundle ${result.version}, sequence ${result.sequence}, app version code ${result.minAppVersionCode} or later, ${Object.keys(result.files).length} files`);
+  console.log(`${file}: signature OK; bundle ${result.version}, sequence ${result.sequence}, only for app version code ${result.appVersionCode}, ${Object.keys(result.files).length} files`);
 }
 
 const [command, ...args] = process.argv.slice(2);

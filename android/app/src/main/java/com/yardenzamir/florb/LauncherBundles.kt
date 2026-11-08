@@ -11,12 +11,13 @@ import org.json.JSONObject
  * file that bin/florb-bundle.mjs makes:
  *
  * `{"florbBundle": 1, "payload": "<JSON text>", "signature": "<128 hex digits>"}`, with the payload
- * `{"florbBundle": 1, "version": "<text>", "minAppVersionCode": <int>, "sequence": <int>, "files": {"grid.html": "<file text>", …}}`.
+ * `{"florbBundle": 1, "version": "<text>", "appVersionCode": <int>, "sequence": <int>, "files": {"grid.html": "<file text>", …}}`.
  *
  * The signature is Ed25519 over the UTF-8 bytes of the payload text, by the key whose public half is [PUBLIC_KEY].
- * [Bundle.check] refuses a bundle with another signature, for a newer app, or with a lower `sequence` than the highest
- * that this phone took (docs/bundles.md RB8), so an old signed bundle cannot come back. The launcher then keeps what it
- * loads now and Settings shows why. A checked bundle goes to `filesDir/launcher-bundle/<hash>/`, and [LauncherAssets] serves
+ * [Bundle.check] refuses a bundle with another signature or with a lower `sequence` than the highest that this phone
+ * took (docs/bundles.md RB8), so an old signed bundle cannot come back. The launcher then keeps what it loads now and
+ * Settings shows why. A bundle serves only the APK that it was built for: `appVersionCode` must be the app's version
+ * code (RB9). A bundle for another version code is not an error: the app's own pages serve, and Settings says so. A checked bundle goes to `filesDir/launcher-bundle/<hash>/`, and [LauncherAssets] serves
  * `/launcher/` from it instead of the APK. A new bundle takes over when the launcher leaves the screen ([takeSwap]), so
  * a page never changes while the person looks at it.
  *
@@ -37,17 +38,22 @@ object LauncherBundles {
   private const val ACTIVE = "active.json"
   private const val PREFS = "florb"
   private const val REFUSED = "bundleRefused"
+  /** A good bundle for another app version code (RB9): `{address, version, appVersionCode}`. */
+  private const val OTHER_APP = "bundleOtherApp"
   /** The highest `sequence` that this phone took. It stays when the layout drops the bundle address. */
   private const val SEQUENCE = "bundleSequence"
 
-  /** A bundle that passed every check. [hash] is the SHA-256 of the payload, in hex. */
-  class Bundle(val version: String, val minAppVersionCode: Int, val sequence: Int, val files: Map<String, String>, val hash: String) {
+  /**
+   * A bundle that passed every check. [hash] is the SHA-256 of the payload, in hex. It serves only when [appVersionCode]
+   * is the app's version code ([isForThisApp]).
+   */
+  class Bundle(val version: String, val appVersionCode: Int, val sequence: Int, val files: Map<String, String>, val hash: String) {
     companion object {
       /**
-       * Checks the bundle file [text] against the raw Ed25519 key [publicKey], the app's [appVersionCode] and the
-       * [highestSequence] that this phone took (0 for none). Throws [Refused] with the reason in words.
+       * Checks the bundle file [text] against the raw Ed25519 key [publicKey] and the [highestSequence] that this phone
+       * took (0 for none). Throws [Refused] with the reason in words. The app version code is not a refusal (RB9).
        */
-      fun check(text: String, publicKey: ByteArray, appVersionCode: Int, highestSequence: Int): Bundle {
+      fun check(text: String, publicKey: ByteArray, highestSequence: Int): Bundle {
         if (text.length > SIZE_LIMIT) throw Refused("The bundle is larger than $SIZE_LIMIT characters")
         try {
           val envelope = JSONObject(text)
@@ -61,8 +67,7 @@ object LauncherBundles {
           if (body.optInt("florbBundle") != 1) throw Refused("The signed part is not of format 1")
           val version = body.getString("version")
           if (version.length !in 1..40) throw Refused("The version is not 1 to 40 characters")
-          val minimum = wholeNumber(body, "minAppVersionCode")
-          if (minimum > appVersionCode) throw Refused("Bundle $version needs app version code $minimum; this app is $appVersionCode")
+          val appVersionCode = wholeNumber(body, "appVersionCode")
           val sequence = wholeNumber(body, "sequence")
           if (sequence < highestSequence) {
             throw Refused("Bundle $version has sequence $sequence; this phone took sequence $highestSequence already, so it is an older release")
@@ -76,7 +81,7 @@ object LauncherBundles {
             }
           val missing = REQUIRED - files.keys
           if (missing.isNotEmpty()) throw Refused("The bundle has no ${missing.sorted().joinToString()}")
-          return Bundle(version, minimum, sequence, files, toHex(MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8))))
+          return Bundle(version, appVersionCode, sequence, files, toHex(MessageDigest.getInstance("SHA-256").digest(payload.toByteArray(Charsets.UTF_8))))
         } catch (error: JSONException) {
           throw Refused("The bundle is not valid: ${error.message}")
         }
@@ -85,6 +90,9 @@ object LauncherBundles {
   }
 
   class Refused(message: String) : Exception(message)
+
+  /** RB9: a bundle serves only the APK that it was built for, never an older or a newer one. */
+  fun isForThisApp(appVersionCode: Int): Boolean = appVersionCode == BuildConfig.VERSION_CODE
 
   /** A JSON integer from 1 to [Int.MAX_VALUE]. Not `getInt`, which also takes "5" and 5.7. The same rule as `isWhole` in bin/bundle-lib.mjs. */
   private fun wholeNumber(body: JSONObject, key: String): Int {
@@ -122,12 +130,17 @@ object LauncherBundles {
   @Volatile private var next: File? = null
   @Volatile private var swapPending = false
 
-  /** At start: serves the active bundle when it is still for this app version. Removes the folders of other bundles. */
+  /**
+   * At start: serves the active bundle when it is for this app version code (RB9). Else the APK's pages serve and the
+   * active bundle goes; the download at start (RB7) then tells Settings about it. Removes the folders of other bundles.
+   */
   @Synchronized
   fun load(context: Context) {
     val active = readActive(context)
-    val dir = active?.let { File(root(context), it.getString("dir")) }
-    serving = dir?.takeIf { it.isDirectory && active.getInt("minAppVersionCode") <= BuildConfig.VERSION_CODE }
+    // optInt: an active.json of an older app has no appVersionCode, so 0, which is never this app.
+    val dir = active?.let { File(root(context), it.getString("dir")) }?.takeIf { it.isDirectory && isForThisApp(active.optInt("appVersionCode")) }
+    if (active != null && dir == null) File(root(context), ACTIVE).delete()
+    serving = dir
     next = serving
     swapPending = false
     root(context).listFiles()?.filter { it.isDirectory && it != dir }?.forEach { it.deleteRecursively() }
@@ -142,7 +155,15 @@ object LauncherBundles {
     val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     try {
       val highest = prefs.getInt(SEQUENCE, 0)
-      val bundle = Bundle.check(text, requireNotNull(hex(PUBLIC_KEY)), BuildConfig.VERSION_CODE, highest)
+      val bundle = Bundle.check(text, requireNotNull(hex(PUBLIC_KEY)), highest)
+      if (!isForThisApp(bundle.appVersionCode)) {
+        // Not taken: no files, no sequence. The APK's pages serve until a bundle for this app comes.
+        File(root(context), ACTIVE).delete()
+        val otherApp = JSONObject().put("address", address).put("version", bundle.version).put("appVersionCode", bundle.appVersionCode)
+        prefs.edit().remove(REFUSED).putString(OTHER_APP, otherApp.toString()).apply()
+        if (next != null) setNext(null)
+        return status(context)
+      }
       val dir = File(root(context), bundle.hash)
       if (!dir.isDirectory) {
         val temporary = File(root(context), "${bundle.hash}.tmp").apply { deleteRecursively() }
@@ -152,11 +173,11 @@ object LauncherBundles {
         check(temporary.renameTo(dir)) { "Cannot store the bundle" }
       }
       // commit, not apply: the rollback guard must be on disk before the bundle can serve (off the main thread).
-      check(prefs.edit().remove(REFUSED).putInt(SEQUENCE, maxOf(highest, bundle.sequence)).commit()) { "Cannot store the bundle sequence" }
-      writeActive(context, JSONObject().put("dir", dir.name).put("version", bundle.version).put("minAppVersionCode", bundle.minAppVersionCode).put("address", address))
+      check(prefs.edit().remove(REFUSED).remove(OTHER_APP).putInt(SEQUENCE, maxOf(highest, bundle.sequence)).commit()) { "Cannot store the bundle sequence" }
+      writeActive(context, JSONObject().put("dir", dir.name).put("version", bundle.version).put("appVersionCode", bundle.appVersionCode).put("address", address))
       if (next != dir) setNext(dir)
     } catch (refused: Refused) {
-      prefs.edit().putString(REFUSED, JSONObject().put("address", address).put("reason", refused.message).toString()).apply()
+      prefs.edit().remove(OTHER_APP).putString(REFUSED, JSONObject().put("address", address).put("reason", refused.message).toString()).apply()
     }
     return status(context)
   }
@@ -165,24 +186,28 @@ object LauncherBundles {
   @Synchronized
   fun clear(context: Context): JSONObject {
     File(root(context), ACTIVE).delete()
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(REFUSED).apply()
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(REFUSED).remove(OTHER_APP).apply()
     if (next != null) setNext(null)
     return status(context)
   }
 
   /**
    * For Settings: `{active: {version, address} or null, serving: "bundle" or "apk", pending: true when a change waits
-   * for the launcher to leave the screen, refused: {address, reason} or null}`.
+   * for the launcher to leave the screen, refused: {address, reason} or null, otherApp: {address, version,
+   * appVersionCode} or null}`.
    */
   @Synchronized
   fun status(context: Context): JSONObject {
     val active = readActive(context)
-    val refused = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(REFUSED, null)
+    val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val refused = prefs.getString(REFUSED, null)
+    val otherApp = prefs.getString(OTHER_APP, null)
     return JSONObject()
       .put("active", active?.let { JSONObject().put("version", it.getString("version")).put("address", it.getString("address")) } ?: JSONObject.NULL)
       .put("serving", if (serving == null) "apk" else "bundle")
       .put("pending", swapPending)
       .put("refused", refused?.let(::JSONObject) ?: JSONObject.NULL)
+      .put("otherApp", otherApp?.let(::JSONObject) ?: JSONObject.NULL)
   }
 
   /** True once when a new bundle (or the APK's pages) waits to take over. The caller then loads the launcher pages again. */
