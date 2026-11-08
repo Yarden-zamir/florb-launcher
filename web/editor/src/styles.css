@@ -1362,4 +1362,49 @@ textarea.field.code {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 6px 16px;
+/* Search settings (SearchSettingsPanel.tsx, R76). */
+.search-settings .field-row {
+  align-items: center;
+  grid-template-columns: minmax(8rem, 1fr) minmax(10rem, 1.4fr);
+}
+.search-order li {
+  justify-content: space-between;
+}
+.search-handler,
+.search-swipe,
+.search-apps {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+  border-top: 1px dashed var(--border);
+}
+.search-app-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.search-app-chip {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 2px 8px;
+  color: var(--ink);
+  background: var(--surface);
+  border: var(--bw) solid var(--border);
+  border-radius: 999px;
+  box-shadow: 2px 2px 0 0 var(--shadow-ink);
+  cursor: pointer;
+}
+.search-app-chip:hover {
+  background: var(--select);
+  color: var(--select-fg);
+}
+.search-swipe {
+  grid-template-columns: 1fr 1fr;
+  column-gap: 12px;
+}
+.search-swipe > .field-label {
+  grid-column: 1 / -1;
+}
+.search-settings .search-swipe .field-row {
+  grid-template-columns: 1fr;
 }
