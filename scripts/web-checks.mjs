@@ -656,7 +656,8 @@ await check('Add dynamic folder: a preset fills itself, Edit rules changes it li
   assert.deepEqual(await slotNames(page, games), ['Camera']);
   // The sheet scrolls to the condition buttons; the preview keeps its size.
   const previewAfter = await sheet.locator('.rule-preview').boundingBox();
-  assert.deepEqual([previewAfter?.width, previewAfter?.height], [previewBox?.width, previewBox?.height], 'the preview changed its size');
+  // Whole pixels: the box can come back as 114.00001 after a layout pass, which is the same size on screen.
+  assert.deepEqual([previewAfter?.width, previewAfter?.height].map(Math.round), [previewBox?.width, previewBox?.height].map(Math.round), 'the preview changed its size');
   sameShape(await shapeOf(page, `${games} > .folder-box`), box, 'the folder box after a rule change');
   await page.screenshot({ path: join(SHOTS, 'dynamic-rules.png') });
   assert.deepEqual(errors, []);
