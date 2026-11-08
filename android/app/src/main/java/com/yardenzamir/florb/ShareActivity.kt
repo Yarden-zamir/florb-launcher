@@ -8,9 +8,12 @@ import android.os.Bundle
 class ShareActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().take(FlorbActions.URI_LIMIT * 4)
-    val url = text.split(" ", "\n", "\t").map { it.trim() }.firstOrNull(BridgeMessages::isHttpsAddress)
-    startActivity(SheetActivity.intent(this, SheetActivity.Mode.ADD_SITE, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    // Another app shares into the Home process: a bad share must not end Home (README R79).
+    Guard.run("share") {
+      val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty().take(FlorbActions.URI_LIMIT * 4)
+      val url = text.split(" ", "\n", "\t").map { it.trim() }.firstOrNull(BridgeMessages::isHttpsAddress)
+      startActivity(SheetActivity.intent(this, SheetActivity.Mode.ADD_SITE, url).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
     finish()
     @Suppress("DEPRECATION") overridePendingTransition(0, 0)
   }

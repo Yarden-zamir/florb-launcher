@@ -17,6 +17,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -69,6 +70,8 @@ class PaneView(
   private val onHideElement: (PaneView, String) -> Unit,
   /** Picker mode ended. */
   private val onPickerDone: (PaneView) -> Unit,
+  /** The page's renderer ended, so this view shows nothing any more: the owner destroys it and makes a new one. */
+  private val onRendererGone: (PaneView) -> Unit,
 ) :
   LinearLayout(context), LauncherPager.SwipeContent {
 
@@ -571,10 +574,12 @@ class PaneView(
     @JavascriptInterface
     fun glanceLine(token: String, text: String) {
       if (token != glanceToken) return
-      post {
-        val url = webView.url ?: return@post
-        if (pane.destination(url) == Pane.Destination.PAGE) launcherHost.glanceLine(pane, text.take(GlanceLines.TEXT_LIMIT * 4))
-      }
+      post(
+        Guard.runnable("glance line of pane ${pane.id}") {
+          val url = webView.url ?: return@runnable
+          if (pane.destination(url) == Pane.Destination.PAGE) launcherHost.glanceLine(pane, text.take(GlanceLines.TEXT_LIMIT * 4))
+        }
+      )
     }
 
     /** [color]: the CSS colour of `<meta name="theme-color">`, or ''. */
@@ -665,6 +670,16 @@ class PaneView(
       showAddress(url)
     }
 
+    /**
+     * The page's renderer ended: a crash, or Android took its memory. Without a true answer, Android ends the whole
+     * Home process, and a page that kills its renderer at each load makes Home restart in a loop (README R79).
+     */
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+      Diagnostics.record(Diagnostics.Tag.PANE, "pane ${pane.id}: its renderer ${if (detail.didCrash()) "crashed" else "was stopped by Android"}; a new view loads it")
+      onRendererGone(this@PaneView)
+      return true
+    }
+
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
       if (request.isForMainFrame) {
         // The host only: the path and the query can hold private data.
@@ -698,6 +713,13 @@ class PaneView(
 
           override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (url != "about:blank") finish(view, Uri.parse(url))
+          }
+
+          /** The hidden pop-up only waits for an address: without a renderer it goes, and Home stays. */
+          override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            popups.remove(view)
+            view.post { view.destroy() }
+            return true
           }
 
           private fun finish(view: WebView, uri: Uri) {

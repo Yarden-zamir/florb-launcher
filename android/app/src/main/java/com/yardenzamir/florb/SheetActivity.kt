@@ -53,7 +53,7 @@ class SheetActivity : AppCompatActivity(), LauncherHost {
     val address = "${Pane.LAUNCHER_ORIGIN}/launcher/sheet.html#mode=${mode.json}" + (url?.let { "&url=" + Uri.encode(it) } ?: "")
     val pane = Pane(PANE_ID, getString(R.string.app_name), address, setOf(Pane.LAUNCHER_HOST), emptySet(), launcher = true)
     val root = FrameLayout(this)
-    val view = PaneView(this, pane, this, { _, _ -> }, { _, _ -> }, { _, _ -> }, {})
+    val view = PaneView(this, pane, this, { _, _ -> }, { _, _ -> }, { _, _ -> }, {}, { finish() })
     page = view
     root.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     if (mode == Mode.ADD_SITE) {

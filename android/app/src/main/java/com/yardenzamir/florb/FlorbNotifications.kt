@@ -29,21 +29,24 @@ import org.json.JSONObject
  */
 class FlorbNotifications : NotificationListenerService() {
 
-  override fun onListenerConnected() {
-    Notifications.service = WeakReference(this)
-    rebuild()
-  }
+  // Each callback runs in the Home process: one bad notification must not end Home (README R79).
+  override fun onListenerConnected() =
+    Guard.run("notification listener connected") {
+      Notifications.service = WeakReference(this)
+      rebuild()
+    }
 
-  override fun onListenerDisconnected() {
-    Notifications.service = null
-    Notifications.replace(emptyList())
-  }
+  override fun onListenerDisconnected() =
+    Guard.run("notification listener disconnected") {
+      Notifications.service = null
+      Notifications.replace(emptyList())
+    }
 
-  override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) = rebuild()
+  override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap) = Guard.run("notification posted") { rebuild() }
 
-  override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap) = rebuild()
+  override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap) = Guard.run("notification removed") { rebuild() }
 
-  override fun onNotificationRankingUpdate(rankingMap: RankingMap) = rebuild()
+  override fun onNotificationRankingUpdate(rankingMap: RankingMap) = Guard.run("notification ranking") { rebuild() }
 
   /** Reads all active notifications again. A few dozen at most, so this is cheaper than keeping a second copy in step. */
   private fun rebuild() {

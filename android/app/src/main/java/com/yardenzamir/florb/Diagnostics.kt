@@ -28,7 +28,10 @@ object Diagnostics {
     BRIDGE("bridge"),
     /** How the previous process ended (`ApplicationExitInfo`). */
     EXIT("exit"),
-    /** An exception that ended the process. */
+    /**
+     * An exception that ended the process, an exception that one event caught ([Guard]), and safe mode ([SafeMode]).
+     * One tag for all three: an older sync server takes only the tags that it knows (docs/remote.md RC18).
+     */
     CRASH("crash"),
     /** A pane whose start page did not load. */
     PANE("pane"),
@@ -70,11 +73,12 @@ object Diagnostics {
       nextSeq = (lines.lastOrNull()?.seq ?: 0L) + 1
     }
     val previous = Thread.getDefaultUncaughtExceptionHandler()
+    val filesDir = context.filesDir
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
       // The class and the top frame only: the message can hold private data.
-      val frame = error.stackTrace.firstOrNull()?.let { " at ${it.className}.${it.methodName}:${it.lineNumber}" } ?: ""
-      record(Tag.CRASH, "${error.javaClass.name}$frame on thread ${thread.name}")
+      record(Tag.CRASH, "${Guard.describe(error)} on thread ${thread.name}")
       saveNow()
+      SafeMode.noteCrash(filesDir)
       previous?.uncaughtException(thread, error)
     }
   }

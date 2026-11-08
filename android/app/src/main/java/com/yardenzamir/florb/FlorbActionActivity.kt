@@ -21,6 +21,14 @@ import java.util.concurrent.Executors
 class FlorbActionActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    // Another app starts this activity in the Home process: a failed action must not end Home (README R79).
+    Guard.run("Florb action") { start() }
+    finish()
+    // No animation: the action itself is what the person sees.
+    @Suppress("DEPRECATION") overridePendingTransition(0, 0)
+  }
+
+  private fun start() {
     val alias = FlorbActions.Alias.of(intent.component?.className)
     val action =
       try {
@@ -28,13 +36,9 @@ class FlorbActionActivity : Activity() {
       } catch (error: FlorbActions.Refused) {
         Log.w(TAG, "Refused an action: ${error.message}")
         Toast.makeText(this, getString(R.string.action_refused, error.message), Toast.LENGTH_LONG).show()
-        finish()
         return
       }
     run(this, action)
-    finish()
-    // No animation: the action itself is what the person sees.
-    @Suppress("DEPRECATION") overridePendingTransition(0, 0)
   }
 
   companion object {
@@ -110,15 +114,19 @@ class FlorbActionActivity : Activity() {
       }
       val launcherInFront = MainActivity.current?.isStartedNow() == true
       val installed = LauncherAppList.packages.ifEmpty { null }
-      background.execute {
-        val all = installed ?: launcherApps(app).getActivityList(null, Process.myUserHandle()).map { it.componentName.packageName }.toSet()
-        val recent = RecentApps.read(app, all).getJSONArray("apps")
-        val index = if (launcherInFront) 0 else 1
-        val target = if (recent.length() > index) recent.getString(index) else null
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-          if (target == null) Toast.makeText(app, app.getString(R.string.action_no_last_app), Toast.LENGTH_SHORT).show() else openApp(app, target)
+      background.execute(
+        Guard.runnable("last app") {
+          val all = installed ?: launcherApps(app).getActivityList(null, Process.myUserHandle()).map { it.componentName.packageName }.toSet()
+          val recent = RecentApps.read(app, all).getJSONArray("apps")
+          val index = if (launcherInFront) 0 else 1
+          val target = if (recent.length() > index) recent.getString(index) else null
+          android.os.Handler(android.os.Looper.getMainLooper()).post(
+            Guard.runnable("last app") {
+              if (target == null) Toast.makeText(app, app.getString(R.string.action_no_last_app), Toast.LENGTH_SHORT).show() else openApp(app, target)
+            }
+          )
         }
-      }
+      )
     }
   }
 }

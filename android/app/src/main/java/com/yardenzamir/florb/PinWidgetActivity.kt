@@ -14,7 +14,7 @@ import android.widget.Toast
 class PinWidgetActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Guard.run("pinned widget") {
       val request = (getSystemService(LAUNCHER_APPS_SERVICE) as LauncherApps).getPinItemRequest(intent)
       if (request != null && request.isValid && request.requestType == LauncherApps.PinItemRequest.REQUEST_TYPE_APPWIDGET) {
         val text = MainActivity.current?.acceptPinnedWidget(request) ?: getString(R.string.app_widgets_pin_not_running)

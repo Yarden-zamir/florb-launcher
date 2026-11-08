@@ -70,6 +70,8 @@
     <string name="shortcut_settings">Florb settings</string>
     <string name="sheet_added">Added %1$s</string>
     <string name="sheet_undo">Undo</string>
+    <string name="safe_mode_notice">Safe mode: Florb stopped twice right after its start, so it shows only the Home grid, without signed launcher pages, portals, canvas panes or widget panes. The diagnostic log has the details.</string>
+    <string name="safe_mode_retry">Try normal start</string>
     <string name="sheet_undo_changed">The layout changed since then. Remove it by hand.</string>
     <string name="mini_pane_expand">Full screen</string>
 </resources>

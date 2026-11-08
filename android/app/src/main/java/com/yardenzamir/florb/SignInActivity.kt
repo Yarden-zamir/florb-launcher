@@ -5,6 +5,7 @@ import android.app.Activity
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -53,6 +54,12 @@ class SignInActivity : Activity() {
             CookieManager.getInstance().flush()
             view.postDelayed({ finish() }, CLOSE_DELAY_MS)
           }
+        }
+
+        /** Without its renderer the page shows nothing: the screen closes, and Home stays (README R79). */
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+          finish()
+          return true
         }
       }
     setContentView(webView)
