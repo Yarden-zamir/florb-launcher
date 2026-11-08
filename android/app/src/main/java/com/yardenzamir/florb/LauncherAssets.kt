@@ -2,11 +2,13 @@ package com.yardenzamir.florb
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
+import android.os.Build
 import android.os.Process
 import android.provider.ContactsContract
 import android.webkit.WebResourceResponse
@@ -90,7 +92,10 @@ object LauncherAppList {
   private const val PREFS = "florb"
   private const val KEY = "launcherApps"
 
-  /** `[{packageName, label, icon, ownIcon, hidden}]` with icon addresses on the launcher origin. */
+  /**
+   * `[{packageName, label, icon, ownIcon, hidden, live?, category?, installed?, updated?}]` with icon addresses on the
+   * launcher origin. The category and the install times come from [PackageManager] here (README R70).
+   */
   @Volatile var apps = JSONArray()
     private set
   /** Read off the UI thread too (search, [BridgeMessages.readsOffMainThread]). */
@@ -109,9 +114,34 @@ object LauncherAppList {
     packages = (0 until list.length()).map { list.getJSONObject(it).getString("packageName") }.toSet()
   }
 
-  /** Checks and stores the list from JavaScript. Throws [IllegalArgumentException] for a list of another shape. */
+  /** `ApplicationInfo.CATEGORY_*` by value: the same names as `APP_CATEGORIES` in protocol.ts. */
+  private val CATEGORIES = mapOf(
+    ApplicationInfo.CATEGORY_GAME to "game",
+    ApplicationInfo.CATEGORY_AUDIO to "audio",
+    ApplicationInfo.CATEGORY_VIDEO to "video",
+    ApplicationInfo.CATEGORY_IMAGE to "image",
+    ApplicationInfo.CATEGORY_SOCIAL to "social",
+    ApplicationInfo.CATEGORY_NEWS to "news",
+    ApplicationInfo.CATEGORY_MAPS to "maps",
+    ApplicationInfo.CATEGORY_PRODUCTIVITY to "productivity",
+    // A constant of Android 12 that the compiler copies in, so older phones never read it.
+    ApplicationInfo.CATEGORY_ACCESSIBILITY to "accessibility",
+  )
+
+  /** The name of an `ApplicationInfo.category`, or null for none and for a value that Florb does not know. */
+  fun categoryName(category: Int): String? = CATEGORIES[category]
+
+  /**
+   * Checks and stores the list from JavaScript. Throws [IllegalArgumentException] for a list of another shape.
+   *
+   * Known limit: JavaScript sends the list only when a name or an icon changes, so `updated` of an app that updates
+   * without such a change stays old until the next list. Revisit if "New apps" misses updates: read the times again on
+   * a package change.
+   */
   fun update(context: Context, json: String) {
     val list = JSONArray(json)
+    // One call for every app: the category (Android 8 and later) and the install times.
+    val packageInfo = context.packageManager.getInstalledPackages(0).associateBy { it.packageName }
     // The same paths as the file addresses: launcher-kit and IconPacks write them from cacheDir and filesDir as they are.
     val appIcons = LauncherAssets.appIconDir(context).absolutePath
     val packIcons = LauncherAssets.packIconDir(context).absolutePath
@@ -131,6 +161,11 @@ object LauncherAppList {
           .put("hidden", app.getBoolean("hidden"))
           .also { entry ->
             app.optJSONObject("live")?.let { live -> liveAddresses(live) { LauncherAssets.iconAddress(it, appIcons, packIcons) } }?.let { entry.put("live", it) }
+            packageInfo[packageName]?.let { info ->
+              entry.put("installed", info.firstInstallTime).put("updated", info.lastUpdateTime)
+              val category = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) info.applicationInfo?.category?.let(::categoryName) else null
+              category?.let { entry.put("category", it) }
+            }
           }
       )
     }

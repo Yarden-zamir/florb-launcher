@@ -1,6 +1,6 @@
-import { RECENTS_NAME, isIconTile, newId, type DockEntry, type FolderTile, type GridItem, type IconTile, type Tile } from './model';
+import { isIconTile, newId, type DockEntry, type DynamicFolderTile, type FolderTile, type GridItem, type IconTile, type Tile } from './model';
+import type { Preset } from './rules/presets';
 import type { Widget } from './widget';
-import type { AppEntry, Recents } from './protocol';
 
 /** Pure rules of an app grid: where tiles fit, moving, folders, resizing and making room. No DOM here, so tests cover it. */
 
@@ -184,8 +184,13 @@ export function updateFolder(
   );
 }
 
+/** The grid with the dynamic folder `folderId` changed. */
+export function updateDynamic(items: ReadonlyArray<GridItem>, folderId: string, change: (tile: DynamicFolderTile) => DynamicFolderTile): GridItem[] {
+  return items.map(item => (item.id === folderId && item.tile.kind === 'dynamic' ? { ...item, tile: change(item.tile) } : item));
+}
+
 /**
- * The apps that a tile places on the grid, in folders too. The recent apps place none: they only show apps. A
+ * The apps that a tile places on the grid, in folders too. A dynamic folder places none: it only shows apps. A
  * shortcut is not its app: an app with a shortcut on the grid is not on the grid.
  */
 export function tileApps(tile: Tile): ReadonlyArray<string> {
@@ -197,7 +202,7 @@ export function tileApps(tile: Tile): ReadonlyArray<string> {
     case 'shortcut':
     case 'contact':
     case 'link':
-    case 'recents':
+    case 'dynamic':
     case 'widget':
     case 'portal':
       return [];
@@ -240,9 +245,9 @@ function addWide(items: ReadonlyArray<GridItem>, size: GridSize, tile: Tile, h: 
   return null;
 }
 
-/** A full-width row of recent apps at the first free row, or null when no row is free. */
-export function addRecents(items: ReadonlyArray<GridItem>, size: GridSize): GridItem[] | null {
-  return addWide(items, size, { kind: 'recents', name: RECENTS_NAME }, 1);
+/** A full-width row of a dynamic folder of the preset at the first free row, or null when no row is free. */
+export function addDynamic(items: ReadonlyArray<GridItem>, size: GridSize, preset: Preset): GridItem[] | null {
+  return addWide(items, size, { kind: 'dynamic', name: preset.name, rule: preset.rule, overflow: 'preview' }, 1);
 }
 
 /** A widget tile two rows high at the first free place, else one row high, or null when no row is free. */
@@ -362,12 +367,4 @@ export function folderLayout(
     return { columns, rows, slotW, slotH, icon, shown: count, preview: false };
   }
   return { columns, rows, slotW, slotH, icon, shown: capacity - 1, preview: true };
-}
-
-/** The recent apps that a tile shows: installed, not hidden, newest first, at most `count`. */
-export function recentApps(recents: Recents, apps: ReadonlyMap<string, AppEntry>, count: number): AppEntry[] {
-  return recents.apps.flatMap(packageName => {
-    const app = apps.get(packageName);
-    return app === undefined || app.hidden ? [] : [app];
-  }).slice(0, count);
 }

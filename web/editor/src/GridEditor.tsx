@@ -19,7 +19,10 @@ import { isIconTile, newId, type GridItem, type IconTile, type LauncherData, typ
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
 import { TileIcon } from '../../launcher/src/ui/TileIcon';
+import { slotsOf } from '../../launcher/src/grid/dynamic';
+import { ruleApps } from '../../launcher/src/rules/match';
 import { setGridPane } from './layout';
+import { editorFacts } from './RuleFields';
 import { Sticker } from './ui';
 
 export type Selection = { readonly kind: 'item'; readonly id: string } | { readonly kind: 'dock'; readonly entryId: string } | null;
@@ -307,12 +310,12 @@ export function GridEditor({
                     <div class="tile widget" data-tip="Widget. Click to edit its HTML on the right." onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
                       <WidgetFrame src={widgetFrameSrc(tile.widget)} title="Widget" />
                     </div>
-                  ) : tile.kind === 'recents' ? (
-                    // The list of recent apps stays on the phone: an empty box with the tile's name.
+                  ) : tile.kind === 'dynamic' ? (
+                    // The editor shows the apps that it can compute; rules that read app use show them only on the phone.
                     <FolderTile
                       name={tile.name}
-                      slots={[]}
-                      overflow="preview"
+                      slots={slotsOf(ruleApps(tile.rule, editorFacts(apps, data)))}
+                      overflow={tile.overflow}
                       w={item.w}
                       h={item.h}
                       apps={apps}
@@ -323,10 +326,10 @@ export function GridEditor({
                       hidden={null}
                       dropping={false}
                       cover={null}
-                      note={item.w * item.h > 1 ? 'Recent apps' : '⟲'}
+                      note={item.w * item.h > 1 ? 'Fills on the phone' : '⟲'}
                       privateImages={false}
                       swipes=""
-                      label={tile.name}
+                      label={`Dynamic folder ${tile.name}`}
                       pressFolder={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
                       pressSlot={() => press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
                     />

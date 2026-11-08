@@ -1235,3 +1235,21 @@ textarea.field.code {
 .widget-grid-handle.bottom-left {
   cursor: nesw-resize;
 }
+
+/* Dynamic folders (R70): the apps that match, and one box per condition. */
+.button-row.wrap {
+  flex-wrap: wrap;
+}
+
+.rule-preview {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 30px;
+}
+
+.rule-condition {
+  border-left: 3px solid var(--ink);
+  padding-left: 8px;
+  margin: 6px 0;
+}

@@ -12,6 +12,7 @@
  * | `known` | package names that are not new any more |
  * | `gestures` | `GlobalGestures` (actions.ts) |
  * | `reflow` | `ReflowBase`: the layout before the last change of columns or rows (reflow.ts) |
+ * | `tags` | `Tags` of apps (rules/tags.ts, README R71) |
  *
  * The same tile can be on a grid any number of times: on the grid, in folders and in the dock (README R43). Each copy
  * has its own id, so a move, a remove, Undo, gestures and the icon size act on one copy.
@@ -19,6 +20,8 @@
  */
 import { DEFAULT_GLOBAL_GESTURES, parseGlobalGestures, parseItemGestures, type GlobalGestures, type ItemGestures } from './actions';
 import { ADDRESS_LIMIT, DETAIL_ACTIONS, isHttpsAddress, parseDetailRef, type ContactAction, type DetailRef, type Json, type Request } from './protocol';
+import { parseAppRule, type AppRule } from './rules/rule';
+import { parseTags, type Tags } from './rules/tags';
 import { parseWidget, type Widget } from './widget';
 
 /**
@@ -43,10 +46,10 @@ export type FolderTile = {
   readonly overflow: FolderOverflow;
 };
 /**
- * The apps that the person used last, newest first (`LauncherState.recents`), shown like a folder (README R31): the
- * folder box, the folder slots and a name.
+ * A folder whose apps come from a rule (README R70, docs/rules.md): the phone computes them, the layout holds only the
+ * rule. It looks like a folder: the folder box, the folder slots and a name.
  */
-export type RecentsTile = { readonly kind: 'recents'; readonly name: string };
+export type DynamicFolderTile = { readonly kind: 'dynamic'; readonly name: string; readonly rule: AppRule; readonly overflow: FolderOverflow };
 /** A widget (widget.ts, README R38) of any size. It shows only: the tile takes the taps, long presses and drags. */
 export type WidgetTile = { readonly kind: 'widget'; readonly widget: Widget };
 /**
@@ -74,7 +77,7 @@ export type ContactTile = {
 export type LinkTile = { readonly kind: 'link'; readonly url: string; readonly label: string; readonly icon?: string };
 /** A tile of one cell with an icon and a name. */
 export type IconTile = AppTile | ShortcutTile | ContactTile | LinkTile;
-export type Tile = IconTile | FolderTile | RecentsTile | WidgetTile | PortalTile;
+export type Tile = IconTile | FolderTile | DynamicFolderTile | WidgetTile | PortalTile;
 export type TileKind = Tile['kind'];
 
 const ICON_TILE_KINDS: ReadonlyArray<TileKind> = ['app', 'shortcut', 'contact', 'link'];
@@ -84,14 +87,21 @@ export function isIconTile(tile: Tile): tile is IconTile {
   return ICON_TILE_KINDS.includes(tile.kind);
 }
 
-/** True for a tile that a tile of one cell can drop on: another makes a folder, a folder takes it. */
+/**
+ * True for a tile that a tile of one cell can drop on: another makes a folder, a folder takes it, a dynamic folder pins
+ * an app (README R70).
+ */
 export function takesTiles(tile: Tile): boolean {
-  return isIconTile(tile) || tile.kind === 'folder';
+  return isIconTile(tile) || tile.kind === 'folder' || tile.kind === 'dynamic';
 }
 
-/** The default name of a new recent apps tile. */
-export const RECENTS_NAME = 'Recent';
-/** The longest folder or recent apps name. */
+/** A folder or a dynamic folder: both show the folder box, the folder slots and a name. */
+export type AnyFolderTile = FolderTile | DynamicFolderTile;
+export function isFolder(tile: Tile): tile is AnyFolderTile {
+  return tile.kind === 'folder' || tile.kind === 'dynamic';
+}
+
+/** The longest folder name. */
 export const NAME_LIMIT = 40;
 
 /** The limits of the fields of shortcut, contact and link tiles. The phone checks the same (`BridgeMessages`). */
@@ -104,7 +114,7 @@ export const FOLDER_OVERFLOWS = ['preview', 'horizontal', 'vertical'] as const;
  */
 export type FolderOverflow = (typeof FOLDER_OVERFLOWS)[number];
 
-/** A tile on an app grid. A folder and the recent apps can span several cells; an app always spans one. */
+/** A tile on an app grid. A folder, a dynamic folder, a widget and a portal can span several cells; an app always spans one. */
 export type GridItem = {
   readonly id: string;
   readonly col: number;
@@ -202,6 +212,7 @@ export const KEYS = {
   known: 'known',
   gestures: 'gestures',
   reflow: 'reflow',
+  tags: 'tags',
   pane: (paneId: string) => `pane:${paneId}`,
 } as const;
 
@@ -387,8 +398,13 @@ function parseTile(value: unknown, what: string): Tile {
     }
     return { ...tile, icon: value.icon };
   }
-  if (value.kind === 'recents') {
-    return { kind: 'recents', name: boundedText(value.name, NAME_LIMIT, `${what}.name`) };
+  if (value.kind === 'dynamic') {
+    return {
+      kind: 'dynamic',
+      name: boundedText(value.name, NAME_LIMIT, `${what}.name`),
+      rule: parseAppRule(value.rule, `${what}.rule`, fail),
+      overflow: oneOf(value.overflow, FOLDER_OVERFLOWS, `${what}.overflow`),
+    };
   }
   if (value.kind === 'widget') {
     return { kind: 'widget', widget: parseWidget(value.widget, `${what}.widget`, fail) };
@@ -512,6 +528,7 @@ export type LauncherData = {
   readonly gestures: GlobalGestures;
   /** Null when no change of columns or rows is kept. */
   readonly reflow: ReflowBase | null;
+  readonly tags: Tags;
 };
 
 export function parseLauncherData(data: Readonly<Record<string, Json>>): LauncherData {
@@ -529,11 +546,12 @@ export function parseLauncherData(data: Readonly<Record<string, Json>>): Launche
     panes,
     gestures: data[KEYS.gestures] === undefined ? DEFAULT_GLOBAL_GESTURES : parseGlobalGestures(data[KEYS.gestures]),
     reflow: data[KEYS.reflow] === undefined ? null : parseReflowBase(data[KEYS.reflow]),
+    tags: data[KEYS.tags] === undefined ? {} : parseTags(data[KEYS.tags], KEYS.tags, fail),
   };
 }
 
 /** Plain JSON for storage. The types are JSON already; this only tells TypeScript. */
-export function toJson(value: GridSettings | DrawerSettings | GridPaneData | ReflowBase | ReadonlyArray<string> | ReadonlyArray<DockEntry> | GlobalGestures): Json {
+export function toJson(value: GridSettings | DrawerSettings | GridPaneData | ReflowBase | ReadonlyArray<string> | ReadonlyArray<DockEntry> | GlobalGestures | Tags): Json {
   return value as unknown as Json;
 }
 

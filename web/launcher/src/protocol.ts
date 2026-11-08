@@ -59,7 +59,16 @@ export type AppEntry = {
   readonly hidden: boolean;
   /** An icon that changes with the date or the time (README R36). When it is there, it shows instead of `icon`. */
   readonly live?: LiveIcon;
+  /** Android's category of the app (`ApplicationInfo.category`). Missing: the app has none, or the page is the layout editor. */
+  readonly category?: AppCategory;
+  /** Milliseconds since 1970 of the first install and of the last update. Missing in the layout editor. */
+  readonly installed?: number;
+  readonly updated?: number;
 };
+
+/** Android's app categories (`ApplicationInfo.CATEGORY_*`). The same names as `LauncherAppList.CATEGORIES`. */
+export const APP_CATEGORIES = ['game', 'audio', 'video', 'image', 'social', 'news', 'maps', 'productivity', 'accessibility'] as const;
+export type AppCategory = (typeof APP_CATEGORIES)[number];
 
 /**
  * A hand of an Android icon pack's dynamic clock: its image, drawn upright, turns around the centre. The angle follows
@@ -106,7 +115,23 @@ export type SwipeDirection = 'up' | 'down' | 'left' | 'right';
  * The apps that the person used last, newest first: launchable apps only, without Florb. `access` is false until the
  * person allows usage access for Florb (Android Settings > Usage access); `apps` is then empty. Only launcher panes get it.
  */
-export type Recents = { readonly access: boolean; readonly apps: ReadonlyArray<string> };
+export type Recents = {
+  readonly access: boolean;
+  readonly apps: ReadonlyArray<string>;
+  /** The use of each launchable app (not Florb) in the last 30 days, by package name. Empty without access. */
+  readonly usage: Readonly<Record<string, AppUsage>>;
+};
+
+/** The foreground time windows of `AppUsage`. The same names as `RecentApps.WINDOWS`. */
+export const USAGE_WINDOWS = ['day', 'week', 'month'] as const;
+export type UsageWindow = (typeof USAGE_WINDOWS)[number];
+
+/**
+ * The use of one app: `last` is the last time that it was on screen (milliseconds since 1970), and each window the
+ * milliseconds on screen in the last 1, 7 and 30 days. Android sums longer windows from weekly and monthly stats, so
+ * `week` and `month` can count some time from before the window.
+ */
+export type AppUsage = { readonly last: number } & { readonly [W in UsageWindow]: number };
 
 /** The most apps in `Recents.apps`. The same as `RecentApps.LIMIT`. */
 export const RECENTS_LIMIT = 20;

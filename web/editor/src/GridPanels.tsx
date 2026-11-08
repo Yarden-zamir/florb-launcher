@@ -1,14 +1,18 @@
 /** The side panels of a grid pane: the selected tile or dock app, and the grid settings (R25). */
 import type { Config, PaneSpec } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
-import { addRecents, addWidget, firstFree, moveInList, removeItem, resizeItem, updateFolder, withIconScale } from '../../launcher/src/grid';
+import { addDynamic, addWidget, firstFree, moveInList, removeItem, resizeItem, updateDynamic, updateFolder, withIconScale } from '../../launcher/src/grid';
 import { COLOR_SOURCES, FOLDER_DENSITY_STEP, FOLDER_OPEN_DELAY_STEP, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SCALE, ICON_SHAPES, NAME_LIMIT, NOTIFICATION_DOTS, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type IconTile, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
+import { KEYS, toJson } from '../../launcher/src/model';
+import { PRESETS } from '../../launcher/src/rules/presets';
+import { TAG_LIMITS, cleanTag, sameTag, withAppTags } from '../../launcher/src/rules/tags';
+import { RuleFields } from './RuleFields';
 import type { ContactTile, DockEntry, LinkTile, ShortcutTile } from '../../launcher/src/model';
 import { Icon } from '../../launcher/src/ui/Icon';
 import { TileIcon } from '../../launcher/src/ui/TileIcon';
 import type { Selection } from './GridEditor';
-import { setGridPane, setGridSettings } from './layout';
+import { setGridPane, setGridSettings, setLauncherKeys } from './layout';
 import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
 import { EXAMPLE_WIDGET } from '../../launcher/src/widget';
@@ -79,19 +83,12 @@ export function TilePanel({
   const labelOf = (packageName: string) => apps.get(packageName)?.label ?? packageName;
 
   if (selection === null) {
-    const withRecents = addRecents(layout.items, size);
     const withWidget = addWidget(layout.items, size, EXAMPLE_WIDGET);
+    const free = addDynamic(layout.items, size, PRESETS[0]) !== null;
     return (
       <div class="panel-body">
         <p class="muted">Click a tile or a dock app to edit it. Drag tiles to move them, and drag apps from the list to add them.</p>
         <div class="button-row">
-          <Button
-            tip={withRecents === null ? 'The grid has no free row.' : 'Add a row of the apps that you used last, at the first free row. The phone fills it; it needs usage access there.'}
-            disabled={withRecents === null}
-            onClick={() => withRecents !== null && save({ ...layout, items: withRecents })}
-          >
-            Add recent apps
-          </Button>
           <Button
             tip={withWidget === null ? 'The grid has no free row.' : 'Add a widget (R38) with an example clock at the first free place. Edit its HTML after.'}
             disabled={withWidget === null}
@@ -99,6 +96,25 @@ export function TilePanel({
           >
             Add widget
           </Button>
+        </div>
+        <SectionLabel>Add dynamic folder</SectionLabel>
+        <p class="muted">A folder that fills itself by rules (R70), at the first free row. Edit its rules after.</p>
+        <div class="button-row wrap">
+          {PRESETS.map(preset => (
+            <Button
+              key={preset.name}
+              tip={free ? `Add the dynamic folder "${preset.name}".` : 'The grid has no free row.'}
+              disabled={!free}
+              onClick={() => {
+                const next = addDynamic(layout.items, size, preset);
+                if (next !== null) {
+                  save({ ...layout, items: next });
+                }
+              }}
+            >
+              + {preset.name}
+            </Button>
+          ))}
         </div>
       </div>
     );
@@ -114,6 +130,7 @@ export function TilePanel({
       <div class="panel-body">
         <SectionLabel>Dock tile</SectionLabel>
         <TileLine tile={entry.tile} apps={apps} shape={data.grid.iconShape} />
+        {entry.tile.kind === 'app' && <TagsField packageName={entry.tile.packageName} data={data} edit={edit} />}
         {entry.tile.kind === 'app' && (
           <IconScaleStepper
             value={entry.iconScale ?? 1}
@@ -156,6 +173,7 @@ export function TilePanel({
       <div class="panel-body">
         <SectionLabel>App at column {item.col + 1}, row {item.row + 1}</SectionLabel>
         <AppLine packageName={item.tile.packageName} apps={apps} shape={data.grid.iconShape} />
+        <TagsField packageName={item.tile.packageName} data={data} edit={edit} />
         <IconScaleStepper
           value={item.iconScale ?? 1}
           onChange={scale => save({ ...layout, items: layout.items.map(other => (other.id === item.id ? withIconScale(other, scale) : other)) })}
@@ -251,27 +269,30 @@ export function TilePanel({
       </div>
     );
   }
-  if (item.tile.kind === 'recents') {
+  if (item.tile.kind === 'dynamic') {
+    const tile = item.tile;
+    const change = (next: typeof tile) => save({ ...layout, items: updateDynamic(layout.items, item.id, () => next) });
     return (
       <div class="panel-body">
         <SectionLabel>
-          Recent apps at column {item.col + 1}, row {item.row + 1}
+          Dynamic folder at column {item.col + 1}, row {item.row + 1}
         </SectionLabel>
         <Field
           label="Name"
-          tip="The name under the recent apps."
-          value={item.tile.name}
+          tip="The name under the folder."
+          value={tile.name}
           onCommit={name => {
             const trimmed = name.trim().slice(0, NAME_LIMIT);
             if (trimmed !== '') {
-              save({ ...layout, items: layout.items.map(other => (other.id === item.id && other.tile.kind === 'recents' ? { ...other, tile: { ...other.tile, name: trimmed } } : other)) });
+              change({ ...tile, name: trimmed });
             }
           }}
         />
-        <p class="muted">The phone shows the apps that you used last here, like a folder, newest first. It needs usage access on the phone. The editor never gets that list.</p>
         {sizeSteppers}
+        <Segmented label="More apps" value={tile.overflow} options={FOLDER_OVERFLOWS.map(value => ({ value, ...OVERFLOW_TEXT[value] }))} onChange={overflow => change({ ...tile, overflow })} />
+        <RuleFields rule={tile.rule} apps={apps} data={data} onChange={rule => change({ ...tile, rule })} />
         <div class="button-row">
-          <Button danger tip="Remove the recent apps from the grid." onClick={remove}>
+          <Button danger tip="Remove the dynamic folder from the grid. The apps stay where they are." onClick={remove}>
             Remove
           </Button>
         </div>
@@ -425,4 +446,27 @@ function iconTileDetail(tile: ShortcutTile | ContactTile | LinkTile, apps: Reado
     case 'link':
       return `Opens ${tile.url} outside the launcher.`;
   }
+}
+
+/** The tags of an app (README R71), as text with commas. They are in the layout, so the phone gets them. */
+function TagsField({ packageName, data, edit }: { packageName: string; data: LauncherData; edit: Edit }) {
+  const own = data.tags[packageName] ?? [];
+  return (
+    <Field
+      label="Tags"
+      tip={`Words for dynamic folders, with commas between them. At most ${TAG_LIMITS.perApp} tags of ${TAG_LIMITS.length} characters.`}
+      value={own.join(', ')}
+      placeholder="work, travel"
+      onCommit={text => {
+        const list: string[] = [];
+        for (const part of text.split(',')) {
+          const tag = cleanTag(part);
+          if (tag !== null && !list.some(other => sameTag(other, tag))) {
+            list.push(tag);
+          }
+        }
+        edit(config => setLauncherKeys(config, { [KEYS.tags]: toJson(withAppTags(data.tags, packageName, list.slice(0, TAG_LIMITS.perApp))) }));
+      }}
+    />
+  );
 }
