@@ -42,6 +42,15 @@ export function onProviderResults(listener: (results: ProviderResults) => void):
   return () => providerListeners.delete(listener);
 }
 
+export type PortalEvent = Extract<LauncherEvent, { type: 'portalStates' | 'portalSnapshot' }>;
+const portalListeners = new Set<(event: PortalEvent) => void>();
+
+/** What the phone shows in the portals of this grid, and the pictures of portals (README R68). */
+export function onPortalEvent(listener: (event: PortalEvent) => void): () => void {
+  portalListeners.add(listener);
+  return () => portalListeners.delete(listener);
+}
+
 export type Notice = { readonly id: number; readonly text: string; readonly action?: { readonly label: string; readonly run: () => void } };
 let notices: ReadonlyArray<Notice> = [];
 const noticeListeners = new Set<() => void>();
@@ -99,6 +108,10 @@ bridge.on(event => {
       return set({ ...state, access: event.access });
     case 'providerResults':
       providerListeners.forEach(listener => listener(event));
+      return;
+    case 'portalStates':
+    case 'portalSnapshot':
+      portalListeners.forEach(listener => listener(event));
       return;
     case 'searchQuery':
     case 'searchOpen':

@@ -289,6 +289,20 @@ export function GridEditor({
                         </div>
                       );
                     })()
+                  ) : tile.kind === 'portal' ? (
+                    // The pane itself shows only on the phone (R68): its box with its name.
+                    (() => {
+                      const shape = tileShape(m, grid, box, tile);
+                      const name = panes.find(pane => pane.id === tile.paneId)?.label ?? 'Missing pane';
+                      return (
+                        <div class="tile portal" data-tip={`Portal of the pane ${name}. Click to edit it on the right.`} onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
+                          <div class="portal-box" style={{ left: `${shape.x - box.x}px`, top: `${shape.y - box.y}px`, width: `${shape.width}px`, height: `${shape.height}px`, borderRadius: `${shape.radius}px` }}>
+                            {name}
+                          </div>
+                          {tile.showName === true && <div class="label portal-label" style={{ top: `${shape.y - box.y + shape.height + 4}px` }}>{name}</div>}
+                        </div>
+                      );
+                    })()
                   ) : tile.kind === 'widget' ? (
                     <div class="tile widget" data-tip="Widget. Click to edit its HTML on the right." onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
                       <WidgetFrame src={widgetFrameSrc(tile.widget)} title="Widget" />

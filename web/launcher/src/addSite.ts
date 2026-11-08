@@ -6,7 +6,7 @@
  */
 import { COMMON_SIGN_IN_HOSTS, defaultAppHosts, hostMatches, httpsHost, newSitePane, siteDomain, type MapCell } from '../../../src/config';
 import { GLOBAL_TRIGGERS, MINI_PANE_SIZES, type Action, type GlobalTrigger } from './actions';
-import { addTile } from './grid';
+import { addPortal, addTile } from './grid';
 import { KEYS, newId, toJson, type GridItem, type LauncherData, type LinkTile } from './model';
 import type { Json, MapPane, MiniSizeName, Request, SitePaneJson, SitePreview } from './protocol';
 
@@ -123,7 +123,9 @@ export type Place =
   | { readonly kind: 'map'; readonly at: MapCell }
   | { readonly kind: 'offMap'; readonly size: MiniSizeName; readonly trigger: MiniTrigger | null }
   /** A link tile on a grid, or in a folder of it. `mini`: a tap opens the site as a mini pane, not in the browser. */
-  | { readonly kind: 'tile'; readonly paneId: string; readonly folderId: string | null; readonly mini: MiniSizeName | null };
+  | { readonly kind: 'tile'; readonly paneId: string; readonly folderId: string | null; readonly mini: MiniSizeName | null }
+  /** The site as an off-map pane, shown in a portal tile on the grid `paneId` (README R68). */
+  | { readonly kind: 'portal'; readonly paneId: string };
 
 const MINI_DP: Readonly<Record<MiniSizeName, { readonly width: number; readonly height: number }>> = {
   small: MINI_PANE_SIZES[0],
@@ -209,6 +211,13 @@ export function addRequest(site: { readonly setup: SiteSetup; readonly name: str
         writes: { [KEYS.pane(place.paneId)]: toJson({ ...data.panes[place.paneId], items: next }) },
         open: { kind: 'home' },
       };
+    }
+    case 'portal': {
+      const items = addPortal(data.panes[place.paneId]?.items ?? [], { columns: data.grid.columns, rows: data.grid.rows }, paneId, { col: 0, row: 0 });
+      if (items === null) {
+        throw new PlaceError('That grid is full. Pick another place.');
+      }
+      return { type: 'addSite', label: name, pane: pane(null), writes: { [KEYS.pane(place.paneId)]: toJson({ ...data.panes[place.paneId], items }) }, open: { kind: 'home' } };
     }
   }
 }

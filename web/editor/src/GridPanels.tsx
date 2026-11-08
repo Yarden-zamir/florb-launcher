@@ -1,5 +1,5 @@
 /** The side panels of a grid pane: the selected tile or dock app, and the grid settings (R25). */
-import type { Config } from '../../../src/config';
+import type { Config, PaneSpec } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
 import { addRecents, addWidget, firstFree, moveInList, removeItem, resizeItem, updateFolder, withIconScale } from '../../launcher/src/grid';
 import { COLOR_SOURCES, FOLDER_DENSITY_STEP, FOLDER_OPEN_DELAY_STEP, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SCALE, ICON_SHAPES, NAME_LIMIT, NOTIFICATION_DOTS, type ColorSource, type FolderOverflow, type NotificationDots, type GridItem, type GridSettings, type IconShape, type IconTile, type LauncherData } from '../../launcher/src/model';
@@ -57,6 +57,7 @@ const SHAPE_TIP: Record<IconShape, string> = {
 
 export function TilePanel({
   paneId,
+  panes,
   data,
   selection,
   apps,
@@ -64,6 +65,8 @@ export function TilePanel({
   onSelect,
 }: {
   paneId: string;
+  /** Every pane of the layout: a portal (R68) names one. */
+  panes: ReadonlyArray<PaneSpec>;
   data: LauncherData;
   selection: Selection;
   apps: ReadonlyMap<string, AppEntry>;
@@ -210,6 +213,38 @@ export function TilePanel({
         <WidgetFields widget={tile.widget} onChange={widget => save({ ...layout, items: layout.items.map(other => (other.id === item.id ? { ...other, tile: { kind: 'widget', widget } } : other)) })} />
         <div class="button-row">
           <Button danger tip="Remove the widget from the grid." onClick={remove}>
+            Remove
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  if (item.tile.kind === 'portal') {
+    const tile = item.tile;
+    const setTile = (next: GridItem['tile']) => save({ ...layout, items: layout.items.map(other => (other.id === item.id ? { ...other, tile: next } : other)) });
+    return (
+      <div class="panel-body">
+        <SectionLabel>
+          Portal at column {item.col + 1}, row {item.row + 1}
+        </SectionLabel>
+        <p class="muted">The phone shows this pane here (R68): its taps and scrolls go to the pane. A pane in a portal leaves its map cell, so an off-map pane fits best.</p>
+        <label class="field" data-tip="The pane that the portal shows.">
+          <span class="field-label">Pane</span>
+          <select value={tile.paneId} onChange={event => setTile({ ...tile, paneId: event.currentTarget.value })}>
+            {!panes.some(pane => pane.id === tile.paneId) && <option value={tile.paneId}>Missing pane ({tile.paneId})</option>}
+            {panes
+              .filter(pane => pane.id !== paneId)
+              .map(pane => (
+                <option key={pane.id} value={pane.id}>
+                  {pane.label} {pane.at === null ? '(off the map)' : `(map ${pane.at.x}, ${pane.at.y})`}
+                </option>
+              ))}
+          </select>
+        </label>
+        <Switch label="Show the name" tip="The pane's name under the portal." checked={tile.showName === true} onChange={show => setTile(show ? { ...tile, showName: true } : { kind: 'portal', paneId: tile.paneId })} />
+        {sizeSteppers}
+        <div class="button-row">
+          <Button danger tip="Remove the portal from the grid. The pane stays in the layout." onClick={remove}>
             Remove
           </Button>
         </div>

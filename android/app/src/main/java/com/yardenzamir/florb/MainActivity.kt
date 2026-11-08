@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import android.net.Uri
@@ -19,6 +20,7 @@ import android.os.Looper
 import android.os.Process
 import android.provider.ContactsContract
 import android.provider.Settings
+import android.util.Base64
 import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -30,6 +32,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.drawToBitmap
 import androidx.lifecycle.Lifecycle
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
@@ -39,6 +42,8 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnable
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import com.yardenzamir.florb.BridgeMessages.Refused
 import com.yardenzamir.florb.BridgeMessages.Request
+import com.yardenzamir.florb.PortalRules.State
+import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 import org.json.JSONArray
@@ -93,8 +98,16 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, String>?): Boolean = size > OPEN_SEARCHES
     }
   private var nextQueryId = 1
-  /** Reads the recent apps off the UI thread, one read at a time. */
+  /** Reads the recent apps and makes portal pictures off the UI thread, one at a time. */
   private val background = Executors.newSingleThreadExecutor()
+  /** The last `portals` report of each grid pane (README R68), by pane id. */
+  private val portalReports = mutableMapOf<String, Request.Portals>()
+  /** The grid pane whose portal shows each pane now, by pane id. */
+  private var portalHosts: Map<String, String> = emptyMap()
+  /** The `portalStates` that each grid got last, so it hears only changes. */
+  private val portalSent = mutableMapOf<String, String>()
+  /** Counts the state reports of each grid, so a late draw of an older layout sends nothing. */
+  private val portalRounds = mutableMapOf<String, Int>()
 
   /** Back closes a layer of a launcher pane, goes back in a website, else goes to Home. On Home it does nothing. */
   private val back =
@@ -102,13 +115,13 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       override fun handleOnBackPressed() {
         // A mini pane: an open layer of its launcher page closes first, else the card.
         mini?.paneId?.let { id ->
-          if (endWidgetEditing(id)) return
+          if (endWidgetEditing(id) || endPortalEditing(id)) return
           if (id in layers) views[id]?.bridge?.send(BridgeMessages.event("back")) else mini?.close(animate = true)
           return
         }
         val current = pager ?: return
         val entry = config.paneAt(current.currentX, current.currentY) ?: return
-        if (endWidgetEditing(entry.id)) return
+        if (endWidgetEditing(entry.id) || endPortalEditing(entry.id)) return
         // No PaneView: an Android widget pane, which goes to Home.
         val view = views[entry.id]
         when {
@@ -206,8 +219,12 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         holds.remove(id)
         layers.remove(id)
         providers.remove(id)
+        portalReports.remove(id)
+        portalSent.remove(id)
       }
     }
+    // Panes that leave the layout, or whose grid left it, go home before the views change (README R68).
+    applyPortals()
     // A layout that could not be read never deletes widgets, and a widget pane that could not be read keeps its own.
     val widgetPanes = newConfig.allPanes.filter { it is AppWidgetPane || (it is ProblemPane && it.kind == "appWidgets") }
     appWidgets.retain(widgetPanes.map { it.id }.toSet(), deleteGone = newConfig.complete)
@@ -231,6 +248,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       }
     val slots = paneHost.arrange(all, newConfig.panes.map { it.id }.toSet())
     launcher.setPages(newConfig.panes.map { Triple(checkNotNull(slots[it.id]) { "Pane ${it.id} has no slot" }, it.x, it.y) })
+    applyPortals()
     dots?.setMap(newConfig.panes.map { PageDotsView.Cell(it.x, it.y, it.pane.launcher) }, newConfig.pageDots.shown, newConfig.pageDots.holdMs)
     applyDotsHeight()
     applyOnScreen()
@@ -250,20 +268,173 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private fun paneList(of: LauncherConfig): List<String> =
     of.panes.map { "${it.id}@${it.x},${it.y}:${it.pane.kind}:${it.pane.label}" } + of.offMap.map { "${it.id}:${it.kind}:${it.label}" }
 
-  /** The page dots cover the bottom of a pane in its map cell; a pane in the mini pane or the park keeps no room for them. */
+  /** The page dots cover the bottom of a pane in its map cell; a pane in the mini pane, a portal or the park keeps no room for them. */
   private fun applyDotsHeight() {
     val height = dots?.overlayHeight() ?: 0
-    fun of(paneId: String) = if (config.entry(paneId) != null && mini?.paneId != paneId) height else 0
+    fun of(paneId: String) = if (config.entry(paneId) != null && mini?.paneId != paneId && paneId !in portalHosts) height else 0
     views.values.forEach { it.dotsHeight = of(it.pane.id) }
     appWidgets.paneViews.forEach { it.dotsHeight = of(it.pane.id) }
   }
 
-  /** Website panes run while a pixel of them is on screen: in a map cell on screen or in the mini pane (README R37). */
+  /** Website panes run while a pixel of them is on screen: in a map cell on screen, in the mini pane, or in a portal of a pane on screen (README R37, R68). */
   private fun applyOnScreen() {
-    for ((id, view) in views) {
-      val entry = config.entry(id)
-      view.setOnScreen(id == mini?.paneId || (entry != null && (entry.x to entry.y) in onScreenCells))
+    for ((id, view) in views) view.setOnScreen(onScreen(id))
+  }
+
+  private fun onScreen(paneId: String, depth: Int = 0): Boolean {
+    if (paneId == mini?.paneId) return true
+    // Portals never form a loop (PortalRules.assign); the depth only guards against a mistake there.
+    portalHosts[paneId]?.let { return depth < PORTAL_DEPTH && onScreen(it, depth + 1) }
+    val entry = config.entry(paneId) ?: return false
+    return (entry.x to entry.y) in onScreenCells
+  }
+
+  // --- Portals (README R68) -----------------------------------------------------------------------------------
+
+  /**
+   * Puts each pane that a portal shows into its portal's frame, and every other pane at its home. Then the inner
+   * Android widget panes leave their long press to the grid, the pause rules follow, and each grid hears what its
+   * portals show ([sendPortalStates]).
+   */
+  private fun applyPortals() {
+    val paneHost = host ?: return
+    portalReports.keys.retainAll(views.filterValues { it.portals != null }.keys)
+    val density = resources.displayMetrics.density
+    val order = config.allPanes.map { it.id }
+    // A box outside its page never takes a pane: the page is wrong there.
+    val pixels = mutableMapOf<PortalRules.Claim, Box>()
+    val refused = mutableSetOf<PortalRules.Claim>()
+    for ((hostId, report) in portalReports) {
+      val (width, height) = views[hostId]?.pageSize() ?: continue
+      for (box in report.items) {
+        val claim = PortalRules.Claim(hostId, box.itemId, box.paneId)
+        val place = PortalRules.pixels(box, density, width, height)
+        if (place == null) refused += claim else pixels[claim] = place
+      }
     }
+    val states = PortalRules.assign(pixels.keys.toList(), order.toSet(), order) + refused.associateWith { State.UNAVAILABLE }
+    val shown = states.filterValues { it == State.SHOWN }.keys.associateBy { it.paneId }
+    portalHosts = shown.mapValues { it.value.hostId }
+    // Panes that leave their portal go home first, before their frame goes.
+    for (paneId in paneHost.portalPanes - shown.keys) paneHost.setPortal(paneId, null)
+    for ((hostId, view) in views) {
+      val layer = view.portals ?: continue
+      val boxes = portalReports[hostId]?.items.orEmpty().mapNotNull { box ->
+        val claim = shown[box.paneId]?.takeIf { it.hostId == hostId && it.itemId == box.itemId } ?: return@mapNotNull null
+        Triple(box.itemId, checkNotNull(pixels[claim]) to (box.radius * density).toFloat(), box.live)
+      }
+      val frames = layer.show(boxes)
+      for ((itemId, _, _) in boxes) {
+        val box = portalReports[hostId]?.items?.first { it.itemId == itemId } ?: continue
+        frames[itemId]?.let { paneHost.setPortal(box.paneId, it) }
+      }
+      layer.pageBusy = hostId in holds || hostId in layers
+    }
+    appWidgets.paneViews.forEach { it.inPortal = it.pane.id in portalHosts && !paneHost.isLent(it.pane.id) }
+    applyDotsHeight()
+    applyOnScreen()
+    for ((hostId, report) in portalReports) {
+      sendPortalStates(hostId, report, report.items.associate { box -> box.itemId to (states[PortalRules.Claim(hostId, box.itemId, box.paneId)] ?: State.UNAVAILABLE) })
+    }
+  }
+
+  /**
+   * Tells the grid [hostId] what its portals show for [report]. A shown portal counts as `shown` only once its pane drew
+   * at its box, so the page keeps a picture until then; a pane that a mini pane borrows is `elsewhere`.
+   */
+  private fun sendPortalStates(hostId: String, report: Request.Portals, states: Map<String, State>) {
+    val paneHost = host ?: return
+    val final = states.mapValues { (itemId, state) -> if (state == State.SHOWN && paneHost.isLent(report.items.first { it.itemId == itemId }.paneId)) State.ELSEWHERE else state }
+    val text = "${report.seq}:" + final.entries.joinToString { "${it.key}=${it.value}" }
+    if (portalSent[hostId] == text) return
+    portalSent[hostId] = text
+    val round = (portalRounds[hostId] ?: 0) + 1
+    portalRounds[hostId] = round
+    val waits = report.items.filter { it.live && final[it.itemId] == State.SHOWN }.mapNotNull { box -> views[hostId]?.portals?.frame(box.itemId)?.getChildAt(0) }
+    var left = waits.size
+    var sent = false
+    val send = {
+      if (!sent && portalRounds[hostId] == round) {
+        sent = true
+        val json = JSONObject()
+        final.forEach { (itemId, state) -> json.put(itemId, state.json) }
+        views[hostId]?.bridge?.send(BridgeMessages.event("portalStates").put("seq", report.seq).put("states", json))
+      }
+    }
+    if (left == 0) {
+      send()
+      return
+    }
+    // A pane that does not draw (paused off screen) still answers in time.
+    pager?.postDelayed({ send() }, PORTAL_DRAW_MS)
+    for (view in waits) whenDrawn(view) { if (--left == 0) send() }
+  }
+
+  /** A picture of the portal [itemId] of [pane], as a `portalSnapshot` event: compressed off the UI thread. */
+  private fun portalSnapshot(pane: Pane, itemId: String) {
+    fun answer(url: String?) {
+      views[pane.id]?.bridge?.send(BridgeMessages.event("portalSnapshot").put("itemId", itemId).put("url", url ?: JSONObject.NULL))
+    }
+    val layer = views[pane.id]?.portals
+    val frame = layer?.frame(itemId)
+    val content = frame?.getChildAt(0)
+    if (frame == null || content == null || frame.width == 0 || frame.height == 0) {
+      answer(null)
+      return
+    }
+    // The page asks at its long press: the pane must not show the press of that finger (a website darkens a held
+    // link), so its touch ends first and the picture waits for the pane's next frame. A native pane redraws in the
+    // next frame; a web page reports its own frame.
+    layer.cancelTouch()
+    if (content is PaneView) content.whenDrawn { drawPicture(frame, ::answer) } else content.postOnAnimation { drawPicture(frame, ::answer) }
+  }
+
+  private fun drawPicture(frame: View, answer: (String?) -> Unit) {
+    if (isDestroyed || frame.width == 0 || frame.height == 0) {
+      answer(null)
+      return
+    }
+    val bitmap =
+      try {
+        frame.drawToBitmap()
+      } catch (_: IllegalStateException) {
+        answer(null)
+        return
+      }
+    background.execute {
+      val bytes = ByteArrayOutputStream()
+      @Suppress("DEPRECATION")
+      val format = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) Bitmap.CompressFormat.WEBP_LOSSY else Bitmap.CompressFormat.WEBP
+      bitmap.compress(format, PICTURE_QUALITY, bytes)
+      bitmap.recycle()
+      val url = "data:image/webp;base64," + Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+      runOnUiThread { if (!isDestroyed) answer(url) }
+    }
+  }
+
+  /**
+   * A new off-map pane from the grid (README R68, `addPane`). The phone stores it only when the layout reads with it,
+   * the id is new, and it is not a launcher pane: a page never adds a pane that gets the bridge.
+   */
+  private fun addPane(request: Request.AddPane) {
+    val id = request.pane.getString("id")
+    if (config.pane(id) != null) throw Refused(request.id, "The layout has a pane $id already")
+    val json = LauncherConfig.readJson(this)
+    if (json.isEmpty()) throw Refused(request.id, "The launcher has no layout yet")
+    val root = JSONObject(json)
+    root.getJSONArray("panes").put(JSONObject(request.pane.toString()))
+    val text = root.toString()
+    val parsed =
+      try {
+        LauncherConfig.parse(text)
+      } catch (error: IllegalArgumentException) {
+        throw Refused(request.id, "That pane cannot be added: ${error.message}")
+      }
+    val added = parsed.offMap.firstOrNull { it.id == id } ?: throw Refused(request.id, "A page adds off-map panes only")
+    if (added.launcher) throw Refused(request.id, "A page cannot add a launcher pane")
+    LauncherConfig.writeJson(this, text)
+    applyConfig(parsed)
+    emit("florbConfigChanged")
   }
 
   private fun launcherViews(): List<PaneView> = views.values.filter { it.bridge != null }
@@ -272,6 +443,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   /** Ends a resize in the Android widget pane [paneId] (README R59). True when one was open. */
   private fun endWidgetEditing(paneId: String): Boolean = appWidgets.paneViews.firstOrNull { it.pane.id == paneId }?.endEditing() == true
+
+  /** Ends a resize in each Android widget pane that a portal of the grid [hostId] shows (README R68). True when one was open. */
+  private fun endPortalEditing(hostId: String): Boolean = portalHosts.filterValues { it == hostId }.keys.map { endWidgetEditing(it) }.any { it }
 
   fun showPage(x: Int, y: Int) {
     pager?.showPage(x, y, animate = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -327,6 +501,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   // --- Mini pane ([MiniPane.Listener], README R57) ---------------------------------------------------------------
 
   override fun onMiniPaneOpened(paneId: String) {
+    applyPortals()
     applyDotsHeight()
     applyOnScreen()
     views[paneId]?.bridge?.let {
@@ -336,6 +511,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   override fun onMiniPaneClosed(paneId: String) {
+    applyPortals()
     applyDotsHeight()
     applyOnScreen()
     if (currentPane()?.id != paneId) {
@@ -458,8 +634,12 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     if (BridgeMessages.bundledOnly(request) && !pane.bundled) throw Refused(request.id, "Only the bundled launcher pages may search contacts, shortcuts and providers")
     when (request) {
       is Request.Hello -> {
-        // A page that loads again registers its search again.
+        // A page that loads again registers its search again, and reports its portals again from seq 1.
         providers.remove(pane.id)
+        if (portalReports.remove(pane.id) != null) {
+          portalSent.remove(pane.id)
+          applyPortals()
+        }
         return stateFor(pane)
       }
       is Request.Launch -> {
@@ -510,8 +690,13 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       is Request.HoldPager -> {
         if (request.hold) holds.add(pane.id) else holds.remove(pane.id)
         applyHold()
+        // A long press or a drag of the page takes the touch from its portal (README R68).
+        views[pane.id]?.portals?.pageBusy = pane.id in holds || pane.id in layers
       }
-      is Request.BackLayer -> if (request.open) layers.add(pane.id) else layers.remove(pane.id)
+      is Request.BackLayer -> {
+        if (request.open) layers.add(pane.id) else layers.remove(pane.id)
+        views[pane.id]?.portals?.pageBusy = pane.id in holds || pane.id in layers
+      }
       is Request.Haptic ->
         window.decorView.performHapticFeedback(
           when (request.kind) {
@@ -576,6 +761,18 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
             .also { event -> provider.icon?.let { event.put("icon", it) } }
             .put("items", JSONArray(request.items.map { it.toJson() }))
         )
+      }
+      is Request.Portals -> {
+        if (views[pane.id]?.portals == null) throw Refused(request.id, "This pane has no portals")
+        val previous = portalReports[pane.id]
+        if (previous != null && request.seq <= previous.seq) throw Refused(request.id, "seq ${request.seq} is not newer than ${previous.seq}")
+        portalReports[pane.id] = request
+        applyPortals()
+      }
+      is Request.PortalSnapshot -> portalSnapshot(pane, request.itemId)
+      is Request.AddPane -> {
+        addPane(request)
+        return true
       }
       is Request.OpenLinkTile -> {
         val address =
@@ -1255,6 +1452,12 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     /** `ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION` (Android 11): a shortcut to a person's chat. */
     private const val CONVERSATION_CATEGORY = "android.shortcut.conversation"
     private const val PERMISSION_REQUEST = 41
+    /** The longest wait for a portal's pane to draw before its grid hears `shown` (README R68). */
+    private const val PORTAL_DRAW_MS = 500L
+    /** Portals inside portals, at most: [PortalRules.assign] makes no loops, this only stops a mistake there. */
+    private const val PORTAL_DEPTH = 8
+    /** WebP quality of portal pictures: they show only while a portal moves. */
+    private const val PICTURE_QUALITY = 85
     /** The key `<permission>Asked` is true after the first dialog. */
     private const val PERMISSION_PREFS = "florb-permissions"
 

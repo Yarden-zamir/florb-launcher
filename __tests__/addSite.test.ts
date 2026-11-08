@@ -59,6 +59,17 @@ describe('the add sheet setup (README R61)', () => {
     const site = { setup: siteSetup('https://example.com/', null), name: 'Example', icon: null };
     expect(() => addRequest(site, { kind: 'tile', paneId: 'home', folderId: null, mini: null }, data)).toThrow(PlaceError);
     expect(() => addRequest({ ...site, name: '  ' }, { kind: 'map', at: { x: 1, y: 0 } }, data)).toThrow(PlaceError);
+    expect(() => addRequest(site, { kind: 'portal', paneId: 'home' }, data)).toThrow(PlaceError);
+  });
+
+  it('adds the site off the map with a portal of it on the grid (README R68)', () => {
+    const data = parseLauncherData({ grid: { columns: 5, rows: 7, iconSize: 54, showLabels: true, iconShape: 'rounded', dockEnabled: false, lockLayout: false } });
+    const site = { setup: siteSetup('https://example.com/', null), name: 'Example', icon: null };
+    const request = addRequest(site, { kind: 'portal', paneId: 'home' }, data, 'site-1');
+    expect(request.pane).toEqual(expect.objectContaining({ id: 'site-1', at: null, launcher: false }));
+    expect(request.open).toEqual({ kind: 'home' });
+    const items = parseLauncherData({ 'pane:home': request.writes['pane:home'] ?? null }).panes.home?.items;
+    expect(items).toEqual([expect.objectContaining({ col: 0, row: 0, w: 4, h: 2, tile: { kind: 'portal', paneId: 'site-1' } })]);
   });
 });
 

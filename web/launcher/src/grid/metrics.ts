@@ -115,8 +115,26 @@ export function tileShape(cell: CellGeometry, grid: Pick<GridSettings, 'showLabe
   if (tile.kind === 'widget') {
     return { ...cells, radius: 0 };
   }
+  if (tile.kind === 'portal') {
+    return portalBox(cells, cell, grid, tile.showName === true);
+  }
   const box = folderBox(cells, cell, grid.showLabels);
   return { x: box.x, y: box.y, width: box.width, height: box.height, radius: folderRadius(grid.iconShape, cell.iconSize, box) };
+}
+
+/**
+ * The box of a portal (README R68) in its cells: the cells less the tile padding on each side, less the name line under
+ * it when it shows its name. The corner is the corner of a folder box (R48), so a portal looks like the tiles beside it.
+ * The pane's view fills exactly this box.
+ */
+export function portalBox(cells: Box, cell: CellGeometry, grid: Pick<GridSettings, 'iconShape'>, showName: boolean): Shape {
+  const box = {
+    x: cells.x + TILE_PAD,
+    y: cells.y + TILE_PAD,
+    width: Math.max(1, cells.width - TILE_PAD * 2),
+    height: Math.max(1, cells.height - TILE_PAD * 2 - (showName ? LABEL_SPACE : 0)),
+  };
+  return { ...box, radius: folderRadius(grid.iconShape, cell.iconSize, box) };
 }
 
 /** The corner of a folder box: the corner of an app icon, never rounder than the box allows. */

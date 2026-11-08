@@ -189,6 +189,11 @@ object BridgeMessages {
   const val ITEM_KEY_LIMIT = 200
   /** Characters of an https address. The same as `ADDRESS_LIMIT` in protocol.ts. */
   const val ADDRESS_LIMIT = 2000
+  /** Portals of one grid, and the largest corner in CSS pixels. The same as `PORTAL_LIMITS` in protocol.ts. */
+  const val PORTALS_LIMIT = 40
+  const val PORTAL_RADIUS_LIMIT = 200.0
+  /** Characters of the JSON of a pane that a page adds (`addPane`). A widget pane holds at most 50 000 of HTML. */
+  const val PANE_JSON_LIMIT = 60_000
   private const val PACKAGE_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_."
 
   val HAPTICS = setOf("pick", "drop", "tick")
@@ -196,6 +201,9 @@ object BridgeMessages {
   class Refused(val id: Int?, message: String) : Exception(message)
 
   data class Bounds(val x: Double, val y: Double, val width: Double, val height: Double)
+
+  /** `PortalBox` of protocol.ts: a portal tile of the sender's grid in CSS pixels (README R68). */
+  data class PortalBox(val itemId: String, val paneId: String, val x: Double, val y: Double, val width: Double, val height: Double, val radius: Double, val live: Boolean)
 
   /** `ProviderItem` of protocol.ts. [icon] and [url] are https addresses ([isHttpsAddress]). */
   data class ProviderItem(val id: String, val title: String, val subtitle: String?, val icon: String? = null, val url: String? = null) {
@@ -255,6 +263,11 @@ object BridgeMessages {
     data class OpenProviderItem(override val id: Int, val paneId: String, val itemId: String) : Request
     /** Opens the address of a link tile of the sender's grid (README R47). The address comes from the layout, never from the message. */
     data class OpenLinkTile(override val id: Int, val itemId: String) : Request
+    /** The portals of the sender's grid (README R68), report [seq]. The handler checks the panes and the page size. */
+    data class Portals(override val id: Int, val seq: Int, val items: List<PortalBox>) : Request
+    data class PortalSnapshot(override val id: Int, val itemId: String) : Request
+    /** A new off-map pane: a `PaneSpec` of src/config.ts with `at: null`, never a launcher pane. The handler checks the rest. */
+    data class AddPane(override val id: Int, val pane: JSONObject) : Request
     /** Any launcher pane may send the next two. [icon] is an https address ([isHttpsAddress]). */
     data class SearchProvider(override val id: Int, val name: String, val icon: String? = null) : Request
     data class SearchResults(override val id: Int, val queryId: Int, val items: List<ProviderItem>) : Request
@@ -321,6 +334,10 @@ object BridgeMessages {
       request is Request.OpenProviderItem ||
       request is Request.OpenLinkTile ||
       request is Request.OpenAddSite ||
+      // A portal shows another pane's view and gives its picture: only the bundled grid may ask.
+      request is Request.Portals ||
+      request is Request.PortalSnapshot ||
+      request is Request.AddPane ||
       sheetOnly(request)
 
   fun isPackageName(value: String): Boolean =
@@ -446,6 +463,21 @@ object BridgeMessages {
       "askProviders" -> Request.AskProviders(id, text("query", QUERY_LIMIT))
       "openProviderItem" -> Request.OpenProviderItem(id, text("paneId", PANE_ID_LIMIT), text("itemId", ITEM_ID_LIMIT))
       "openLinkTile" -> Request.OpenLinkTile(id, text("itemId", ITEM_KEY_LIMIT))
+      "portals" -> {
+        val seq = message.opt("seq")
+        if (seq !is Int || seq < 1) refuse("seq is not a whole number of 1 or more")
+        Request.Portals(id, seq, portalBoxes(message.opt("items"), ::refuse))
+      }
+      "portalSnapshot" -> Request.PortalSnapshot(id, text("itemId", ITEM_KEY_LIMIT))
+      "addPane" -> {
+        val pane = message.opt("pane") as? JSONObject ?: refuse("pane is not an object")
+        if (pane.toString().length > PANE_JSON_LIMIT) refuse("pane is larger than $PANE_JSON_LIMIT characters")
+        val paneId = pane.opt("id")
+        if (paneId !is String || paneId.isEmpty() || paneId.length > PANE_ID_LIMIT) refuse("pane.id is not text of 1 to $PANE_ID_LIMIT characters")
+        if (!pane.has("at") || !pane.isNull("at")) refuse("pane.at is not null: a page adds off-map panes only")
+        if (pane.has("launcher") && pane.opt("launcher") != false) refuse("A page cannot add a launcher pane")
+        Request.AddPane(id, pane)
+      }
       "searchProvider" -> Request.SearchProvider(id, text("name", PROVIDER_NAME_LIMIT), address("icon"))
       "searchResults" -> {
         val queryId = message.opt("queryId")
@@ -590,6 +622,38 @@ object BridgeMessages {
       }
     if (items.map { it.id }.toSet().size != items.size) refuse("items has an id twice")
     return items
+  }
+
+  /** `items` of `portals`: at most [PORTALS_LIMIT] boxes with unique item ids, sizes above 0 and a corner in range. */
+  private fun portalBoxes(value: Any?, refuse: (String) -> Nothing): List<PortalBox> {
+    if (value !is JSONArray || value.length() > PORTALS_LIMIT) refuse("items is not a list of at most $PORTALS_LIMIT")
+    val boxes =
+      (0 until value.length()).map { index ->
+        val item = value.opt(index) as? JSONObject ?: refuse("items[$index] is not an object")
+        fun text(name: String, limit: Int): String {
+          val field = item.opt(name)
+          if (field !is String || field.isEmpty() || field.length > limit) refuse("items[$index].$name is not text of 1 to $limit characters")
+          return field
+        }
+        fun number(name: String, low: Double, high: Double): Double {
+          val field = (item.opt(name) as? Number)?.toDouble() ?: refuse("items[$index].$name is not a number")
+          if (!field.isFinite() || field < low || field > high) refuse("items[$index].$name is not between $low and $high")
+          return field
+        }
+        val live = item.opt("live") as? Boolean ?: refuse("items[$index].live is not true or false")
+        PortalBox(
+          text("itemId", ITEM_KEY_LIMIT),
+          text("paneId", PANE_ID_LIMIT),
+          number("x", -100_000.0, 100_000.0),
+          number("y", -100_000.0, 100_000.0),
+          number("width", 0.0, 100_000.0),
+          number("height", 0.0, 100_000.0),
+          number("radius", 0.0, PORTAL_RADIUS_LIMIT),
+          live,
+        )
+      }
+    if (boxes.map { it.itemId }.toSet().size != boxes.size) refuse("items has an item id twice")
+    return boxes
   }
 
   private fun bounds(value: Any?, refuse: (String) -> Nothing): Bounds? {

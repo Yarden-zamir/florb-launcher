@@ -49,6 +49,12 @@ export type FolderTile = {
 export type RecentsTile = { readonly kind: 'recents'; readonly name: string };
 /** A widget (widget.ts, README R38) of any size. It shows only: the tile takes the taps, long presses and drags. */
 export type WidgetTile = { readonly kind: 'widget'; readonly widget: Widget };
+/**
+ * A pane of the layout, shown on the grid at the tile's place (README R68). Any kind of pane: the phone puts the pane's
+ * own view behind the page there. The pane takes taps and scrolls; a long press belongs to the tile. With `showName`,
+ * the pane's name shows under it.
+ */
+export type PortalTile = { readonly kind: 'portal'; readonly paneId: string; readonly showName?: true };
 export type AppTile = { readonly kind: 'app'; readonly packageName: string };
 /** An app shortcut (README R47). A tap starts it, like the `shortcut` action. */
 export type ShortcutTile = { readonly kind: 'shortcut'; readonly packageName: string; readonly shortcutId: string; readonly label: string };
@@ -68,7 +74,7 @@ export type ContactTile = {
 export type LinkTile = { readonly kind: 'link'; readonly url: string; readonly label: string; readonly icon?: string };
 /** A tile of one cell with an icon and a name. */
 export type IconTile = AppTile | ShortcutTile | ContactTile | LinkTile;
-export type Tile = IconTile | FolderTile | RecentsTile | WidgetTile;
+export type Tile = IconTile | FolderTile | RecentsTile | WidgetTile | PortalTile;
 export type TileKind = Tile['kind'];
 
 const ICON_TILE_KINDS: ReadonlyArray<TileKind> = ['app', 'shortcut', 'contact', 'link'];
@@ -89,7 +95,7 @@ export const RECENTS_NAME = 'Recent';
 export const NAME_LIMIT = 40;
 
 /** The limits of the fields of shortcut, contact and link tiles. The phone checks the same (`BridgeMessages`). */
-export const TILE_LIMITS = { label: 200, shortcutId: 500, lookupKey: 1000, url: ADDRESS_LIMIT } as const;
+export const TILE_LIMITS = { label: 200, shortcutId: 500, lookupKey: 1000, url: ADDRESS_LIMIT, paneId: 100 } as const;
 
 export const FOLDER_OVERFLOWS = ['preview', 'horizontal', 'vertical'] as const;
 /**
@@ -386,6 +392,13 @@ function parseTile(value: unknown, what: string): Tile {
   }
   if (value.kind === 'widget') {
     return { kind: 'widget', widget: parseWidget(value.widget, `${what}.widget`, fail) };
+  }
+  if (value.kind === 'portal') {
+    const tile = { kind: 'portal', paneId: boundedText(value.paneId, TILE_LIMITS.paneId, `${what}.paneId`) } as const;
+    if (value.showName !== undefined && value.showName !== true) {
+      fail(`${what}.showName is not true`);
+    }
+    return value.showName === true ? { ...tile, showName: true } : tile;
   }
   fail(`${what}.kind is unknown`);
 }
