@@ -82,6 +82,8 @@ $R convert-widget-grid --dry-run  # print a 2.9 layout with each Android widget 
 $R convert-widget-grid          # write it; update the phone first
 $R convert-dynamic-folders --dry-run  # print a 3.7 layout with each recent apps tile as a Recent dynamic folder (README R70)
 $R convert-dynamic-folders      # write it; update the phone first
+$R convert-pane-ids --dry-run   # print a 3.9 layout with each "Go to a pane" action as a pane id, not a cell (README R84)
+$R convert-pane-ids             # write it; update the phone first
 ```
 
 ### The layout (version 2)
@@ -149,7 +151,7 @@ Item gestures (`gestures` of a grid item or a dock entry) are `{tap?, longPress?
 {kind: "app", packageName}
 {kind: "shortcut", packageName, shortcutId, label}
 {kind: "folder", itemId}          a folder on the same grid pane
-{kind: "pane", x, y}              -1000 to 1000
+{kind: "pane", paneId}            the pane on the map, wherever it is (README R84)
 {kind: "miniPane", paneId, width, height}   the pane in a floating card (README R57); width and height in dp, 120 to 1200
 ```
 

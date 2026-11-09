@@ -3,7 +3,7 @@
  * the server, which checks it with `validateConfig` (RC2). The grid rules come from web/launcher/src, so the editor
  * moves tiles exactly like the phone.
  */
-import { isHomePane, launcherPaneKind, paneAt, type Config, type MapCell, type PaneSpec } from '../../../src/config';
+import { isHomePane, launcherPaneKind, type Config, type PaneSpec } from '../../../src/config';
 import { gridSettingsEntries } from '../../launcher/src/reflow';
 import {
   InvalidDataError,
@@ -71,29 +71,6 @@ export function removePane(config: Config, paneId: string): Config {
   const pane = config.panes.find(candidate => candidate.id === paneId);
   const next = { ...config, panes: config.panes.filter(candidate => candidate.id !== paneId) };
   return pane !== undefined && launcherPaneKind(pane) === 'grid' ? setLauncherKeys(next, { [KEYS.pane(paneId)]: null }) : next;
-}
-
-/**
- * Moves a pane to a cell, or off the map with `to` null (README R56). A pane in that cell takes the old place (off the
- * map when the moved pane was off the map), so Home (0, 0) always has a pane. Returns null when nothing moves or the
- * move would leave 0, 0 empty.
- */
-export function movePane(config: Config, paneId: string, to: MapCell | null): Config | null {
-  const pane = config.panes.find(candidate => candidate.id === paneId);
-  const same = (a: MapCell | null, b: MapCell | null) => (a === null || b === null ? a === b : a.x === b.x && a.y === b.y);
-  if (pane === undefined || same(pane.at, to)) {
-    return null;
-  }
-  const other = to === null ? undefined : paneAt(config, to);
-  if (other === undefined && isHomePane(pane)) {
-    return null;
-  }
-  return {
-    ...config,
-    panes: config.panes.map(candidate =>
-      candidate.id === paneId ? { ...candidate, at: to } : candidate.id === other?.id ? { ...candidate, at: pane.at } : candidate,
-    ),
-  };
 }
 
 export type SearchSettingsRead = { readonly kind: 'ok'; readonly settings: SearchSettings } | { readonly kind: 'broken'; readonly message: string };

@@ -37,9 +37,15 @@ export function runAction(action: Action, data: LauncherData, page: PageActions,
       }
       page.openFolder(action.itemId);
       return;
-    case 'pane':
-      call({ type: 'showPane', x: action.x, y: action.y });
+    case 'pane': {
+      const pane = getState().panes.find(candidate => candidate.id === action.paneId);
+      if (pane === undefined) {
+        notify('That pane is not on the map any more. Change the gesture.');
+        return;
+      }
+      call({ type: 'showPane', x: pane.x, y: pane.y });
       return;
+    }
     case 'miniPane': {
       // The card opens next to the tile that the trigger touched (README R57).
       const box = from?.getBoundingClientRect();

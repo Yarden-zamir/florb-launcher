@@ -1699,7 +1699,7 @@ await check('add sheet: off the map with a gesture, a link tile in a folder, a m
 
   await emit(page, preview(url, { existing: [{ id: 'digest', label: 'Digest', onMap: true }], done: true }));
   await page.locator('.fsheet-status button', { hasText: 'Go there' }).click();
-  assert.deepEqual((await sent(page, 'runFlorbAction')).map(message => message.uri), ['florb://action/pane?x=1&y=0']);
+  assert.deepEqual((await sent(page, 'runFlorbAction')).map(message => message.uri), ['florb://action/pane?pane=digest']);
   assert.deepEqual(errors, []);
   await context.close();
 });

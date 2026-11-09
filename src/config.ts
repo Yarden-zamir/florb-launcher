@@ -634,6 +634,29 @@ export function paneAt(config: Config, at: MapCell): OnMapPane | undefined {
   return mapPanes(config).find(pane => pane.at.x === at.x && pane.at.y === at.y);
 }
 
+/**
+ * Moves a pane to a cell, or off the map with `to` null (README R56, R84). A pane in that cell takes the old place (off
+ * the map when the moved pane was off the map), so Home (0, 0) always has a pane. Returns null when nothing moves or the
+ * move would leave 0, 0 empty. The settings screen and the layout editor both move panes with it.
+ */
+export function movePane(config: Config, paneId: string, to: MapCell | null): Config | null {
+  const pane = config.panes.find(candidate => candidate.id === paneId);
+  const same = (a: MapCell | null, b: MapCell | null) => (a === null || b === null ? a === b : a.x === b.x && a.y === b.y);
+  if (pane === undefined || same(pane.at, to)) {
+    return null;
+  }
+  const other = to === null ? undefined : paneAt(config, to);
+  if (other === undefined && isHomePane(pane)) {
+    return null;
+  }
+  return {
+    ...config,
+    panes: config.panes.map(candidate =>
+      candidate.id === paneId ? { ...candidate, at: to } : candidate.id === other?.id ? { ...candidate, at: pane.at } : candidate,
+    ),
+  };
+}
+
 /** A new widget pane with `widget`. */
 export function newWidgetPane(widget: Widget, at: MapCell | null, id: string): WidgetPaneSpec {
   return { id, at, label: 'Widget', widget };

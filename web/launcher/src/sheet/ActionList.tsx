@@ -42,8 +42,7 @@ function useTarget(action: FlorbActionKind, state: LauncherState, data: Launcher
   if (action.needs === 'none') {
     target = { needs: 'none' };
   } else if (action.needs === 'pane' && paneId !== null) {
-    const pane = state.panes.find(other => other.id === paneId);
-    target = pane === undefined ? null : { needs: 'pane', x: pane.x, y: pane.y };
+    target = state.panes.some(other => other.id === paneId) ? { needs: 'pane', paneId } : null;
     name = `Go to ${label(paneId)}`;
   } else if (action.needs === 'miniPane' && paneId !== null) {
     target = { needs: 'miniPane', paneId, size };

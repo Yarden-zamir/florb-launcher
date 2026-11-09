@@ -26,7 +26,7 @@ class FlorbActionsTest {
         FlorbAction.Editor,
         FlorbAction.LastApp,
         FlorbAction.ActionList,
-        FlorbAction.Pane(-2, 1),
+        FlorbAction.Pane("site-1"),
         FlorbAction.MiniPane("site-1 ü&=?", MiniSize.TALL),
         FlorbAction.Folder("home", "folder:a b"),
         FlorbAction.App("com.android.chrome"),
@@ -35,7 +35,7 @@ class FlorbActionsTest {
       )
     for (action in actions) assertEquals(action.uri, action, FlorbActions.parse(action.uri))
     assertEquals("florb://action/miniPane?pane=site-1%20%C3%BC%26%3D%3F&size=tall", FlorbAction.MiniPane("site-1 ü&=?", MiniSize.TALL).uri)
-    assertEquals(FlorbAction.Pane(3, 0), FlorbActions.parse("florb://action/pane?y=0&x=3"))
+    assertEquals("florb://action/pane?pane=site-1", FlorbAction.Pane("site-1").uri)
   }
 
   @Test
@@ -48,10 +48,10 @@ class FlorbActionsTest {
     refused("florb://user@action/search")
     refused("florb://action:80/search")
     refused("florb://other/search")
-    refused("florb://action/pane?x=0")
-    refused("florb://action/pane?x=0&y=1001")
-    refused("florb://action/pane?x=0.5&y=0")
-    refused("florb://action/pane?x=0&x=1&y=0")
+    // A map cell is not a pane: "Go to a pane" names the pane, so it follows a moved pane (README R84).
+    refused("florb://action/pane?x=0&y=1")
+    refused("florb://action/pane?pane=")
+    refused("florb://action/pane?pane=a&pane=b")
     refused("florb://action/miniPane?pane=a&size=huge")
     refused("florb://action/miniPane?pane=&size=small")
     refused("florb://action/miniPane?pane=${"p".repeat(BridgeMessages.PANE_ID_LIMIT + 1)}&size=small")

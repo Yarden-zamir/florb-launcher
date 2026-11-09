@@ -84,9 +84,9 @@ describe('florb:// addresses (README R60)', () => {
     };
     expect(florbUri(kind('search'), { needs: 'none' })).toBe('florb://action/search');
     expect(florbUri(kind('add'), { needs: 'none' })).toBe('florb://add');
-    expect(florbUri(kind('pane'), { needs: 'pane', x: -2, y: 1 })).toBe('florb://action/pane?x=-2&y=1');
+    expect(florbUri(kind('pane'), { needs: 'pane', paneId: 'site 1' })).toBe('florb://action/pane?pane=site%201');
     expect(florbUri(kind('miniPane'), { needs: 'miniPane', paneId: 'site-1 ü&=?', size: 'tall' })).toBe('florb://action/miniPane?pane=site-1%20%C3%BC%26%3D%3F&size=tall');
     expect(florbUri(kind('folder'), { needs: 'folder', paneId: 'home', itemId: 'folder:a b' })).toBe('florb://action/folder?pane=home&item=folder%3Aa%20b');
-    expect(() => florbUri(kind('search'), { needs: 'pane', x: 0, y: 0 })).toThrow(TypeError);
+    expect(() => florbUri(kind('search'), { needs: 'pane', paneId: 'home' })).toThrow(TypeError);
   });
 });

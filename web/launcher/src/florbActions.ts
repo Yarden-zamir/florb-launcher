@@ -51,7 +51,7 @@ export const FLORB_ACTIONS: ReadonlyArray<FlorbActionKind> = [
 /** The parameters that an action of `needs` other than 'none' takes. */
 export type ActionTarget =
   | { readonly needs: 'none' }
-  | { readonly needs: 'pane'; readonly x: number; readonly y: number }
+  | { readonly needs: 'pane'; readonly paneId: string }
   | { readonly needs: 'miniPane'; readonly paneId: string; readonly size: MiniSizeName }
   | { readonly needs: 'folder'; readonly paneId: string; readonly itemId: string }
   /** A focus mode id (README R81). */
@@ -74,7 +74,7 @@ export function florbUri(action: FlorbActionKind, target: ActionTarget): string 
     case 'none':
       return base;
     case 'pane':
-      return `${base}?x=${target.x}&y=${target.y}`;
+      return `${base}?pane=${encode(target.paneId)}`;
     case 'miniPane':
       return `${base}?pane=${encode(target.paneId)}&size=${target.size}`;
     case 'folder':

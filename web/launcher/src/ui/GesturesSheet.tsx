@@ -175,7 +175,7 @@ export function ActionPicker({
     case 'pane':
       return (
         <Sheet title="Go to which pane?" bottom={bottom} onClose={back}>
-          <PaneMap panes={sources.panes} onPick={pane => onPick({ kind: 'pane', x: pane.x, y: pane.y })} />
+          <PaneMap panes={sources.panes} onPick={pane => onPick({ kind: 'pane', paneId: pane.id })} />
         </Sheet>
       );
   }

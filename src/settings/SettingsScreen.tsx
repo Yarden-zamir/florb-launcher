@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Animated,
   BackHandler,
   Pressable,
   ScrollView,
@@ -9,6 +10,7 @@ import {
   Text,
   TextInput,
   View,
+  type HostInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Florb from '../../specs/NativeFlorb';
@@ -20,6 +22,7 @@ import {
   launcherPane,
   launcherPaneKind,
   mapPanes,
+  movePane,
   newAndroidWidgetPane,
   newWidgetPane,
   newId,
@@ -47,6 +50,14 @@ import { appList } from '../iconPack';
 type Editing = { pane: PaneSpec; isNew: boolean } | null;
 
 const CELL = 58;
+/** A cell and its margins: the map draws cells of `CELL` with a margin of 3 on each side. */
+const PITCH = CELL + 2 * 3;
+
+/** Where a lifted pane can go (README R84): a map cell, or off the map. */
+type DropTarget = MapCell | null;
+type Box = { x: number; y: number; width: number; height: number };
+
+const inBox = (box: Box | null, x: number, y: number) => box !== null && x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
 
 /** The launcher settings. Every change saves at once, and the launcher panes follow it live. */
 export function SettingsScreen({ config }: { config: Config }) {
@@ -58,6 +69,25 @@ export function SettingsScreen({ config }: { config: Config }) {
   const [importText, setImportText] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [appFilter, setAppFilter] = useState('');
+  /** The pane that a long press or "Move…" lifted (README R84). A tap on a cell or on Off the map drops it there. */
+  const [lifted, setLifted] = useState<string | null>(null);
+  /**
+   * The finger of the long press: 'held' while it is down, 'moving' when it drags the pane. The page does not scroll
+   * until the finger is up.
+   */
+  const [dragState, setDragState] = useState<'none' | 'held' | 'moving'>('none');
+  /** The target under the finger: a cell, 'off' for Off the map, or null for none. */
+  const [hover, setHover] = useState<MapCell | 'off' | null>(null);
+  const [mapNotice, setMapNotice] = useState<string | null>(null);
+  /**
+   * The drag of the finger that lifted `paneId`, for the touch handlers: they run before React draws again. `moving`: the
+   * area took the touch from the cell. React Native grants the area before it ends the press of the cell.
+   */
+  const drag = useRef({ paneId: null as string | null, moving: false, map: null as Box | null, offMap: null as Box | null, area: null as Box | null });
+  const mapRef = useRef<HostInstance>(null);
+  const offMapRef = useRef<HostInstance>(null);
+  const areaRef = useRef<HostInstance>(null);
+  const ghost = useRef(new Animated.ValueXY()).current;
   const { settings } = config;
 
   useEffect(() => {
@@ -66,15 +96,16 @@ export function SettingsScreen({ config }: { config: Config }) {
 
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (editing !== null || menu !== null) {
+      if (editing !== null || menu !== null || lifted !== null) {
         setEditing(null);
         setMenu(null);
+        setLifted(null);
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [editing, menu]);
+  }, [editing, menu, lifted]);
 
   const setSetting = useCallback(<K extends keyof Settings>(key: K, value: Settings[K]) => {
     updateConfig(current => ({ ...current, settings: { ...current.settings, [key]: value } }));
@@ -92,6 +123,67 @@ export function SettingsScreen({ config }: { config: Config }) {
   const removePane = useCallback((id: string) => {
     updateConfig(current => ({ ...current, panes: current.panes.filter(pane => pane.id !== id) }));
   }, []);
+
+  /** Drops the lifted pane: a move, a swap, or off the map, with the rules of `movePane`. */
+  const drop = useCallback(
+    (paneId: string, to: DropTarget) => {
+      setLifted(null);
+      setHover(null);
+      const next = movePane(config, paneId, to);
+      if (next === null) {
+        const pane = config.panes.find(candidate => candidate.id === paneId);
+        const home = pane !== undefined && isHomePane(pane) && (to === null || to.x !== 0 || to.y !== 0);
+        setMapNotice(home ? HOME_MOVES_BY_SWAP : null);
+        return;
+      }
+      updateConfig(current => movePane(current, paneId, to) ?? current);
+      // A move can leave a pane where no swipe reaches it. It is allowed; the map shows it in red.
+      const reachable = reachablePanes(next);
+      const lost = next.panes.filter(pane => pane.at !== null && !reachable.has(pane.id));
+      setMapNotice(lost.length === 0 ? null : `Not reachable by swiping: ${lost.map(describe).join(', ')}. Move it next to a pane.`);
+    },
+    [config],
+  );
+
+  /** The drop target at a point of the page, measured when the pane lifted. */
+  const targetAt = (pageX: number, pageY: number, minX: number, maxY: number, columns: number, rows: number): MapCell | 'off' | null => {
+    const { map, offMap: zone } = drag.current;
+    if (inBox(zone, pageX, pageY)) {
+      return 'off';
+    }
+    if (map === null || !inBox(map, pageX, pageY)) {
+      return null;
+    }
+    const column = Math.floor((pageX - map.x) / PITCH);
+    const row = Math.floor((pageY - map.y) / PITCH);
+    return column < columns && row < rows ? { x: minX + column, y: maxY - row } : null;
+  };
+
+  const measure = (ref: React.RefObject<HostInstance | null>, key: 'map' | 'offMap' | 'area') =>
+    ref.current?.measure((_x, _y, width, height, pageX, pageY) => {
+      drag.current[key] = { x: pageX, y: pageY, width, height };
+    });
+
+  /** A long press on a pane lifts it; the same finger can drag it, or lift and tap the target. */
+  const lift = (paneId: string) => {
+    setMenu(null);
+    setMapNotice(null);
+    setHover(null);
+    setLifted(paneId);
+    setDragState('held');
+    drag.current = { paneId, moving: false, map: null, offMap: null, area: null };
+    measure(mapRef, 'map');
+    measure(offMapRef, 'offMap');
+    measure(areaRef, 'area');
+  };
+
+  /** The finger of a long press is up without a drag: the pane stays lifted for a tap on the target. */
+  const holdEnded = () => {
+    if (drag.current.paneId !== null && !drag.current.moving) {
+      drag.current.paneId = null;
+      setDragState('none');
+    }
+  };
 
   /** A portal of the pane on Home (README R68). */
   const putOnHome = useCallback((id: string) => {
@@ -140,12 +232,6 @@ export function SettingsScreen({ config }: { config: Config }) {
     (at: MapCell, anchor: MenuRequest['anchor']) => {
       const pane = paneAt(config, at);
       const isHomeCell = at.x === 0 && at.y === 0;
-      const move = (dx: number, dy: number, name: string) => {
-        const to = { x: at.x + dx, y: at.y + dy };
-        return pane !== undefined && !isHomeCell && paneAt(config, to) === undefined
-          ? [{ label: `Move ${name}`, onPress: () => putPane({ ...pane, at: to }) }]
-          : [];
-      };
       if (pane === undefined) {
         setMenu({
           anchor,
@@ -165,10 +251,10 @@ export function SettingsScreen({ config }: { config: Config }) {
         entries: [
           { label: 'Show this pane', onPress: () => Florb.showPage(at.x, at.y) },
           { label: launcherPaneKind(pane) === null ? 'Edit pane…' : 'CSS and script…', onPress: () => setEditing({ pane, isNew: false }) },
-          ...move(-1, 0, 'left'),
-          ...move(1, 0, 'right'),
-          ...move(0, 1, 'up'),
-          ...move(0, -1, 'down'),
+          { label: isHomeCell ? 'Swap with another pane…' : 'Move…', onPress: () => {
+            setMapNotice(null);
+            setLifted(pane.id);
+          } },
           ...(isHomeCell
             ? []
             : [
@@ -190,6 +276,10 @@ export function SettingsScreen({ config }: { config: Config }) {
         title: `${describe(pane)} · off the map`,
         entries: [
           { label: launcherPaneKind(pane) === null ? 'Edit pane…' : 'CSS and script…', onPress: () => setEditing({ pane, isNew: false }) },
+          { label: 'Put on the map…', onPress: () => {
+            setMapNotice(null);
+            setLifted(pane.id);
+          } },
           { label: 'Put on Home as a portal', onPress: () => putOnHome(pane.id) },
           { label: 'Remove pane', onPress: () => removePane(pane.id), danger: true },
         ],
@@ -241,10 +331,19 @@ export function SettingsScreen({ config }: { config: Config }) {
   const maxX = Math.max(...xs) + 1;
   const minY = Math.min(...ys) - 1;
   const maxY = Math.max(...ys) + 1;
+  const columns = maxX - minX + 1;
+  const rows = maxY - minY + 1;
+  const liftedPane = lifted === null ? undefined : config.panes.find(pane => pane.id === lifted);
+  /** The layout after a drop on the target under the finger, or null when that drop changes nothing. */
+  const preview = liftedPane === undefined || hover === null ? null : movePane(config, liftedPane.id, hover === 'off' ? null : hover);
 
   return (
     <View style={styles.root}>
-      <ScrollView contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        scrollEnabled={dragState === 'none'}
+        contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 40 }}
+        keyboardShouldPersistTaps="handled"
+      >
         <Text style={styles.heading}>Florb Launcher</Text>
 
         <Section title="Home app">
@@ -259,74 +358,168 @@ export function SettingsScreen({ config }: { config: Config }) {
           )}
         </Section>
 
-        <Section
-          title="Panes"
-          hint="The map of your panes. Home is the bordered cell. Swipe sideways along a row and up or down along a column. Tap a cell to add, edit, move or remove a pane."
+        <View
+          ref={areaRef}
+          onMoveShouldSetResponderCapture={() => drag.current.paneId !== null}
+          collapsable={false}
+          onResponderGrant={() => {
+            drag.current.moving = true;
+            setDragState('moving');
+          }}
+          onResponderTerminationRequest={() => false}
+          onResponderMove={event => {
+            const { pageX, pageY } = event.nativeEvent;
+            const area = drag.current.area;
+            if (area !== null) {
+              ghost.setValue({ x: pageX - area.x - CELL / 2, y: pageY - area.y - CELL / 2 });
+            }
+            const target = targetAt(pageX, pageY, minX, maxY, columns, rows);
+            setHover(current => (sameTarget(current, target) ? current : target));
+          }}
+          onResponderRelease={event => {
+            const paneId = drag.current.paneId;
+            const target = targetAt(event.nativeEvent.pageX, event.nativeEvent.pageY, minX, maxY, columns, rows);
+            drag.current = { ...drag.current, paneId: null, moving: false };
+            setDragState('none');
+            setHover(null);
+            if (paneId === null || target === null) {
+              setLifted(null);
+            } else {
+              drop(paneId, target === 'off' ? null : target);
+            }
+          }}
+          onResponderTerminate={() => {
+            drag.current = { ...drag.current, paneId: null, moving: false };
+            setDragState('none');
+            setHover(null);
+            setLifted(null);
+          }}
         >
-          <ScrollView horizontal contentContainerStyle={styles.mapScroll}>
-            <View>
-              {Array.from({ length: maxY - minY + 1 }, (_, rowIndex) => {
-                const y = maxY - rowIndex;
-                return (
-                  <View key={y} style={styles.mapRow}>
-                    {Array.from({ length: maxX - minX + 1 }, (__, colIndex) => {
-                      const x = minX + colIndex;
-                      const pane = paneAt(config, { x, y });
-                      if (pane === undefined && !addable(x, y)) {
-                        // No swipe could reach a pane here.
-                        return <View key={x} style={styles.cell} />;
-                      }
-                      const lost = pane !== undefined && !reachable.has(pane.id);
-                      return (
-                        <Pressable
-                          key={x}
-                          style={[styles.cell, pane ? styles.cellFull : styles.cellEmpty, x === 0 && y === 0 && styles.cellHome, lost && styles.cellLost]}
-                          onPress={event => {
-                            const { pageX, pageY } = event.nativeEvent;
-                            openCell({ x, y }, { x: pageX - CELL / 2, y: pageY - CELL / 2, width: CELL, height: CELL });
-                          }}
-                        >
-                          <Text style={[styles.cellText, !pane && styles.cellPlus]} numberOfLines={2}>
-                            {pane ? describe(pane) : '+'}
-                          </Text>
-                          {lost && <Text style={styles.lostText}>not reachable</Text>}
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                );
-              })}
-            </View>
-          </ScrollView>
-          <Button label="Add a site…" onPress={() => Florb.openAddSite('')} />
-        </Section>
+          <Section
+            title="Panes"
+            hint="The map of your panes. Home is the bordered cell. Swipe sideways along a row and up or down along a column. Tap a cell to add, edit or remove a pane. Long-press a pane and drag it to move it: onto an empty cell, onto another pane to swap the two, or onto Off the map."
+          >
+            <ScrollView horizontal scrollEnabled={dragState === 'none'} contentContainerStyle={styles.mapScroll}>
+              <View ref={mapRef} collapsable={false}>
+                {Array.from({ length: rows }, (_, rowIndex) => {
+                  const y = maxY - rowIndex;
+                  return (
+                    <View key={y} style={styles.mapRow}>
+                      {Array.from({ length: columns }, (__, colIndex) => {
+                        const x = minX + colIndex;
+                        const pane = paneAt(config, { x, y });
+                        if (pane === undefined && !addable(x, y) && liftedPane === undefined) {
+                          // No swipe could reach a pane here. A lifted pane can still go here, with a warning.
+                          return <View key={x} style={styles.cell} />;
+                        }
+                        const lost = pane !== undefined && !reachable.has(pane.id);
+                        const isLifted = pane !== undefined && pane.id === lifted;
+                        const isTarget = hover !== null && hover !== 'off' && hover.x === x && hover.y === y && preview !== null;
+                        return (
+                          <Pressable
+                            key={x}
+                            style={[
+                              styles.cell,
+                              pane ? styles.cellFull : styles.cellEmpty,
+                              x === 0 && y === 0 && styles.cellHome,
+                              lost && styles.cellLost,
+                              isLifted && styles.cellLifted,
+                              isTarget && styles.cellTarget,
+                            ]}
+                            delayLongPress={350}
+                            onLongPress={pane === undefined ? undefined : () => lift(pane.id)}
+                            onPressOut={holdEnded}
+                            onPress={event => {
+                              if (liftedPane !== undefined) {
+                                if (isLifted) {
+                                  setLifted(null);
+                                } else {
+                                  drop(liftedPane.id, { x, y });
+                                }
+                                return;
+                              }
+                              const { pageX, pageY } = event.nativeEvent;
+                              openCell({ x, y }, { x: pageX - CELL / 2, y: pageY - CELL / 2, width: CELL, height: CELL });
+                            }}
+                          >
+                            <Text style={[styles.cellText, !pane && styles.cellPlus]} numberOfLines={2}>
+                              {pane ? describe(pane) : '+'}
+                            </Text>
+                            {lost && <Text style={styles.lostText}>not reachable</Text>}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  );
+                })}
+              </View>
+            </ScrollView>
+            {liftedPane !== undefined && liftedPane.at !== null && !isHomePane(liftedPane) && (
+              <Pressable
+                ref={offMapRef}
+                collapsable={false}
+                onLayout={() => measure(offMapRef, 'offMap')}
+                style={[styles.offMapRow, styles.offMapZone, hover === 'off' && styles.cellTarget]}
+                onPress={() => drop(liftedPane.id, null)}
+              >
+                <Text style={[styles.cellText, styles.offMapAdd]}>Off the map</Text>
+              </Pressable>
+            )}
+            {liftedPane !== undefined ? (
+              <Pressable onPress={() => setLifted(null)}>
+                <Text style={styles.mapHint}>{liftHint(liftedPane, hover, preview, config, dragState !== 'none')} Tap here to cancel.</Text>
+              </Pressable>
+            ) : (
+              mapNotice !== null && (
+                <Pressable onPress={() => setMapNotice(null)}>
+                  <Text style={[styles.mapHint, styles.mapWarning]}>{mapNotice}</Text>
+                </Pressable>
+              )
+            )}
+            <Button label="Add a site…" onPress={() => Florb.openAddSite('')} />
+          </Section>
 
-        <Section
-          title="Off-map panes"
-          hint="Panes without a place on the map. They open only from a gesture, for example as a mini pane. Tap one to edit it. To put one on the map, tap an empty cell above."
-        >
-          {offMap.map(pane => (
+          <Section
+            title="Off-map panes"
+            hint="Panes without a place on the map. They open only from a gesture, for example as a mini pane. Tap one to edit it. To put one on the map, long-press it and drag it to a cell, or tap an empty cell above."
+          >
+            {offMap.map(pane => (
+              <Pressable
+                key={pane.id}
+                style={[styles.offMapRow, pane.id === lifted && styles.cellLifted]}
+                delayLongPress={350}
+                onLongPress={() => lift(pane.id)}
+                onPressOut={holdEnded}
+                onPress={event => {
+                  if (liftedPane !== undefined) {
+                    setLifted(null);
+                    return;
+                  }
+                  const { pageX, pageY } = event.nativeEvent;
+                  openOffMap(pane, { x: pageX - CELL / 2, y: pageY - CELL / 2, width: CELL, height: CELL });
+                }}
+              >
+                <Text style={styles.cellText}>{describe(pane)}</Text>
+              </Pressable>
+            ))}
             <Pressable
-              key={pane.id}
               style={styles.offMapRow}
               onPress={event => {
                 const { pageX, pageY } = event.nativeEvent;
-                openOffMap(pane, { x: pageX - CELL / 2, y: pageY - CELL / 2, width: CELL, height: CELL });
+                setMenu({ anchor: { x: pageX - CELL / 2, y: pageY - CELL / 2, width: CELL, height: CELL }, title: 'Add an off-map pane', entries: addEntries(null) });
               }}
             >
-              <Text style={styles.cellText}>{describe(pane)}</Text>
+              <Text style={[styles.cellText, styles.offMapAdd]}>+ Add an off-map pane</Text>
             </Pressable>
-          ))}
-          <Pressable
-            style={styles.offMapRow}
-            onPress={event => {
-              const { pageX, pageY } = event.nativeEvent;
-              setMenu({ anchor: { x: pageX - CELL / 2, y: pageY - CELL / 2, width: CELL, height: CELL }, title: 'Add an off-map pane', entries: addEntries(null) });
-            }}
-          >
-            <Text style={[styles.cellText, styles.offMapAdd]}>+ Add an off-map pane</Text>
-          </Pressable>
-        </Section>
+          </Section>
+          {dragState === 'moving' && liftedPane !== undefined && (
+            <Animated.View pointerEvents="none" style={[styles.cell, styles.cellFull, styles.ghost, { transform: ghost.getTranslateTransform() }]}>
+              <Text style={styles.cellText} numberOfLines={2}>
+                {describe(liftedPane)}
+              </Text>
+            </Animated.View>
+          )}
+        </View>
 
         <Section title="Page dots">
           <Toggle
@@ -448,6 +641,30 @@ export function SettingsScreen({ config }: { config: Config }) {
   );
 }
 
+const HOME_MOVES_BY_SWAP = 'Home (0, 0) always needs a pane. Drop Home on another pane to swap the two.';
+
+function sameTarget(a: MapCell | 'off' | null, b: MapCell | 'off' | null): boolean {
+  return a === b || (a !== null && b !== null && a !== 'off' && b !== 'off' && a.x === b.x && a.y === b.y);
+}
+
+/** What a drop of the lifted pane on the target under the finger does, from `movePane` (README R84). */
+function liftHint(pane: PaneSpec, hover: MapCell | 'off' | null, preview: Config | null, config: Config, dragging: boolean): string {
+  if (hover === null) {
+    const how = dragging ? 'Drop' : 'Tap';
+    return pane.at === null
+      ? `${how} on an empty cell to put ${describe(pane)} there, or on a pane to swap.`
+      : `${how} on an empty cell to move ${describe(pane)}, on a pane to swap${isHomePane(pane) ? '' : ', or on Off the map'}.`;
+  }
+  if (preview === null) {
+    return isHomePane(pane) ? HOME_MOVES_BY_SWAP : 'That is where it is.';
+  }
+  if (hover === 'off') {
+    return `Take ${describe(pane)} off the map.`;
+  }
+  const other = paneAt(config, hover);
+  return other === undefined ? `Move ${describe(pane)} to ${hover.x}, ${hover.y}.` : `Swap ${describe(pane)} with ${describe(other)}.`;
+}
+
 function describe(pane: PaneSpec): string {
   switch (launcherPaneKind(pane)) {
     case 'grid':
@@ -507,6 +724,12 @@ const styles = StyleSheet.create({
   cellLost: { backgroundColor: '#fde3e1', borderWidth: 1, borderColor: palette.danger },
   lostText: { fontSize: 9, color: palette.danger },
   cellHome: { borderWidth: 2, borderColor: palette.accent },
+  cellLifted: { opacity: 0.4, borderWidth: 2, borderStyle: 'dashed', borderColor: palette.accent },
+  cellTarget: { borderWidth: 2, borderStyle: 'solid', borderColor: palette.accent, backgroundColor: '#c9d6fb' },
+  ghost: { position: 'absolute', top: 0, left: 0, margin: 0, borderWidth: 2, borderColor: palette.accent, elevation: 8, opacity: 0.95 },
+  mapHint: { marginHorizontal: 16, marginBottom: 8, fontSize: 13, color: palette.accent },
+  mapWarning: { color: palette.danger },
+  offMapZone: { borderWidth: 1, borderStyle: 'dashed', borderColor: palette.accent, backgroundColor: 'transparent', alignItems: 'center' },
   cellText: { fontSize: 11, color: palette.text, textAlign: 'center' },
   cellPlus: { fontSize: 20, color: '#b0b0b8' },
   offMapRow: { marginHorizontal: 16, marginVertical: 4, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, backgroundColor: '#dfe6fb' },

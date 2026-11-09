@@ -47,7 +47,7 @@
     <string name="action_no_app">%1$s is not installed</string>
     <string name="action_usage_off">Allow Usage access for Florb to open the last app</string>
     <string name="action_no_last_app">No app was used before this one</string>
-    <string name="action_no_pane_at">The map has no pane at %1$d, %2$d</string>
+    <string name="action_no_pane_on_map">The map has no pane %1$s</string>
     <string name="action_no_pane">The layout has no pane %1$s</string>
     <string name="action_no_drawer">The map has no app list. Add one in Florb settings.</string>
     <string name="action_no_grid">%1$s is not an app grid on the map</string>
