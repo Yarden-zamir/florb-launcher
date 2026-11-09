@@ -15,6 +15,7 @@ import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright-core';
 import { build } from 'rolldown';
+import { nodeLive } from './live-node.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const assets = join(root, 'web/editor/dist');
@@ -27,11 +28,13 @@ const entry = join(work, 'entry.ts');
 writeFileSync(
   entry,
   `export { handleApi } from ${JSON.stringify(join(root, 'server/api.ts'))};
+export { acceptLive, closeLive, liveOf } from ${JSON.stringify(join(root, 'server/live.ts'))};
+export { LIVE_PING, LIVE_PONG } from ${JSON.stringify(join(root, 'src/remote/protocol.ts'))};
 export { seedConfig } from ${JSON.stringify(join(root, 'src/seed.ts'))};
 export { newAndroidWidgetPane } from ${JSON.stringify(join(root, 'src/config.ts'))};`,
 );
 await build({ input: entry, platform: 'node', logLevel: 'warn', output: { file: join(work, 'entry.mjs'), format: 'esm' } });
-const { handleApi, seedConfig, newAndroidWidgetPane } = await import(pathToFileURL(join(work, 'entry.mjs')).href);
+const { handleApi, acceptLive, closeLive, liveOf, LIVE_PING, LIVE_PONG, seedConfig, newAndroidWidgetPane } = await import(pathToFileURL(join(work, 'entry.mjs')).href);
 
 const data = new Map();
 const storage = {
@@ -39,9 +42,12 @@ const storage = {
   put: async (key, value) => void data.set(key, structuredClone(value)),
   delete: async key => data.delete(key),
 };
+const live = nodeLive({ ping: LIVE_PING, pong: LIVE_PONG, onClose: socket => closeLive(live.state, storage, socket, Date.now()) });
+const context = () => ({ identity: { name: 'checks' }, now: Date.now(), newId: () => crypto.randomUUID(), fetch, live: liveOf(live.state, Date.now()) });
+/** A call of the phone: a write here reaches the open editor through its live socket. */
 const call = async (method, path, body) => {
   const request = new Request(`http://editor.test${path}`, { method, headers: { 'content-type': 'application/json', 'x-florb-client': 'phone' }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const response = await handleApi(storage, request, { identity: { name: 'checks' }, now: Date.now(), newId: () => crypto.randomUUID(), fetch });
+  const response = await handleApi(storage, request, context());
   return { status: response.status, body: await response.json() };
 };
 
@@ -69,7 +75,7 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://editor.test');
   if (url.pathname.startsWith('/api/')) {
     const request = new Request(url, { method: req.method, headers: { 'content-type': 'application/json', 'x-florb-client': String(req.headers['x-florb-client'] ?? '') }, body: chunks.length > 0 ? Buffer.concat(chunks) : undefined });
-    const response = await handleApi(storage, request, { identity: { name: 'checks' }, now: Date.now(), newId: () => crypto.randomUUID(), fetch });
+    const response = await handleApi(storage, request, context());
     res.writeHead(response.status, { 'content-type': 'application/json' }).end(await response.text());
     return;
   }
@@ -80,6 +86,10 @@ const server = createServer(async (req, res) => {
     return;
   }
   res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+});
+server.on('upgrade', (req, socket, head) => {
+  const client = new URL(req.url ?? '/', 'http://editor.test').searchParams.get('client') ?? '';
+  live.upgrade(req, socket, head, ws => acceptLive(live.state, storage, ws, { identity: 'checks', client }, Date.now()));
 });
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const address = server.address();
@@ -253,6 +263,22 @@ await check('automations: when headphones connect, turn on a focus mode; Save st
   assert.deepEqual(current.config.appData['https://appassets.androidplatform.net'].focus.automations, [
     { id: 'music', name: 'Music', when: { match: 'all', conditions: [{ kind: 'headphones' }] }, then: 'florb://action/focus?mode=deep-work' },
   ]);
+});
+
+await check('a change from the phone shows at once, and the own save never shows as a change from elsewhere (RC22)', async () => {
+  const facts = page.locator('.topbar .facts');
+  const connection = (await facts.locator('span.muted.small').textContent()) ?? '';
+  assert(connection.startsWith('live'), `The top bar says "${connection}", not live`);
+  assert.equal(await page.getByRole('button', { name: 'Keep my edit' }).count(), 0);
+  const current = (await call('GET', '/api/config')).body.current;
+  const changed = { ...current.config, settings: { ...current.config.settings, hiddenApps: ['com.example.hidden'] } };
+  const started = Date.now();
+  assert.equal((await call('PUT', '/api/config', { baseRevision: current.revision, editedAt: Date.now(), client: 'phone', config: changed })).status, 200);
+  // The old status poll took up to 4 s. A push takes a few ms; 1.5 s leaves room for a slow machine.
+  await page.getByText(`The layout changed on the server: revision ${current.revision + 1}`).waitFor({ timeout: 1_500 });
+  await facts.getByText(`r${current.revision + 1}`, { exact: true }).waitFor({ timeout: 500 });
+  console.log(`     the change showed after ${Date.now() - started} ms`);
+  await page.locator('.topbar').screenshot({ path: join(SHOTS, 'editor-live.png') });
 });
 
 await browser.close();

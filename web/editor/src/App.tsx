@@ -19,12 +19,12 @@ import { PaneForm } from './PaneForm';
 import { WidgetGridEditor } from './WidgetGridEditor';
 import { PaneMap, paneKind } from './PaneMap';
 import { SearchSettingsPanel } from './SearchSettingsPanel';
-import { POLL_MS, useSession, type Draft } from './session';
+import { useSession, type Draft } from './session';
 import { ago, Button, Dialog, Sticker, Stepper, Switch, TooltipLayer } from './ui';
 
 type Tab = 'tile' | 'grid' | 'pane';
 
-/** The phone syncs every 60 s while the launcher is in front (RC5). */
+/** Without its live socket, the phone syncs every 60 s while the launcher is in front (RC5). */
 const PHONE_FRESH_MS = 2 * 60_000;
 
 function typingIn(target: EventTarget | null): boolean {
@@ -32,14 +32,14 @@ function typingIn(target: EventTarget | null): boolean {
 }
 
 export function App() {
-  const { session, status, apps, widgets, saving, notices, polledAt, notify, edit, undo, redo, reload, keep, save } = useSession();
+  const { session, status, apps, widgets, saving, notices, checkedAt, live, notify, edit, undo, redo, reload, keep, save } = useSession();
   return (
     <>
       <TooltipLayer />
       {session.kind === 'ready' ? (
         <Editor
           draft={session.draft}
-          {...{ status, apps, widgets, saving, polledAt, notify, edit, undo, redo, reload, keep, save }}
+          {...{ status, apps, widgets, saving, checkedAt, live, notify, edit, undo, redo, reload, keep, save }}
         />
       ) : (
         <main class="center-message">
@@ -72,7 +72,7 @@ export function App() {
 
 type SessionApi = Omit<ReturnType<typeof useSession>, 'session' | 'notices'>;
 
-function Editor({ draft, status, apps: installedApps, widgets, saving, polledAt, notify, edit, undo, redo, reload, keep, save }: SessionApi & { draft: Draft }) {
+function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt, live, notify, edit, undo, redo, reload, keep, save }: SessionApi & { draft: Draft }) {
   const config = draft.config;
   const home = config.panes.find(isHomePane) ?? config.panes[0];
   const [selectedPaneId, setSelectedPaneId] = useState(home.id);
@@ -160,9 +160,10 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, polledAt,
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  const now = polledAt ?? Date.now();
+  const now = checkedAt ?? Date.now();
   const phoneSeen = status?.lastSeen.phone ?? null;
-  const phoneTone = phoneSeen === null ? 'other' : now - phoneSeen < PHONE_FRESH_MS ? 'ok' : 'wait';
+  const phoneLive = status?.live.includes('phone') === true;
+  const phoneTone = phoneLive ? 'ok' : phoneSeen === null ? 'other' : now - phoneSeen < PHONE_FRESH_MS ? 'ok' : 'wait';
   const note = packNote(pack);
   const tabs: ReadonlyArray<{ value: Tab; text: string; tip: string }> =
     kind === 'grid'
@@ -193,14 +194,14 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, polledAt,
           <Sticker tone="info" tip={`The server version that this draft started from: revision ${draft.base.revision}, saved by ${draft.base.by}.`} tilt={-2}>
             r{draft.base.revision}
           </Sticker>
-          <Sticker tone={phoneTone} tip="The last call of the phone to the sync server. The phone syncs every 60 s while the launcher is in front, and 3 s after a change on the phone." tilt={2}>
-            Phone {ago(phoneSeen, now)}
+          <Sticker tone={phoneTone} tip="Live: the launcher is in front, and takes a save at once. Else the last time that the phone was in touch with the sync server. The phone sends its own changes 3 s after a change." tilt={2}>
+            {phoneLive ? 'Phone live' : `Phone ${ago(phoneSeen, now)}`}
           </Sticker>
           <Sticker tone={dirty ? 'wait' : 'ok'} tip={dirty ? 'You have edits that are not on the server yet. Save sends them (Ctrl+S or ⌘S).' : 'The draft is the same as the server version.'} tilt={-1.5}>
             {dirty ? 'Unsaved' : 'Saved'}
           </Sticker>
-          <span class="muted small" data-tip={`The page asks the server for changes every ${POLL_MS / 1000} s while it is open.`}>
-            checked {ago(polledAt, Date.now())}
+          <span class="muted small" data-tip={live ? 'The server tells this page about each change at once.' : 'The live connection to the server is down. The page tries again, and asks the server for changes on each try.'}>
+            {live ? 'live' : `reconnecting · checked ${ago(checkedAt, Date.now())}`}
             {status !== null && ` · ${status.identity}`}
           </span>
         </div>

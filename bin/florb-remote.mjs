@@ -16,7 +16,7 @@ while (SERVER.endsWith('/')) {
 }
 const USAGE = `florb-remote <command>
 
-  status                 revision, last writer, when the phone was last seen
+  status                 revision, last writer, when the phone was last seen, the clients with a live socket
   get [--out <file>]     the current configuration as {revision, config, ...}
   apps                   the installed apps of the phone (label, packageName)
   widgets                the phone's Android widget providers and widget pane sizes (README R73)

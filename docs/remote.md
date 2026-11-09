@@ -10,6 +10,7 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 | Access check | `server/access.ts` | Verifies the Cloudflare Access token on each request. |
 | Rules | `src/remote/protocol.ts` | The message types, the validation and the conflict rule. The server and the tests use this one copy. |
 | Phone sync | `src/remote/sync.ts`, `src/remote/runtime.ts` | One sync step, and the loop that runs it. |
+| Live updates | `server/live.ts`, `src/remote/live.ts` | The WebSocket that tells the phone and the editor about each change (RC22 to RC25). |
 | Phone settings | `src/settings/RemoteSection.tsx` | Settings > Remote control. |
 | Phone sign-in | `SignInActivity.kt` | The Access login in a WebView. |
 | Agent CLI | `bin/florb-remote.mjs` | Read and write the configuration, and read the diagnostic log, from a computer. |
@@ -27,7 +28,7 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
   3. A write from another revision is a conflict. The later edit wins. An edit time in the future counts as the server time.
   4. The version that loses goes to the history. Nothing is lost.
 - RC4. The server keeps the last 50 replaced or lost versions (`HISTORY_LIMIT`).
-- RC5. The phone syncs when the launcher comes to the front, every 60 seconds while it is in front, and 3 seconds after a local change.
+- RC5. The phone syncs when the launcher comes to the front, when the live socket reports a revision that the phone does not have (RC22), every 60 seconds while the launcher is in front and the socket is down, and 3 seconds after a local change.
 - RC6. A configuration from the server is not a local change, so it never goes back up.
 - RC7. A local change that happens while a sync call is open stays marked and goes up on the next sync.
 - RC8. The phone sends its app list (label and package name) only when the list changed.
@@ -36,7 +37,7 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC11. The configuration includes the stored data of launcher panes (`appData`, by origin and key), so the grids, the dock and the grid settings sync with the layout. A launcher pane writes its keys on the phone (`LauncherBridge.kt`); that write is a local change (RC5, RC7).
 - RC12. When the phone cannot read its own configuration (for example a version 1 layout after the update to 1.8), the sync takes the server's configuration and sends nothing up.
 - RC13. The Worker serves the layout editor at `/editor/` from the assets folder of `kitshn.config.ts`, with `runWorkerFirst`. Every request goes to the Worker first, so the editor files pass the same Access check as the API. `/editor` sends to `/editor/`.
-- RC14. The editor asks `GET /api/status` every 4 seconds while the page is visible, and loads the configuration when the revision changes. Without local edits, the new version replaces the draft. With local edits, the editor shows the new version and offers "Reload" (drop the edits) and "Keep my edit" (the draft starts from the new version, so the next save replaces it and the server keeps it in the history).
+- RC14. The editor gets the status from the live socket (RC22), and loads the configuration when the revision changes. While the socket is down, each failed open asks `GET /api/status` once. Without local edits, the new version replaces the draft. With local edits, the editor shows the new version and offers "Reload" (drop the edits) and "Keep my edit" (the draft starts from the new version, so the next save replaces it and the server keeps it in the history).
 - RC15. The editor saves through `PUT /api/config` with `client: "editor"`, the revision that the draft started from and the time of the last edit (RC3). A save that loses the conflict rule shows the server version with the same two choices. The server's `validateConfig` is the only gate for a write; the editor runs the same check to show a problem before the save.
 - RC16. `GET /api/icon-pack/<id>` answers the Florb pack at the address that the stored configuration names for `<id>` in `settings.iconPackSources`. The server fetches no other address, and uses the checks of `downloadPack` (https only, no cookies, the size and time limits, the pack format, the pack id). The editor checks the pack again with `parseIconPack`.
 - RC17. The editor draws grid panes with the launcher's code (`metrics`, `FolderTile`, `Icon`) and changes them with the launcher's rules (`applyDrop`, `resizeItem`, `gridSettingsEntries` in `reflow.ts`), so a change in the editor is the same change as on the phone. History > Restore loads a kept version into the draft; Save writes it as a new revision. Search settings use the phone's schema the same way (`parseSearchSettings`, `toStored`, README R76).
@@ -44,8 +45,12 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC19. With Remote control on and Settings > Remote control > "Send diagnostics to my sync server" on (the default), each sync (RC5) sends the lines after the last line that the server took (`diagnosticsSeq`). A phone whose log started again sends all its lines. A new server address starts from the first line.
 - RC20. A diagnostic line holds no private data: no contact data, no notification text, no search query, no address beyond a host, no exception message. Package names, pane ids, request kinds, exception classes, times and counts are allowed. `bin/florb-remote.mjs diagnostics [--since 30m|2h|1d|<ISO time>]` prints the lines.
 - RC21. The phone sends its widget report (README R73) with each sync when it changed (a hash of it in `widgetsKey`): every installed Android widget provider (`provider` as `package/class`, `label`, `app`, sizes in dp with 0 for no limit, `targetCellWidth`/`Height` with 0 for none, `resize` of `none`, `horizontal`, `vertical`, `both`, Android's default padding in dp on each axis) and the grid size in dp of each Android widget pane at its home. It holds no widget id and nothing that a widget shows. `PUT /api/widgets` checks it with `parseWidgets` (at most 2000 providers, 200 panes, sizes up to 10000 dp) and keeps only the newest report.
+- RC22. Live updates: `/api/live?client=<name>` takes a WebSocket. It has the same Access check as every other path: the Worker verifies the token and gives the identity to the Durable Object. The server sends the status (the answer of `GET /api/status`, with the identity of that socket) to every open socket when a socket opens or closes, after each accepted configuration write, and after each upload of the app list or the widget report. The status holds no layout: a client loads only what changed. All identities share the one store (see "Known limits"), so every socket gets every change.
+- RC23. The server uses the WebSocket Hibernation API: the Durable Object sleeps while its sockets are open and quiet. A client sends `ping` every 30 seconds (`LIVE_PING_MS`); the auto-response of the Durable Object answers `pong` and does not wake it. A client without a pong after 10 seconds opens a new socket. After a failure, a client waits 1, 2, 4 seconds and so on, at most 60 seconds, before the next open; a status resets the wait. Any other message from a client closes its socket with code 1003.
+- RC24. A client acts only on a revision that it does not have. A status that comes while the phone syncs or the editor saves waits until that call ends, so a client's own write never comes back as a change from elsewhere or as a conflict. The phone keeps its socket open only while Remote control is on and the launcher is in front: the screen off or another app in front closes it. The phone applies a pushed layout with the same sync step as RC5, so RC6 holds, and the native pager keeps the view of each pane that did not change.
+- RC25. "Last seen" (`lastSeen` of the status): a call writes the time of its client to storage only when the stored time is 60 seconds old or more (`SEEN_WRITE_MS`); the answer of the call has the exact time. A client with an open socket counts as seen at its last ping, with no write. A close stores the last ping. `live` of the status lists the clients with an open socket.
 
-`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16, RC18, RC19, RC21 and the Access check. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
+`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16, RC18, RC19, RC21 to RC23, RC25 and the Access check. `__tests__/live.test.ts` checks the client side of RC22 and RC23. `scripts/editor-checks.mjs` checks RC22 and RC24 in the editor. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
 
 ## Sign-in
 
@@ -63,7 +68,7 @@ Requires Node 22 or later and `cloudflared` (`brew install cloudflared`).
 
 ```sh
 R=~/Github/florb-launcher/main/bin/florb-remote.mjs
-$R status                       # revision, last writer, when the phone was last seen
+$R status                       # revision, last writer, when the phone was last seen, the live clients (RC25)
 $R apps                         # installed apps: label and packageName
 $R widgets                      # Android widget providers with their size rules, and widget pane sizes (RC21)
 $R diagnostics --since 2h       # the phone's diagnostic log of the last 2 hours (RC18 to RC20)
@@ -174,13 +179,14 @@ $R put /tmp/f2.json
 
 A grid pane without a `pane:<id>` key is empty: add `{"items": []}` first.
 
-The configuration schema is in `src/config.ts`. A write that breaks a rule fails with the first problem, for example `config: Two panes share a map position`. The server does not check the inside of `appData`; the launcher pages check their own data and show a problem. The phone shows the change within 60 seconds while the launcher is in front, or at once when it comes to the front.
+The configuration schema is in `src/config.ts`. A write that breaks a rule fails with the first problem, for example `config: Two panes share a map position`. The server does not check the inside of `appData`; the launcher pages check their own data and show a problem. The phone shows the change at once while the launcher is in front (RC22), or when it comes to the front.
 
 HTTP API, for other clients. Each call needs the Access login. Send `x-florb-client: <name>`.
 
 | Call | Body | Answer |
 |---|---|---|
-| `GET /api/status` | | `revision`, `by`, `savedAt`, `appsUploadedAt`, `widgetsUploadedAt`, `lastSeen` per client |
+| `GET /api/status` | | `identity`, `revision`, `by`, `savedAt`, `appsUploadedAt`, `widgetsUploadedAt`, `lastSeen` per client, `live` (RC25) |
+| `GET /api/live?client=<name>` | WebSocket | The status after each change (RC22). Send `ping` every 30 seconds; the answer is `pong` (RC23) |
 | `GET /api/config` | | `{current: Stored or null}` |
 | `PUT /api/config` | `{baseRevision, editedAt, client, config}` | 200 `{outcome: "accepted" or "unchanged", current, keptId}`, 409 `{outcome: "rejected", current, keptId}`, 400 `{error}` |
 | `GET /api/apps` | | `{report: {apps, uploadedAt} or null}` |
@@ -205,18 +211,16 @@ Open https://florb-sync.yarden-zamir.com/editor/ in a browser. Access asks for t
 - **Portals.** A portal tile (README R68) shows as a dashed box with its pane's name; the pane shows only on the phone. Click it to pick another pane, show its name, resize or remove it. In a pane's panel, Put on Home as a portal adds one at the free place nearest to the top left of Home.
 - **Dynamic folders.** With no tile selected, the Tile tab has one button per preset (README R70). Click a dynamic folder: the panel has its name, size, overflow and the rule form, with the apps that the editor can compute (names, package names, built-in categories, tags, the grids). Rules that read app use or notifications fill only on the phone. Drop an app from the app list on it to pin the app. An app's panel has its Tags (README R71).
 - **Grid settings.** The Grid tab. They hold for every app grid. Notification dots need notification access on the phone; the editor never gets the notifications.
-- **Save.** Save or Ctrl+S (⌘S). Undo and Redo work until you leave the page. The phone takes the change within 60 seconds while the launcher is in front.
-- **Phone.** The top bar shows when the phone last called the server.
+- **Save.** Save or Ctrl+S (⌘S). Undo and Redo work until you leave the page. A phone with the launcher in front takes the change at once.
+- **Phone.** The top bar shows "Phone live" while the phone has its socket open, else when the phone was last seen. "live" or "reconnecting" is the state of the editor's own socket (RC22).
 - **History.** Restore loads a kept version into the editor; Save writes it.
 
 Icons come from the active Florb pack (RC16). An Android icon pack app, a pack without an address, or a pack that does not load gives letter tiles.
 
-Known limit: each status call writes the editor's last-seen time to the Durable Object, about 900 writes per open hour. Revisit if the store nears its daily write limit.
-
 ## Test on your computer
 
 ```sh
-npm run sync-dev            # prints FLORB_REMOTE_TOKEN; port 8787, or: node scripts/sync-dev-server.mjs 18787
+npm run sync-dev            # prints FLORB_REMOTE_TOKEN; port 8787, or: node scripts/sync-dev-server.mjs 18787; /api/live works too
 npm run editor-dev          # builds web/editor first; open http://localhost:8787/editor/ and sign in on the dev login page
 FLORB_REMOTE_URL=http://localhost:8787 FLORB_REMOTE_TOKEN=<token> bin/florb-remote.mjs status
 ```
@@ -232,5 +236,4 @@ For a phone or an emulator, run `adb reverse tcp:<port> tcp:<port>` and set Sett
 
 Known limits:
 
-- One store for one launcher. A second phone shares it. Revisit for more than one device.
-- The server cannot push. The phone asks every 60 seconds while the launcher is in front. Revisit if a change must show faster (WebSocket on the Durable Object).
+- One store for one launcher. A second phone shares it, and every live socket gets every change (RC22). Revisit for more than one device.

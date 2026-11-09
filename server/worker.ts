@@ -5,10 +5,23 @@
  */
 import { accessSettings, AccessError, verifyAccessToken } from './access';
 import { handleApi, type Storage } from './api';
+import { acceptLive, closeLive, liveOf, type LiveSocket, type LiveState } from './live';
+import { isClientName, LIVE_PATH, LIVE_PING, LIVE_PONG } from '../src/remote/protocol';
 
 type DurableObjectId = unknown;
 type DurableObjectStub = { fetch(request: Request): Promise<Response> };
 type DurableObjectNamespace = { idFromName(name: string): DurableObjectId; get(id: DurableObjectId): DurableObjectStub };
+
+/** A server WebSocket of the Workers runtime, as far as this file uses it. */
+type WorkerSocket = LiveSocket & { close(code?: number, reason?: string): void };
+declare const WebSocketPair: new () => { readonly 0: WorkerSocket; readonly 1: WorkerSocket };
+declare class WebSocketRequestResponsePair {
+  constructor(request: string, response: string);
+}
+type HibernationState = LiveState<WorkerSocket> & {
+  readonly storage: Storage;
+  setWebSocketAutoResponse(pair: WebSocketRequestResponsePair): void;
+};
 
 /** The built editor files (`assets` in kitshn.config.ts). `runWorkerFirst` sends every request to the Worker first. */
 type Assets = { fetch(request: Request): Promise<Response> };
@@ -73,11 +86,17 @@ export default {
   },
 };
 
-export class FlorbStore {
-  private readonly storage: Storage;
+function problem(status: number, error: string): Response {
+  return new Response(JSON.stringify({ error }), { status, headers: { 'content-type': 'application/json' } });
+}
 
-  constructor(state: { readonly storage: Storage }) {
-    this.storage = state.storage;
+export class FlorbStore {
+  private readonly state: HibernationState;
+
+  constructor(state: HibernationState) {
+    this.state = state;
+    // The runtime answers a ping without waking the object (RC23).
+    state.setWebSocketAutoResponse(new WebSocketRequestResponsePair(LIVE_PING, LIVE_PONG));
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -85,6 +104,34 @@ export class FlorbStore {
     if (identity === null) {
       throw new Error('The Durable Object got a request without an identity: only the Worker may call it');
     }
-    return handleApi(this.storage, request, { identity: { name: identity }, now: Date.now(), newId: () => crypto.randomUUID(), fetch: (input, init) => fetch(input, init) });
+    const now = Date.now();
+    const url = new URL(request.url);
+    if (url.pathname === LIVE_PATH) {
+      if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
+        return problem(426, `${LIVE_PATH} takes only a WebSocket`);
+      }
+      const client = url.searchParams.get('client') ?? '';
+      if (!isClientName(client)) {
+        return problem(400, 'client is not a short name of a to z, 0 to 9 and -');
+      }
+      const pair = new WebSocketPair();
+      await acceptLive(this.state, this.state.storage, pair[1], { identity, client }, now);
+      return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit);
+    }
+    const context = { identity: { name: identity }, now, newId: () => crypto.randomUUID(), fetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init), live: liveOf(this.state, now) };
+    return handleApi(this.state.storage, request, context);
+  }
+
+  /** A client sends only the ping, which the auto-response answers. Anything else is a client bug. */
+  async webSocketMessage(socket: WorkerSocket): Promise<void> {
+    socket.close(1003, `Send only "${LIVE_PING}"`);
+  }
+
+  async webSocketClose(socket: WorkerSocket): Promise<void> {
+    await closeLive(this.state, this.state.storage, socket, Date.now());
+  }
+
+  async webSocketError(socket: WorkerSocket): Promise<void> {
+    await closeLive(this.state, this.state.storage, socket, Date.now());
   }
 }

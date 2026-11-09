@@ -4,8 +4,8 @@
  */
 import { validateConfig, type Config, type FlorbPackId } from '../../../src/config';
 import { parseIconPack, type FlorbIconPack } from '../../../src/iconPack';
-import { parseApps, parseStored, parseWidgets, type InstalledApp, type Kept, type Stored, type WidgetsUpload } from '../../../src/remote/protocol';
-import type { KeptSummary, Status } from '../../../server/api';
+import { parseApps, parseStatus, parseStored, parseWidgets, type InstalledApp, type Kept, type Status, type Stored, type WidgetsUpload } from '../../../src/remote/protocol';
+import type { KeptSummary } from '../../../server/api';
 
 export const CLIENT = 'editor';
 
@@ -49,8 +49,7 @@ function ok(answer: Answer, what: string): Record<string, unknown> {
 }
 
 export async function getStatus(): Promise<Status> {
-  // The Worker builds this answer from its own `Status` type.
-  return ok(await call('GET', '/api/status'), 'Status') as Status;
+  return parseStatus(ok(await call('GET', '/api/status'), 'Status'));
 }
 
 /** The current layout, or null when the server has none. Throws `InvalidMessageError` for a layout that fails the checks. */

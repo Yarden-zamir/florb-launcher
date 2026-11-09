@@ -22,7 +22,7 @@ function describeStatus(status: RemoteStatus): string {
 
 /** Settings > Remote control (docs/remote.md). */
 export function RemoteSection() {
-  const { settings, status } = useRemote();
+  const { settings, status, live } = useRemote();
   const [server, setServer] = useState(settings.server);
   const [serverError, setServerError] = useState(false);
   return (
@@ -30,7 +30,7 @@ export function RemoteSection() {
       title="Remote control"
       hint="Sync the layout and the app list with your sync server, so you or an agent can change the launcher from a computer. On the first sync with a server that has another layout, you pick which layout to keep. The server keeps the version it replaces."
     >
-      <Toggle label="Remote control" detail={describeStatus(status)} value={settings.enabled} onChange={setRemoteEnabled} />
+      <Toggle label="Remote control" detail={`${describeStatus(status)}${live ? ' Live: changes show at once.' : ''}`} value={settings.enabled} onChange={setRemoteEnabled} />
       {settings.enabled && (
         <>
           <Row label="Server">

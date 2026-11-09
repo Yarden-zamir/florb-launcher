@@ -4,9 +4,10 @@
 import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from '../src/config';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { AccessError, verifyAccessToken, type AccessSettings } from '../server/access';
-import { handleApi, type Storage } from '../server/api';
-import { DIAGNOSTIC_TEXT_LIMIT, DIAGNOSTICS_KEEP, DIAGNOSTICS_PER_UPLOAD } from '../src/remote/protocol';
-import worker, { type Env } from '../server/worker';
+import { handleApi, SEEN_WRITE_MS, type Live, type Storage } from '../server/api';
+import { acceptLive, closeLive, liveOf, type LiveSocket, type LiveState } from '../server/live';
+import { DIAGNOSTIC_TEXT_LIMIT, DIAGNOSTICS_KEEP, DIAGNOSTICS_PER_UPLOAD, LIVE_PING, LIVE_PONG, parseStatus, type Status } from '../src/remote/protocol';
+import worker, { FlorbStore, type Env } from '../server/worker';
 
 function layout(label: string): Config {
   return {
@@ -36,14 +37,16 @@ const noFetch: typeof fetch = async () => {
   throw new Error('This test makes no downloads');
 };
 
-function api(storage: Storage, method: string, path: string, body?: unknown, now = 1_000, fetchImpl = noFetch) {
+const noLive: Live = { seen: () => ({}), send: () => undefined };
+
+function api(storage: Storage, method: string, path: string, body?: unknown, now = 1_000, fetchImpl = noFetch, live = noLive, client = 'agent') {
   let id = 0;
   const request = new Request(`https://florb-sync.example.com${path}`, {
     method,
-    headers: { 'x-florb-client': 'agent', 'content-type': 'application/json' },
+    headers: { 'x-florb-client': client, 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  return handleApi(storage, request, { identity: { name: 'dev@example.com' }, now, newId: () => `id${(id += 1)}-${now}`, fetch: fetchImpl }).then(async response => ({
+  return handleApi(storage, request, { identity: { name: 'dev@example.com' }, now, newId: () => `id${(id += 1)}-${now}`, fetch: fetchImpl, live }).then(async response => ({
     status: response.status,
     body: (await response.json()) as Record<string, any>,
   }));
@@ -116,7 +119,7 @@ describe('sync API', () => {
     const storage = memoryStorage();
     expect((await api(storage, 'DELETE', '/api/config')).status).toBe(404);
     const request = new Request('https://florb-sync.example.com/api/config', { method: 'PUT', body: '{nope' });
-    const response = await handleApi(storage, request, { identity: { name: 'x' }, now: 1, newId: () => 'id', fetch: noFetch });
+    const response = await handleApi(storage, request, { identity: { name: 'x' }, now: 1, newId: () => 'id', fetch: noFetch, live: noLive });
     expect(response.status).toBe(400);
   });
 });
@@ -301,5 +304,179 @@ describe('Worker routes', () => {
     expect(redirect.headers.get('location')).toBe('https://florb-sync.example.com/editor/');
     expect(await (await get('/editorial', token)).text()).toBe('store');
     expect(assets).not.toHaveBeenCalled();
+  });
+});
+
+describe('live sockets (docs/remote.md RC22 to RC25)', () => {
+  type FakeSocket = LiveSocket & { readyState: number; readonly sent: string[]; attachment: unknown };
+
+  function fakeSocket(): FakeSocket {
+    return {
+      readyState: 1,
+      sent: [],
+      attachment: null,
+      send(message) {
+        if (this.readyState !== 1) {
+          throw new Error('The socket is closed');
+        }
+        this.sent.push(message);
+      },
+      serializeAttachment(value) {
+        this.attachment = structuredClone(value);
+      },
+      deserializeAttachment() {
+        return this.attachment;
+      },
+    };
+  }
+
+  /** The hibernation part of a Durable Object state. `pings` stands in for the auto-response timestamps. */
+  function fakeState() {
+    const tags = new Map<FakeSocket, string[]>();
+    const pings = new Map<FakeSocket, Date>();
+    const state: LiveState<FakeSocket> = {
+      acceptWebSocket: (socket, socketTags) => {
+        tags.set(socket, socketTags);
+      },
+      getWebSockets: () => [...tags.keys()],
+      getTags: socket => tags.get(socket) ?? [],
+      getWebSocketAutoResponseTimestamp: socket => pings.get(socket) ?? null,
+    };
+    return { state, pings };
+  }
+
+  const last = (socket: FakeSocket): Status => parseStatus(JSON.parse(socket.sent.at(-1) ?? 'null'));
+  const write = (baseRevision: number, label: string, editedAt: number) => ({ baseRevision, editedAt, client: 'editor', config: layout(label) });
+
+  it('sends the status to a new socket and tells the open sockets, each with its own identity', async () => {
+    const storage = memoryStorage();
+    const { state } = fakeState();
+    const phone = fakeSocket();
+    const editor = fakeSocket();
+    await acceptLive(state, storage, phone, { identity: 'phone@example.com', client: 'phone' }, 1_000);
+    expect(last(phone)).toMatchObject({ identity: 'phone@example.com', revision: 0, live: ['phone'], lastSeen: { phone: 1_000 } });
+    await acceptLive(state, storage, editor, { identity: 'me@example.com', client: 'editor' }, 2_000);
+    expect(last(editor)).toMatchObject({ identity: 'me@example.com', live: ['editor', 'phone'] });
+    expect(last(phone)).toMatchObject({ identity: 'phone@example.com', live: ['editor', 'phone'] });
+  });
+
+  it('sends the new revision after an accepted write, and nothing for a write that changes nothing', async () => {
+    const storage = memoryStorage();
+    const { state } = fakeState();
+    const phone = fakeSocket();
+    const editor = fakeSocket();
+    await acceptLive(state, storage, phone, { identity: 'dev@example.com', client: 'phone' }, 1_000);
+    await acceptLive(state, storage, editor, { identity: 'dev@example.com', client: 'editor' }, 1_000);
+    const live = liveOf(state, 2_000);
+    await api(storage, 'PUT', '/api/config', write(0, 'a', 1), 2_000, noFetch, live, 'editor');
+    // The writer gets the same status as the others: a revision that it has already, never a conflict.
+    expect(last(phone)).toMatchObject({ revision: 1, by: 'editor (dev@example.com)' });
+    expect(last(editor)).toMatchObject({ revision: 1 });
+    const count = phone.sent.length;
+    await api(storage, 'PUT', '/api/config', write(1, 'a', 2), 3_000, noFetch, live);
+    await api(storage, 'PUT', '/api/config', write(0, 'b', 0), 3_000, noFetch, live);
+    await api(storage, 'PUT', '/api/diagnostics', { lines: [{ seq: 1, t: 1, tag: 'icons', text: 'x' }] }, 3_000, noFetch, live);
+    await api(storage, 'GET', '/api/config', undefined, 3_000, noFetch, live);
+    expect(phone.sent).toHaveLength(count);
+    await api(storage, 'PUT', '/api/apps', { apps: [{ label: 'Chat', packageName: 'com.chat' }] }, 4_000, noFetch, live, 'phone');
+    expect(last(editor)).toMatchObject({ revision: 1, appsUploadedAt: 4_000 });
+    await api(storage, 'PUT', '/api/widgets', { providers: [], panes: {} }, 5_000, noFetch, live, 'phone');
+    expect(last(editor)).toMatchObject({ widgetsUploadedAt: 5_000 });
+  });
+
+  it('skips a socket that closed, and still sends to the others', async () => {
+    const storage = memoryStorage();
+    const { state } = fakeState();
+    const gone = fakeSocket();
+    const open = fakeSocket();
+    await acceptLive(state, storage, gone, { identity: 'dev@example.com', client: 'phone' }, 1_000);
+    await acceptLive(state, storage, open, { identity: 'dev@example.com', client: 'editor' }, 1_000);
+    gone.readyState = 3;
+    await api(storage, 'PUT', '/api/config', write(0, 'a', 1), 2_000, noFetch, liveOf(state, 2_000));
+    expect(last(open)).toMatchObject({ revision: 1, live: ['editor'] });
+  });
+
+  it('writes "last seen" of a call at most once a minute, and answers the exact time', async () => {
+    const puts: string[] = [];
+    const inner = memoryStorage();
+    const storage: Storage = {
+      ...inner,
+      put: async (key, value) => {
+        puts.push(key);
+        await inner.put(key, value);
+      },
+    };
+    await api(storage, 'GET', '/api/status', undefined, 1_000);
+    await api(storage, 'GET', '/api/status', undefined, 1_000 + SEEN_WRITE_MS - 1);
+    expect(puts.filter(key => key === 'seen')).toHaveLength(1);
+    const status = await api(storage, 'GET', '/api/status', undefined, 1_000 + SEEN_WRITE_MS);
+    expect(puts.filter(key => key === 'seen')).toHaveLength(2);
+    expect(status.body.lastSeen.agent).toBe(1_000 + SEEN_WRITE_MS);
+  });
+
+  it('shows the last ping of an open socket without a write, and stores it when the socket closes', async () => {
+    const puts: string[] = [];
+    const inner = memoryStorage();
+    const storage: Storage = {
+      ...inner,
+      put: async (key, value) => {
+        puts.push(key);
+        await inner.put(key, value);
+      },
+    };
+    const { state, pings } = fakeState();
+    const phone = fakeSocket();
+    const editor = fakeSocket();
+    await acceptLive(state, storage, phone, { identity: 'dev@example.com', client: 'phone' }, 1_000);
+    await acceptLive(state, storage, editor, { identity: 'dev@example.com', client: 'editor' }, 1_000);
+    pings.set(phone, new Date(40_000));
+    const status = await api(storage, 'GET', '/api/status', undefined, 50_000, noFetch, liveOf(state, 50_000), 'Not a client name');
+    expect(status.body).toMatchObject({ lastSeen: { phone: 40_000 }, live: ['editor', 'phone'] });
+    expect(puts).not.toContain('seen');
+
+    phone.readyState = 3;
+    await closeLive(state, storage, phone, 60_000);
+    expect(await inner.get('seen')).toEqual({ phone: 40_000 });
+    expect(last(editor)).toMatchObject({ live: ['editor'], lastSeen: { phone: 40_000 } });
+  });
+
+  describe('the Durable Object', () => {
+    const pairs: Array<{ request: string; response: string }> = [];
+    beforeAll(() => {
+      (globalThis as { WebSocketRequestResponsePair?: unknown }).WebSocketRequestResponsePair = class {
+        constructor(request: string, response: string) {
+          pairs.push({ request, response });
+        }
+      };
+    });
+    afterAll(() => {
+      delete (globalThis as { WebSocketRequestResponsePair?: unknown }).WebSocketRequestResponsePair;
+    });
+
+    function store() {
+      const { state } = fakeState();
+      return new FlorbStore({ ...state, storage: memoryStorage(), setWebSocketAutoResponse: () => undefined } as unknown as ConstructorParameters<typeof FlorbStore>[0]);
+    }
+
+    const live = (headers: Record<string, string>, query = '?client=phone') =>
+      new Request(`https://florb-sync.example.com/api/live${query}`, { headers: { 'x-florb-identity': 'dev@example.com', ...headers } });
+
+    it('answers the ping without waking up', () => {
+      store();
+      expect(pairs.at(-1)).toEqual({ request: LIVE_PING, response: LIVE_PONG });
+    });
+
+    it('takes only a WebSocket with a client name on the live path', async () => {
+      const object = store();
+      expect((await object.fetch(live({}))).status).toBe(426);
+      expect((await object.fetch(live({ upgrade: 'websocket' }, '?client=Phone!'))).status).toBe(400);
+      expect((await object.fetch(live({ upgrade: 'websocket' }, ''))).status).toBe(400);
+    });
+
+    it('closes a socket that sends more than the ping', async () => {
+      const close = jest.fn();
+      await store().webSocketMessage({ ...fakeSocket(), close });
+      expect(close).toHaveBeenCalledWith(1003, expect.any(String));
+    });
   });
 });
