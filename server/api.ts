@@ -14,8 +14,10 @@ import {
   type WidgetsUpload,
   type DiagnosticLine,
   parseWriteRequest,
+  isClientName,
   type AppsReport,
   type Kept,
+  type Status,
   type Stored,
 } from '../src/remote/protocol';
 import { isIconPackId, type FlorbPackId } from '../src/config';
@@ -32,16 +34,16 @@ export type Storage = {
 /** One line of `GET /api/history`. The full version is at `GET /api/history/<id>`. */
 export type KeptSummary = Omit<Kept, 'config'>;
 
-/** The answer of `GET /api/status`. `lastSeen` holds the time of the last call of each client, for example `phone`. */
-export type Status = {
-  readonly identity: string;
-  readonly revision: number;
-  readonly savedAt: number | null;
-  readonly by: string | null;
-  readonly appsUploadedAt: number | null;
-  readonly widgetsUploadedAt: number | null;
-  readonly lastSeen: Readonly<Record<string, number>>;
+/** The open live sockets (server/live.ts `liveOf`, docs/remote.md RC22). */
+export type Live = {
+  /** The time of the last ping of each client with an open socket. */
+  seen(): Readonly<Record<string, number>>;
+  /** Sends a text to each open socket. `message` gets the identity of the socket. */
+  send(message: (identity: string) => string): void;
 };
+
+/** A call writes "last seen" of its client only when the stored time is older than this (RC25). */
+export const SEEN_WRITE_MS = 60_000;
 
 /** Requests above this size are refused. A layout is a few tens of KB. */
 export const BODY_LIMIT = 512 * 1024;
@@ -54,6 +56,7 @@ type Context = {
   readonly newId: () => string;
   /** The fetch for icon pack downloads. The tests pass a fake. */
   readonly fetch: typeof fetch;
+  readonly live: Live;
 };
 
 function json(body: unknown, status = 200): Response {
@@ -82,9 +85,39 @@ async function readBody(request: Request): Promise<unknown> {
 
 class BodyTooLargeError extends Error {}
 
-/** A short name of lower-case letters, digits and dashes. The header comes from the caller, so the server checks it. */
-function isClientName(name: string): boolean {
-  return name.length >= 1 && name.length <= 40 && [...name].every(char => (char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') || char === '-');
+/** The status without the identity of the reader. `seen` is the stored "last seen", maybe with the current call. */
+async function readStatus(storage: Storage, live: Live, seen: Readonly<Record<string, number>>): Promise<Omit<Status, 'identity'>> {
+  const current = (await storage.get<Stored>(KEYS.current)) ?? null;
+  const apps = (await storage.get<AppsReport>(KEYS.apps)) ?? null;
+  const widgets = (await storage.get<WidgetsUpload>(KEYS.widgets)) ?? null;
+  const open = live.seen();
+  const lastSeen: Record<string, number> = { ...seen };
+  for (const [client, time] of Object.entries(open)) {
+    lastSeen[client] = Math.max(lastSeen[client] ?? 0, time);
+  }
+  return {
+    revision: current?.revision ?? 0,
+    savedAt: current?.savedAt ?? null,
+    by: current?.by ?? null,
+    appsUploadedAt: apps?.uploadedAt ?? null,
+    widgetsUploadedAt: widgets?.uploadedAt ?? null,
+    lastSeen,
+    live: Object.keys(open).sort(),
+  };
+}
+
+/** Sends the status to every open live socket (RC22). It holds no layout: a client loads what changed. */
+export async function publishStatus(storage: Storage, live: Live): Promise<void> {
+  const status = await readStatus(storage, live, (await storage.get<Record<string, number>>(KEYS.seen)) ?? {});
+  live.send(identity => JSON.stringify({ identity, ...status } satisfies Status));
+}
+
+/** Stores `time` as "last seen" of `client` when it is newer than the stored one. */
+export async function recordSeen(storage: Storage, client: string, time: number): Promise<void> {
+  const seen = (await storage.get<Record<string, number>>(KEYS.seen)) ?? {};
+  if (time > (seen[client] ?? 0)) {
+    await storage.put(KEYS.seen, { ...seen, [client]: time });
+  }
 }
 
 function summary(kept: Kept): KeptSummary {
@@ -111,6 +144,9 @@ async function writeConfig(storage: Storage, request: Request, context: Context)
   }
   if (outcome.kind !== 'unchanged' && outcome.kept !== null) {
     await keep(storage, outcome.kept);
+  }
+  if (outcome.kind === 'accepted') {
+    await publishStatus(storage, context.live);
   }
   return json(
     { outcome: outcome.kind, current: outcome.current, keptId: outcome.kind === 'unchanged' ? null : outcome.kept?.id ?? null },
@@ -158,10 +194,15 @@ export async function handleApi(storage: Storage, request: Request, context: Con
   const path = new URL(request.url).pathname;
   const client = request.headers.get('x-florb-client') ?? 'unknown';
   try {
-    const seen = (await storage.get<Record<string, number>>(KEYS.seen)) ?? {};
-    if (isClientName(client)) {
-      await storage.put(KEYS.seen, { ...seen, [client]: context.now });
+    const stored = (await storage.get<Record<string, number>>(KEYS.seen)) ?? {};
+    const named = isClientName(client);
+    // Known limit: storage keeps "last seen" of a call up to SEEN_WRITE_MS late; this answer and the live sockets are
+    // exact. Revisit if a reader of the stored time needs it exact.
+    const storedAt = stored[client];
+    if (named && (storedAt === undefined || context.now - storedAt >= SEEN_WRITE_MS)) {
+      await storage.put(KEYS.seen, { ...stored, [client]: context.now });
     }
+    const seen = named ? { ...stored, [client]: context.now } : stored;
     const route = `${request.method} ${path}`;
     switch (route) {
       case 'GET /api/config':
@@ -173,6 +214,7 @@ export async function handleApi(storage: Storage, request: Request, context: Con
       case 'PUT /api/apps': {
         const report: AppsReport = { apps: parseApps(await readBody(request)), uploadedAt: context.now };
         await storage.put(KEYS.apps, report);
+        await publishStatus(storage, context.live);
         return json({ uploadedAt: report.uploadedAt });
       }
       case 'GET /api/widgets':
@@ -180,6 +222,7 @@ export async function handleApi(storage: Storage, request: Request, context: Con
       case 'PUT /api/widgets': {
         const report: WidgetsUpload = { ...parseWidgets(await readBody(request)), uploadedAt: context.now };
         await storage.put(KEYS.widgets, report);
+        await publishStatus(storage, context.live);
         return json({ uploadedAt: report.uploadedAt });
       }
       case 'GET /api/diagnostics': {
@@ -199,18 +242,7 @@ export async function handleApi(storage: Storage, request: Request, context: Con
       case 'GET /api/history':
         return json({ history: (await storage.get<KeptSummary[]>(KEYS.history)) ?? [] });
       case 'GET /api/status': {
-        const current = (await storage.get<Stored>(KEYS.current)) ?? null;
-        const apps = (await storage.get<AppsReport>(KEYS.apps)) ?? null;
-        const widgets = (await storage.get<WidgetsUpload>(KEYS.widgets)) ?? null;
-        const status: Status = {
-          identity: context.identity.name,
-          revision: current?.revision ?? 0,
-          savedAt: current?.savedAt ?? null,
-          by: current?.by ?? null,
-          appsUploadedAt: apps?.uploadedAt ?? null,
-          widgetsUploadedAt: widgets?.uploadedAt ?? null,
-          lastSeen: isClientName(client) ? { ...seen, [client]: context.now } : seen,
-        };
+        const status: Status = { identity: context.identity.name, ...(await readStatus(storage, context.live, seen)) };
         return json(status);
       }
     }

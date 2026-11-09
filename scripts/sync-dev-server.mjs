@@ -4,26 +4,37 @@
 // - a request with the header `cf-access-token: <token>` or the cookie `CF_Authorization=<token>` gets in, with a
 //   signed `Cf-Access-Jwt-Assertion` like Access sends;
 // - any other request goes to a login page that sets the cookie, like the Access login.
-// It also stands in for the assets folder of kitshn.config.ts: it serves web/editor/dist (`npm run build:editor`).
+// It also stands in for the assets folder of kitshn.config.ts: it serves web/editor/dist (`npm run build:editor`),
+// and for the hibernatable WebSockets of the Durable Object (scripts/live-node.mjs), so /api/live works.
 // Usage: node scripts/sync-dev-server.mjs [port]. It prints the token for FLORB_REMOTE_TOKEN.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { nodeLive } from './live-node.mjs';
 
 const port = Number(process.argv[2] ?? '8787');
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const work = mkdtempSync(join(tmpdir(), 'florb-sync-'));
 const outfile = join(work, 'worker.mjs');
+const entry = join(work, 'entry.ts');
+writeFileSync(
+  entry,
+  `export { default, FlorbStore } from ${JSON.stringify(join(root, 'server/worker.ts'))};
+export { acceptLive, closeLive } from ${JSON.stringify(join(root, 'server/live.ts'))};
+export { isClientName, LIVE_PATH, LIVE_PING, LIVE_PONG } from ${JSON.stringify(join(root, 'src/remote/protocol.ts'))};`,
+);
 execFileSync(
   'npx',
-  ['--yes', 'esbuild@0.28.2', join(root, 'server/worker.ts'), '--bundle', '--format=esm', '--platform=neutral', '--conditions=workerd,worker,browser', `--outfile=${outfile}`, '--log-level=warning'],
+  ['--yes', 'esbuild@0.28.2', entry, '--bundle', '--format=esm', '--platform=neutral', '--conditions=workerd,worker,browser', `--outfile=${outfile}`, '--log-level=warning'],
   { cwd: work, stdio: 'inherit' },
 );
-const { default: worker, FlorbStore } = await import(pathToFileURL(outfile).href);
+const { default: worker, FlorbStore, acceptLive, closeLive, isClientName, LIVE_PATH, LIVE_PING, LIVE_PONG } = await import(pathToFileURL(outfile).href);
+// The Workers runtime has this class; the stand-in answers the ping itself.
+globalThis.WebSocketRequestResponsePair = class {};
 
 const TEAM = 'dev-team.local';
 const AUDIENCE = 'dev-audience';
@@ -42,13 +53,13 @@ async function accessJwt() {
 }
 
 const data = new Map();
-const store = new FlorbStore({
-  storage: {
-    get: async key => structuredClone(data.get(key)),
-    put: async (key, value) => void data.set(key, structuredClone(value)),
-    delete: async key => data.delete(key),
-  },
-});
+const storage = {
+  get: async key => structuredClone(data.get(key)),
+  put: async (key, value) => void data.set(key, structuredClone(value)),
+  delete: async key => data.delete(key),
+};
+const live = nodeLive({ ping: LIVE_PING, pong: LIVE_PONG, onClose: socket => closeLive(live.state, storage, socket, Date.now()) });
+const store = new FlorbStore({ storage, setWebSocketAutoResponse: () => undefined, ...live.state });
 // Like Workers static assets with the default html handling: a path that ends in / serves its index.html.
 const assetsRoot = join(root, 'web/editor/dist');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -67,7 +78,7 @@ const env = { STORE: { idFromName: () => 'launcher', get: () => ({ fetch: reques
 const LOGIN = next => `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:18px system-ui;padding:32px">
 <h1>Dev Access login</h1><form method="post" action="/dev-access/login?next=${encodeURIComponent(next)}"><button style="font-size:20px;padding:12px 24px">Sign in</button></form>`;
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const url = new URL(req.url ?? '/', `http://localhost:${port}`);
@@ -99,7 +110,20 @@ createServer(async (req, res) => {
     console.error(error);
     send(500, { 'content-type': 'text/plain' }, String(error));
   }
-}).listen(port, () => {
+});
+// The live socket. Like Access, only a request with the token gets in; the Durable Object part is server/live.ts.
+server.on('upgrade', (req, socket, head) => {
+  const url = new URL(req.url ?? '/', `http://localhost:${port}`);
+  const cookie = (req.headers.cookie ?? '').split(';').map(part => part.trim()).find(part => part.startsWith('CF_Authorization='))?.slice('CF_Authorization='.length);
+  const client = url.searchParams.get('client') ?? '';
+  console.log(`UPGRADE ${url.pathname} ${client}`);
+  if ((req.headers['cf-access-token'] !== TOKEN && cookie !== TOKEN) || url.pathname !== LIVE_PATH || !isClientName(client)) {
+    socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+    return;
+  }
+  live.upgrade(req, socket, head, ws => acceptLive(live.state, storage, ws, { identity: 'dev@localhost', client }, Date.now()));
+});
+server.listen(port, () => {
   console.log(`Florb sync dev server on http://localhost:${port}`);
   console.log(`FLORB_REMOTE_TOKEN=${TOKEN}`);
 });

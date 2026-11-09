@@ -1,7 +1,8 @@
 /**
  * Runs the remote control on the phone: it syncs the configuration and the app list with the sync server
- * (docs/remote.md) when the launcher comes to the front, every minute while it is in front, and a few seconds after
- * a local change.
+ * (docs/remote.md) when the launcher comes to the front, when the live socket reports a new revision (RC22), every
+ * minute while it is in front and the socket is down, and a few seconds after a local change. The socket is open only
+ * while the launcher is in front: the screen off or another app in front closes it.
  *
  * Sign-in: Cloudflare Access guards the server. "Sign in" opens the server in a WebView (SignInActivity.kt). The
  * Access cookie lands in the WebView cookie store, and React Native's fetch on Android uses that same store
@@ -12,15 +13,13 @@ import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Florb from '../../specs/NativeFlorb';
 import { createStore, getConfigState, onLocalConfigChange, saveConfig, subscribeApps } from '../store';
-import { parseDiagnostics, parseStored, parseWidgets, type DiagnosticLine, type InstalledApp, type Stored, type WidgetsReport, type WriteRequest } from './protocol';
+import { liveAddress, parseDiagnostics, parseStored, parseWidgets, type DiagnosticLine, type InstalledApp, type Status, type Stored, type WidgetsReport, type WriteRequest } from './protocol';
+import { connectLive, type LiveConnection, type SocketLike } from './live';
 import { checkServer, chooseOnline, choosePhone, syncApps, syncConfig, syncDiagnostics, syncWidgets, type LocalSide, type RemoteCalls, type SyncResult, type SyncState, type WriteReply } from './sync';
 
 export const DEFAULT_SERVER = 'https://florb-sync.yarden-zamir.com';
 
-/**
- * Known limit: the phone asks the server every minute while the launcher is in front; the server cannot push.
- * Revisit if a change from an agent must show faster, with a WebSocket on the Durable Object.
- */
+/** The fallback while the live socket is down. */
 const POLL_MS = 60_000;
 const AFTER_CHANGE_MS = 3_000;
 const STORAGE_KEY = 'florb.remote.v1';
@@ -51,6 +50,8 @@ const DEFAULTS: RemoteSettings = { enabled: false, server: DEFAULT_SERVER, synce
 
 const settingsStore = createStore<RemoteSettings>(DEFAULTS);
 const statusStore = createStore<RemoteStatus>({ kind: 'off' });
+/** True while the live socket is open and in step. */
+const liveStore = createStore<boolean>(false);
 
 class SignedOutError extends Error {}
 
@@ -138,6 +139,9 @@ async function readDiagnostics(afterSeq: number): Promise<DiagnosticLine[]> {
 let apps: ReadonlyArray<InstalledApp> | null = null;
 let running: Promise<void> | null = null;
 let changeTimer: ReturnType<typeof setTimeout> | null = null;
+let live: LiveConnection | null = null;
+/** A revision that the socket reported while a sync ran. That sync can be the write of this revision itself. */
+let pushedRevision: number | null = null;
 
 const NOTES: Record<Exclude<SyncResult['kind'], 'choose'>, string> = { pushed: 'Sent the layout', pulled: 'Took the layout from the server', 'lost-conflict': 'A newer change on the server won; your version is in its history', 'up-to-date': 'Up to date', 'no-local-config': 'No layout yet' };
 
@@ -188,9 +192,64 @@ export function syncNow(): Promise<void> {
   if (running === null) {
     running = runOnce().finally(() => {
       running = null;
+      const pushed = pushedRevision;
+      pushedRevision = null;
+      if (pushed !== null && pushed !== settingsStore.get().syncedRevision) {
+        syncNow();
+      }
     });
   }
   return running;
+}
+
+/**
+ * A status from the live socket. Only a revision that the phone does not have starts a sync, so the phone's own write
+ * never comes back: its sync stores that revision first. The sync applies the layout through `saveConfig`, and the
+ * native pager keeps every pane that did not change (`MainActivity.applyConfig`).
+ */
+function onLiveStatus(status: Status): void {
+  liveStore.set(true);
+  if (status.revision === settingsStore.get().syncedRevision) {
+    return;
+  }
+  if (running !== null) {
+    pushedRevision = status.revision;
+    return;
+  }
+  syncNow();
+}
+
+/** Opens the live socket when Remote control is on and the launcher is in front, else closes it. */
+function updateLive(): void {
+  const wanted = settingsStore.get().enabled && AppState.currentState === 'active';
+  if (!wanted) {
+    live?.close();
+    live = null;
+    liveStore.set(false);
+    return;
+  }
+  if (live !== null) {
+    return;
+  }
+  // React Native on Android sends the WebView cookies with the handshake (WebSocketModule `getCookie`), so the
+  // Access cookie of the sign-in goes with it, like with `fetch`.
+  live = connectLive(
+    liveAddress(settingsStore.get().server, 'phone'),
+    {
+      onStatus: onLiveStatus,
+      onDown: () => liveStore.set(false),
+      onProblem: message => statusStore.set({ kind: 'error', message, at: Date.now() }),
+    },
+    address => new WebSocket(address) as unknown as SocketLike,
+  );
+}
+
+/** Opens the socket again, for example for a new server address or a new sign-in. */
+function restartLive(): void {
+  live?.close();
+  live = null;
+  liveStore.set(false);
+  updateLive();
 }
 
 let started = false;
@@ -205,6 +264,7 @@ export function startRemote(): void {
     .then(raw => {
       settingsStore.set(parseSaved(raw));
       syncNow();
+      updateLive();
     })
     .catch(error => statusStore.set({ kind: 'error', message: `The sync settings did not load: ${String(error)}`, at: Date.now() }));
   onLocalConfigChange(() => {
@@ -226,9 +286,10 @@ export function startRemote(): void {
     if (next === 'active') {
       syncNow();
     }
+    updateLive();
   });
   setInterval(() => {
-    if (AppState.currentState === 'active') {
+    if (AppState.currentState === 'active' && live?.connected() !== true) {
       syncNow();
     }
   }, POLL_MS);
@@ -238,6 +299,7 @@ export function startRemote(): void {
 export function setRemoteEnabled(enabled: boolean): void {
   update({ enabled });
   syncNow();
+  updateLive();
 }
 
 /** Turns the upload of the diagnostic log on or off (docs/remote.md RC19). */
@@ -271,22 +333,28 @@ export function setRemoteServer(url: string): boolean {
   }
   update({ server, syncedRevision: 0, appsKey: '', widgetsKey: '', diagnosticsSeq: 0 });
   syncNow();
+  restartLive();
   return true;
 }
 
-/** Opens the Access sign-in in a WebView. The sync runs again when the launcher comes back to the front. */
+/**
+ * Opens the Access sign-in in a WebView. The sync runs again when the launcher comes back to the front; the socket
+ * keeps its retries until the new cookie lets it in.
+ */
 export function signIn(): void {
   Florb.openSignIn(`${settingsStore.get().server}/signed-in`);
 }
 
-/** Ends the Access session of the server on this phone. */
+/** Ends the Access session of the server on this phone. The open socket closes too: it was opened with that session. */
 export async function signOut(): Promise<void> {
   await fetch(`${settingsStore.get().server}/cdn-cgi/access/logout`, { credentials: 'include' }).catch(() => undefined);
+  restartLive();
   statusStore.set({ kind: 'signed-out' });
 }
 
-export function useRemote(): { settings: RemoteSettings; status: RemoteStatus } {
+export function useRemote(): { settings: RemoteSettings; status: RemoteStatus; live: boolean } {
   const settings = useSyncExternalStore(settingsStore.subscribe, settingsStore.get);
   const status = useSyncExternalStore(statusStore.subscribe, statusStore.get);
-  return { settings, status };
+  const isLive = useSyncExternalStore(liveStore.subscribe, liveStore.get);
+  return { settings, status, live: isLive };
 }

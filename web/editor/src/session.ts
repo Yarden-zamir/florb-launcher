@@ -1,17 +1,17 @@
 /**
  * The editor session: the server version, the draft, and the sync with the server.
- * - The editor asks `GET /api/status` every `POLL_MS` while the page is visible (RC14).
+ * - The live socket (src/remote/live.ts) sends the status after each change on the server (RC14, RC22). While the
+ *   socket is down, each failed open asks `GET /api/status` once, so the page still catches up and sees a sign-out.
  * - Without local edits, a new server version replaces the draft at once.
  * - With local edits, a new server version waits in `incoming` until the person picks "Reload" or "Keep my edit".
  * - A save sends the revision that the draft started from and the time of the last edit (RC3).
  */
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { InvalidConfigError, type Config } from '../../../src/config';
-import { InvalidMessageError, type InstalledApp, type Stored, type WidgetsUpload } from '../../../src/remote/protocol';
-import type { Status } from '../../../server/api';
-import { getApps, getConfig, getStatus, getWidgets, putConfig, SignedOutError } from './api';
+import { InvalidMessageError, liveAddress, type InstalledApp, type Status, type Stored, type WidgetsUpload } from '../../../src/remote/protocol';
+import { connectLive, type SocketLike } from '../../../src/remote/live';
+import { CLIENT, getApps, getConfig, getStatus, getWidgets, putConfig, SignedOutError } from './api';
 
-export const POLL_MS = 4000;
 const UNDO_LIMIT = 100;
 
 export type Draft = {
@@ -56,9 +56,13 @@ export function useSession() {
   const [widgets, setWidgets] = useState<WidgetsUpload | null>(null);
   const [saving, setSaving] = useState(false);
   const [notices, setNotices] = useState<ReadonlyArray<Notice>>([]);
-  const [polledAt, setPolledAt] = useState<number | null>(null);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const [live, setLive] = useState(false);
   const sessionRef = useRef(session);
   sessionRef.current = session;
+  const savingRef = useRef(false);
+  /** A status that came while a save ran. It can be the save itself, so it waits until the draft has the new base. */
+  const heldStatus = useRef<Status | null>(null);
   const appsAt = useRef<number | null>(null);
   const widgetsAt = useRef<number | null>(null);
   const noticeId = useRef(0);
@@ -100,11 +104,16 @@ export function useSession() {
     setSession({ kind: 'ready', draft: { ...draft, incoming: stored } });
   }, [notify]);
 
-  const poll = useCallback(async () => {
+  /** Takes a status from the socket, or asks the server for one, and loads what changed. */
+  const check = useCallback(async (pushed?: Status) => {
     try {
-      const next = await getStatus();
+      const next = pushed ?? (await getStatus());
+      if (savingRef.current) {
+        heldStatus.current = next;
+        return;
+      }
       setStatus(next);
-      setPolledAt(Date.now());
+      setCheckedAt(Date.now());
       const current = sessionRef.current;
       const known = current.kind === 'ready' ? (current.draft.incoming ?? current.draft.base).revision : null;
       if (current.kind === 'loading' || current.kind === 'empty' || current.kind === 'failed' || known !== next.revision) {
@@ -128,16 +137,26 @@ export function useSession() {
   }, [fail, receive]);
 
   useEffect(() => {
-    poll();
-    // Known limit: each status call writes the editor's "last seen" time to the Durable Object. At 4 s that is
-    // about 900 writes per open hour. Revisit if the store nears its daily write limit.
-    const timer = window.setInterval(() => {
-      if (sessionRef.current.kind !== 'signed-out' && document.visibilityState === 'visible') {
-        poll();
-      }
-    }, POLL_MS);
-    return () => window.clearInterval(timer);
-  }, [poll]);
+    const connection = connectLive(
+      liveAddress(window.location.origin, CLIENT),
+      {
+        onStatus: next => {
+          setLive(true);
+          check(next);
+        },
+        onDown: () => {
+          setLive(false);
+          if (sessionRef.current.kind !== 'signed-out') {
+            check();
+          }
+        },
+        onProblem: message => notify(message, 'error'),
+      },
+      // The DOM handler types take an event argument; the client sets plain handlers, which a browser calls the same way.
+      address => new WebSocket(address) as unknown as SocketLike,
+    );
+    return () => connection.close();
+  }, [check, notify]);
 
   const updateDraft = useCallback((change: (draft: Draft) => Draft | null) => {
     setSession(current => {
@@ -198,6 +217,7 @@ export function useSession() {
       return;
     }
     setSaving(true);
+    savingRef.current = true;
     try {
       const result = await putConfig(draft.base.revision, editedAt, draft.config);
       switch (result.kind) {
@@ -209,7 +229,7 @@ export function useSession() {
               ? { ...fresh(result.current), undo: latest.undo }
               : { ...latest, base: result.current, incoming: null, lost: false },
           );
-          notify(result.kind === 'accepted' ? `Saved as revision ${result.current.revision}. The phone takes it on its next sync.` : 'The server has this layout already.');
+          notify(result.kind === 'accepted' ? `Saved as revision ${result.current.revision}. A phone in front takes it at once.` : 'The server has this layout already.');
           break;
         case 'rejected':
           updateDraft(latest => ({ ...latest, incoming: result.current, lost: true }));
@@ -222,8 +242,15 @@ export function useSession() {
       fail(problem);
     } finally {
       setSaving(false);
+      savingRef.current = false;
+      const held = heldStatus.current;
+      heldStatus.current = null;
+      if (held !== null) {
+        // Preact renders the new base in a microtask, before this timer, so the held status compares against it.
+        window.setTimeout(() => check(held), 0);
+      }
     }
-  }, [fail, notify, saving, updateDraft]);
+  }, [check, fail, notify, saving, updateDraft]);
 
-  return { session, status, apps, widgets, saving, notices, polledAt, notify, edit, undo, redo, reload, keep, save };
+  return { session, status, apps, widgets, saving, notices, checkedAt, live, notify, edit, undo, redo, reload, keep, save };
 }

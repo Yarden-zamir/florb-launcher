@@ -346,3 +346,75 @@ export function keepNewestDiagnostics(stored: ReadonlyArray<DiagnosticLine>, add
   }
   return all.slice(first);
 }
+
+// --- Live updates (docs/remote.md RC22 to RC25) -----------------------------------------------------------------
+
+/**
+ * The answer of `GET /api/status`, and the message of the live socket. `lastSeen` holds the time of the last call or
+ * ping of each client, for example `phone`. `live` lists the clients with an open live socket.
+ */
+export type Status = {
+  readonly identity: string;
+  readonly revision: number;
+  readonly savedAt: number | null;
+  readonly by: string | null;
+  readonly appsUploadedAt: number | null;
+  readonly widgetsUploadedAt: number | null;
+  readonly lastSeen: Readonly<Record<string, number>>;
+  readonly live: ReadonlyArray<string>;
+};
+
+/** The WebSocket of the live updates. The client names itself with `?client=<name>`: a browser cannot set headers. */
+export const LIVE_PATH = '/api/live';
+/** A client sends `LIVE_PING` every `LIVE_PING_MS`; the Durable Object answers `LIVE_PONG` without waking up. */
+export const LIVE_PING = 'ping';
+export const LIVE_PONG = 'pong';
+export const LIVE_PING_MS = 30_000;
+/** A socket without a pong after this time is dead: the client opens a new one. */
+export const LIVE_PONG_WAIT_MS = 10_000;
+
+/** A short name of lower-case letters, digits and dashes, for example `phone` or `editor`. */
+export function isClientName(name: string): boolean {
+  return name.length >= 1 && name.length <= 40 && [...name].every(char => (char >= 'a' && char <= 'z') || (char >= '0' && char <= '9') || char === '-');
+}
+
+/**
+ * The live socket address of a server origin without a path (`https://host`, `http://localhost:8787`). String work, not
+ * `URL`: the `URL` of React Native cannot change a protocol.
+ */
+export function liveAddress(origin: string, client: string): string {
+  if (!isClientName(client)) {
+    throw new Error(`"${client}" is not a client name`);
+  }
+  const lower = origin.toLowerCase();
+  const secure = lower.startsWith('https://');
+  if (!secure && !lower.startsWith('http://')) {
+    throw new Error(`${origin} is not an http or https address`);
+  }
+  return `${secure ? 'wss' : 'ws'}://${origin.slice(secure ? 'https://'.length : 'http://'.length)}${LIVE_PATH}?client=${client}`;
+}
+
+function timeOrNull(value: unknown, what: string): number | null {
+  return value === null ? null : wholeNumber(value, what);
+}
+
+/** Checks a status from the server: the answer of `GET /api/status` or a live message. */
+export function parseStatus(value: unknown): Status {
+  if (!isObject(value) || !isObject(value.lastSeen) || !Array.isArray(value.live)) {
+    throw new InvalidMessageError('The status has no lastSeen object and live list');
+  }
+  const lastSeen: Record<string, number> = {};
+  for (const [client, time] of Object.entries(value.lastSeen)) {
+    lastSeen[client] = wholeNumber(time, `lastSeen.${client}`);
+  }
+  return {
+    identity: text(value.identity, 'identity', 400),
+    revision: wholeNumber(value.revision, 'revision'),
+    savedAt: timeOrNull(value.savedAt, 'savedAt'),
+    by: value.by === null ? null : text(value.by, 'by', 400),
+    appsUploadedAt: timeOrNull(value.appsUploadedAt, 'appsUploadedAt'),
+    widgetsUploadedAt: timeOrNull(value.widgetsUploadedAt, 'widgetsUploadedAt'),
+    lastSeen,
+    live: value.live.map((client, index) => text(client, `live[${index}]`, 40)),
+  };
+}
