@@ -227,15 +227,20 @@ await check('focus rules: "Turn on when" makes a rule of a time window and a Wi-
   });
 });
 
-await check('automations: when headphones connect, turn on a focus mode; Save stores the Florb action (R83)', async () => {
+await check('automations: when headphones connect, turn on a focus mode; Save stores the Florb action; Go to a pane names the pane (R83, R84)', async () => {
   const card = page.locator('.focus-card');
   await card.getByPlaceholder('Headphones').fill('Music');
   await card.getByPlaceholder('Headphones').press('Enter');
   await card.getByRole('button', { name: 'Add automation' }).click();
   const automation = card.locator('.focus-automation[data-automation="music"]');
   await automation.waitFor();
+  const field = name => automation.locator('.field-row').filter({ has: page.locator('.field-label').getByText(name, { exact: true }) }).locator('select');
+  // "Go to a pane" names the pane, not its cell, so it follows a moved pane (README R84).
+  await automation.locator('select[data-then]').selectOption('pane');
+  await field('Pane').selectOption('drawer');
+  await automation.locator('[data-then-address]').getByText('florb://action/pane?pane=drawer').waitFor();
   await automation.locator('select[data-then]').selectOption('focus');
-  await automation.locator('.field-row').filter({ has: page.locator('.field-label').getByText('Mode', { exact: true }) }).locator('select').selectOption('deep-work');
+  await field('Mode').selectOption('deep-work');
   await automation.locator('[data-then-address]').getByText('florb://action/focus?mode=deep-work').waitFor();
   await page.screenshot({ path: join(SHOTS, 'editor-automation.png'), fullPage: true });
   const before = (await call('GET', '/api/config')).body.current.revision;

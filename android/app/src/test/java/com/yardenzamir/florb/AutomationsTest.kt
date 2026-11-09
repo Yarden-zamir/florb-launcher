@@ -56,7 +56,7 @@ class AutomationsTest {
   fun `focus actions and Lock run at once, the others wait for the launcher`() {
     assertTrue(Automations.runsAtOnce(FlorbAction.Focus("work", null)))
     assertTrue(Automations.runsAtOnce(FlorbAction.Lock))
-    assertFalse(Automations.runsAtOnce(FlorbAction.Pane(1, 0)))
+    assertFalse(Automations.runsAtOnce(FlorbAction.Pane("site-1")))
     assertFalse(Automations.runsAtOnce(FlorbAction.LastApp))
   }
 }

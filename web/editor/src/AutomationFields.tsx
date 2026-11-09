@@ -117,7 +117,7 @@ function ThenFields({ address, focus, config, data, apps, onChange }: { address:
           <span class="field-label">Pane</span>
           <select value="" onChange={event => {
             const pane = onMap.find(each => each.id === event.currentTarget.value);
-            if (pane !== undefined) build({ needs: 'pane', x: pane.at.x, y: pane.at.y });
+            if (pane !== undefined) build({ needs: 'pane', paneId: pane.id });
           }}>
             <option value="">Pick a pane…</option>
             {onMap.map(pane => <option key={pane.id} value={pane.id}>{pane.label}</option>)}

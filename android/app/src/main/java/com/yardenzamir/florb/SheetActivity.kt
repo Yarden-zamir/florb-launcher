@@ -229,8 +229,8 @@ class SheetActivity : AppCompatActivity(), LauncherHost {
       when (val how = site.open) {
         // The grid that got the new tile, when it is on the map.
         BridgeMessages.SiteOpen.Home ->
-          site.writes.keys.firstNotNullOfOrNull { key -> stored.entry(key.removePrefix("pane:"))?.takeIf { key.startsWith("pane:") } }?.let { FlorbAction.Pane(it.x, it.y) } ?: FlorbAction.Home
-        BridgeMessages.SiteOpen.Pane -> stored.entry(checkNotNull(id))?.let { FlorbAction.Pane(it.x, it.y) } ?: FlorbAction.Home
+          site.writes.keys.firstNotNullOfOrNull { key -> stored.entry(key.removePrefix("pane:"))?.takeIf { key.startsWith("pane:") } }?.let { FlorbAction.Pane(it.id) } ?: FlorbAction.Home
+        BridgeMessages.SiteOpen.Pane -> stored.entry(checkNotNull(id))?.let { FlorbAction.Pane(it.id) } ?: FlorbAction.Home
         is BridgeMessages.SiteOpen.Mini -> FlorbAction.MiniPane(checkNotNull(id), how.size)
       }
     finishSheet()

@@ -1532,8 +1532,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         val (x, y) = order[Math.floorMod((if (at == -1) 0 else at) + step, order.size)]
         showPage(x, y)
       }
-      is FlorbAction.Pane ->
-        if (config.paneAt(action.x, action.y) == null) toast(getString(R.string.action_no_pane_at, action.x, action.y)) else showPage(action.x, action.y)
+      is FlorbAction.Pane -> {
+        val entry = config.entry(action.paneId)
+        if (entry == null) toast(getString(R.string.action_no_pane_on_map, action.paneId)) else showPage(entry.x, entry.y)
+      }
       FlorbAction.Drawer -> {
         val drawer = config.panes.firstOrNull { it.pane.kind == "drawer" }
         if (drawer == null) toast(getString(R.string.action_no_drawer)) else showPage(drawer.x, drawer.y)

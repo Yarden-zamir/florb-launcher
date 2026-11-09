@@ -281,8 +281,8 @@ export function AddSite({ state, data, initialUrl, onClose, setLayer }: { state:
 
 /** Where an existing pane is: its cell, or a mini pane for an off-map pane. */
 function existingUri(pane: SitePreview['existing'][number], state: LauncherState): string {
-  const cell = state.panes.find(other => other.id === pane.id);
-  return cell === undefined ? `florb://action/miniPane?pane=${encodeURIComponent(pane.id)}&size=large` : `florb://action/pane?x=${cell.x}&y=${cell.y}`;
+  const onMap = state.panes.some(other => other.id === pane.id);
+  return `florb://action/${onMap ? 'pane' : 'miniPane'}?pane=${encodeURIComponent(pane.id)}${onMap ? '' : '&size=large'}`;
 }
 
 /** A small map of the panes: the empty cells next to a pane are the ones that a tap picks. */

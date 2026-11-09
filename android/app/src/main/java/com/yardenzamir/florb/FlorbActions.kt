@@ -9,7 +9,7 @@ import java.net.URLEncoder
  * An action that another app asks Florb to run (README R60): a `florb://action/<kind>?…` address, an activity alias
  * ([Alias]) or a shortcut. Only [FlorbActions.parse] makes one, so every field is checked.
  *
- * The entry point is exported, so an action names only Florb's own things: a map cell, a pane id, a folder id, a size
+ * The entry point is exported, so an action names only Florb's own things: a pane id, a folder id, a size
  * from a fixed list. It never carries an address to open, except [AddSite], which only opens the add sheet with a
  * preview that the person confirms. The launcher checks that the pane or folder exists when it runs the action.
  */
@@ -43,8 +43,9 @@ sealed interface FlorbAction {
     override val uri = if (minutes == null) action("focus", "mode" to mode) else action("focus", "mode" to mode, "minutes" to minutes.toString())
   }
 
-  data class Pane(val x: Int, val y: Int) : FlorbAction {
-    override val uri = action("pane", "x" to x.toString(), "y" to y.toString())
+  /** The pane [paneId] on the map, wherever it is now: the action follows a moved pane (README R84). */
+  data class Pane(val paneId: String) : FlorbAction {
+    override val uri = action("pane", "pane" to paneId)
   }
 
   data class MiniPane(val paneId: String, val size: MiniSize) : FlorbAction {
@@ -118,13 +119,6 @@ object FlorbActions {
       if (value.isEmpty() || value.length > limit || value.any { it < ' ' }) throw Refused("$name is not text of 1 to $limit characters")
       return value
     }
-    fun coordinate(name: String): Int {
-      val value = required(name).toIntOrNull()
-      if (value == null || value < -BridgeMessages.MAP_LIMIT || value > BridgeMessages.MAP_LIMIT) {
-        throw Refused("$name is not a whole number between -${BridgeMessages.MAP_LIMIT} and ${BridgeMessages.MAP_LIMIT}")
-      }
-      return value
-    }
     return when (uri.host) {
       "add" -> {
         only("url")
@@ -142,8 +136,8 @@ object FlorbActions {
         }
         when (kind) {
           "pane" -> {
-            only("x", "y")
-            FlorbAction.Pane(coordinate("x"), coordinate("y"))
+            only("pane")
+            FlorbAction.Pane(text("pane", BridgeMessages.PANE_ID_LIMIT))
           }
           "miniPane" -> {
             only("pane", "size")

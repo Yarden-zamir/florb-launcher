@@ -38,7 +38,7 @@ object PaneShortcuts {
     val shortcuts =
       top(counts, cells).map { id ->
         val entry = checkNotNull(config.entry(id))
-        val action = FlorbAction.Pane(entry.x, entry.y)
+        val action = FlorbAction.Pane(id)
         ShortcutInfoCompat.Builder(context, "pane:$id")
           .setShortLabel(entry.pane.label.take(BridgeMessages.LABEL_LIMIT))
           .setIcon(IconCompat.createWithResource(context, R.mipmap.ic_launcher))

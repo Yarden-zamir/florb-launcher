@@ -1,8 +1,12 @@
 import { convert26 } from '../bin/convert-2.6.mjs';
 import { convertDynamicFolders } from '../bin/convert-dynamic-folders.mjs';
+import { convertPaneIds } from '../bin/convert-pane-ids.mjs';
 import { convertV1 } from '../bin/convert-v1.mjs';
 import { isLauncherPane, launcherPaneKind, validateConfig } from '../src/config';
-import { parseLauncherData } from '../web/launcher/src/model';
+import { seedConfig } from '../src/seed';
+import { DEFAULT_GLOBAL_GESTURES } from '../web/launcher/src/actions';
+import { focusOf } from '../web/launcher/src/focus';
+import { KEYS, parseLauncherData } from '../web/launcher/src/model';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 
 /** A version 1 layout like Yarden's (1.7): grids, a drawer, a site, and settings before icon pack sources. */
@@ -103,5 +107,54 @@ describe('2.5 to 2.6', () => {
     const once = convert26(layout25);
     expect(convert26(once)).toBe(once);
     expect(() => convert26({ version: 1 })).toThrow('not a version 2');
+  });
+});
+
+describe('3.9 to pane ids (README R84)', () => {
+  const apps = ['A', 'B'].map(label => ({ label, packageName: `com.${label.toLowerCase()}`, icon: '' }));
+  /** A 3.9 layout: "Go to a pane" with cells on a tile, in the global gestures and in an automation. */
+  function layout39(then: string) {
+    const seed = seedConfig(apps);
+    const second = seed.panes.find(pane => pane.at?.x !== 0 || pane.at?.y !== 0);
+    if (second?.at == null) {
+      throw new Error('the starting layout has a second pane on the map');
+    }
+    const stored = seed.appData[LAUNCHER_ORIGIN];
+    const toSecond = { kind: 'pane', x: second.at.x, y: second.at.y };
+    const app = { id: 'a', col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: 'com.a' }, gestures: { swipeUp: toSecond } };
+    const inFolder = { id: 'f:com.b', tile: { kind: 'app', packageName: 'com.b' }, gestures: { tap: toSecond } };
+    const folder = { id: 'f', col: 1, row: 0, w: 1, h: 1, tile: { kind: 'folder', name: 'F', overflow: 'preview', tiles: [inFolder] } };
+    return {
+      ...seed,
+      appData: {
+        ...seed.appData,
+        [LAUNCHER_ORIGIN]: {
+          ...stored,
+          [KEYS.pane('home')]: { items: [app, folder] },
+          gestures: { ...DEFAULT_GLOBAL_GESTURES, swipeLeft: { kind: 'pane', x: 0, y: 0 }, swipeRight: { kind: 'pane', x: 40, y: 40 } },
+          focus: { modes: [], automations: [{ id: 'charge', name: 'Charge', when: { match: 'all', conditions: [{ kind: 'charging' }] }, then }] },
+        },
+      },
+    };
+  }
+
+  it('names the pane at the cell, turns a cell without a pane into nothing, and the phone reads the result', () => {
+    const before = layout39('florb://action/pane?x=0&y=0');
+    const second = before.panes.find(pane => pane.at !== null && (pane.at.x !== 0 || pane.at.y !== 0));
+    const converted = validateConfig(convertPaneIds(before));
+    const stored = converted.appData[LAUNCHER_ORIGIN];
+    const data = parseLauncherData(stored);
+    const [app, folder] = data.panes.home.items;
+    expect(app.gestures).toEqual({ swipeUp: { kind: 'pane', paneId: second?.id } });
+    expect(folder.tile.kind === 'folder' && folder.tile.tiles[0].gestures).toEqual({ tap: { kind: 'pane', paneId: second?.id } });
+    expect(data.gestures.swipeLeft).toEqual({ kind: 'pane', paneId: 'home' });
+    expect(data.gestures.swipeRight).toEqual({ kind: 'none' });
+    expect(focusOf(stored).automations[0].then).toBe('florb://action/pane?pane=home');
+    expect(convertPaneIds(converted)).toBe(converted);
+  });
+
+  it('stops at an automation that goes to a cell without a pane, and refuses a layout that is not version 2', () => {
+    expect(() => convertPaneIds(layout39('florb://action/pane?x=9&y=9'))).toThrow('has no pane');
+    expect(() => convertPaneIds({ version: 1 })).toThrow('not a version 2');
   });
 });

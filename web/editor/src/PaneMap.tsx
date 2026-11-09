@@ -10,6 +10,7 @@ import {
   launcherPane,
   launcherPaneKind,
   mapPanes,
+  movePane,
   newAndroidWidgetPane,
   newId,
   newSitePane,
@@ -21,7 +22,7 @@ import {
   type PaneSpec,
 } from '../../../src/config';
 import { EXAMPLE_WIDGET } from '../../launcher/src/widget';
-import { movePane, putPane } from './layout';
+import { putPane } from './layout';
 import { Sticker } from './ui';
 
 const KIND_TEXT = {

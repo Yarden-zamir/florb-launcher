@@ -36,8 +36,8 @@ export type Action =
   | { readonly kind: 'shortcut'; readonly packageName: string; readonly shortcutId: string; readonly label: string }
   /** A folder on the same grid pane, by item id. */
   | { readonly kind: 'folder'; readonly itemId: string }
-  /** The pane at this map position. */
-  | { readonly kind: 'pane'; readonly x: number; readonly y: number }
+  /** The pane `paneId` on the map: it follows the pane when the pane moves (README R84). An off-map pane does nothing. */
+  | { readonly kind: 'pane'; readonly paneId: string }
   /** The pane `paneId`, on the map or off it, in a floating card of at most `width` × `height` dp (README R57). */
   | { readonly kind: 'miniPane'; readonly paneId: string; readonly width: number; readonly height: number };
 
@@ -137,8 +137,10 @@ export function actionLabel(action: Action, names: NameLookup): string {
       const name = names.folder(action.itemId);
       return name === null ? 'Open a removed folder' : `Open folder ${name}`;
     }
-    case 'pane':
-      return `Go to the pane at ${action.x}, ${action.y}`;
+    case 'pane': {
+      const name = names.pane(action.paneId);
+      return name === null ? 'Go to a removed pane' : `Go to ${name}`;
+    }
     case 'miniPane': {
       const name = names.pane(action.paneId);
       return name === null ? 'Open a removed pane as a mini pane' : `Open ${name} as a mini pane`;
@@ -167,13 +169,6 @@ function text(value: unknown, limit: number, what: string): string {
   return value;
 }
 
-function coordinate(value: unknown, what: string): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || Math.abs(value) > MAP_LIMIT) {
-    fail(`${what} is not a whole number between -${MAP_LIMIT} and ${MAP_LIMIT}`);
-  }
-  return value;
-}
-
 function packageName(value: unknown, what: string): string {
   if (!isPackageName(value)) {
     fail(`${what} is not a package name`);
@@ -188,7 +183,7 @@ function miniSize(value: unknown, what: string): number {
   return value;
 }
 
-/** Map positions of actions. The same limit as `BridgeMessages.MAP_LIMIT`. */
+/** Map positions of focus modes (focus.ts). The same limit as `BridgeMessages.MAP_LIMIT`. */
 export const MAP_LIMIT = 1000;
 /** Characters of a pane id. The same limit as `BridgeMessages.PANE_ID_LIMIT`. */
 export const PANE_ID_LIMIT = 100;
@@ -214,7 +209,7 @@ export function parseAction(value: unknown, what: string): Action {
     case 'folder':
       return { kind, itemId: text(value.itemId, 100, `${what}.itemId`) };
     case 'pane':
-      return { kind, x: coordinate(value.x, `${what}.x`), y: coordinate(value.y, `${what}.y`) };
+      return { kind, paneId: text(value.paneId, PANE_ID_LIMIT, `${what}.paneId`) };
     case 'miniPane':
       return {
         kind,
