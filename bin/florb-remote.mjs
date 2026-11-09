@@ -8,6 +8,7 @@ import { convert26 } from './convert-2.6.mjs';
 import { convertV1 } from './convert-v1.mjs';
 import { convertDynamicFolders } from './convert-dynamic-folders.mjs';
 import { convertPaneIds } from './convert-pane-ids.mjs';
+import { convertFolderCovers } from './convert-folder-covers.mjs';
 import { convertWidgetGrid } from './convert-widget-grid.mjs';
 
 let SERVER = process.env.FLORB_REMOTE_URL ?? 'https://florb-sync.yarden-zamir.com';
@@ -37,6 +38,8 @@ const USAGE = `florb-remote <command>
                          with the Recent rule (README R70) and write it.
   convert-pane-ids [--dry-run] convert the "Go to a pane" gestures and automations of a layout of 3.9 or earlier
                          from a map cell to a pane id (README R84) and write it.
+  convert-folder-covers [--dry-run] convert the folder covers of a layout of 3.9 or earlier (a tap and a swipe up
+                         gesture) to "cover": true on the folder (README R28, R85) and write it.
                          --dry-run prints the result and writes nothing. The old version stays in the history
 
 Server: ${SERVER} (set FLORB_REMOTE_URL to change it).`;
@@ -239,6 +242,20 @@ async function main() {
       const converted = convertPaneIds(current.config);
       if (converted === current.config) {
         fail('the configuration on the server has no "Go to a pane" action with a map cell: nothing to convert');
+      }
+      if (args.includes('--dry-run')) {
+        return print(converted);
+      }
+      return write(converted, current.revision);
+    }
+    case 'convert-folder-covers': {
+      const { current } = (await call('GET', '/api/config')).body;
+      if (current === null) {
+        fail('the server has no configuration');
+      }
+      const converted = convertFolderCovers(current.config);
+      if (converted === current.config) {
+        fail('the configuration on the server has no folder cover of 3.9 or earlier: nothing to convert');
       }
       if (args.includes('--dry-run')) {
         return print(converted);

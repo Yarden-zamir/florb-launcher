@@ -3,7 +3,8 @@ import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, isAndroidWidg
 import { useState } from 'preact/hooks';
 import { withPortalOnHome } from '../../../src/portals';
 import { putPane, removePane } from './layout';
-import { APP_WIDGET_GRID_LIMITS, backgroundChoice, colorParts, paneColor, resizeGrid, withBackground, withBackgroundChoice, type AppWidgetGrid, type BackgroundChoice, type PaneColor } from '../../../src/appWidgetGrid';
+import { APP_WIDGET_GRID_LIMITS, backgroundChoice, resizeGrid, withBackground, withBackgroundChoice, type AppWidgetGrid, type BackgroundChoice } from '../../../src/appWidgetGrid';
+import { colorParts, paneColor, type PaneColor } from '../../../src/color';
 import { Button, CodeField, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
 
@@ -178,17 +179,17 @@ function AppWidgetGridFields({ grid, onChange }: { grid: AppWidgetGrid; onChange
         ]}
         onChange={choice => onChange(withBackgroundChoice(grid, choice))}
       />
-      {grid.background !== undefined && grid.background !== 'card' && <PaneColorFields color={grid.background} onChange={color => onChange(withBackground(grid, color))} />}
+      {grid.background !== undefined && grid.background !== 'card' && <PaneColorFields color={grid.background} tip="The colour behind the widgets." onChange={color => onChange(withBackground(grid, color))} />}
     </>
   );
 }
 
-/** A colour and its opacity for the background of an Android widget pane (README R73). */
-function PaneColorFields({ color, onChange }: { color: PaneColor; onChange: (color: PaneColor) => void }) {
+/** A colour and its opacity: the background of an Android widget pane (README R73), the colours of a folder style (R85). */
+export function PaneColorFields({ color, tip, onChange }: { color: PaneColor; tip: string; onChange: (color: PaneColor) => void }) {
   const { rgb, opacity } = colorParts(color);
   return (
     <>
-      <label class="field-row" data-tip="The colour behind the widgets.">
+      <label class="field-row" data-tip={tip}>
         <span class="field-label">Colour</span>
         <input type="color" class="field" value={rgb.toLowerCase()} onInput={event => onChange(paneColor(event.currentTarget.value, opacity))} />
       </label>

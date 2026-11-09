@@ -16,6 +16,9 @@
  * | `canvas:<pane id>` | `CanvasData`, one per canvas pane (README R75) |
  * | `focus` | `FocusData`: the focus modes (focus.ts, README R81) |
  *
+ * Folder styles (README R85): `grid.folderStyle` for every folder, `grid.dynamicStyle` over it for dynamic folders, and
+ * `style` of one folder over both (folderStyle.ts `resolveFolderStyle`).
+ *
  * The same tile can be on a grid any number of times: on the grid, in folders and in the dock (README R43). Each copy
  * has its own id, so a move, a remove, Undo, gestures and the icon size act on one copy.
  * Plain TypeScript without DOM types: React Native (src/seed.ts) and the tests use it too.
@@ -25,6 +28,7 @@ import { ADDRESS_LIMIT, DETAIL_ACTIONS, GLANCE_CITY_LIMIT, isHttpsAddress, isPac
 import { parseAppRule, type AppRule } from './rules/rule';
 import { parseTags, type Tags } from './rules/tags';
 import { parseWidget, type Widget } from './widget';
+import { isPaneColor, type PaneColor } from '../../../src/color';
 
 /**
  * A tile of one cell in a folder or the dock (README R43). `gestures` and `iconScale` act in the dock; in a folder
@@ -40,18 +44,29 @@ export type DockEntry = {
 /** A tile in a folder: the same shape as a dock entry, so a tile moves between the grid, folders and the dock. */
 export type FolderEntry = DockEntry;
 
-export type FolderTile = {
-  readonly kind: 'folder';
+/** What a folder and a dynamic folder share: every folder setting works on both (README R85). */
+export type FolderLook = {
   readonly name: string;
-  readonly tiles: ReadonlyArray<FolderEntry>;
   /** What a folder larger than 1 × 1 does with tiles that do not fit. */
   readonly overflow: FolderOverflow;
+  /**
+   * "Show as its first app" (README R28): the box shows the folder's first app, a tap opens that app, and a swipe up
+   * opens the folder. For a dynamic folder, the first app of its rule now. A folder without an app shows as a folder.
+   */
+  readonly cover?: true;
+  /** This folder's own style, over the defaults of `GridSettings` (README R85). */
+  readonly style?: FolderStyle;
+};
+
+export type FolderTile = FolderLook & {
+  readonly kind: 'folder';
+  readonly tiles: ReadonlyArray<FolderEntry>;
 };
 /**
  * A folder whose apps come from a rule (README R70, docs/rules.md): the phone computes them, the layout holds only the
- * rule. It looks like a folder: the folder box, the folder slots and a name.
+ * rule. It looks like a folder, with a small rule mark (FolderTile.tsx), and has every folder setting (`FolderLook`).
  */
-export type DynamicFolderTile = { readonly kind: 'dynamic'; readonly name: string; readonly rule: AppRule; readonly overflow: FolderOverflow };
+export type DynamicFolderTile = FolderLook & { readonly kind: 'dynamic'; readonly rule: AppRule };
 /** A widget (widget.ts, README R38) of any size. It shows only: the tile takes the taps, long presses and drags. */
 export type WidgetTile = { readonly kind: 'widget'; readonly widget: Widget };
 /**
@@ -115,7 +130,7 @@ export function takesTiles(tile: Tile): boolean {
 
 /** A folder or a dynamic folder: both show the folder box, the folder slots and a name. */
 export type AnyFolderTile = FolderTile | DynamicFolderTile;
-export function isFolder(tile: Tile): tile is AnyFolderTile {
+export function isFolder(tile: Tile | TextTile): tile is AnyFolderTile {
   return tile.kind === 'folder' || tile.kind === 'dynamic';
 }
 
@@ -127,10 +142,44 @@ export const TILE_LIMITS = { label: 200, shortcutId: 500, lookupKey: 1000, url: 
 
 export const FOLDER_OVERFLOWS = ['preview', 'horizontal', 'vertical'] as const;
 /**
- * `preview`: the last spot shows a 2 × 2 grid of the next apps and opens the folder.
+ * `preview`: the last spot shows a preview of the next apps (2 × 2 or 3 × 3, `FolderStyle.preview`) and opens the folder.
  * `horizontal` / `vertical`: the folder scrolls its apps sideways or up and down.
  */
 export type FolderOverflow = (typeof FOLDER_OVERFLOWS)[number];
+
+export const FOLDER_PREVIEWS = [2, 3] as const;
+/** Apps on each side of a folder preview: 2 × 2 or 3 × 3. */
+export type FolderPreview = (typeof FOLDER_PREVIEWS)[number];
+export const FOLDER_COLUMNS = [3, 4] as const;
+/** Columns of the open folder. */
+export type FolderColumns = (typeof FOLDER_COLUMNS)[number];
+/** The blur behind the open folder, in CSS pixels. */
+export const FOLDER_BLUR = [0, 24] as const;
+export const FOLDER_BLUR_STEP = 4;
+
+/**
+ * The look of folders (README R85): outside, the box on the grid; inside, the open folder. Each field is optional. A
+ * missing field takes the next default: the folder's own style, then `grid.dynamicStyle` for a dynamic folder, then
+ * `grid.folderStyle`, then Florb's look (folderStyle.ts).
+ */
+export type FolderStyle = {
+  /** The colour of the box. Florb's look: the theme's folder colour. */
+  readonly box?: PaneColor;
+  /** The corner of the box. Florb's look: the corner of the icons (`iconShape`). */
+  readonly corner?: IconShape;
+  /** The thin rim of the box. Florb's look: true. */
+  readonly border?: boolean;
+  /** No name under the box. Florb's look: false. With "App names under icons" off, no folder shows a name. */
+  readonly hideName?: boolean;
+  /** Apps on each side of the preview of a 1 × 1 box and of the last spot that opens the folder. Florb's look: 2. */
+  readonly preview?: FolderPreview;
+  /** The colour behind the open folder. Florb's look: the theme's dim. */
+  readonly panel?: PaneColor;
+  /** The blur of the grid behind the open folder, in CSS pixels. Florb's look: 0. */
+  readonly blur?: number;
+  /** Columns of the open folder. Florb's look: 3. */
+  readonly columns?: FolderColumns;
+};
 
 /** A tile on an app grid. A folder, a dynamic folder, a widget and a portal can span several cells; an app always spans one. */
 export type GridItem = {
@@ -233,6 +282,10 @@ export type GridSettings = {
    * items is the order of the layers. Missing: false.
    */
   readonly allowOverlap: boolean;
+  /** The style of every folder (README R85). Missing: empty, Florb's look. */
+  readonly folderStyle: FolderStyle;
+  /** The style of dynamic folders, over `folderStyle` (README R85). Missing: empty. */
+  readonly dynamicStyle: FolderStyle;
 };
 
 export type DrawerSettings = { readonly columns: number };
@@ -264,6 +317,8 @@ export const DEFAULT_GRID: GridSettings = {
   folderDensity: 1.5,
   folderOpenDelay: 600,
   allowOverlap: false,
+  folderStyle: {},
+  dynamicStyle: {},
 };
 
 export const DEFAULT_DRAWER: DrawerSettings = { columns: 5 };
@@ -433,6 +488,55 @@ export function contactRequest(tile: ContactTile): Request {
   return { type: 'openContact', key: tile.lookupKey, detail, action };
 }
 
+function color(value: unknown, what: string): PaneColor {
+  const text = str(value, what);
+  if (!isPaneColor(text)) {
+    fail(`${what} is not a colour #RRGGBBAA`);
+  }
+  return text;
+}
+
+const FOLDER_STYLE_KEYS: ReadonlyArray<keyof FolderStyle> = ['box', 'corner', 'border', 'hideName', 'preview', 'panel', 'blur', 'columns'];
+
+/** A folder style (README R85). An unknown key fails, so a typo of an agent never does nothing. */
+export function parseFolderStyle(value: unknown, what: string): FolderStyle {
+  if (!isObject(value)) {
+    fail(`${what} is not an object`);
+  }
+  const unknown = Object.keys(value).find(key => !(FOLDER_STYLE_KEYS as ReadonlyArray<string>).includes(key));
+  if (unknown !== undefined) {
+    fail(`${what}.${unknown} is not a folder style field (${FOLDER_STYLE_KEYS.join(', ')})`);
+  }
+  const number = <T extends number>(field: unknown, options: ReadonlyArray<T>, where: string): T => {
+    if (!(options as ReadonlyArray<unknown>).includes(field)) {
+      fail(`${where} is not one of ${options.join(', ')}`);
+    }
+    return field as T;
+  };
+  return {
+    ...(value.box === undefined ? {} : { box: color(value.box, `${what}.box`) }),
+    ...(value.corner === undefined ? {} : { corner: oneOf(value.corner, ICON_SHAPES, `${what}.corner`) }),
+    ...(value.border === undefined ? {} : { border: bool(value.border, `${what}.border`) }),
+    ...(value.hideName === undefined ? {} : { hideName: bool(value.hideName, `${what}.hideName`) }),
+    ...(value.preview === undefined ? {} : { preview: number(value.preview, FOLDER_PREVIEWS, `${what}.preview`) }),
+    ...(value.panel === undefined ? {} : { panel: color(value.panel, `${what}.panel`) }),
+    ...(value.blur === undefined ? {} : { blur: inRange(value.blur, FOLDER_BLUR, `${what}.blur`) }),
+    ...(value.columns === undefined ? {} : { columns: number(value.columns, FOLDER_COLUMNS, `${what}.columns`) }),
+  };
+}
+
+/** The settings that a folder and a dynamic folder share, without the name, whose rules differ (`FolderLook`). */
+function parseFolderLook(value: Record<string, unknown>, what: string): Omit<FolderLook, 'name'> {
+  if (value.cover !== undefined && value.cover !== true) {
+    fail(`${what}.cover is not true`);
+  }
+  return {
+    overflow: oneOf(value.overflow, FOLDER_OVERFLOWS, `${what}.overflow`),
+    ...(value.cover === true ? { cover: true as const } : {}),
+    ...(value.style === undefined ? {} : { style: parseFolderStyle(value.style, `${what}.style`) }),
+  };
+}
+
 function parseTile(value: unknown, what: string): Tile {
   if (!isObject(value)) {
     fail(`${what} is not an object`);
@@ -445,7 +549,7 @@ function parseTile(value: unknown, what: string): Tile {
       kind: 'folder',
       name: str(value.name, `${what}.name`),
       tiles: parseEntries(value.tiles, `${what}.tiles`),
-      overflow: oneOf(value.overflow, FOLDER_OVERFLOWS, `${what}.overflow`),
+      ...parseFolderLook(value, what),
     };
   }
   if (value.kind === 'shortcut') {
@@ -478,7 +582,7 @@ function parseTile(value: unknown, what: string): Tile {
       kind: 'dynamic',
       name: boundedText(value.name, NAME_LIMIT, `${what}.name`),
       rule: parseAppRule(value.rule, `${what}.rule`, fail),
-      overflow: oneOf(value.overflow, FOLDER_OVERFLOWS, `${what}.overflow`),
+      ...parseFolderLook(value, what),
     };
   }
   if (value.kind === 'widget') {
@@ -634,6 +738,8 @@ export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
     folderDensity: value.folderDensity === undefined ? DEFAULT_GRID.folderDensity : parseFolderDensity(value.folderDensity, `${what}.folderDensity`),
     folderOpenDelay: value.folderOpenDelay === undefined ? DEFAULT_GRID.folderOpenDelay : inRange(value.folderOpenDelay, GRID_LIMITS.folderOpenDelay, `${what}.folderOpenDelay`),
     allowOverlap: value.allowOverlap === undefined ? DEFAULT_GRID.allowOverlap : bool(value.allowOverlap, `${what}.allowOverlap`),
+    folderStyle: value.folderStyle === undefined ? DEFAULT_GRID.folderStyle : parseFolderStyle(value.folderStyle, `${what}.folderStyle`),
+    dynamicStyle: value.dynamicStyle === undefined ? DEFAULT_GRID.dynamicStyle : parseFolderStyle(value.dynamicStyle, `${what}.dynamicStyle`),
   };
 }
 

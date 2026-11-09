@@ -1,6 +1,7 @@
 import { convert26 } from '../bin/convert-2.6.mjs';
 import { convertDynamicFolders } from '../bin/convert-dynamic-folders.mjs';
 import { convertPaneIds } from '../bin/convert-pane-ids.mjs';
+import { convertFolderCovers } from '../bin/convert-folder-covers.mjs';
 import { convertV1 } from '../bin/convert-v1.mjs';
 import { isLauncherPane, launcherPaneKind, validateConfig } from '../src/config';
 import { seedConfig } from '../src/seed';
@@ -156,5 +157,36 @@ describe('3.9 to pane ids (README R84)', () => {
   it('stops at an automation that goes to a cell without a pane, and refuses a layout that is not version 2', () => {
     expect(() => convertPaneIds(layout39('florb://action/pane?x=9&y=9'))).toThrow('has no pane');
     expect(() => convertPaneIds({ version: 1 })).toThrow('not a version 2');
+  });
+});
+
+describe('3.9 folder covers to the cover flag (README R28, R85)', () => {
+  const app = (id: string, packageName: string) => ({ id, tile: { kind: 'app', packageName } });
+  const folder = (id: string, gestures: object) => ({ id, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'folder', name: 'F', overflow: 'preview', tiles: [app(`${id}:a`, 'com.a'), app(`${id}:b`, 'com.b')] }, gestures });
+  const cover = (id: string) => ({ tap: { kind: 'app', packageName: 'com.a' }, swipeUp: { kind: 'folder', itemId: id } });
+  function layout39(items: object[]) {
+    const seed = seedConfig([]);
+    const stored = seed.appData[LAUNCHER_ORIGIN];
+    return { ...seed, appData: { ...seed.appData, [LAUNCHER_ORIGIN]: { ...stored, [KEYS.pane('home')]: { items }, reflow: { columns: 5, rows: 7, panes: { home: items }, dock: [] } } } };
+  }
+
+  it('turns the old pair of gestures into cover: true, keeps other gestures, and the phone reads the result', () => {
+    const before = layout39([folder('f1', cover('f1')), folder('f2', { ...cover('f2'), swipeDown: { kind: 'lock' } })]);
+    const converted = validateConfig(convertFolderCovers(before));
+    const data = parseLauncherData(converted.appData[LAUNCHER_ORIGIN]);
+    const [plain, withSwipe] = data.panes.home.items;
+    expect(plain.tile).toMatchObject({ kind: 'folder', cover: true });
+    expect(plain.gestures).toBeUndefined();
+    expect(withSwipe.tile).toMatchObject({ cover: true });
+    expect(withSwipe.gestures).toEqual({ swipeDown: { kind: 'lock' } });
+    expect(data.reflow?.panes.home[0].tile).toMatchObject({ cover: true });
+    expect(convertFolderCovers(converted)).toBe(converted);
+  });
+
+  it('keeps a folder whose tap opens another app as it is, and refuses a layout that is not version 2', () => {
+    const other = folder('f', { tap: { kind: 'app', packageName: 'com.b' }, swipeUp: { kind: 'folder', itemId: 'f' } });
+    const before = layout39([other]);
+    expect(convertFolderCovers(before)).toBe(before);
+    expect(() => convertFolderCovers({ version: 1 })).toThrow('not a version 2');
   });
 });

@@ -7,7 +7,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { PAGE_DOTS_HEIGHT, isLauncherPane, isOnMap, pageDotsHeight, type Config, type OnMapPane, type PageDots, type PaneSpec } from '../../../src/config';
-import { coverApp } from '../../launcher/src/actions';
+import { coverApp, resolveFolderStyle, styleOf } from '../../launcher/src/folderStyle';
 import { applyDrop, entryOf, reorderedTiles, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
 import { drawOrder, packagesOn, resizeItem, tileApps } from '../../launcher/src/grid';
 import { FolderTile } from '../../launcher/src/grid/FolderTile';
@@ -16,7 +16,7 @@ import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
 import { widgetFrameSrc } from '../../launcher/src/widget';
 import { cellBox, dockIcon, dockSlotX, folderBox, folderRadius, iconRadius, metrics, scaledIcon, tileShape, type Metrics, type Shape } from '../../launcher/src/grid/metrics';
 import { gridTarget } from '../../launcher/src/grid/target';
-import { isIconTile, newId, type GridItem, type IconTile, type LauncherData, type Tile } from '../../launcher/src/model';
+import { isFolder, isIconTile, newId, type GridItem, type IconTile, type LauncherData, type Tile } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
 import { TileIcon } from '../../launcher/src/ui/TileIcon';
@@ -319,6 +319,8 @@ export function GridEditor({
                   ) : tile.kind === 'dynamic' ? (
                     // The editor shows the apps that it can compute; rules that read app use show them only on the phone.
                     <FolderTile
+                      kind="dynamic"
+                      style={styleOf(grid, tile)}
                       name={tile.name}
                       slots={slotsOf(ruleApps(tile.rule, editorFacts(apps, data)))}
                       overflow={tile.overflow}
@@ -331,7 +333,7 @@ export function GridEditor({
                       cellH={m.cellH}
                       hidden={null}
                       dropping={false}
-                      cover={null}
+                      cover={coverApp(tile, slotsOf(ruleApps(tile.rule, editorFacts(apps, data))))}
                       note={item.w * item.h > 1 ? 'Fills on the phone' : '⟲'}
                       privateImages={false}
                       swipes=""
@@ -341,6 +343,8 @@ export function GridEditor({
                     />
                   ) : (
                     <FolderTile
+                      kind="folder"
+                      style={styleOf(grid, tile)}
                       name={tile.name}
                       slots={(drag === null ? null : reorderedTiles(drag, item.id)) ?? tile.tiles}
                       overflow={tile.overflow}
@@ -353,7 +357,7 @@ export function GridEditor({
                       cellH={m.cellH}
                       hidden={drag?.source.from === 'folder' && drag.source.folderId === item.id ? drag.source.entry.id : null}
                       dropping={drag !== null && reorderedTiles(drag, item.id) !== null}
-                      cover={coverApp(item.gestures)}
+                      cover={coverApp(tile, tile.tiles)}
                       privateImages={false}
                       swipes=""
                       label={`Folder ${tile.name}`}
@@ -384,7 +388,8 @@ export function GridEditor({
                   return null;
                 }
                 const box = folderBox(cellBox(m, onto), m, grid.showLabels);
-                return slot({ ...box, radius: folderRadius(grid.iconShape, m.iconSize, box) }, 'drop-slot merge');
+                const corner = (isFolder(onto.tile) ? styleOf(grid, onto.tile) : resolveFolderStyle(grid, 'folder', undefined)).corner;
+                return slot({ ...box, radius: folderRadius(corner, m.iconSize, box) }, 'drop-slot merge');
               })()}
 
             {selectedItem !== undefined && !isIconTile(selectedItem.tile) && drag === null && (

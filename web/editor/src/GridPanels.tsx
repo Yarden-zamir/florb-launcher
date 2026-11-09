@@ -1,20 +1,22 @@
 /** The side panels of a grid pane: the selected tile or dock app, and the grid settings (R25). */
 import type { Config, PaneSpec } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
-import { addDynamic, addGlance, addWidget, firstFree, moveInList, removeItem, resizeItem, updateDynamic, updateFolder, withIconScale } from '../../launcher/src/grid';
+import { addDynamic, addGlance, addWidget, firstFree, moveInList, removeItem, resizeItem, withIconScale } from '../../launcher/src/grid';
+import { resolveFolderStyle, withCover, withOwnStyle } from '../../launcher/src/folderStyle';
 import { COLOR_SOURCES, FOLDER_DENSITY_STEP, GLANCE_LINES, FOLDER_OPEN_DELAY_STEP, FOLDER_OVERFLOWS, GRID_LIMITS, ICON_SCALE, ICON_SHAPES, NAME_LIMIT, NOTIFICATION_DOTS, type ColorSource, type FolderOverflow, type GlanceTile, type NotificationDots, type GridItem, type GridSettings, type IconShape, type IconTile, type LauncherData } from '../../launcher/src/model';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { KEYS, toJson } from '../../launcher/src/model';
 import { PRESETS } from '../../launcher/src/rules/presets';
 import { TAG_LIMITS, cleanTag, sameTag, withAppTags } from '../../launcher/src/rules/tags';
 import { RuleFields } from './RuleFields';
-import type { ContactTile, DockEntry, LinkTile, ShortcutTile } from '../../launcher/src/model';
+import type { AnyFolderTile, ContactTile, DockEntry, LinkTile, ShortcutTile } from '../../launcher/src/model';
 import { Icon } from '../../launcher/src/ui/Icon';
 import { TileIcon } from '../../launcher/src/ui/TileIcon';
 import type { Selection } from './GridEditor';
 import { setGridPane, setGridSettings, setLauncherKeys } from './layout';
 import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
+import { FolderStyleFields } from './FolderStyleFields';
 import { EXAMPLE_WIDGET } from '../../launcher/src/widget';
 import { withCity, withWeatherApp } from '../../launcher/src/glance';
 
@@ -37,7 +39,7 @@ function IconScaleStepper({ value, onChange }: { value: number; onChange: (scale
 }
 
 const OVERFLOW_TEXT: Record<FolderOverflow, { text: string; tip: string }> = {
-  preview: { text: 'Preview', tip: 'Apps that do not fit show as a small 2 × 2 grid in the last spot.' },
+  preview: { text: 'Preview', tip: 'Apps that do not fit show as a small preview grid in the last spot (2 × 2 or 3 × 3, by the folder style).' },
   horizontal: { text: 'Sideways', tip: 'The folder scrolls its apps sideways.' },
   vertical: { text: 'Up/down', tip: 'The folder scrolls its apps up and down.' },
 };
@@ -342,28 +344,49 @@ export function TilePanel({
       </div>
     );
   }
-  if (item.tile.kind === 'dynamic') {
-    const tile = item.tile;
-    const change = (next: typeof tile) => save({ ...layout, items: updateDynamic(layout.items, item.id, () => next) });
+  const folder = item.tile;
+  /** One change of the folder or the dynamic folder. */
+  const change = (next: AnyFolderTile) => save({ ...layout, items: layout.items.map(other => (other.id === item.id ? { ...other, tile: next } : other)) });
+  // The fields that both kinds share (README R85): a dynamic folder has every folder setting that it can have.
+  const common = (
+    <>
+      <SectionLabel>
+        {folder.kind === 'dynamic' ? 'Dynamic folder' : 'Folder'} at column {item.col + 1}, row {item.row + 1}
+      </SectionLabel>
+      <Field
+        label="Name"
+        tip="The name under the folder. On the phone, a tap on the name of the open folder renames it too."
+        value={folder.name}
+        onCommit={name => {
+          const trimmed = name.trim().slice(0, NAME_LIMIT);
+          if (trimmed !== '') {
+            change({ ...folder, name: trimmed });
+          }
+        }}
+      />
+      {sizeSteppers}
+      <Segmented label="More apps" value={folder.overflow} options={FOLDER_OVERFLOWS.map(value => ({ value, ...OVERFLOW_TEXT[value] }))} onChange={overflow => change({ ...folder, overflow })} />
+      <Switch
+        label="Show as its first app"
+        tip={
+          folder.kind === 'dynamic'
+            ? 'The box shows the first app of the rule now; a tap opens it, a swipe up opens the folder (R28). Without an app it shows as a folder.'
+            : 'The box shows the first app of the folder; a tap opens it, a swipe up opens the folder (R28). Without an app it shows as a folder.'
+        }
+        checked={folder.cover === true}
+        onChange={cover => change(withCover(folder, cover))}
+      />
+      <SectionLabel>Style of this folder</SectionLabel>
+      <FolderStyleFields level="one" style={folder.style ?? {}} base={resolveFolderStyle(data.grid, folder.kind, undefined)} onChange={style => change(withOwnStyle(folder, style))} />
+    </>
+  );
+  if (folder.kind === 'dynamic') {
     return (
       <div class="panel-body">
-        <SectionLabel>
-          Dynamic folder at column {item.col + 1}, row {item.row + 1}
-        </SectionLabel>
-        <Field
-          label="Name"
-          tip="The name under the folder."
-          value={tile.name}
-          onCommit={name => {
-            const trimmed = name.trim().slice(0, NAME_LIMIT);
-            if (trimmed !== '') {
-              change({ ...tile, name: trimmed });
-            }
-          }}
-        />
-        {sizeSteppers}
-        <Segmented label="More apps" value={tile.overflow} options={FOLDER_OVERFLOWS.map(value => ({ value, ...OVERFLOW_TEXT[value] }))} onChange={overflow => change({ ...tile, overflow })} />
-        <RuleFields rule={tile.rule} apps={apps} data={data} onChange={rule => change({ ...tile, rule })} />
+        {common}
+        <SectionLabel>Rule</SectionLabel>
+        <p class="muted small">The rule sorts the apps, so this folder has no order of its own. Pin an app to put it first.</p>
+        <RuleFields rule={folder.rule} apps={apps} data={data} onChange={rule => change({ ...folder, rule })} />
         <div class="button-row">
           <Button danger tip="Remove the dynamic folder from the grid. The apps stay where they are." onClick={remove}>
             Remove
@@ -372,7 +395,6 @@ export function TilePanel({
       </div>
     );
   }
-  const folder = item.tile;
   /** Takes a tile out of the folder to the first free cell, through the same drop rule as a drag out of the folder. */
   const takeOut = (entry: DockEntry) => {
     const lifted = applyDrop(layout, { from: 'folder', folderId: item.id, entry }, { kind: 'remove' }, size, size.columns);
@@ -385,17 +407,7 @@ export function TilePanel({
 
   return (
     <div class="panel-body">
-      <SectionLabel>
-        Folder at column {item.col + 1}, row {item.row + 1}
-      </SectionLabel>
-      <Field label="Name" tip="The name under the folder." value={folder.name} onCommit={name => save({ ...layout, items: updateFolder(layout.items, item.id, tile => ({ ...tile, name })) })} />
-      {sizeSteppers}
-      <Segmented
-        label="More apps"
-        value={folder.overflow}
-        options={FOLDER_OVERFLOWS.map(value => ({ value, ...OVERFLOW_TEXT[value] }))}
-        onChange={overflow => save({ ...layout, items: updateFolder(layout.items, item.id, tile => ({ ...tile, overflow })) })}
-      />
+      {common}
       <SectionLabel>Tiles, in order</SectionLabel>
       <ul class="plain-list">
         {folder.tiles.map((entry, index) => (
@@ -509,6 +521,12 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
         options={NOTIFICATION_DOTS.map(value => ({ value, ...DOTS_TEXT[value] }))}
         onChange={notificationDots => set({ ...grid, notificationDots })}
       />
+      <SectionLabel>Folder style</SectionLabel>
+      <p class="muted small">Every folder (R85). A folder's own style, in its panel, goes over this.</p>
+      <FolderStyleFields level="all" style={grid.folderStyle} base={resolveFolderStyle({ ...grid, folderStyle: {}, dynamicStyle: {} }, 'folder', undefined)} onChange={folderStyle => set({ ...grid, folderStyle })} />
+      <SectionLabel>Dynamic folder style</SectionLabel>
+      <p class="muted small">Dynamic folders, over the folder style. They always carry the small rules sign in their top left corner.</p>
+      <FolderStyleFields level="dynamic" style={grid.dynamicStyle} base={resolveFolderStyle({ ...grid, dynamicStyle: {} }, 'dynamic', undefined)} onChange={dynamicStyle => set({ ...grid, dynamicStyle })} />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { insideOverlay, overlayEdge, overlayGeometry, overlayRows } from '../web/launcher/src/grid/overlayGeometry';
+import { insideOverlay, overlayEdge, overlayGeometry, overlayIndex, overlayRows, overlaySlotAt } from '../web/launcher/src/grid/overlayGeometry';
 import { metrics } from '../web/launcher/src/grid/metrics';
 import { DEFAULT_GRID } from '../web/launcher/src/model';
 
@@ -23,18 +23,27 @@ describe('grid page geometry', () => {
   });
 
   it('ends the open folder below its rows of apps, so a drag below them leaves the folder', () => {
-    const g = overlayGeometry(411, 914, insets(52), 54);
-    expect(overlayRows(2, 0)).toBe(1);
-    expect(overlayRows(14, 1)).toBe(1);
-    expect(overlayRows(14, 0)).toBe(4);
+    const g = overlayGeometry(411, 914, insets(52), 54, 3);
+    expect(overlayRows(g, 2, 0)).toBe(1);
+    expect(overlayRows(g, 14, 1)).toBe(1);
+    expect(overlayRows(g, 14, 0)).toBe(4);
     const belowOneRow = g.gridTop + g.slotH * 1.5;
     expect(insideOverlay(g, 1, g.left + 10, belowOneRow)).toBe(false);
     expect(insideOverlay(g, 4, g.left + 10, belowOneRow)).toBe(true);
     expect(insideOverlay(g, 1, g.left + 10, g.gridTop + 10)).toBe(true);
   });
 
+  it('lays out the open folder in the columns of its style, 12 or 16 tiles a page (R85)', () => {
+    const four = overlayGeometry(411, 914, insets(52), 54, 4);
+    expect(four.perPage).toBe(16);
+    expect(overlayRows(four, 5, 0)).toBe(2);
+    expect(overlayIndex(four, 1, 40, four.left + four.slotW * 3 + 1, four.gridTop + 1)).toBe(19);
+    expect(overlaySlotAt(four, 17).x).toBe(four.gridW + four.slotW);
+    expect(four.left + four.gridW).toBeLessThanOrEqual(411);
+  });
+
   it('turns the open folder page only at the side edges of its rows', () => {
-    const g = overlayGeometry(411, 914, insets(52), 54);
+    const g = overlayGeometry(411, 914, insets(52), 54, 3);
     const middle = g.gridTop + g.slotH * 2;
     expect(overlayEdge(g, g.left + 4, middle)).toBe(-1);
     expect(overlayEdge(g, g.left + g.gridW - 4, middle)).toBe(1);

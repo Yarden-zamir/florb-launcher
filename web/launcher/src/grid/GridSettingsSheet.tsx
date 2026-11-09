@@ -4,7 +4,20 @@ import { call, useLauncher } from '../store';
 import { Choice, Sheet, SheetButton, Stepper, Toggle } from '../ui/Sheet';
 
 /** The grid settings: the stored data of the launcher pages, so they sync with the layout. Changes show at once. */
-export function GridSettingsSheet({ data, bottom, onClose, onGestures }: { data: LauncherData; bottom: number; onClose: () => void; onGestures: () => void }) {
+export function GridSettingsSheet({
+  data,
+  bottom,
+  onClose,
+  onGestures,
+  onFolderStyle,
+}: {
+  data: LauncherData;
+  bottom: number;
+  onClose: () => void;
+  onGestures: () => void;
+  /** Opens the folder style of every folder or of dynamic folders (README R85). */
+  onFolderStyle: (level: 'all' | 'dynamic') => void;
+}) {
   const grid = data.grid;
   const access = useLauncher().notifications.access;
   const change = <K extends keyof GridSettings>(key: K, value: GridSettings[K]) => saveGridSettings(data, { ...grid, [key]: value });
@@ -18,6 +31,9 @@ export function GridSettingsSheet({ data, bottom, onClose, onGestures }: { data:
       <div class="row-detail">App slots of a folder per cell on each axis. At 1.5 a folder two cells wide holds three apps across.</div>
       <Stepper label="Folder open delay" value={grid.folderOpenDelay} range={GRID_LIMITS.folderOpenDelay} step={FOLDER_OPEN_DELAY_STEP} onChange={value => change('folderOpenDelay', value)} />
       <div class="row-detail">Milliseconds that a dragged app rests on a folder before the folder opens, so you can put the app at a place in it.</div>
+      <SheetButton label="Folder style…" onPress={() => onFolderStyle('all')} />
+      <SheetButton label="Dynamic folder style…" onPress={() => onFolderStyle('dynamic')} />
+      <div class="row-detail">The box and the open folder. Long-press one folder, then Style…, to change only that folder.</div>
       <Choice label="Icon shape" options={ICON_SHAPES} value={grid.iconShape} onChange={value => change('iconShape', value)} />
       <Toggle label="App names under icons" value={grid.showLabels} onChange={value => change('showLabels', value)} />
       <Toggle label="Dock" value={grid.dockEnabled} onChange={value => change('dockEnabled', value)} />

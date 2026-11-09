@@ -4,6 +4,7 @@
  * the widget ids belong to one phone (AppWidgets.kt). The same rules are in AppWidgetGrid.kt.
  */
 import { firstFree, fits, type GridSize, type Rect } from '../web/launcher/src/grid';
+import { isPaneColor, type PaneColor } from './color';
 
 /** Boxes in one pane. The same as `AppWidgetGrid.ITEMS_LIMIT` in AppWidgetGrid.kt. */
 export const APP_WIDGETS_LIMIT = 20;
@@ -33,8 +34,6 @@ export type AppWidgetItem = Rect & {
   readonly radius?: number;
 };
 
-/** A colour `#RRGGBBAA` in CSS order: `AA` is the opacity. */
-export type PaneColor = `#${string}`;
 
 /**
  * The background of the whole pane (README R73). `card`: the colour of the launcher's cards and menus (`--card`, a
@@ -85,29 +84,6 @@ export function providerLabel(provider: string): string {
 }
 
 type Fail = (message: string) => never;
-
-const HEX_DIGITS = '0123456789abcdefABCDEF';
-
-/** `#RRGGBBAA`. The same rule as `PaneBackground.parse` in AppWidgetGrid.kt. */
-export function isPaneColor(value: string): value is PaneColor {
-  return value.length === 9 && value.startsWith('#') && [...value.slice(1)].every(char => HEX_DIGITS.includes(char));
-}
-
-/** The colour `#RRGGBB` and the opacity in percent (0 to 100) of a pane colour. */
-export function colorParts(color: PaneColor): { readonly rgb: string; readonly opacity: number } {
-  return { rgb: color.slice(0, 7), opacity: Math.round((parseInt(color.slice(7), 16) / 255) * 100) };
-}
-
-/** A pane colour of `rgb` (`#RRGGBB`) at `opacity` percent. Throws for a colour that is not `#RRGGBB`. */
-export function paneColor(rgb: string, opacity: number): PaneColor {
-  const color = `${rgb}${Math.round((Math.min(Math.max(opacity, 0), 100) / 100) * 255)
-    .toString(16)
-    .padStart(2, '0')}`;
-  if (!isPaneColor(color)) {
-    throw new Error(`${rgb} is not a colour #RRGGBB`);
-  }
-  return color;
-}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

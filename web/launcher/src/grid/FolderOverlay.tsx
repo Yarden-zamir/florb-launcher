@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { ResolvedFolderStyle } from '../folderStyle';
 import { tileApps } from '../grid';
 import { NAME_LIMIT, type GridSettings } from '../model';
 import { press } from '../press';
@@ -7,7 +8,7 @@ import { call } from '../store';
 import { TileIcon } from '../ui/TileIcon';
 import { iconRadius } from './metrics';
 import type { Slot } from './FolderTile';
-import { OVERLAY_ROWS, PER_PAGE, overlaySlotAt, type OverlayGeometry } from './overlayGeometry';
+import { OVERLAY_ROWS, overlaySlotAt, type OverlayGeometry } from './overlayGeometry';
 
 /**
  * An open folder or the open recent apps, full screen over a dimmed launcher: the name and the tiles in pages of
@@ -16,8 +17,12 @@ import { OVERLAY_ROWS, PER_PAGE, overlaySlotAt, type OverlayGeometry } from './o
  *
  * Rename: a tap on the name turns it into a text field at the same place and size, and opens the keyboard. Enter or
  * a tap outside keeps the new name; Back (GridApp ends `editing`) keeps the old one; an empty name keeps the old one.
+ *
+ * The folder's style (README R85) sets the colour and the blur behind it; `geometry` has the style's columns.
  */
 export function FolderOverlay({
+  style,
+  hint,
   name,
   slots,
   apps,
@@ -37,6 +42,9 @@ export function FolderOverlay({
   onRename,
   badgeOf,
 }: {
+  style: ResolvedFolderStyle;
+  /** A short line under the name: why a dynamic folder has no manual order (README R85). */
+  hint?: string;
   name: string;
   /** The tiles in the order to show; while a tile drags, the order with the gap where it would land. */
   slots: ReadonlyArray<Slot>;
@@ -98,7 +106,7 @@ export function FolderOverlay({
     turningTo.current = page;
     element.scrollTo({ left: page * g.gridW, behavior: 'smooth' });
   }, [page, g.gridW]);
-  const pages = Array.from({ length: Math.max(1, Math.ceil(slots.length / PER_PAGE)) }, (_, index) => index);
+  const pages = Array.from({ length: Math.max(1, Math.ceil(slots.length / g.perPage)) }, (_, index) => index);
   const commit = () => {
     if (!editing) {
       return;
@@ -117,6 +125,10 @@ export function FolderOverlay({
   return (
     <div
       class={`overlay${leaving ? ' leaving' : ''}`}
+      style={{
+        ...(style.panel === null ? {} : { background: style.panel }),
+        ...(style.blur === 0 ? {} : { backdropFilter: `blur(${style.blur}px)`, WebkitBackdropFilter: `blur(${style.blur}px)` }),
+      }}
       onPointerDown={event => {
         // A tap outside the field during an edit only ends the edit (the blur keeps the name); the folder stays open.
         const wasEditing = editing;
@@ -152,6 +164,11 @@ export function FolderOverlay({
         onKeyDown={event => event.key === 'Enter' && event.currentTarget.blur()}
         aria-label={renamable ? `Name: ${name}. Tap to rename` : name}
       />
+      {hint !== undefined && (
+        <div class="overlay-hint" style={{ position: 'absolute', top: `${g.titleTop + 48}px`, left: `${g.left}px`, width: `${g.gridW}px` }}>
+          {hint}
+        </div>
+      )}
       {note !== undefined && slots.length === 0 && (
         <div class="overlay-note" style={{ position: 'absolute', top: `${g.gridTop}px`, left: `${g.left}px`, width: `${g.gridW}px` }}>
           <div>{note.text}</div>

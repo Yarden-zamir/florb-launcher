@@ -9,9 +9,10 @@ import { applyTheme } from '../applyTheme';
 import { badgeFor } from '../badges';
 import { added, canTurn, canvasIcon, DEFAULT_TEXT, folderCells, layered, moved, removed, replaced, resized, rotationOf, turned, type LayerMove } from '../canvas';
 import { appEntries, openIconTile, useApps, useData } from '../data';
+import { coverApp, firstApp, resolveFolderStyle, styleOf, withCover, withOwnStyle } from '../folderStyle';
 import { DEFAULT_GLANCE } from '../glance';
 import { drawOrder, tileApps } from '../grid';
-import { EMPTY_CANVAS, KEYS, NAME_LIMIT, isIconTile, newId, toJson, type CanvasData, type CanvasItem, type CanvasTile, type DockEntry, type GlanceTile, type LauncherData, type TextTile } from '../model';
+import { EMPTY_CANVAS, KEYS, NAME_LIMIT, isFolder, isIconTile, newId, toJson, type AnyFolderTile, type CanvasData, type CanvasItem, type CanvasTile, type DockEntry, type GlanceTile, type LauncherData, type TextTile } from '../model';
 import { cancelPress, press, type Point } from '../press';
 import type { Json, LauncherState } from '../protocol';
 import { missingAccess, ruleApps } from '../rules/match';
@@ -30,6 +31,7 @@ import { EXAMPLE_WIDGET, widgetTileSrc } from '../widget';
 import { AddPaneSheet } from '../grid/AddPaneSheet';
 import { phoneFacts, shortNote, slotsOf } from '../grid/dynamic';
 import { FolderOverlay } from '../grid/FolderOverlay';
+import { FolderStyleSheet } from '../grid/FolderStyleSheet';
 import { FolderTile } from '../grid/FolderTile';
 import { overlayGeometry } from '../grid/overlayGeometry';
 import { usePortals, type PortalPlace } from '../grid/portals';
@@ -92,7 +94,8 @@ type SheetState =
   | { readonly kind: 'pane'; readonly at: Point }
   | { readonly kind: 'text'; readonly itemId: string }
   | { readonly kind: 'glance'; readonly itemId: string }
-  | { readonly kind: 'rules'; readonly itemId: string };
+  | { readonly kind: 'rules'; readonly itemId: string }
+  | { readonly kind: 'style'; readonly itemId: string };
 
 function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
   const size = useWindowSize();
@@ -100,13 +103,21 @@ function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
   const canvas = data.canvases[state.paneId] ?? EMPTY_CANVAS;
   const locked = data.grid.lockLayout;
   const facts = useMemo(() => phoneFacts({ apps: state.apps, recents: state.recents, notifications: state.notifications }, data), [state.apps, state.recents, state.notifications, data]);
-  const geometry = useMemo(() => overlayGeometry(size.width, size.height, state.insets, data.grid.iconSize), [size, state.insets, data.grid.iconSize]);
 
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [live, setLive] = useState<Live | null>(null);
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const [openFolder, setOpenFolder] = useState<string | null>(null);
+  /** The tiles that a folder shows: its entries, or the apps of its rule now. */
+  const folderEntries = (tile: AnyFolderTile): ReadonlyArray<DockEntry> => (tile.kind === 'folder' ? tile.tiles : slotsOf(ruleApps(tile.rule, facts)));
+  const openedTile = openFolder === null ? undefined : canvas.items.find(item => item.id === openFolder)?.tile;
+  // The open folder's style (README R85): its columns set the geometry.
+  const openStyle = openedTile !== undefined && isFolder(openedTile) ? styleOf(data.grid, openedTile) : resolveFolderStyle(data.grid, 'folder', undefined);
+  const geometry = useMemo(
+    () => overlayGeometry(size.width, size.height, state.insets, data.grid.iconSize, openStyle.columns),
+    [size, state.insets, data.grid.iconSize, openStyle.columns],
+  );
   const [folderPage, setFolderPage] = useState(0);
   const [renaming, setRenaming] = useState(false);
 
@@ -219,25 +230,30 @@ function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
       case 'glance':
         return { anchor, title: 'At a Glance', entries: [{ label: 'Settings…', icon: 'settings', run: () => setSheet({ kind: 'glance', itemId: item.id }) }, ...edit] };
       case 'folder':
+      case 'dynamic': {
+        // One menu for both kinds (README R85).
+        const saveTile = (change: (folder: AnyFolderTile) => AnyFolderTile) => saveItems(replaced(current.current.canvas.items, { ...item, tile: change(tile) }));
+        const first = firstApp(folderEntries(tile));
         return {
           anchor,
           title: tile.name,
           entries: [
             { label: 'Open', icon: 'open', run: () => setOpenFolder(item.id) },
-            ...(locked ? [] : [{ label: 'Add app…', icon: 'grid' as const, run: () => setSheet({ kind: 'apps', at: { x: 0, y: 0 }, folderId: item.id }) }]),
+            ...(locked
+              ? []
+              : tile.kind === 'folder'
+                ? [{ label: 'Add app…', icon: 'grid' as const, run: () => setSheet({ kind: 'apps', at: { x: 0, y: 0 }, folderId: item.id }) }]
+                : [{ label: 'Edit rules…', icon: 'rules' as const, run: () => setSheet({ kind: 'rules', itemId: item.id }) }]),
+            ...(tile.cover === true
+              ? [{ label: 'Show as a folder', icon: 'open' as const, run: () => saveTile(folder => withCover(folder, false)) }]
+              : first === null && tile.kind === 'folder'
+                ? []
+                : [{ label: 'Show as its first app', icon: 'cover' as const, run: () => saveTile(folder => withCover(folder, true)) }]),
+            { label: 'Style…', icon: 'changeIcon' as const, run: () => setSheet({ kind: 'style', itemId: item.id }) },
             ...edit,
           ],
         };
-      case 'dynamic':
-        return {
-          anchor,
-          title: tile.name,
-          entries: [
-            { label: 'Open', icon: 'open', run: () => setOpenFolder(item.id) },
-            ...(locked ? [] : [{ label: 'Edit rules…', icon: 'rules' as const, run: () => setSheet({ kind: 'rules', itemId: item.id }) }]),
-            ...edit,
-          ],
-        };
+      }
       case 'portal':
         return {
           anchor,
@@ -283,6 +299,12 @@ function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
     const tile = item.tile;
     if (isIconTile(tile)) {
       openIconTile(current.current.data, tile, item.id, element);
+      return;
+    }
+    // A folder shown as its first app opens that app; Open in its menu opens the folder (README R28, R85).
+    const cover = isFolder(tile) ? coverApp(tile, folderEntries(tile)) : null;
+    if (cover !== null) {
+      openIconTile(current.current.data, { kind: 'app', packageName: cover }, item.id, element);
       return;
     }
     switch (tile.kind) {
@@ -450,10 +472,12 @@ function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
       case 'folder':
       case 'dynamic': {
         const cells = folderCells(box);
-        const slots = tile.kind === 'folder' ? tile.tiles : slotsOf(ruleApps(tile.rule, facts));
+        const slots = folderEntries(tile);
         const note = tile.kind === 'dynamic' ? shortNote(missingAccess(tile.rule, facts)) : undefined;
         return (
           <FolderTile
+            kind={tile.kind}
+            style={styleOf(data.grid, tile)}
             name={tile.name}
             slots={slots}
             overflow={tile.overflow}
@@ -466,7 +490,7 @@ function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
             cellH={cells.cellH}
             hidden={null}
             dropping={false}
-            cover={null}
+            cover={coverApp(tile, slots)}
             {...(note === undefined ? {} : { note })}
             privateImages
             swipes=""
@@ -506,7 +530,7 @@ function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
         saveItems(replaced(current.current.canvas.items, { ...item, tile: { ...tile, name: clean } }));
       }
     };
-    const entries: ReadonlyArray<DockEntry> = tile.kind === 'folder' ? tile.tiles : slotsOf(ruleApps(tile.rule, facts));
+    const entries = folderEntries(tile);
     const pressSlot = (id: string) => (event: PointerEvent) => {
       const element = event.currentTarget as HTMLElement;
       const entry = entries.find(candidate => candidate.id === id);
@@ -532,6 +556,8 @@ function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
     return (
       <FolderOverlay
         key={item.id}
+        style={openStyle}
+        {...(tile.kind === 'dynamic' ? { hint: 'Its rule sorts these apps.' } : {})}
         name={tile.name}
         slots={entries}
         apps={apps}
@@ -644,6 +670,23 @@ function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
         }
         const tile = item.tile;
         return <RuleSheet name={tile.name} rule={tile.rule} facts={facts} apps={apps} grid={data.grid} bottom={bottom} onClose={close} onChange={rule => saveItems(replaced(current.current.canvas.items, { ...item, tile: { ...tile, rule } }))} />;
+      }
+      case 'style': {
+        const item = itemOf(sheet.itemId);
+        if (item === undefined || !isFolder(item.tile)) {
+          return null;
+        }
+        const tile = item.tile;
+        return (
+          <FolderStyleSheet
+            level="one"
+            style={tile.style ?? {}}
+            base={resolveFolderStyle(data.grid, tile.kind, undefined)}
+            bottom={bottom}
+            onClose={close}
+            onChange={style => saveItems(replaced(current.current.canvas.items, { ...item, tile: withOwnStyle(tile, style) }))}
+          />
+        );
       }
     }
   })();

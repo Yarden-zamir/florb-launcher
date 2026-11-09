@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { BackHandler, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { PANE_CODE_LIMIT, defaultAppHosts, httpsHost, hostMatches, isAndroidWidgetPane, isWidgetPane, launcherPaneKind, withCode, type AndroidWidgetPaneSpec, type PaneSpec, type SitePaneSpec, type WidgetPaneSpec } from '../config';
 import { WIDGET_LIMITS, isWidgetHost } from '../../web/launcher/src/widget';
-import { APP_WIDGET_GRID_LIMITS, backgroundChoice, colorParts, isPaneColor, paneColor, resizeGrid, withBackground, withBackgroundChoice, type AppWidgetGrid, type BackgroundChoice, type PaneColor } from '../appWidgetGrid';
+import { APP_WIDGET_GRID_LIMITS, backgroundChoice, resizeGrid, withBackground, withBackgroundChoice, type AppWidgetGrid, type BackgroundChoice } from '../appWidgetGrid';
+import { colorParts, isPaneColor, paneColor, type PaneColor } from '../color';
 import Florb from '../../specs/NativeFlorb';
 import { Button, Choice, Section, Stepper, Toggle, palette } from './controls';
 
