@@ -1195,9 +1195,12 @@ const SAMPLE_RECENTS = [
   { kind: 'provider', paneId: 'groceries', providerName: 'Groceries', item: { id: 'milk', title: 'Milk' } },
 ];
 
-/** The search pane with this stored data and these recent results. The phone's private images answer with `DOT_PNG`. */
-async function openSearch(data, recents) {
-  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, colorScheme: 'dark' });
+/**
+ * The search pane with this stored data and these recent results. The phone's private images answer with `DOT_PNG`.
+ * `viewport`: the pane's size, for example a portal (R68). `hasTouch`: touch input, like the phone.
+ */
+async function openSearch(data, recents, { viewport = { width: 412, height: 915 }, hasTouch = false } = {}) {
+  const context = await browser.newContext({ viewport, deviceScaleFactor: 1, colorScheme: 'dark', hasTouch });
   await context.addInitScript(
     ([stored, list]) => {
       if (sessionStorage.getItem('florb.checks') === null) {
@@ -1506,6 +1509,27 @@ await check('a swipe right or left on a row runs its action; a vertical move doe
   assert.equal(requests.filter(text => text.includes('quickAction') && text.includes('whatsapp')).length, 1, `no WhatsApp: ${requests}`);
   assert.deepEqual(errors, []);
   await context.close();
+});
+
+await check('a vertical touch drag that starts on a row with side swipes scrolls the results, at full size and in a portal (R66, R68)', async () => {
+  // A portal of 4 × 2 cells is about this size on a phone.
+  for (const viewport of [{ width: 412, height: 915 }, { width: 380, height: 190 }]) {
+    const { page, context, errors } = await openSearch({ grid: GRID }, [], { viewport, hasTouch: true });
+    await page.locator('input.search').fill('a');
+    const row = page.locator('.search-row[data-florb-swipe~="left"]').first();
+    await row.waitFor();
+    await page.locator('input.search').blur();
+    const box = await row.boundingBox();
+    assert(box !== null, 'no row with side swipes');
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Input.synthesizeScrollGesture', { x: box.x + box.width / 2, y: box.y + box.height / 2, yDistance: -100, gestureSourceType: 'touch', speed: 400 });
+    await page.waitForTimeout(200);
+    const scrolled = await page.locator('.search-results').evaluate(element => element.scrollTop);
+    assert(scrolled > 50, `the results scrolled ${scrolled} px at ${viewport.width} × ${viewport.height}`);
+    assert.equal(await page.locator('.search-row.swiping').count(), 0, 'a row swiped');
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
 });
 
 await check('long press on a chip: never show WhatsApp here; the settings list it with the apps that never message (R64)', async () => {
