@@ -1578,9 +1578,23 @@ button {
   background: rgba(143, 184, 255, 0.25);
 }
 
-/* A tile with swipe gestures: the browser never pans it up or down, so the swipe reaches press.ts. */
-[data-florb-swipe] {
+/*
+ * An element with swipe gestures (`data-florb-swipe`, finger directions): the browser never pans it along the axis of
+ * its swipes, so the swipe reaches the page (press.ts, rowSwipe.ts). It still pans along the other axis, so a list of
+ * search rows with side swipes (R66) scrolls up and down.
+ */
+[data-florb-swipe~='up'],
+[data-florb-swipe~='down'] {
   touch-action: pan-x;
+}
+
+[data-florb-swipe~='left'],
+[data-florb-swipe~='right'] {
+  touch-action: pan-y;
+}
+
+:is([data-florb-swipe~='up'], [data-florb-swipe~='down']):is([data-florb-swipe~='left'], [data-florb-swipe~='right']) {
+  touch-action: none;
 }
 
 /* A folder shown as its cover app: a small stack mark says that it holds more apps. */

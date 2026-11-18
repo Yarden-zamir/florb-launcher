@@ -253,6 +253,9 @@ class PortalLayer(
    */
   fun dispatchToPortal(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+      // ViewGroup clears its "disallow intercept" flag only in its own dispatchTouchEvent, which this layer skips. A flag
+      // left from an earlier scroll stops the next request of the pane at this layer, so the pager never hears it.
+      requestDisallowInterceptTouchEvent(false)
       touching = PortalRules.touchTarget(event.x, event.y, shownBoxes(), pageBusy, covers)
     }
     val id = touching ?: return false
