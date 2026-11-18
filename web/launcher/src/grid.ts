@@ -397,7 +397,7 @@ export type FolderLayout = {
   readonly slotW: number;
   readonly slotH: number;
   readonly icon: number;
-  /** Tiles shown as full icons. With `preview`, the rest go into a 2 × 2 grid in the last spot. */
+  /** Tiles shown as full icons. With `preview`, the rest go into the preview grid in the last spot (README R85). */
   readonly shown: number;
   readonly preview: boolean;
 };

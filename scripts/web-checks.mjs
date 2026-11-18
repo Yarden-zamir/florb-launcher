@@ -812,6 +812,120 @@ await check('Tags… on an app, and a dynamic folder of a tag (R71, R70)', async
   await context.close();
 });
 
+// --- Folder styles and parity of dynamic folders (R85, R28) -----------------------------------------------------
+
+/** The texts of the menu that a long press on `locator` opens. The menu closes after. */
+async function menuTexts(page, locator) {
+  await longPress(page, locator);
+  const texts = await page.locator('.menu button, .menu [role="menuitem"]').allTextContents();
+  await page.keyboard.press('Escape');
+  await page.locator('.menu').waitFor({ state: 'detached' });
+  return texts.map(text => text.trim()).filter(text => text !== '');
+}
+
+/** The row of a sheet with this label, for its choice buttons. */
+const sheetRow = (page, label) => page.locator('.sheet .row', { has: page.locator('.row-label', { hasText: new RegExp(`^${label}$`) }) });
+
+await check('a dynamic folder carries the rules sign, with any style; a folder never does (R85)', async () => {
+  const items = [folderItem('Office', 0, 0, 2, 1, NINE.slice(0, 5)), { id: 'r', col: 0, row: 2, w: 2, h: 1, tile: dynamicTile('Recent') }];
+  for (const folderStyle of [{}, { border: false, box: '#ffffff00' }]) {
+    const { page, context, errors } = await openPage('grid.html#pane=home', { grid: { ...GRID, folderStyle }, 'pane:home': { items } });
+    assert.equal(await page.locator(`${RECENT} .dynamic-mark`).count(), 1, `no sign with ${JSON.stringify(folderStyle)}`);
+    assert.equal(await page.locator('.folder-wrap[aria-label="Folder Office"] .dynamic-mark').count(), 0);
+    assert.deepEqual(errors, []);
+    await context.close();
+  }
+});
+
+await check('a dynamic folder has every setting of a folder in its menu, and its own rules (R85)', async () => {
+  const items = [folderItem('Office', 0, 0, 2, 1, NINE.slice(0, 5)), { id: 'r', col: 0, row: 2, w: 2, h: 1, tile: dynamicTile('Recent') }];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
+  const folder = await menuTexts(page, page.locator('.folder-wrap[aria-label="Folder Office"] > .label'));
+  const dynamic = await menuTexts(page, page.locator(`${RECENT} > .label`));
+  // Remove names the tile; every other entry of a folder is in the menu of a dynamic folder.
+  const shared = folder.filter(text => !text.startsWith('Remove'));
+  assert.deepEqual(shared.filter(text => !dynamic.includes(text)), [], `missing: ${shared} vs ${dynamic}`);
+  for (const text of ['Show as its first app', 'Style…', 'Gestures…', 'Resize', 'Last spot opens folder']) {
+    assert(dynamic.includes(text), `no ${text}: ${dynamic}`);
+  }
+  assert(dynamic.includes('Edit rules…') && !folder.includes('Edit rules…'));
+  // The open dynamic folder says why it has no order of its own.
+  await page.locator(`${RECENT} > .label`).click();
+  await page.locator('.overlay-hint').getByText('Its rule sorts these apps', { exact: false }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.overlay').waitFor({ state: 'detached' });
+  await page.locator('.folder-wrap[aria-label="Folder Office"] > .label').click();
+  await page.locator('.overlay').waitFor();
+  assert.equal(await page.locator('.overlay-hint').count(), 0, 'a folder has its own order: no hint');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('Show as its first app on a dynamic folder: the box shows the first app of the rule, a tap opens it (R28, R85)', async () => {
+  const items = [{ id: 'r', col: 1, row: 2, w: 1, h: 1, tile: dynamicTile('Recent') }];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
+  const requests = [];
+  page.on('console', async message => requests.push(await Promise.all(message.args().map(arg => arg.jsonValue()))));
+  await longPress(page, page.locator(RECENT));
+  await page.locator('.menu').getByText('Show as its first app', { exact: true }).click();
+  const tile = (await stored(page))['pane:home'].items[0].tile;
+  assert.equal(tile.cover, true);
+  await page.locator(`${RECENT} .folder-box.cover .cover-mark.dynamic`).waitFor();
+  assert.equal(await page.locator(RECENT).getAttribute('data-florb-swipe'), 'up', 'a swipe up does not open the folder');
+  await page.locator(RECENT).click();
+  await page.waitForTimeout(150);
+  // The Recent rule sorts by the last use: Camera is the newest in the browser bridge.
+  assert(requests.some(args => args[1]?.type === 'launch' && args[1].packageName === 'sample.camera'), `no launch of the first app: ${JSON.stringify(requests.map(args => args[1]?.type))}`);
+  await longPress(page, page.locator(RECENT));
+  await page.locator('.menu').getByText('Show as a folder', { exact: true }).click();
+  assert.equal((await stored(page))['pane:home'].items[0].tile.cover, undefined);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('folder styles: the global style, the dynamic style over it and the style of one folder, outside and inside (R85)', async () => {
+  const items = [folderItem('Office', 0, 0, 1, 1, NINE), { id: 'r', col: 0, row: 2, w: 2, h: 1, tile: dynamicTile('Recent') }];
+  const { page, context, errors } = await openPage('grid.html#pane=home', { grid: GRID, 'pane:home': { items } });
+  await longPressAt(page, 206, 600);
+  await page.locator('.menu').getByText('Grid settings', { exact: true }).click();
+  await page.locator('.sheet').getByText('Folder style…', { exact: true }).click();
+  await sheetRow(page, 'Columns').getByText('4', { exact: true }).click();
+  await sheetRow(page, 'Preview').getByText('3 × 3', { exact: true }).click();
+  assert.deepEqual((await stored(page)).grid.folderStyle, { columns: 4, preview: 3 });
+  assert.equal(await page.locator('.folder-wrap[aria-label="Folder Office"] .mini-grid > *').count(), 9, 'the 1 × 1 box shows no 3 × 3 preview');
+  await page.mouse.click(206, 40);
+  await page.locator('.sheet').waitFor({ state: 'detached' });
+  // Inside: the open folder lays out 4 columns.
+  await page.locator('.folder-wrap[aria-label="Folder Office"]').click();
+  await page.locator('.overlay-slot').first().waitFor();
+  const columns = await page.locator('.overlay-slot').evaluateAll(slots => new Set(slots.slice(0, 4).map(slot => Math.round(slot.getBoundingClientRect().top))).size);
+  assert.equal(columns, 1, 'the first 4 apps are not on one row');
+  await page.keyboard.press('Escape');
+  await page.locator('.overlay').waitFor({ state: 'detached' });
+  // The dynamic style goes over the global one; Default goes back to it.
+  await longPressAt(page, 206, 600);
+  await page.locator('.menu').getByText('Grid settings', { exact: true }).click();
+  await page.locator('.sheet').getByText('Dynamic folder style…', { exact: true }).click();
+  await sheetRow(page, 'Columns').getByText('3', { exact: true }).click();
+  assert.deepEqual((await stored(page)).grid.dynamicStyle, { columns: 3 });
+  await sheetRow(page, 'Columns').getByText('Like folders', { exact: true }).click();
+  assert.deepEqual((await stored(page)).grid.dynamicStyle, {});
+  await page.mouse.click(206, 40);
+  await page.locator('.sheet').waitFor({ state: 'detached' });
+  // One folder: hide its name. The box keeps its place.
+  const boxBefore = await page.locator(`${RECENT} > .folder-box`).boundingBox();
+  await longPress(page, page.locator(`${RECENT} > .label`));
+  await page.locator('.menu').getByText('Style…', { exact: true }).click();
+  await sheetRow(page, 'Name').getByText('hidden', { exact: true }).click();
+  assert.deepEqual((await stored(page))['pane:home'].items[1].tile.style, { hideName: true });
+  assert.equal(await page.locator(`${RECENT} > .label`).count(), 0, 'the name still shows');
+  assert.deepEqual(await page.locator(`${RECENT} > .folder-box`).boundingBox(), boxBefore, 'the box moved');
+  await page.locator('.sheet').getByText('Use the default style', { exact: true }).click();
+  assert.equal((await stored(page))['pane:home'].items[1].tile.style, undefined);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
 // --- Drags in big folders with touch (README R6): the open folder, its pages, a large folder tile, the recent apps ---
 
 /** The grid of the phone where folders hold many apps: 5 × 6, big square icons, no dock. */

@@ -1,5 +1,6 @@
 import { isIconTile, type GridItem, type GridSettings, type IconShape, type Tile } from '../model';
 import type { Insets } from '../protocol';
+import { styleOf } from '../folderStyle';
 
 /** Corner radius of an icon shape, as a part of the icon size. */
 const RADIUS: Record<IconShape, number> = { circle: 0.5, squircle: 0.32, rounded: 0.22, square: 0.06 };
@@ -105,9 +106,9 @@ export function iconRadius(tile: Tile, shape: IconShape, size: number): number {
 /**
  * What a tile shows on the grid in the cells `cells`: the icon of a tile of one cell, the folder box of a folder or
  * the recent apps (README R48), the whole cells of a widget. The tile, its drop place, its drag ghost and its resize
- * frame all take this box and radius, so each looks like the tile.
+ * frame all take this box and radius, so each looks like the tile. A folder takes the corner of its style (README R85).
  */
-export function tileShape(cell: CellGeometry, grid: Pick<GridSettings, 'showLabels' | 'iconShape'>, cells: Box, tile: Tile, scale = 1): Shape {
+export function tileShape(cell: CellGeometry, grid: Pick<GridSettings, 'showLabels' | 'iconShape' | 'folderStyle' | 'dynamicStyle'>, cells: Box, tile: Tile, scale = 1): Shape {
   if (isIconTile(tile)) {
     const icon = iconIn(cells, cell.iconSize, scale, grid.showLabels);
     return { x: icon.x, y: icon.y, width: icon.width, height: icon.height, radius: iconRadius(tile, grid.iconShape, icon.width) };
@@ -119,7 +120,8 @@ export function tileShape(cell: CellGeometry, grid: Pick<GridSettings, 'showLabe
     return portalBox(cells, cell, grid, tile.showName === true);
   }
   const box = folderBox(cells, cell, grid.showLabels);
-  return { x: box.x, y: box.y, width: box.width, height: box.height, radius: folderRadius(grid.iconShape, cell.iconSize, box) };
+  const corner = tile.kind === 'folder' || tile.kind === 'dynamic' ? styleOf(grid, tile).corner : grid.iconShape;
+  return { x: box.x, y: box.y, width: box.width, height: box.height, radius: folderRadius(corner, cell.iconSize, box) };
 }
 
 /**

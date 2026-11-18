@@ -91,20 +91,6 @@ export const SWIPE_TRIGGERS: Readonly<Record<SwipeDirection, GlobalTrigger>> = {
   right: 'swipeRight',
 };
 
-/**
- * The folder cover preset (as in Action Launcher): a tap opens the first app, a swipe up opens the folder. A folder
- * whose tap opens an app shows that app's icon (FolderTile.tsx).
- */
-export function coverGestures(itemId: string, firstApp: string, current: ItemGestures | undefined): ItemGestures {
-  return { ...current, tap: { kind: 'app', packageName: firstApp }, swipeUp: { kind: 'folder', itemId } };
-}
-
-/** The app that a folder shows as its cover, or null when it shows as a folder. */
-export function coverApp(gestures: ItemGestures | undefined): string | null {
-  const tap = gestures?.tap;
-  return tap?.kind === 'app' ? tap.packageName : null;
-}
-
 /** Swipe directions that an item binds: the page takes those swipes from the pager (data-florb-swipe). */
 export function boundSwipes(gestures: ItemGestures | undefined): string {
   return [gestures?.swipeUp && 'up', gestures?.swipeDown && 'down'].filter(Boolean).join(' ');

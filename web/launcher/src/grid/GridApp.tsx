@@ -5,19 +5,18 @@ import {
   ITEM_TRIGGERS,
   SWIPE_TRIGGERS,
   boundSwipes,
-  coverApp,
-  coverGestures,
   withGesture,
   type Action,
   type ItemGestures,
   type ItemTrigger,
 } from '../actions';
 import { badgeFor } from '../badges';
-import { ICON_SELECTOR, appEntries, launch, openIconTile, savePane, useApps, useData } from '../data';
+import { ICON_SELECTOR, appEntries, launch, openIconTile, saveGridSettings, savePane, useApps, useData } from '../data';
+import { coverApp, firstApp, resolveFolderStyle, shownGestures, styleOf, withCover, withOwnStyle } from '../folderStyle';
 import { changedKeys, focusNote, focusOf, hasRules, FOCUS_ACCESS_ALLOW, type FocusMode } from '../focus';
 import { applyDrop, entryOf, iconTileOf, packageOf, reorderedTiles, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
-import { addDynamic, addGlance, addPortal, drawOrder, layered, portalSize, removeFromFolder, removeItem, resizeItem, tileApps, updateDynamic, updateFolder, withIconScale } from '../grid';
-import { FOLDER_OVERFLOWS, KEYS, isFolder, isIconTile, newId, toJson, type DockEntry, type FolderOverflow, type GlanceTile, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
+import { addDynamic, addGlance, addPortal, drawOrder, layered, portalSize, removeFromFolder, removeItem, resizeItem, tileApps, updateDynamic, withIconScale } from '../grid';
+import { FOLDER_OVERFLOWS, KEYS, isFolder, isIconTile, newId, toJson, type AnyFolderTile, type DockEntry, type FolderOverflow, type FolderStyle, type GlanceTile, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
 import { missingAccess, ruleApps } from '../rules/match';
 import { RECENT_RULE, type Preset } from '../rules/presets';
 import { withExclude, withPin, type AppRule } from '../rules/rule';
@@ -34,8 +33,9 @@ import { MenuIcon } from '../ui/MenuIcon';
 import { SearchPanel } from '../ui/SearchPanel';
 import { Notices } from '../ui/Notices';
 import { FolderOverlay } from './FolderOverlay';
-import { PER_PAGE, insideOverlay, overlayEdge, overlayGeometry, overlayIndex, overlayRows, type Edge } from './overlayGeometry';
+import { insideOverlay, overlayEdge, overlayGeometry, overlayIndex, overlayRows, type Edge } from './overlayGeometry';
 import { FolderTile } from './FolderTile';
+import { FolderStyleSheet } from './FolderStyleSheet';
 import { GridSettingsSheet } from './GridSettingsSheet';
 import { NOTIFICATION_ACCESS_TEXT, USAGE_ACCESS_TEXT, phoneFacts, shortNote, slotsOf } from './dynamic';
 import { PresetSheet } from './PresetSheet';
@@ -153,15 +153,11 @@ const REMOVE_WHAT: Record<Exclude<TileKind, IconTile['kind']>, string> = { folde
 /** The size of the mini pane that a portal's menu opens (README R57: Medium). */
 const PORTAL_MINI = { width: 340, height: 400 } as const;
 
-/** The first app of a folder: "Show as its first app" makes it the cover (README R28). Null without an app. */
-function firstApp(tiles: ReadonlyArray<DockEntry>): string | null {
-  for (const entry of tiles) {
-    if (entry.tile.kind === 'app') {
-      return entry.tile.packageName;
-    }
-  }
-  return null;
-}
+/** Under the name of an open dynamic folder: why its apps have no manual order (README R85). */
+const DYNAMIC_ORDER_HINT = 'Its rule sorts these apps. Long-press one to pin it.';
+
+/** The folder style sheet that is open (README R85): of every folder, of dynamic folders, or of one folder. */
+type Styling = { readonly level: 'all' } | { readonly level: 'dynamic' } | { readonly level: 'one'; readonly itemId: string };
 
 const OVERFLOW_LABELS: Record<FolderOverflow, string> = {
   preview: 'Last spot opens folder',
@@ -227,7 +223,6 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
     return changed.has(KEYS.pane(state.paneId)) || changed.has(KEYS.dock);
   }, [mode, state.paneId]);
   const locked = data.grid.lockLayout || modeLocks;
-  const geometry = useMemo(() => overlayGeometry(size.width, size.height, state.insets, data.grid.iconSize), [size, state.insets, data.grid.iconSize]);
   /** What the rules of dynamic folders read (README R70). Usage and notifications stay on the phone. */
   const facts = useMemo(() => phoneFacts({ apps: state.apps, recents: state.recents, notifications: state.notifications }, data), [state.apps, state.recents, state.notifications, data]);
   /** The apps of each dynamic folder of this grid, by item id. They change in place: the tile keeps its cells. */
@@ -236,6 +231,11 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
     [items, facts],
   );
   const slotsOfDynamic = (itemId: string): ReadonlyArray<Slot> => dynamicSlots.get(itemId) ?? [];
+  /** The tiles that a folder shows: its entries, or the apps of its rule now. */
+  const folderSlots = (item: GridItem): ReadonlyArray<Slot> => (item.tile.kind === 'dynamic' ? slotsOfDynamic(item.id) : item.tile.kind === 'folder' ? item.tile.tiles : []);
+  /** The gestures that an item acts on: a folder shown as its first app adds the tap and the swipe up (README R28). */
+  const itemGestures = (item: GridItem): ItemGestures | undefined =>
+    isFolder(item.tile) ? shownGestures(item.id, coverApp(item.tile, folderSlots(item)), item.gestures) : item.gestures;
 
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [openFolder, setOpenFolder] = useState<string | null>(null);
@@ -244,6 +244,15 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
   const [gesturesFor, setGesturesFor] = useState<GestureTarget | null>(null);
   /** The action "Show recent apps": the rule `RECENT_RULE` full screen, like an open folder. */
   const [recentsOpen, setRecentsOpen] = useState(false);
+  /** The style of the open folder; the recent apps of the action take the style of dynamic folders (README R85). */
+  const openedTile = openFolder === null ? undefined : items.find(item => item.id === openFolder)?.tile;
+  const openStyle = openedTile !== undefined && isFolder(openedTile) ? styleOf(data.grid, openedTile) : resolveFolderStyle(data.grid, 'dynamic', undefined);
+  const geometry = useMemo(
+    () => overlayGeometry(size.width, size.height, state.insets, data.grid.iconSize, openStyle.columns),
+    [size, state.insets, data.grid.iconSize, openStyle.columns],
+  );
+  /** Grid settings > Folder style…, or long-press a folder > Style…. */
+  const [styling, setStyling] = useState<Styling | null>(null);
   /** Grid menu > Add dynamic folder…: the presets (README R70). */
   const [addingDynamic, setAddingDynamic] = useState(false);
   /** Long-press a dynamic folder > Edit rules…: its item id. */
@@ -583,7 +592,7 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
     if (inFolder === null || count === 0) {
       return null;
     }
-    const inside = insideOverlay(live.current.geometry, overlayRows(count, live.current.folderPage), at.x, at.y);
+    const inside = insideOverlay(live.current.geometry, overlayRows(live.current.geometry, count, live.current.folderPage), at.x, at.y);
     if (inside) {
       return inFolder.entered ? inFolder : { ...inFolder, entered: true };
     }
@@ -594,7 +603,7 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
   const watchEdge = () => {
     const current = dragRef.current;
     const count = current === null ? 0 : overlayCount(current);
-    const edge: Edge = count <= PER_PAGE ? 0 : overlayEdge(live.current.geometry, dragAt.current.x, dragAt.current.y);
+    const edge: Edge = count <= live.current.geometry.perPage ? 0 : overlayEdge(live.current.geometry, dragAt.current.x, dragAt.current.y);
     if (edge === 0) {
       clearTimeout(pageTimer.current);
       pageTimer.current = 0;
@@ -610,7 +619,7 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
       if (latest === null || overlayCount(latest) !== count || overlayEdge(g, dragAt.current.x, dragAt.current.y) !== edge) {
         return;
       }
-      const next = Math.max(0, Math.min(Math.ceil(count / PER_PAGE) - 1, page + edge));
+      const next = Math.max(0, Math.min(Math.ceil(count / g.perPage) - 1, page + edge));
       const folderId = live.current.openFolder;
       if (next !== page && folderId !== null) {
         setOverlayPage({ overlay: folderId, page: next });
@@ -971,20 +980,27 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
       return iconMenu(tile, element, [...(locked ? [] : [removeEntry(item, iconLabel(tile)), ...scale]), gestures, ...layerEntries(item)]);
     }
     switch (tile.kind) {
-      case 'folder': {
-        const cover = coverApp(item.gestures);
-        const first = firstApp(tile.tiles);
+      case 'folder':
+      case 'dynamic': {
+        // One menu for both kinds (README R85): a dynamic folder adds its rules and the Android access that it needs.
+        const dynamic = tile.kind === 'dynamic';
+        const first = firstApp(folderSlots(item));
+        const saveTile = (change: (folder: AnyFolderTile) => AnyFolderTile) =>
+          save({ ...live.current.layout, items: live.current.layout.items.map(other => (other.id === item.id && isFolder(other.tile) ? { ...other, tile: change(other.tile) } : other)) });
         return {
           anchor: rectOf(element),
           title: tile.name,
           entries: [
             { ...openEntry, run: () => setOpenFolder(item.id) },
+            ...(dynamic && !locked ? [{ label: 'Edit rules…', icon: 'rules' as const, run: () => setEditingRule(item.id) }] : []),
             gestures,
-            ...(cover !== null
-              ? [{ label: 'Show as a folder', icon: 'open' as const, run: () => saveItemGestures({ kind: 'item', itemId: item.id }, withGesture(withGesture(item.gestures, 'tap', null), 'swipeUp', null)) }]
-              : first === null
+            ...(dynamic ? accessEntries(tile.rule) : []),
+            ...(tile.cover === true
+              ? [{ label: 'Show as a folder', icon: 'open' as const, run: () => saveTile(folder => withCover(folder, false)) }]
+              : first === null && !dynamic
                 ? []
-                : [{ label: 'Show as its first app', icon: 'cover' as const, run: () => saveItemGestures({ kind: 'item', itemId: item.id }, coverGestures(item.id, first, item.gestures)) }]),
+                : [{ label: 'Show as its first app', icon: 'cover' as const, run: () => saveTile(folder => withCover(folder, true)) }]),
+            { label: 'Style…', icon: 'changeIcon' as const, run: () => setStyling({ level: 'one', itemId: item.id }) },
             ...(locked
               ? []
               : [
@@ -993,38 +1009,14 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
                     ? FOLDER_OVERFLOWS.map(overflow => ({
                         label: OVERFLOW_LABELS[overflow],
                         ...(tile.overflow === overflow ? { icon: 'check' as const } : {}),
-                        run: () => save({ ...live.current.layout, items: updateFolder(live.current.layout.items, item.id, folder => ({ ...folder, overflow })) }),
+                        run: () => saveTile(folder => ({ ...folder, overflow })),
                       }))
                     : []),
-                  removeEntry(item, `folder ${tile.name}`),
+                  removeEntry(item, dynamic ? tile.name : `folder ${tile.name}`),
                 ]),
           ],
         };
       }
-      case 'dynamic':
-        return {
-          anchor: rectOf(element),
-          title: tile.name,
-          entries: [
-            { ...openEntry, run: () => setOpenFolder(item.id) },
-            ...(locked ? [] : [{ label: 'Edit rules…', icon: 'rules' as const, run: () => setEditingRule(item.id) }]),
-            gestures,
-            ...accessEntries(tile.rule),
-            ...(locked
-              ? []
-              : [
-                  resize,
-                  ...(item.w * item.h > 1
-                    ? FOLDER_OVERFLOWS.map(overflow => ({
-                        label: OVERFLOW_LABELS[overflow],
-                        ...(tile.overflow === overflow ? { icon: 'check' as const } : {}),
-                        run: () => save({ ...live.current.layout, items: updateDynamic(live.current.layout.items, item.id, dynamic => ({ ...dynamic, overflow })) }),
-                      }))
-                    : []),
-                  removeEntry(item, tile.name),
-                ]),
-          ],
-        };
       case 'widget':
         return { anchor: rectOf(element), title: WIDGET_NAME, entries: [gestures, ...(locked ? [] : [resize, removeEntry(item, WIDGET_NAME)])] };
       case 'glance':
@@ -1075,7 +1067,6 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
       case 'folder':
         setOpenFolder(item.id);
         return;
-
       case 'dynamic': {
         const missing = missingAccess(tile.rule, facts);
         if (missing.usage) {
@@ -1100,7 +1091,7 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
     const element = event.currentTarget as HTMLElement;
     const target = event.target;
     press(event, {
-      ...gestureHandlers(item.gestures, element, {
+      ...gestureHandlers(itemGestures(item), element, {
         onTap: () => itemTap(item, element, target),
         onLongPress: () => longPress(itemMenu(item, element)),
       }),
@@ -1404,6 +1395,7 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
       setRecentsOpen(false);
     };
     const common = {
+      style: openStyle,
       apps,
       leaving: drag !== null && drag.inFolder === null,
       grid: data.grid,
@@ -1437,6 +1429,7 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
           renamable={!locked}
           hidden={null}
           dropAt={null}
+          hint={DYNAMIC_ORDER_HINT}
           note={openNote(opened.tile.rule)}
           pressSlot={pressDynamicApp(opened.id)}
           onRename={rename}
@@ -1482,7 +1475,9 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
           // The folder that the drop makes, or the folder that takes the tile: its box (README R48), behind the tiles, while
           // the target icon shrinks into it (`.merge-target`).
           const box = folderBox(cellBox(m, onto), m, data.grid.showLabels);
-          return dropSlot({ ...box, radius: folderRadius(data.grid.iconShape, m.iconSize, box) }, `drop-slot merge${drag?.preview === null ? ' blocked' : ''}`);
+          // A folder that takes the tile keeps its corner; a new folder gets the corner of the folder style (README R85).
+          const corner = (isFolder(onto.tile) ? styleOf(data.grid, onto.tile) : resolveFolderStyle(data.grid, 'folder', undefined)).corner;
+          return dropSlot({ ...box, radius: folderRadius(corner, m.iconSize, box) }, `drop-slot merge${drag?.preview === null ? ' blocked' : ''}`);
         })()}
 
       {drawOrder(items).map(item => {
@@ -1492,7 +1487,7 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
         const h = isResizing ? resizing.h : item.h;
         const box = cellBox(m, { ...at, w, h });
         const tile = item.tile;
-        const swipes = boundSwipes(item.gestures);
+        const swipes = boundSwipes(itemGestures(item));
         return (
           <div
             key={item.id}
@@ -1527,60 +1522,49 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
               <div class="tile widget press" onPointerDown={pressItem(item)} aria-label={WIDGET_NAME} data-florb-swipe={swipes || undefined}>
                 <WidgetFrame src={widgetTileSrc(state.paneId, item.id, tile.widget)} title={WIDGET_NAME} />
               </div>
-            ) : tile.kind === 'dynamic' ? (
-              <FolderTile
-                name={tile.name}
-                slots={slotsOfDynamic(item.id)}
-                overflow={tile.overflow}
-                w={w}
-                h={h}
-                apps={apps}
-                grid={data.grid}
-                iconSize={m.iconSize}
-                cellW={m.cellW}
-                cellH={m.cellH}
-                hidden={null}
-                dropping={false}
-                cover={null}
-                {...(() => {
-                  const note = shortNote(missingAccess(tile.rule, facts));
-                  return note === undefined ? {} : { note };
-                })()}
-                privateImages
-                swipes={swipes}
-                label={shortNote(missingAccess(tile.rule, facts)) === undefined ? `Dynamic folder ${tile.name}` : `${tile.name}: allow access`}
-                pressFolder={pressItem(item)}
-                pressSlot={pressDynamicApp(item.id)}
-                badgeOf={badgeOf}
-              />
             ) : (
-              <FolderTile
-                name={tile.name}
-                slots={shownTiles(item.id, tile.tiles)}
-                overflow={tile.overflow}
-                w={w}
-                h={h}
-                apps={apps}
-                grid={data.grid}
-                iconSize={m.iconSize}
-                cellW={m.cellW}
-                cellH={m.cellH}
-                hidden={hiddenIn(item.id)}
-                dropping={reordered(item.id) !== null}
-                cover={coverApp(item.gestures)}
-                privateImages
-                swipes={swipes}
-                label={`Folder ${tile.name}`}
-                pressFolder={pressItem(item)}
-                pressSlot={id => {
-                  const entry = shownTiles(item.id, tile.tiles).find(candidate => candidate.id === id);
-                  if (entry === undefined) {
-                    throw new RangeError(`No tile ${id} in folder ${item.id}`);
-                  }
-                  return pressFolderEntry(item.id, entry);
-                }}
-                badgeOf={badgeOf}
-              />
+              (() => {
+                // A folder and a dynamic folder draw the same way (README R85); only their tiles and labels differ.
+                const dynamic = tile.kind === 'dynamic';
+                const entries = tile.kind === 'folder' ? shownTiles(item.id, tile.tiles) : null;
+                const note = tile.kind === 'dynamic' ? shortNote(missingAccess(tile.rule, facts)) : undefined;
+                return (
+                  <FolderTile
+                    kind={tile.kind}
+                    style={styleOf(data.grid, tile)}
+                    name={tile.name}
+                    slots={entries ?? slotsOfDynamic(item.id)}
+                    overflow={tile.overflow}
+                    w={w}
+                    h={h}
+                    apps={apps}
+                    grid={data.grid}
+                    iconSize={m.iconSize}
+                    cellW={m.cellW}
+                    cellH={m.cellH}
+                    hidden={dynamic ? null : hiddenIn(item.id)}
+                    dropping={!dynamic && reordered(item.id) !== null}
+                    cover={coverApp(tile, folderSlots(item))}
+                    {...(note === undefined ? {} : { note })}
+                    privateImages
+                    swipes={swipes}
+                    label={dynamic ? (note === undefined ? `Dynamic folder ${tile.name}` : `${tile.name}: allow access`) : `Folder ${tile.name}`}
+                    pressFolder={pressItem(item)}
+                    pressSlot={
+                      entries === null
+                        ? pressDynamicApp(item.id)
+                        : id => {
+                            const entry = entries.find(candidate => candidate.id === id);
+                            if (entry === undefined) {
+                              throw new RangeError(`No tile ${id} in folder ${item.id}`);
+                            }
+                            return pressFolderEntry(item.id, entry);
+                          }
+                    }
+                    badgeOf={badgeOf}
+                  />
+                );
+              })()
             )}
           </div>
         );
@@ -1725,8 +1709,59 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
             setSheet(false);
             setGesturesFor({ kind: 'global' });
           }}
+          onFolderStyle={level => {
+            setSheet(false);
+            setStyling(level === 'all' ? { level: 'all' } : { level: 'dynamic' });
+          }}
         />
       )}
+      {styling !== null &&
+        (() => {
+          const grid = data.grid;
+          const bottom = state.insets.bottom + state.insets.dots;
+          const close = () => setStyling(null);
+          if (styling.level === 'all') {
+            return (
+              <FolderStyleSheet
+                level="all"
+                style={grid.folderStyle}
+                base={resolveFolderStyle({ ...grid, folderStyle: {}, dynamicStyle: {} }, 'folder', undefined)}
+                bottom={bottom}
+                onChange={(folderStyle: FolderStyle) => saveGridSettings(live.current.data, { ...live.current.data.grid, folderStyle })}
+                onClose={close}
+              />
+            );
+          }
+          if (styling.level === 'dynamic') {
+            return (
+              <FolderStyleSheet
+                level="dynamic"
+                style={grid.dynamicStyle}
+                base={resolveFolderStyle({ ...grid, dynamicStyle: {} }, 'dynamic', undefined)}
+                bottom={bottom}
+                onChange={(dynamicStyle: FolderStyle) => saveGridSettings(live.current.data, { ...live.current.data.grid, dynamicStyle })}
+                onClose={close}
+              />
+            );
+          }
+          const itemId = styling.itemId;
+          const item = items.find(candidate => candidate.id === itemId);
+          if (item === undefined || !isFolder(item.tile)) {
+            return null;
+          }
+          return (
+            <FolderStyleSheet
+              level="one"
+              style={item.tile.style ?? {}}
+              base={resolveFolderStyle(grid, item.tile.kind, undefined)}
+              bottom={bottom}
+              onChange={(style: FolderStyle) =>
+                save({ ...live.current.layout, items: live.current.layout.items.map(other => (other.id === itemId && isFolder(other.tile) ? { ...other, tile: withOwnStyle(other.tile, style) } : other)) })
+              }
+              onClose={close}
+            />
+          );
+        })()}
       {gesturesFor !== null && renderGestures(gesturesFor)}
       {addingDynamic && <PresetSheet tags={allTags(data.tags)} bottom={state.insets.bottom + state.insets.dots} onPick={addDynamicRow} onClose={() => setAddingDynamic(false)} />}
       {editingRule !== null &&

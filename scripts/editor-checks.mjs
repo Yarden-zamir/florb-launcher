@@ -281,6 +281,33 @@ await check('a change from the phone shows at once, and the own save never shows
   await page.locator('.topbar').screenshot({ path: join(SHOTS, 'editor-live.png') });
 });
 
+await check('folder styles: the global style in the Grid tab, and a dynamic folder has the folder settings and its own style (R85)', async () => {
+  await page.locator('[data-tip^="Home at 0, 0"]').click();
+  await page.getByRole('tab', { name: 'Grid' }).click();
+  await page.locator('.folder-style[data-level="all"] .seg[aria-label="Columns"]').getByRole('button', { name: '4' }).click();
+  await page.getByRole('tab', { name: 'Tile' }).click();
+  await page.locator('[data-tip^="Add the dynamic folder"]').first().click();
+  const dynamic = page.locator('.folder-wrap[data-folder-kind="dynamic"]').first();
+  await dynamic.locator('.dynamic-mark').waitFor();
+  await dynamic.click();
+  await page.getByText('Show as its first app', { exact: true }).click();
+  await page.locator('.folder-style[data-level="one"] .seg[aria-label="Name"]').getByRole('button', { name: 'Hidden' }).click();
+  await page.getByText('The rule sorts the apps, so this folder has no order of its own.', { exact: false }).waitFor();
+  await page.screenshot({ path: join(SHOTS, 'editor-folder-style.png'), fullPage: true });
+  const before = (await call('GET', '/api/config')).body.current.revision;
+  await page.getByRole('button', { name: 'Save' }).click();
+  let current = (await call('GET', '/api/config')).body.current;
+  for (let tries = 0; current.revision === before && tries < 50; tries++) {
+    await page.waitForTimeout(100);
+    current = (await call('GET', '/api/config')).body.current;
+  }
+  const data = current.config.appData['https://appassets.androidplatform.net'];
+  assert.deepEqual(data.grid.folderStyle, { columns: 4 });
+  const saved = data['pane:home'].items.find(item => item.tile.kind === 'dynamic');
+  assert.equal(saved?.tile.cover, true);
+  assert.deepEqual(saved?.tile.style, { hideName: true });
+});
+
 await browser.close();
 server.close();
 console.log(`Screenshots: ${SHOTS}`);

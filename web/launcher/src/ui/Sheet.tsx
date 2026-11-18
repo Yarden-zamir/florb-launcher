@@ -68,14 +68,27 @@ export function Toggle({ label, value, onChange }: { label: string; value: boole
   );
 }
 
-export function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: ReadonlyArray<T>; value: T; onChange: (value: T) => void }) {
+/** One of `options`. `labels`: the text of an option, where it is not the option itself. */
+export function Choice<T extends string>({
+  label,
+  options,
+  value,
+  labels,
+  onChange,
+}: {
+  label: string;
+  options: ReadonlyArray<T>;
+  value: T;
+  labels?: Partial<Record<T, string>>;
+  onChange: (value: T) => void;
+}) {
   return (
     <div class="row">
       <span class="row-label">{label}</span>
       <div class="choice">
         {options.map(option => (
           <button key={option} class={option === value ? 'on' : ''} onPointerDown={tap(() => onChange(option))}>
-            {option}
+            {labels?.[option] ?? option}
           </button>
         ))}
       </div>

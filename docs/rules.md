@@ -22,6 +22,26 @@ An `AppRule` has these parts, in the order in which they act:
 
 `matches(match, conditions, test)` in `rule.ts` combines conditions for every kind of rule. A new kind of rule uses it with its own condition type.
 
+## Dynamic folders are folders
+
+A dynamic folder (README R70) has every folder setting that can apply to apps that a rule picks. One menu, one panel and one drawing (`FolderTile.tsx`, `FolderOverlay.tsx`, `folderStyle.ts`) serve both kinds; only the tiles and the order differ.
+
+| Folder setting | Dynamic folder |
+|---|---|
+| Name, rename by a tap on the name (README R52) | The same |
+| Size (Resize) and the slots of the folder density (R40, R48) | The same |
+| What larger boxes do with more apps (`overflow`) | The same |
+| Show as its first app (`cover`, R28) | The same: the first app of the rule now, so it follows the rule |
+| Gestures | The same |
+| Style, outside and inside (`style`, R85) | The same, over `grid.dynamicStyle` |
+| Lock layout | The same |
+| Manual order of the apps (drag in the open folder, ↑ and ↓ in the editor) | None: the rule sorts the apps. Pin an app to put it first. The open folder and the editor panel say so |
+| Add an app by a drop | A drop pins the app (R70) |
+| Remove from folder, Out (editor) | Leave out of this folder, which adds it to `exclude` |
+| Icon size of one app (R41) | None on either kind: in a folder, an app's icon size waits until it leaves the folder |
+
+A dynamic folder has its own extras: Edit rules…, and the Android access that its rule needs.
+
 ## Facts and privacy
 
 A rule reads only `RuleFacts`: the app list, the usage, the notification counts, the apps on Home, the tags and the time. The page builds the facts from what it has:

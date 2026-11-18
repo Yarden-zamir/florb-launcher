@@ -5,13 +5,11 @@ import {
   boxLimits,
   cellMetrics,
   cellsFor,
-  colorParts,
   defaultWidgetSpan,
   dpCells,
   isProviderName,
   maxCellsFor,
   newBoxId,
-  paneColor,
   placeItem,
   placeNewBox,
   providerLabel,
@@ -24,6 +22,7 @@ import {
   type AppWidgetItem,
   type WidgetRules,
 } from '../src/appWidgetGrid';
+import { colorParts, paneColor } from '../src/color';
 import { isAndroidWidgetPane, isLauncherPane, isSitePane, launcherPaneKind, newAndroidWidgetPane, parseConfig, validateConfig } from '../src/config';
 import { seedConfig } from '../src/seed';
 

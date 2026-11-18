@@ -290,6 +290,37 @@ button {
   overflow: hidden;
 }
 
+/* A folder style without the rim (R85): the border keeps its width, so the slots never move. */
+.folder-box.no-rim {
+  border-color: transparent;
+}
+
+/*
+ * The mark of a dynamic folder (R70, R85): the rules sign of "Edit rules…" in a small dark disc on the top left corner
+ * of the box, like the cover mark on the bottom right. A sign, not a rim, so it shows on any box colour and with the
+ * rim off; a dashed rim means a drop place here.
+ */
+.dynamic-mark {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  padding: 2px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  color: rgba(255, 255, 255, 0.92);
+  pointer-events: none;
+}
+
+.dynamic-mark .menu-icon,
+.cover-mark.dynamic .menu-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  stroke-width: 3;
+}
+
 /* A 1 × 1 folder cover (R28): the app's own icon with the folder mark, no box. */
 .folder-box.cover {
   background: none;
@@ -625,6 +656,15 @@ button {
 /* The name as a field: only the underline shows, the text keeps its place and size. */
 .overlay-title.editing {
   border-bottom-color: rgba(255, 255, 255, 0.5);
+}
+
+/* Under the name of an open dynamic folder: the rule sorts it (R85). */
+.overlay-hint {
+  color: var(--panel-muted);
+  font-size: 13px;
+  line-height: 16px;
+  text-align: center;
+  pointer-events: none;
 }
 
 .overlay-note {
@@ -1553,6 +1593,12 @@ button {
   border-radius: 5px;
   background: var(--panel);
   border: 2px solid rgba(255, 255, 255, 0.85);
+}
+
+/* The cover of a dynamic folder: the rules sign in the folder mark. */
+.cover-mark.dynamic {
+  padding: 1px;
+  color: #fff;
 }
 
 .row-button {

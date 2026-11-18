@@ -1,7 +1,9 @@
+import type { FolderKind, ResolvedFolderStyle } from '../folderStyle';
 import { folderLayout, tileApps } from '../grid';
 import type { DockEntry, FolderOverflow, GridSettings } from '../model';
 import type { AppEntry } from '../protocol';
 import { Badge, Icon } from '../ui/Icon';
+import { MenuIcon } from '../ui/MenuIcon';
 import { TileIcon } from '../ui/TileIcon';
 import { folderBox, folderRadius, folderSlotArea, iconRadius } from './metrics';
 
@@ -13,11 +15,14 @@ export type Slot = Pick<DockEntry, 'id' | 'tile'>;
 /**
  * A folder or the recent apps on the grid (README R31, R48). The box covers the app icons of its cells, not the cells
  * (`folderBox`), with the corner of an app icon, and the name sits where app names sit. At 1 × 1 the box shows a
- * 2 × 2 preview and opens on tap. Larger, it shows its tiles in the slots of the folder density (R40). Tiles that do
- * not fit go by `overflow`: a 2 × 2 preview in the last spot that opens the folder, or scrolling sideways or up and
- * down.
+ * preview of 2 × 2 or 3 × 3 apps (`style.preview`) and opens on tap. Larger, it shows its tiles in the slots of the folder density (R40). Tiles that do
+ * not fit go by `overflow`: a preview in the last spot that opens the folder, or scrolling sideways or up and down.
+ * `style` (README R85) sets the box colour, rim, corner, name and preview size. A dynamic folder carries a small rule
+ * mark in its top left corner, so it stands out from a folder whatever its style.
  */
 export function FolderTile({
+  kind,
+  style,
   name,
   slots,
   overflow,
@@ -39,6 +44,8 @@ export function FolderTile({
   pressSlot,
   badgeOf,
 }: {
+  kind: FolderKind;
+  style: ResolvedFolderStyle;
   name: string;
   slots: ReadonlyArray<Slot>;
   overflow: FolderOverflow;
@@ -53,7 +60,7 @@ export function FolderTile({
   hidden: string | null;
   /** The tile drags inside this folder: the gap is where it lands, and it shows the drop place (README R51). */
   dropping: boolean;
-  /** The app that a 1 × 1 folder shows instead of its preview: the app that its tap opens (actions.ts). */
+  /** The app that a 1 × 1 folder shows instead of its preview: its first app with "Show as its first app" (folderStyle.ts `coverApp`). */
   cover: string | null;
   /** A text in place of the slots, for an empty box (the recent apps without usage access). */
   note?: string;
@@ -71,7 +78,8 @@ export function FolderTile({
   const shape = grid.iconShape;
   const badge = (shown: ReadonlyArray<Slot>) => (badgeOf === undefined ? undefined : badgeOf(shown.flatMap(slot => tileApps(slot.tile))));
   const box = folderBox({ x: 0, y: 0, width: w * cellW, height: h * cellH }, { cellW, cellH, iconSize }, grid.showLabels);
-  const corner = folderRadius(shape, iconSize, box);
+  const corner = folderRadius(style.corner, iconSize, box);
+  const side = style.preview;
   const total = badge(slots);
   const swipeAttribute = swipes === '' ? undefined : swipes;
   const icon = (slot: Slot, size: number, withBadge: boolean) => (
@@ -85,13 +93,17 @@ export function FolderTile({
     body = (
       <>
         <Icon app={apps.get(cover)} size={box.width} shape={shape} />
-        <span class="cover-mark" />
+        <span class={`cover-mark${kind === 'dynamic' ? ' dynamic' : ''}`}>{kind === 'dynamic' && <MenuIcon name="rules" />}</span>
       </>
     );
   } else if (w === 1 && h === 1) {
-    // Inside the padding (5 on each side) and the gap (3), with the border.
-    const mini = (box.width - 16) / 2;
-    body = <div class="mini-grid">{slots.slice(0, 4).map(slot => icon(slot, mini, false))}</div>;
+    // Inside the padding (5 on each side), the border and the gaps (3); at 2 × 2 the same size as before styles.
+    const mini = (box.width - 13 - 3 * (side - 1)) / side;
+    body = (
+      <div class="mini-grid" style={{ gridTemplateColumns: `repeat(${side}, 1fr)` }}>
+        {slots.slice(0, side * side).map(slot => icon(slot, mini, false))}
+      </div>
+    );
   } else {
     const area = folderSlotArea(box);
     const layout = folderLayout(area.width, area.height, iconSize, { w, h }, grid.folderDensity, slots.length, overflow);
@@ -124,8 +136,8 @@ export function FolderTile({
               aria-label={`Open ${name}, ${rest.length} more`}
             >
               <div class="icon-box" style={{ width: `${layout.icon}px`, height: `${layout.icon}px` }}>
-                <div class="preview-grid" style={{ width: `${layout.icon}px`, height: `${layout.icon}px` }}>
-                  {rest.slice(0, 4).map(slot => icon(slot, (layout.icon - 4) / 2, false))}
+                <div class="preview-grid" style={{ width: `${layout.icon}px`, height: `${layout.icon}px`, gridTemplateColumns: `repeat(${side}, 1fr)` }}>
+                  {rest.slice(0, side * side).map(slot => icon(slot, (layout.icon - 4 * (side - 1)) / side, false))}
                 </div>
                 {typeof previewBadge === 'string' && <Badge text={previewBadge} size={layout.icon} />}
               </div>
@@ -157,21 +169,35 @@ export function FolderTile({
     }
   }
   const small = w === 1 && h === 1;
+  const shownAsCover = small && cover !== null;
   return (
-    <div class="folder-wrap press" onPointerDown={pressFolder} aria-label={label} data-florb-swipe={swipeAttribute}>
+    <div class="folder-wrap press" onPointerDown={pressFolder} aria-label={label} data-florb-swipe={swipeAttribute} data-folder-kind={kind}>
       <div
-        class={`folder-box${small && cover !== null ? ' cover' : ''}`}
-        style={{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px`, borderRadius: `${corner}px` }}
+        class={`folder-box${shownAsCover ? ' cover' : ''}${style.border ? '' : ' no-rim'}`}
+        style={{
+          left: `${box.x}px`,
+          top: `${box.y}px`,
+          width: `${box.width}px`,
+          height: `${box.height}px`,
+          borderRadius: `${corner}px`,
+          ...(style.box === null || shownAsCover ? {} : { background: style.box }),
+        }}
       >
         {body}
       </div>
+      {/* On the box's corner, outside it like the notification badge, so it never hides an app of the preview. */}
+      {kind === 'dynamic' && !shownAsCover && (
+        <span class="dynamic-mark" style={{ left: `${box.x + corner * 0.29 - 7}px`, top: `${box.y + corner * 0.29 - 7}px` }}>
+          <MenuIcon name="rules" />
+        </span>
+      )}
       {/* A 1 × 1 box shows the sum of its apps; a larger box shows the dot of each app. */}
       {small && typeof total === 'string' && (
         <span class="folder-badge" style={{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` }}>
           <Badge text={total} size={box.width} />
         </span>
       )}
-      {box.labelY !== null && (
+      {box.labelY !== null && !style.hideName && (
         <div class="label folder-label" style={{ top: `${box.labelY}px` }}>
           {name}
         </div>

@@ -5,8 +5,6 @@ import {
   GLOBAL_TRIGGERS,
   InvalidActionError,
   boundSwipes,
-  coverApp,
-  coverGestures,
   parseAction,
   parseGlobalGestures,
   parseItemGestures,
@@ -89,12 +87,8 @@ describe('actions', () => {
     expect(withGesture(undefined, 'swipeDown', { kind: 'lock' })).toEqual({ swipeDown: { kind: 'lock' } });
   });
 
-  it('makes a folder cover from gestures only: a tap opens the first app, a swipe up opens the folder', () => {
-    const gestures = coverGestures('f1', 'com.a', { swipeDown: { kind: 'lock' } });
-    expect(gestures).toEqual({ tap: { kind: 'app', packageName: 'com.a' }, swipeUp: { kind: 'folder', itemId: 'f1' }, swipeDown: { kind: 'lock' } });
-    expect(coverApp(gestures)).toBe('com.a');
-    expect(coverApp({ tap: { kind: 'lock' } })).toBeNull();
-    expect(boundSwipes(gestures)).toBe('up down');
+  it('names the swipes that an item binds', () => {
+    expect(boundSwipes({ swipeUp: { kind: 'drawer' }, swipeDown: { kind: 'lock' } })).toBe('up down');
     expect(boundSwipes(undefined)).toBe('');
   });
 
@@ -103,8 +97,8 @@ describe('actions', () => {
     const [folder] = dropOnItem([app], { id: 'b', tile: { kind: 'app', packageName: 'com.b' } }, 'a');
     expect(folder.tile.kind).toBe('folder');
     expect(folder.gestures).toBeUndefined();
-    const cover: GridItem = { ...folder, gestures: coverGestures(folder.id, 'com.a', undefined) };
-    const [single] = removeFromFolder([cover], folder.id, 'b');
+    const shown: GridItem = { ...folder, gestures: { swipeDown: { kind: 'lock' } } };
+    const [single] = removeFromFolder([shown], folder.id, 'b');
     expect(single).toEqual(app);
   });
 });
