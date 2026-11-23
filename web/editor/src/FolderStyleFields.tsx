@@ -2,7 +2,7 @@ import type { PaneColor } from '../../../src/color';
 import { withStyleField, type ResolvedFolderStyle } from '../../launcher/src/folderStyle';
 import { FOLDER_BLUR, FOLDER_BLUR_STEP, FOLDER_COLUMNS, FOLDER_PREVIEWS, ICON_SHAPES, type FolderStyle } from '../../launcher/src/model';
 import { PaneColorFields } from './PaneForm';
-import { Segmented } from './ui';
+import { Segmented, asLabel } from './ui';
 
 /** Where the fields act: every folder, every dynamic folder, or one folder (README R85). */
 export type StyleLevel = 'all' | 'dynamic' | 'one';
@@ -48,7 +48,7 @@ export function FolderStyleFields({ level, style, base, onChange }: { level: Sty
       <Segmented
         label="Corner"
         value={style.corner ?? DEFAULT}
-        options={[fallback(base.corner), ...ICON_SHAPES.map(shape => ({ value: shape, text: shape, tip: `The corner of a ${shape} icon.` }))]}
+        options={[fallback(base.corner), ...ICON_SHAPES.map(shape => ({ value: shape, text: asLabel(shape), tip: `The corner of a ${shape} icon.` }))]}
         onChange={next => set('corner', next === DEFAULT ? undefined : ICON_SHAPES.find(shape => shape === next))}
       />
       <Segmented
