@@ -203,12 +203,22 @@ p {
   color: var(--error-fg);
 }
 
+/* The gap shows the border colour between the parts, also between the lines of a group that wraps in a narrow panel. */
 .seg {
   display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--bw);
+  max-width: 100%;
   overflow: hidden;
-  background: var(--surface);
+  background: var(--border);
   border: var(--bw) solid var(--border);
   border-radius: var(--radius);
+}
+.seg button,
+.seg .stepper-value {
+  flex: 1 0 auto;
+  white-space: nowrap;
+  background: var(--surface);
 }
 .seg button {
   font: inherit;
@@ -217,15 +227,11 @@ p {
   padding: 3px 12px;
   cursor: pointer;
   border: 0;
-  background: transparent;
   color: var(--ink);
 }
-.seg button + button,
-.seg .stepper-value {
-  border-left: var(--bw) solid var(--border);
-}
+/* Only the sign fades: the part keeps its background, so the border colour behind it does not show through. */
 .seg button:disabled {
-  opacity: 0.4;
+  color: color-mix(in srgb, var(--ink) 30%, var(--surface));
   cursor: default;
 }
 .seg button:is([aria-pressed='true'], [aria-selected='true']) {
@@ -304,6 +310,17 @@ p {
   background: var(--surface);
   padding: 3px 10px;
   width: 100%;
+  border: var(--bw) solid var(--border);
+  border-radius: var(--radius);
+  min-height: 2rem;
+}
+/* A list to pick from has the font, border and height of a text field, with or without the `field` class. */
+select {
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  padding: 3px 6px;
+  max-width: 100%;
   border: var(--bw) solid var(--border);
   border-radius: var(--radius);
   min-height: 2rem;
@@ -483,9 +500,11 @@ textarea.field.code {
     overflow-x: auto;
   }
 }
+/* The panel column sets the width; a wide control wraps instead of pushing the panel past it. */
 .inspector {
   position: sticky;
   top: 12px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .inspector-head {
   display: flex;
@@ -496,11 +515,26 @@ textarea.field.code {
 }
 .panel-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 .field-row {
   display: grid;
   gap: 2px;
+}
+/* The head of a list item: its name, and a Remove button at the end that keeps its own width. */
+.item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.item-head.field-and-button {
+  align-items: end;
+}
+.item-head.field-and-button > .field-row {
+  flex: 1;
+  min-width: 0;
 }
 .field-label {
   font-weight: 800;
