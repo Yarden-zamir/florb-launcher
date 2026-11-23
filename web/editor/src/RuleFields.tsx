@@ -96,13 +96,13 @@ export function RuleFields({ rule, apps, data, onChange }: { rule: AppRule; apps
   const labelOf = (packageName: string) => apps.get(packageName)?.label ?? packageName;
   const setCondition = (index: number, condition: AppCondition | null) =>
     onChange({ ...rule, conditions: condition === null ? rule.conditions.filter((_, other) => other !== index) : rule.conditions.map((old, other) => (other === index ? condition : old)) });
-  const appList = (names: ReadonlyArray<string>, tip: string, onRemove: (packageName: string) => void) => (
+  const appList = (names: ReadonlyArray<string>, tip: string, label: string, onRemove: (packageName: string) => void) => (
     <ul class="plain-list">
       {names.map(packageName => (
         <li key={packageName}>
           <TileIcon tile={{ kind: 'app', packageName }} apps={apps} size={26} shape={data.grid.iconShape} privateImages={false} />
           <span class="app-name">{labelOf(packageName)}</span>
-          <Button tip={tip} onClick={() => onRemove(packageName)}>
+          <Button tip={tip} label={`${label} ${labelOf(packageName)}`} onClick={() => onRemove(packageName)}>
             ✕
           </Button>
         </li>
@@ -119,7 +119,7 @@ export function RuleFields({ rule, apps, data, onChange }: { rule: AppRule; apps
           <TileIcon key={app.packageName} tile={{ kind: 'app', packageName: app.packageName }} apps={apps} size={30} shape={data.grid.iconShape} privateImages={false} />
         ))}
       </div>
-      <p class="muted">
+      <p class="muted small">
         {needs.usage || needs.notifications
           ? 'This rule reads app use or notifications. They stay on the phone, so only the phone shows its apps.'
           : `${matched.length} apps match in the editor. The phone also knows Android's categories and install dates.`}
@@ -132,13 +132,13 @@ export function RuleFields({ rule, apps, data, onChange }: { rule: AppRule; apps
         value={rule.match}
         onChange={match => onChange({ ...rule, match })}
       />
-      {rule.conditions.length === 0 && <p class="muted">No condition: every app matches.</p>}
+      {rule.conditions.length === 0 && <p class="muted small">No condition: every app matches.</p>}
       {rule.conditions.map((condition, index) => (
         <div key={index} class="rule-condition">
-          <div class="field-row">
+          <div class="item-head">
             <span class="field-label">{CONDITION_LABELS[condition.kind]}</span>
             <Button tip="Remove this condition." onClick={() => setCondition(index, null)}>
-              ✕
+              Remove
             </Button>
           </div>
           <ConditionFields condition={condition} tags={tags} onChange={next => setCondition(index, next)} />
@@ -168,11 +168,11 @@ export function RuleFields({ rule, apps, data, onChange }: { rule: AppRule; apps
       <Stepper label="At most" tip="The most apps in the folder, pinned apps too." value={rule.limit} min={RULE_LIMITS.limit[0]} max={RULE_LIMITS.limit[1]} onChange={limit => onChange({ ...rule, limit })} />
 
       <SectionLabel>Pinned first</SectionLabel>
-      {rule.pinned.length === 0 && <p class="muted">None. Drop an app from the list on the folder to pin it.</p>}
-      {appList(rule.pinned, 'Unpin this app.', packageName => onChange({ ...rule, pinned: rule.pinned.filter(other => other !== packageName) }))}
+      {rule.pinned.length === 0 && <p class="muted small">None. Drop an app from the list on the folder to pin it.</p>}
+      {appList(rule.pinned, 'Unpin this app.', 'Unpin', packageName => onChange({ ...rule, pinned: rule.pinned.filter(other => other !== packageName) }))}
       <SectionLabel>Left out</SectionLabel>
-      {rule.exclude.length === 0 && <p class="muted">None.</p>}
-      {appList(rule.exclude, 'Show this app again when it matches.', packageName => onChange({ ...rule, exclude: rule.exclude.filter(other => other !== packageName) }))}
+      {rule.exclude.length === 0 && <p class="muted small">None.</p>}
+      {appList(rule.exclude, 'Show this app again when it matches.', 'Show again', packageName => onChange({ ...rule, exclude: rule.exclude.filter(other => other !== packageName) }))}
       {matched.length > 0 && (
         <>
           <SectionLabel>Leave out a matched app</SectionLabel>

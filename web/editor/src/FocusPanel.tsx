@@ -460,7 +460,7 @@ function ModeForm({
         }
       />
       {mode.dock?.map(entry => (
-        <div key={entry.id} class="field-row">
+        <div key={entry.id} class="item-head">
           <span class="field-label">{tileName(entry.tile)}</span>
           <Button
             tip="Take this app out of the mode's dock."

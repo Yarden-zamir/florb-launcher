@@ -157,7 +157,7 @@ function PackRow({
 }
 
 const styles = StyleSheet.create({
-  input: { minHeight: 64, marginHorizontal: 16, marginTop: 10, backgroundColor: '#efeff3', borderRadius: 10, padding: 10, fontSize: 13, textAlignVertical: 'top' },
+  input: { minHeight: 64, marginHorizontal: 16, marginTop: 10, backgroundColor: palette.field, borderRadius: 10, padding: 10, fontSize: 13, textAlignVertical: 'top' },
   message: { color: palette.accent, fontSize: 14, paddingHorizontal: 16, paddingVertical: 10 },
   remove: { paddingHorizontal: 10, paddingVertical: 6 },
   removeText: { color: palette.danger, fontSize: 14 },

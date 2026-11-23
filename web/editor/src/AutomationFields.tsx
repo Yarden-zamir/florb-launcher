@@ -56,7 +56,7 @@ export function AutomationFields({ focus, config, data, apps, onChange }: { focu
       <p class="muted small">{AUTOMATION_NOTE}</p>
       {focus.automations.map(automation => (
         <div key={automation.id} class="focus-automation panel-body" data-automation={automation.id}>
-          <div class="field-row">
+          <div class="item-head field-and-button">
             <Field label="Name" tip="The name of the automation." value={automation.name} onCommit={text => text.trim() !== '' && set({ ...automation, name: text.slice(0, 30) })} />
             <Button danger tip="Remove this automation." onClick={() => onChange(focus.automations.filter(each => each !== automation))}>
               Remove

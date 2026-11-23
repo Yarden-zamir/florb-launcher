@@ -154,6 +154,7 @@ export function PaneMap({
                   <button
                     type="button"
                     class="map-add"
+                    aria-label={`Add a pane at ${x}, ${y}`}
                     data-tip={`Add a pane at ${x}, ${y}.`}
                     onClick={() => setAdding(open ? null : at)}
                   >
@@ -238,6 +239,7 @@ export function PaneMap({
           <button
             type="button"
             class="map-add"
+            aria-label="Add a pane off the map"
             data-tip="Add a pane off the map."
             onClick={() => setAdding(adding === 'off' ? null : 'off')}
           >

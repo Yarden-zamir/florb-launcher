@@ -67,7 +67,7 @@ export function HistoryPanel({
 
   return (
     <Dialog title="History" onClose={onClose}>
-      <p class="muted">The server keeps the last 50 replaced or lost versions. Restore loads one into the editor; Save writes it as a new revision.</p>
+      <p class="muted small">The server keeps the last 50 replaced or lost versions. Restore loads one into the editor; Save writes it as a new revision.</p>
       {problem !== null && <div class="banner error">{problem}</div>}
       {state.kind === 'loading' && <p>Loading…</p>}
       {state.kind === 'failed' && <div class="banner error">{state.message}</div>}

@@ -1005,12 +1005,37 @@ button {
 
 .stepper button,
 .choice button {
+  position: relative;
   min-width: 40px;
   height: 36px;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.08);
   font-size: 15px;
   padding: 0 10px;
+  transition: background 120ms linear;
+}
+
+/* The touch area is 48 px high: 6 px above and under the 36 px button. The 4 px gap between buttons stays shared. */
+.stepper button::after,
+.choice button::after {
+  content: '';
+  position: absolute;
+  inset: -6px -2px;
+}
+
+/* Option values come from the layout in lower case ("circle", "on"); a label starts with a capital letter. */
+.choice button::first-letter {
+  text-transform: uppercase;
+}
+
+.stepper button.pressed,
+.choice button.pressed,
+.sheet-button.pressed {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.row[role='switch'].pressed {
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .stepper span {

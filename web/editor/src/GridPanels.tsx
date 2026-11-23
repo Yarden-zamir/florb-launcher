@@ -1,5 +1,6 @@
 /** The side panels of a grid pane: the selected tile or dock app, and the grid settings (R25). */
 import type { Config, PaneSpec } from '../../../src/config';
+import { asLabel } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
 import { addDynamic, addGlance, addWidget, firstFree, moveInList, removeItem, resizeItem, withIconScale } from '../../launcher/src/grid';
 import { resolveFolderStyle, withCover, withOwnStyle } from '../../launcher/src/folderStyle';
@@ -91,7 +92,7 @@ export function TilePanel({
     const free = addDynamic(layout.items, size, PRESETS[0]) !== null;
     return (
       <div class="panel-body">
-        <p class="muted">Click a tile or a dock app to edit it. Drag tiles to move them, and drag apps from the list to add them.</p>
+        <p class="muted small">Click a tile or a dock app to edit it. Drag tiles to move them, and drag apps from the list to add them.</p>
         <div class="button-row">
           <Button
             tip={withWidget === null ? 'The grid has no free row.' : 'Add a widget (R38) with an example clock at the first free place. Edit its HTML after.'}
@@ -109,7 +110,7 @@ export function TilePanel({
           </Button>
         </div>
         <SectionLabel>Add dynamic folder</SectionLabel>
-        <p class="muted">A folder that fills itself by rules (R70), at the first free row. Edit its rules after.</p>
+        <p class="muted small">A folder that fills itself by rules (R70), at the first free row. Edit its rules after.</p>
         <div class="button-row wrap">
           {PRESETS.map(preset => (
             <Button
@@ -135,7 +136,7 @@ export function TilePanel({
     const index = layout.dock.findIndex(entry => entry.id === selection.entryId);
     const entry = layout.dock[index];
     if (entry === undefined) {
-      return <p class="muted">This tile is not in the dock any more.</p>;
+      return <p class="muted small">This tile is not in the dock any more.</p>;
     }
     return (
       <div class="panel-body">
@@ -172,7 +173,7 @@ export function TilePanel({
 
   const item: GridItem | undefined = layout.items.find(candidate => candidate.id === selection.id);
   if (item === undefined) {
-    return <p class="muted">This tile is not on the grid any more.</p>;
+    return <p class="muted small">This tile is not on the grid any more.</p>;
   }
   const remove = () => {
     save({ ...layout, items: removeItem(layout.items, item.id) });
@@ -206,7 +207,7 @@ export function TilePanel({
           {ICON_TILE_NAMES[tile.kind]} at column {item.col + 1}, row {item.row + 1}
         </SectionLabel>
         <p>{tile.label}</p>
-        <p class="muted">{iconTileDetail(tile, apps)}</p>
+        <p class="muted small">{iconTileDetail(tile, apps)}</p>
         <div class="button-row">
           <Button danger tip="Remove this tile from the grid." onClick={remove}>
             Remove
@@ -237,7 +238,7 @@ export function TilePanel({
         <SectionLabel>
           Widget at column {item.col + 1}, row {item.row + 1}
         </SectionLabel>
-        <p class="muted">It only shows: a tap, a long press and a drag act on the tile. Set its gestures on the phone. For a widget that takes touches, use a widget pane.</p>
+        <p class="muted small">It only shows: a tap, a long press and a drag act on the tile. Set its gestures on the phone. For a widget that takes touches, use a widget pane.</p>
         {sizeSteppers}
         <WidgetFields widget={tile.widget} onChange={widget => save({ ...layout, items: layout.items.map(other => (other.id === item.id ? { ...other, tile: { kind: 'widget', widget } } : other)) })} />
         <div class="button-row">
@@ -256,7 +257,7 @@ export function TilePanel({
         <SectionLabel>
           Portal at column {item.col + 1}, row {item.row + 1}
         </SectionLabel>
-        <p class="muted">The phone shows this pane here (R68): its taps and scrolls go to the pane. A pane in a portal leaves its map cell, so an off-map pane fits best.</p>
+        <p class="muted small">The phone shows this pane here (R68): its taps and scrolls go to the pane. A pane in a portal leaves its map cell, so an off-map pane fits best.</p>
         <label class="field" data-tip="The pane that the portal shows.">
           <span class="field-label">Pane</span>
           <select value={tile.paneId} onChange={event => setTile({ ...tile, paneId: event.currentTarget.value })}>
@@ -289,7 +290,7 @@ export function TilePanel({
         <SectionLabel>
           At a Glance at column {item.col + 1}, row {item.row + 1}
         </SectionLabel>
-        <p class="muted">The date, the next calendar event, the weather from Open-Meteo, and the status lines of panes (R74). The phone fills them in.</p>
+        <p class="muted small">The date, the next calendar event, the weather from Open-Meteo, and the status lines of panes (R74). The phone fills them in.</p>
         {sizeSteppers}
         <Stepper
           label="Status lines"
@@ -482,7 +483,7 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
   const [iconLow, iconHigh] = GRID_LIMITS.iconSize;
   return (
     <div class="panel-body">
-      <p class="muted">These settings hold for every app grid. A new column or row count moves tiles that no longer fit, like on the phone, and the old count gives the old layout back.</p>
+      <p class="muted small">These settings hold for every app grid. A new column or row count moves tiles that no longer fit, like on the phone, and the old count gives the old layout back.</p>
       <Stepper label="Columns" tip="Columns of every app grid, and places in the dock." value={grid.columns} min={columnsLow} max={columnsHigh} onChange={columns => set({ ...grid, columns })} />
       <Stepper label="Rows" tip="Rows of every app grid." value={grid.rows} min={rowsLow} max={rowsHigh} onChange={rows => set({ ...grid, rows })} />
       <Stepper label="Icon size" tip="Icon size in CSS pixels. The cells limit the size that shows." value={grid.iconSize} min={iconLow} max={iconHigh} onChange={iconSize => set({ ...grid, iconSize })} />
@@ -504,7 +505,7 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
         step={FOLDER_OPEN_DELAY_STEP}
         onChange={folderOpenDelay => set({ ...grid, folderOpenDelay })}
       />
-      <Segmented label="Icon shape" value={grid.iconShape} options={ICON_SHAPES.map(value => ({ value, text: value, tip: SHAPE_TIP[value] }))} onChange={iconShape => set({ ...grid, iconShape })} />
+      <Segmented label="Icon shape" value={grid.iconShape} options={ICON_SHAPES.map(value => ({ value, text: asLabel(value), tip: SHAPE_TIP[value] }))} onChange={iconShape => set({ ...grid, iconShape })} />
       <Switch label="App names" tip="Show the name under each icon." checked={grid.showLabels} onChange={showLabels => set({ ...grid, showLabels })} />
       <Switch label="Dock" tip="Show the dock row at the bottom of every grid." checked={grid.dockEnabled} onChange={dockEnabled => set({ ...grid, dockEnabled })} />
       <Switch label="Lock layout" tip="On the phone: no moving, resizing or removing." checked={grid.lockLayout} onChange={lockLayout => set({ ...grid, lockLayout })} />

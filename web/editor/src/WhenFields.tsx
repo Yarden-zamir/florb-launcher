@@ -46,7 +46,7 @@ export function WhenFields({
       />
       {rule?.conditions.map((condition, index) => (
         <div key={index} class="focus-condition" data-kind={condition.kind}>
-          <div class="field-row">
+          <div class="item-head">
             <span class="field-label">{contextText(condition)}</span>
             <Button tip="Remove this condition." disabled={required && rule.conditions.length === 1} onClick={() => remove(index)}>
               Remove

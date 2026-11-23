@@ -9,6 +9,7 @@ export function Button({
   primary = false,
   danger = false,
   disabled = false,
+  label,
 }: {
   children: ComponentChildren;
   tip: string;
@@ -16,9 +17,11 @@ export function Button({
   primary?: boolean;
   danger?: boolean;
   disabled?: boolean;
+  /** The name for screen readers when the button shows only a sign, such as ✕. */
+  label?: string;
 }) {
   return (
-    <button type="button" class={`btn${primary ? ' primary' : ''}${danger ? ' danger' : ''}`} data-tip={tip} disabled={disabled} onClick={onClick}>
+    <button type="button" class={`btn${primary ? ' primary' : ''}${danger ? ' danger' : ''}`} aria-label={label} data-tip={tip} disabled={disabled} onClick={onClick}>
       {children}
     </button>
   );
@@ -197,7 +200,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
       <div class="dialog" role="dialog" aria-label={title}>
         <div class="dialog-head">
           <h2>{title}</h2>
-          <Button tip="Close this panel (Escape)." onClick={onClose}>
+          <Button tip="Close this panel (Escape)." label="Close" onClick={onClose}>
             ✕
           </Button>
         </div>

@@ -566,7 +566,7 @@ export function newSitePane(url: string, at: MapCell | null, id: string): SitePa
   return {
     id,
     at,
-    label: name.charAt(0).toUpperCase() + name.slice(1),
+    label: asLabel(name),
     url: url.trim(),
     appHosts: defaultAppHosts(host),
     signInHosts: [...COMMON_SIGN_IN_HOSTS],
@@ -669,4 +669,9 @@ export function newAndroidWidgetPane(at: MapCell | null, id: string): AndroidWid
 
 export function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+/** A stored value as a label: "circle" shows as "Circle". */
+export function asLabel(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }

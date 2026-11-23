@@ -36,7 +36,7 @@ export function PaneForm({ pane, edit, onRemoved }: FormProps) {
       ) : (
         <SiteFields pane={pane} set={set} />
       )}
-      {portalProblem !== null && <p class="muted">{portalProblem}</p>}
+      {portalProblem !== null && <p class="muted small">{portalProblem}</p>}
       <div class="row-end">
         {!home && (
           <Button
@@ -74,7 +74,7 @@ function SiteFields({ pane, set }: { pane: SitePaneSpec; set: (pane: PaneSpec) =
   return (
     <>
       {bundled ? (
-        <p class="muted">
+        <p class="muted small">
           A bundled launcher pane: <code>{pane.url.split('/').at(-1)}</code>. Its address and hosts are fixed.
         </p>
       ) : (

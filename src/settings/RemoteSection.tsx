@@ -74,7 +74,7 @@ export function RemoteSection() {
 }
 
 const styles = StyleSheet.create({
-  server: { flex: 2, fontSize: 14, color: palette.text, backgroundColor: '#efeff3', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
+  server: { flex: 2, fontSize: 14, color: palette.text, backgroundColor: palette.field, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
   serverError: { borderWidth: 1, borderColor: palette.danger },
   errorText: { color: palette.danger, fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 },
 });
