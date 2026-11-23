@@ -2,7 +2,8 @@ import type { PaneColor } from '../../../src/color';
 import { withStyleField, type ResolvedFolderStyle } from '../../launcher/src/folderStyle';
 import { FOLDER_BLUR, FOLDER_BLUR_STEP, FOLDER_COLUMNS, FOLDER_PREVIEWS, ICON_SHAPES, type FolderStyle } from '../../launcher/src/model';
 import { PaneColorFields } from './PaneForm';
-import { Segmented, asLabel } from './ui';
+import { Segmented } from './ui';
+import { asLabel } from '../../../src/config';
 
 /** Where the fields act: every folder, every dynamic folder, or one folder (README R85). */
 export type StyleLevel = 'all' | 'dynamic' | 'one';

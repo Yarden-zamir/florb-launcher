@@ -295,8 +295,3 @@ export function ago(time: number | null | undefined, now: number): string {
   }
   return new Date(time).toLocaleString();
 }
-
-/** A stored value as a label: "circle" shows as "Circle". */
-export function asLabel(value: string): string {
-  return value.charAt(0).toUpperCase() + value.slice(1);
-}

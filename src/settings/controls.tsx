@@ -1,5 +1,6 @@
 import React, { type ReactNode } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View, type Insets } from 'react-native';
+import { asLabel } from '../config';
 
 /** Small building blocks of the settings screen. */
 
@@ -141,7 +142,7 @@ export function Choice<T extends string>({
             accessibilityRole="radio"
             accessibilityState={{ checked: option === value }}
           >
-            <Text style={[styles.choiceText, option === value && styles.choiceTextOn]}>{labels?.[option] ?? option.charAt(0).toUpperCase() + option.slice(1)}</Text>
+            <Text style={[styles.choiceText, option === value && styles.choiceTextOn]}>{labels?.[option] ?? asLabel(option)}</Text>
           </Pressable>
         ))}
       </View>

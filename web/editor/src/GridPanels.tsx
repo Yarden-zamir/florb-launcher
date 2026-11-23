@@ -1,5 +1,6 @@
 /** The side panels of a grid pane: the selected tile or dock app, and the grid settings (R25). */
 import type { Config, PaneSpec } from '../../../src/config';
+import { asLabel } from '../../../src/config';
 import { applyDrop, type Layout } from '../../launcher/src/drop';
 import { addDynamic, addGlance, addWidget, firstFree, moveInList, removeItem, resizeItem, withIconScale } from '../../launcher/src/grid';
 import { resolveFolderStyle, withCover, withOwnStyle } from '../../launcher/src/folderStyle';
@@ -14,7 +15,7 @@ import { Icon } from '../../launcher/src/ui/Icon';
 import { TileIcon } from '../../launcher/src/ui/TileIcon';
 import type { Selection } from './GridEditor';
 import { setGridPane, setGridSettings, setLauncherKeys } from './layout';
-import { Button, Field, SectionLabel, Segmented, Stepper, Switch, asLabel } from './ui';
+import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
 import { FolderStyleFields } from './FolderStyleFields';
 import { EXAMPLE_WIDGET } from '../../launcher/src/widget';
