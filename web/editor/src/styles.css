@@ -1474,9 +1474,6 @@ textarea.field.code {
 .focus-add .field-row {
   flex: 1;
 }
-.focus-mode select {
-  max-width: 60%;
-}
 .focus-condition {
   display: grid;
   gap: 6px;
