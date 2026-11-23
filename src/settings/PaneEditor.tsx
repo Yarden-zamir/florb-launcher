@@ -73,7 +73,7 @@ function AndroidWidgetPaneEditor({ pane, onSave, onDelete, onCancel }: EditorPro
         <Stepper label="Corner radius (dp)" value={grid.radius} min={limits.radius[0]} max={limits.radius[1]} step={4} onChange={radius => setGrid({ ...grid, radius })} />
       </Section>
       <Section title="Background" hint="none: the wallpaper shows. card: the colour of the launcher's menus. color: a colour of your choice, with its opacity.">
-        <Choice<BackgroundChoice> label="Pane background" options={['none', 'card', 'color']} value={backgroundChoice(grid.background)} onChange={choice => setGrid(withBackgroundChoice(grid, choice))} />
+        <Choice<BackgroundChoice> label="Pane background" options={['none', 'card', 'color']} labels={{ color: 'Colour' }} value={backgroundChoice(grid.background)} onChange={choice => setGrid(withBackgroundChoice(grid, choice))} />
         {grid.background !== undefined && grid.background !== 'card' && <PaneColorFields color={grid.background} onChange={color => setGrid(withBackground(grid, color))} />}
       </Section>
       <Text style={styles.hint}>

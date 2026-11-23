@@ -39,7 +39,7 @@ import { withPortalOnHome } from '../portals';
 import { seedConfig } from '../seed';
 import { saveConfig, updateConfig, useApps } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
-import { Button, Row, Section, Stepper, Toggle, palette } from './controls';
+import { Button, HIT_SLOP, Row, Section, Stepper, Toggle, palette } from './controls';
 import { PaneEditor } from './PaneEditor';
 import { EXAMPLE_WIDGET } from '../../web/launcher/src/widget';
 import { RemoteSection } from './RemoteSection';
@@ -426,6 +426,8 @@ export function SettingsScreen({ config }: { config: Config }) {
                               isLifted && styles.cellLifted,
                               isTarget && styles.cellTarget,
                             ]}
+                            accessibilityRole="button"
+                            accessibilityLabel={pane === undefined ? `Add a pane at ${x}, ${y}` : `${describe(pane)} at ${x}, ${y}`}
                             delayLongPress={350}
                             onLongPress={pane === undefined ? undefined : () => lift(pane.id)}
                             onPressOut={holdEnded}
@@ -523,7 +525,7 @@ export function SettingsScreen({ config }: { config: Config }) {
 
         <Section title="Page dots">
           <Toggle
-            label="Page map dots"
+            label="Show page dots"
             detail="A small map of the panes at the bottom of every pane. Tap a dot to go there. Hold the dots to grow them into a map, slide to a pane and lift."
             value={settings.pageDots.shown}
             onChange={shown => setSetting('pageDots', { ...settings.pageDots, shown })}
@@ -705,12 +707,22 @@ function AppRow({
         />
         <Text style={styles.appOriginal}>{label}</Text>
       </View>
-      <Pressable style={[styles.hideButton, hidden && styles.hideOn]} onPress={() => onHidden(!hidden)}>
+      <Pressable
+        style={({ pressed }) => [styles.hideButton, pressed && styles.hidePressed, hidden && styles.hideOn]}
+        onPress={() => onHidden(!hidden)}
+        hitSlop={HIT_SLOP}
+        accessibilityRole="switch"
+        accessibilityLabel={`Show ${label} in the app list`}
+        accessibilityState={{ checked: !hidden }}
+      >
         <Text style={[styles.hideText, hidden && styles.hideTextOn]}>{hidden ? 'Hidden' : 'Shown'}</Text>
       </Pressable>
     </View>
   );
 }
+
+/** The fill of a pane on the map and in the list of off-map panes. */
+const PANE_FILL = '#dfe6fb';
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: palette.background },
@@ -719,7 +731,7 @@ const styles = StyleSheet.create({
   mapScroll: { padding: 14 },
   mapRow: { flexDirection: 'row' },
   cell: { width: CELL, height: CELL, margin: 3, borderRadius: 12, alignItems: 'center', justifyContent: 'center', padding: 4 },
-  cellFull: { backgroundColor: '#dfe6fb' },
+  cellFull: { backgroundColor: PANE_FILL },
   cellEmpty: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#c9c9d1' },
   cellLost: { backgroundColor: '#fde3e1', borderWidth: 1, borderColor: palette.danger },
   lostText: { fontSize: 9, color: palette.danger },
@@ -731,18 +743,19 @@ const styles = StyleSheet.create({
   mapWarning: { color: palette.danger },
   offMapZone: { borderWidth: 1, borderStyle: 'dashed', borderColor: palette.accent, backgroundColor: 'transparent', alignItems: 'center' },
   cellText: { fontSize: 11, color: palette.text, textAlign: 'center' },
-  cellPlus: { fontSize: 20, color: '#b0b0b8' },
-  offMapRow: { marginHorizontal: 16, marginVertical: 4, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, backgroundColor: '#dfe6fb' },
+  cellPlus: { fontSize: 20, color: palette.faint },
+  offMapRow: { marginHorizontal: 16, marginVertical: 4, paddingHorizontal: 12, paddingVertical: 12, borderRadius: 12, backgroundColor: PANE_FILL },
   offMapAdd: { color: palette.accent },
-  filter: { marginHorizontal: 16, marginVertical: 10, backgroundColor: '#efeff3', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15 },
+  filter: { marginHorizontal: 16, marginVertical: 10, backgroundColor: palette.field, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15 },
   appRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border },
   appText: { flex: 1 },
   appName: { fontSize: 16, color: palette.text, paddingVertical: 2 },
   appOriginal: { fontSize: 12, color: palette.muted },
-  hideButton: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: '#efeff3' },
-  hideOn: { backgroundColor: '#3a3a3c' },
+  hideButton: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, backgroundColor: palette.field },
+  hidePressed: { backgroundColor: palette.pressed },
+  hideOn: { backgroundColor: palette.text },
   hideText: { fontSize: 13, color: palette.text },
-  hideTextOn: { color: '#fff' },
-  importBox: { minHeight: 80, marginHorizontal: 16, marginTop: 10, backgroundColor: '#efeff3', borderRadius: 10, padding: 10, fontSize: 13, textAlignVertical: 'top' },
+  hideTextOn: { color: palette.onAccent },
+  importBox: { minHeight: 80, marginHorizontal: 16, marginTop: 10, backgroundColor: palette.field, borderRadius: 10, padding: 10, fontSize: 13, textAlignVertical: 'top' },
   message: { textAlign: 'center', color: palette.accent, marginTop: 16, fontSize: 15 },
 });

@@ -315,7 +315,7 @@ function PageDotsSettings({ dots, edit }: { dots: PageDots; edit: (change: (conf
         onChange={shown => set({ ...dots, shown })}
       />
       <Stepper
-        label="Hold for the map (ms)"
+        label="Hold before the map grows (ms)"
         tip="How long a finger holds the dots before they grow into the quick map."
         value={dots.holdMs}
         min={PAGE_DOTS_HOLD_MS[0]}
