@@ -9,7 +9,7 @@
     "**/Pods",
     "server",
     "web",
-    "kitshn.config.ts",
+    "kitshn.recipe.ts",
     "__tests__/server.test.ts"
   ]
 }
