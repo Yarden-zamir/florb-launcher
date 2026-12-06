@@ -1,10 +1,10 @@
-# Deploys the sync server and the layout editor (kitshn.config.ts) when their files change on main.
+# Deploys the sync server and the layout editor (kitshn.recipe.ts) when their files change on main.
 # The editor bundles code from web/launcher/src and src/, so those paths deploy too.
 name: kitshn
 on:
   push:
     branches: [main]
-    paths: [kitshn.config.ts, server/**, src/config.ts, src/remote/protocol.ts, src/iconPack.ts, web/editor/**, web/launcher/src/**, package.json, package-lock.json, .github/workflows/kitshn.yml]
+    paths: [kitshn.recipe.ts, server/**, src/config.ts, src/remote/protocol.ts, src/iconPack.ts, web/editor/**, web/launcher/src/**, package.json, package-lock.json, .github/workflows/kitshn.yml]
   workflow_dispatch:
 permissions:
   contents: read
