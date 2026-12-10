@@ -4,7 +4,7 @@
 // - a request with the header `cf-access-token: <token>` or the cookie `CF_Authorization=<token>` gets in, with a
 //   signed `Cf-Access-Jwt-Assertion` like Access sends;
 // - any other request goes to a login page that sets the cookie, like the Access login.
-// It also stands in for the assets folder of kitshn.config.ts: it serves web/editor/dist (`npm run build:editor`),
+// It also stands in for the assets folder of kitshn.recipe.ts: it serves web/editor/dist (`npm run build:editor`),
 // and for the hibernatable WebSockets of the Durable Object (scripts/live-node.mjs), so /api/live works.
 // Usage: node scripts/sync-dev-server.mjs [port]. It prints the token for FLORB_REMOTE_TOKEN.
 import { execFileSync } from 'node:child_process';
