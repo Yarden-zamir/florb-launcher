@@ -36,7 +36,7 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC10. The phone holds no secret. It uses the Access cookie in the shared WebView cookie store (see "Sign-in").
 - RC11. The configuration includes the stored data of launcher panes (`appData`, by origin and key), so the grids, the dock and the grid settings sync with the layout. A launcher pane writes its keys on the phone (`LauncherBridge.kt`); that write is a local change (RC5, RC7).
 - RC12. When the phone cannot read its own configuration (for example a version 1 layout after the update to 1.8), the sync takes the server's configuration and sends nothing up.
-- RC13. The Worker serves the layout editor at `/editor/` from the assets folder of `kitshn.config.ts`, with `runWorkerFirst`. Every request goes to the Worker first, so the editor files pass the same Access check as the API. `/editor` sends to `/editor/`.
+- RC13. The Worker serves the layout editor at `/editor/` from the assets folder of `kitshn.recipe.ts`, with `runWorkerFirst`. Every request goes to the Worker first, so the editor files pass the same Access check as the API. `/editor` sends to `/editor/`.
 - RC14. The editor gets the status from the live socket (RC22), and loads the configuration when the revision changes. While the socket is down, each failed open asks `GET /api/status` once. Without local edits, the new version replaces the draft. With local edits, the editor shows the new version and offers "Reload" (drop the edits) and "Keep my edit" (the draft starts from the new version, so the next save replaces it and the server keeps it in the history).
 - RC15. The editor saves through `PUT /api/config` with `client: "editor"`, the revision that the draft started from and the time of the last edit (RC3). A save that loses the conflict rule shows the server version with the same two choices. The server's `validateConfig` is the only gate for a write; the editor runs the same check to show a problem before the save.
 - RC16. `GET /api/icon-pack/<id>` answers the Florb pack at the address that the stored configuration names for `<id>` in `settings.iconPackSources`. The server fetches no other address, and uses the checks of `downloadPack` (https only, no cookies, the size and time limits, the pack format, the pack id). The editor checks the pack again with `parseIconPack`.
@@ -231,10 +231,12 @@ For a phone or an emulator, run `adb reverse tcp:<port> tcp:<port>` and set Sett
 
 ## Deploy
 
-`kitshn.config.ts` deploys the server from `main` to `florb-sync.yarden-zamir.com`, through `.github/workflows/kitshn.yml`. Other branches do not deploy. The deploy builds the editor first (`build` in `kitshn.config.ts`: `npm ci`, then `npm run build:editor`) and uploads `web/editor/dist` as the assets folder. The editor bundles code from `web/launcher/src` and `src/`, so a change there deploys too. Steps that need the owner:
+`kitshn.recipe.ts` deploys the server as a kitshn v3 Worker app (`cfApp`, with the Durable Object `FlorbStore`) from `main` to `florb-sync.yarden-zamir.com`, through `.github/workflows/kitshn.yml`. Other branches do not deploy. The deploy builds the editor first (`build` in `kitshn.recipe.ts`: `npm ci`, then `npm run build:editor`) and uploads `web/editor/dist` as the assets folder. The editor bundles code from `web/launcher/src` and `src/`, so a change there deploys too. Steps that need the owner:
 
-1. Allow the repo on the kitshn map (K-819).
-2. Put the card in a circle that holds Yarden's login without a passkey (see "Sign-in").
+1. Approve the first deploy on the kitshn `/ask` page. The approval gives the repo `control` on the card, so later deploys need no approval.
+2. Give Yarden's account a Wire on the card (`use` or more) that needs no passkey, so the phone's WebView login works (see "Sign-in").
+
+The server needs a Worker and a Durable Object with its own protocol (RC1 to RC25), so it stays a `cfApp`. A kitshn Active Site (`site()` with `state` or `collections`) has no place for the conflict rule, the history or the icon pack fetch.
 
 Known limits:
 

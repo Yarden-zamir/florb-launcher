@@ -1,5 +1,5 @@
 /**
- * The Florb sync server: a kitshn Worker app (kitshn.config.ts) with one Durable Object that holds the launcher
+ * The Florb sync server: a kitshn Worker app (`cfApp` in kitshn.recipe.ts) with one Durable Object that holds the launcher
  * configuration, its history and the installed apps of the phone. Cloudflare Access guards the address; the Worker
  * checks the Access token again (server/access.ts) and serves the API (server/api.ts).
  */
@@ -23,7 +23,7 @@ type HibernationState = LiveState<WorkerSocket> & {
   setWebSocketAutoResponse(pair: WebSocketRequestResponsePair): void;
 };
 
-/** The built editor files (`assets` in kitshn.config.ts). `runWorkerFirst` sends every request to the Worker first. */
+/** The built editor files (`assets` in kitshn.recipe.ts). `runWorkerFirst` sends every request to the Worker first. */
 type Assets = { fetch(request: Request): Promise<Response> };
 
 export type Env = {

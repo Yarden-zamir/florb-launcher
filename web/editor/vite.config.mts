@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite';
 
 /**
- * The layout editor. The sync server serves `dist/` as its assets folder (kitshn.config.ts), so the files sit under
+ * The layout editor. The sync server serves `dist/` as its assets folder (kitshn.recipe.ts), so the files sit under
  * `dist/editor/` and load from https://florb-sync.yarden-zamir.com/editor/.
  */
 export default defineConfig({
