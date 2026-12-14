@@ -82,10 +82,6 @@
    "packageName": "com.amazon.kindle"
   },
   {
-   "label": "עמוד ענן",
-   "packageName": "com.amudanan.amudanan"
-  },
-  {
    "label": "Chrome",
    "packageName": "com.android.chrome"
   },
@@ -136,6 +132,10 @@
   {
    "label": "Compass",
    "packageName": "com.coloros.compass2"
+  },
+  {
+   "label": "OSee",
+   "packageName": "com.coloros.ocrscanner"
   },
   {
    "label": "Videos",
@@ -310,7 +310,7 @@
    "packageName": "com.google.android.inputmethod.latin"
   },
   {
-   "label": "Keep notes",
+   "label": "Keep Notes",
    "packageName": "com.google.android.keep"
   },
   {
@@ -466,6 +466,10 @@
    "packageName": "com.oplus.phonemanager"
   },
   {
+   "label": "Theme Store",
+   "packageName": "com.oplus.themestore"
+  },
+  {
    "label": "PayBox",
    "packageName": "com.payboxapp"
   },
@@ -618,7 +622,7 @@
    "packageName": "com.youneedabudget.evergreen.app"
   },
   {
-   "label": "FerrataGuide",
+   "label": "AlpinVerse",
    "packageName": "cz.alpskyvudce.alpskyvudce"
   },
   {
@@ -658,11 +662,11 @@
    "packageName": "il.co.elal.mobile"
   },
   {
-   "label": "Htzone",
+   "label": "HTZone",
    "packageName": "il.co.inmanage.htzone"
   },
   {
-   "label": "Fizikal App",
+   "label": "Powerful",
    "packageName": "il.co.offline.fizikalapp"
   },
   {

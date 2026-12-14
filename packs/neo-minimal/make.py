@@ -191,6 +191,8 @@ GLYPHS = {
     "contour": '<path d="M14 54 Q12 20 46 16 Q86 12 88 46 Q90 82 54 86 Q16 88 14 54 Z M30 54 Q28 30 50 30 Q74 30 74 52 Q74 72 52 72 Q32 72 30 54 Z" fill="none" stroke="{s}" stroke-width="8"/><circle cx="52" cy="51" r="8" fill="{s}"/>',
     "trail": '<path d="M16 88 Q16 60 42 60 Q66 60 66 38 Q66 26 70 22" fill="none" stroke="{s}" stroke-width="9" stroke-dasharray="11 8"/><path d="M70 6 V40" stroke="{s}" stroke-width="6"/><path d="M70 6 H92 L86 14 L92 22 H70 Z" fill="{s}"/><circle cx="16" cy="88" r="7" fill="{s}"/>',
     "sprout": '<path d="M50 88 V44" stroke="{s}" stroke-width="9"/><path d="M50 54 Q18 54 12 24 Q44 22 50 54 Z" fill="{s}"/><path d="M50 46 Q56 14 88 10 Q86 44 50 46 Z" fill="{s}"/><path d="M24 89 H76" stroke="{s}" stroke-width="9"/>',
+    "scan": '<path d="M14 36 V14 H36 M64 14 H86 V36 M86 64 V86 H64 M36 86 H14 V64" fill="none" stroke="{s}" stroke-width="10" stroke-linejoin="miter"/><path d="M32 42 H68 M32 58 H58" stroke="{s}" stroke-width="9"/>',
+    "brush": '<path d="M84 16 L50 50" stroke="{s}" stroke-width="12"/><path d="M42 48 L52 58 Q50 84 16 86 Q16 56 42 48 Z" fill="{s}"/>',
     "chefhat": '<path d="M28 62 Q8 58 12 38 Q16 20 36 24 Q42 8 58 10 Q72 12 72 26 Q92 24 90 44 Q88 60 72 62 Z" fill="{s}"/><rect x="28" y="68" width="44" height="18" fill="{s}"/>',
     "tray-down": '<path d="M50 10 V58 M30 38 L50 58 L70 38" fill="none" stroke="{s}" stroke-width="10"/><path d="M12 60 V86 H88 V60" fill="none" stroke="{s}" stroke-width="10"/>',
 }
@@ -335,6 +337,8 @@ ICONS = {
     "com.oplus.aimemory": ("accent", "bookmark"),  # Mind Space
     "com.oplus.consumerIRApp": ("red", "remote"),  # IR Remote
     "com.oplus.games": ("black", "joystick"),  # Game Assistant
+    "com.coloros.ocrscanner": ("info", "scan"),  # OSee
+    "com.oplus.themestore": ("pink", "brush"),  # Theme Store
     "com.oplus.phonemanager": ("green", "phone-check"),  # Phone Manager
     "com.pepper.invest": ("pink", "sprout"),  # Pepper Invest
     "com.pinkbike.trailforks": ("orange", "bike"),  # Trailforks
