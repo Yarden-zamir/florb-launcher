@@ -193,6 +193,7 @@ GLYPHS = {
     "sprout": '<path d="M50 88 V44" stroke="{s}" stroke-width="9"/><path d="M50 54 Q18 54 12 24 Q44 22 50 54 Z" fill="{s}"/><path d="M50 46 Q56 14 88 10 Q86 44 50 46 Z" fill="{s}"/><path d="M24 89 H76" stroke="{s}" stroke-width="9"/>',
     "scan": '<path d="M14 36 V14 H36 M64 14 H86 V36 M86 64 V86 H64 M36 86 H14 V64" fill="none" stroke="{s}" stroke-width="10" stroke-linejoin="miter"/><path d="M32 42 H68 M32 58 H58" stroke="{s}" stroke-width="9"/>',
     "brush": '<path d="M84 16 L50 50" stroke="{s}" stroke-width="12"/><path d="M42 48 L52 58 Q50 84 16 86 Q16 56 42 48 Z" fill="{s}"/>',
+    "printer3d": '<path d="M16 88 V14 H84 V88 M10 88 H90" fill="none" stroke="{s}" stroke-width="9" stroke-linejoin="miter"/><rect x="38" y="24" width="24" height="16" fill="{s}"/><path d="M44 40 H56 L50 50 Z" fill="{s}"/><path d="M32 62 H68 M32 72 H68 M32 82 H68" stroke="{s}" stroke-width="7"/>',
     "chefhat": '<path d="M28 62 Q8 58 12 38 Q16 20 36 24 Q42 8 58 10 Q72 12 72 26 Q92 24 90 44 Q88 60 72 62 Z" fill="{s}"/><rect x="28" y="68" width="44" height="18" fill="{s}"/>',
     "tray-down": '<path d="M50 10 V58 M30 38 L50 58 L70 38" fill="none" stroke="{s}" stroke-width="10"/><path d="M12 60 V86 H88 V60" fill="none" stroke="{s}" stroke-width="10"/>',
 }
@@ -337,6 +338,7 @@ ICONS = {
     "com.oplus.aimemory": ("accent", "bookmark"),  # Mind Space
     "com.oplus.consumerIRApp": ("red", "remote"),  # IR Remote
     "com.oplus.games": ("black", "joystick"),  # Game Assistant
+    "bbl.intl.bambulab.com": ("green", "printer3d"),  # Bambu Handy
     "com.coloros.ocrscanner": ("info", "scan"),  # OSee
     "com.oplus.themestore": ("pink", "brush"),  # Theme Store
     "com.oplus.phonemanager": ("green", "phone-check"),  # Phone Manager
