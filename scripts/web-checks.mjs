@@ -2550,15 +2550,18 @@ await check('the app list: a long press shows the menu; keep holding and move ha
     await page.mouse.down();
     await page.waitForTimeout(600);
     assert(await page.locator('.menu').isVisible(), 'no menu after the long press');
-    await finish(page, app);
+    // The pager leaves the moves to the page, as on a grid, so a drag can start.
+    assert(logs.some(line => line.includes('"holdPager"') && line.includes('"hold":true')), 'the long press does not hold the pager');
+    await finish(page, app, logs);
     assert.deepEqual(errors, []);
     return { page, context, logs };
   };
   // A release without a move keeps the menu, with Add to Home.
-  let opened = await run(GRID, async page => {
+  let opened = await run(GRID, async (page, _app, logs) => {
     await page.mouse.up();
     await page.waitForTimeout(200);
     assert(await page.locator('.menu').getByText('Add to Home', { exact: true }).isVisible(), 'the menu went at the release');
+    assert(logs.at(-1)?.includes('"hold":false'), `the release keeps the pager held: ${logs.at(-1)}`);
   });
   await opened.context.close();
   // A move: the menu goes, and the page asks the phone to carry the app.

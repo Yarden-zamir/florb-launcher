@@ -72,6 +72,12 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
     list.current?.scrollTo({ top: 0 });
   };
 
+  /** From a long press on an app until the finger lifts: the pager leaves the moves to the page, so a drag can start. */
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    call({ type: 'holdPager', hold: held });
+  }, [held]);
+
   const layer = menu !== null || sheet || searchOpen || query !== '';
   useEffect(() => {
     call({ type: 'backLayer', open: layer });
@@ -130,6 +136,7 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
       onTap: () => open(app, element.querySelector('.icon, .icon-letter')),
       onLongPress: () => {
         call({ type: 'haptic', kind: 'pick' });
+        setHeld(true);
         input.current?.blur();
         setMenu({
           anchor: rectOf(element),
@@ -146,7 +153,11 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
       onDragStart: () => {
         setMenu(null);
         carryToHome(state, data, mode, app.packageName);
+        // The phone has the touch now, or Add to Home ran.
+        setHeld(false);
       },
+      onDragEnd: () => setHeld(false),
+      onRelease: () => setHeld(false),
     });
   };
 
