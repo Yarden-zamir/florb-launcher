@@ -61,7 +61,8 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
       JSONArray(GoneApps.missing(reactApplicationContext.packageManager, (0 until list.length()).map { list.getString(it) })).toString()
     }
 
-  override fun changeLauncherData(json: String, promise: Promise) =
+  override fun changeLauncherData(json: String, promise: Promise) {
+    // The UI thread: the pages write their keys there, so no page write comes between the check and the write.
     UiThreadUtil.runOnUiThread {
       try {
         promise.resolve(LayoutStore.changeLauncherData(reactApplicationContext, JSONObject(json)))
@@ -69,6 +70,7 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
         promise.reject("florb", error.message ?: error.toString(), error)
       }
     }
+  }
 
   override fun showPage(x: Double, y: Double) = onUiThread("showPage") { launcher?.showPage(x.toInt(), y.toInt()) }
 
