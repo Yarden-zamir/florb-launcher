@@ -115,6 +115,13 @@ button {
   flex: none;
 }
 
+/* An app that the page's list does not have (README R86): the icon shape, empty and dashed. */
+.icon-missing {
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px dashed rgba(255, 255, 255, 0.55);
+  box-sizing: border-box;
+}
+
 .icon-box {
   position: relative;
   display: block;

@@ -43,6 +43,24 @@ object LayoutStore {
     return true
   }
 
+  /**
+   * Writes keys of the launcher data (README R86, `changeLauncherData` of specs/NativeFlorb.ts): `{before, after}`, each
+   * by key. Writes only when each key of `before` still holds that value. Answers `stored`, `changed` (nothing written)
+   * or `none` (no layout yet). Call it on the UI thread: the pages write their keys there (MainActivity `writeData`), so
+   * no page write comes between the check and the write. It keeps [undo].
+   */
+  fun changeLauncherData(context: Context, change: JSONObject): String {
+    val stored = LauncherConfig.readJson(context)
+    if (stored.isEmpty()) return "none"
+    val root = JSONObject(stored)
+    val all = root.getJSONObject("appData")
+    val next = GoneApps.applyIfSame(all.optJSONObject(Pane.LAUNCHER_ORIGIN), change.getJSONObject("before"), change.getJSONObject("after")) ?: return "changed"
+    all.put(Pane.LAUNCHER_ORIGIN, next)
+    val after = root.toString()
+    store(context, after, LauncherConfig.parse(after))
+    return "stored"
+  }
+
   private fun store(context: Context, json: String, parsed: LauncherConfig) {
     LauncherConfig.writeJson(context, json)
     MainActivity.current?.applyConfig(parsed)

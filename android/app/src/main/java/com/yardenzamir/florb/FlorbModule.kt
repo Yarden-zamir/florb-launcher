@@ -11,6 +11,8 @@ import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
 import com.yardenzamir.florb.specs.NativeFlorbSpec
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** JavaScript side: `specs/NativeFlorb.ts`. */
 class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
@@ -51,6 +53,21 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     Guard.run("setLauncherApps") {
       LauncherAppList.update(reactApplicationContext, json)
       onUiThread("appsChanged") { launcher?.appsChanged() }
+    }
+
+  override fun missingPackages(names: String, promise: Promise) =
+    offThread(promise) {
+      val list = JSONArray(names)
+      JSONArray(GoneApps.missing(reactApplicationContext.packageManager, (0 until list.length()).map { list.getString(it) })).toString()
+    }
+
+  override fun changeLauncherData(json: String, promise: Promise) =
+    UiThreadUtil.runOnUiThread {
+      try {
+        promise.resolve(LayoutStore.changeLauncherData(reactApplicationContext, JSONObject(json)))
+      } catch (error: Exception) {
+        promise.reject("florb", error.message ?: error.toString(), error)
+      }
     }
 
   override fun showPage(x: Double, y: Double) = onUiThread("showPage") { launcher?.showPage(x.toInt(), y.toInt()) }
