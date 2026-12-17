@@ -1935,7 +1935,7 @@ await check('a shortcut tile without the Home role: each tap asks once, one noti
   await context.close();
 });
 
-await check('app icons: a missing file loads again once, a broken one falls back to the own icon, then a letter; a slow one gets a tile; a new app list tries again', async () => {
+await check('app icons: a missing file loads again once, a broken one falls back to the own icon, then a letter; a slow one gets a tile; a new app list tries again; an app not in the list is an empty dashed box (R86)', async () => {
   const origin = `http://127.0.0.1:${address.port}`;
   const app = (name, icon, ownIcon) => ({ packageName: `sample.${name.toLowerCase()}`, label: name, icon: `${origin}${icon}`, ownIcon: `${origin}${ownIcon}`, hidden: false });
   const apps = [
@@ -1944,7 +1944,8 @@ await check('app icons: a missing file loads again once, a broken one falls back
     app('Broken', '/icons/pack/broken.png', '/icons/app/empty.png'),
     app('Slow', '/icons/pack/slow.png', '/icons/app/own.png'),
   ];
-  const items = apps.map((entry, index) => ({ id: `a${index}`, col: index, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: entry.packageName } }));
+  // A tile of an app that the list does not have: a disabled app, or one that is gone (README R86).
+  const items = [...apps, { packageName: 'sample.gone' }].map((entry, index) => ({ id: `a${index}`, col: index, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: entry.packageName } }));
   const state = {
     protocol: 1,
     paneId: 'home',
@@ -2001,7 +2002,7 @@ await check('app icons: a missing file loads again once, a broken one falls back
   page.on('pageerror', error => errors.push(error.message));
   try {
     await page.goto(`${origin}/launcher/grid.html#pane=home`, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => document.querySelectorAll('.item').length === 4).catch(problem => {
+    await page.waitForFunction(() => document.querySelectorAll('.item').length === 5).catch(problem => {
       throw new Error(`${problem.message}; page errors: ${errors.join('; ')}`);
     });
     const shown = label =>
@@ -2025,6 +2026,12 @@ await check('app icons: a missing file loads again once, a broken one falls back
     assert(missing.src.endsWith('/icons/app/own.png') && missing.loaded, `missing: ${JSON.stringify(missing)}`);
     assert.deepEqual(reads['missing.png'], ['', '?retry=1']);
     assert.deepEqual(await shown('Broken'), { letter: 'B' });
+    const gone = await page.locator('[aria-label="sample.gone"]').first().evaluate(element => {
+      const box = element.querySelector('.icon-missing');
+      return box === null ? null : { text: box.textContent, border: getComputedStyle(box).borderStyle };
+    });
+    assert.deepEqual(gone, { text: '', border: 'dashed' });
+    assert(!(await page.locator('.icon-letter').allTextContents()).includes('?'), 'a tile shows "?"');
     const slow = await shown('Slow');
     assert(slow.loaded && !slow.pending && slow.background === 'rgba(0, 0, 0, 0)', `slow: ${JSON.stringify(slow)}`);
     // The phone sends the list again (for example after it wrote the files): the failed files load again.
@@ -2035,6 +2042,54 @@ await check('app icons: a missing file loads again once, a broken one falls back
     assert.deepEqual(errors, []);
   } finally {
     openSlow();
+    await context.close();
+  }
+});
+
+await check('the answer to hello wins over the start state, also when it comes before the page subscribed (R86)', async () => {
+  // The phone changed the layout while the page loaded (a tile of an uninstalled app left): the start script has the
+  // old layout, the answer to hello the new one.
+  const tile = name => ({ id: name, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: `sample.${name}` } });
+  const apps = ['old', 'new'].map(name => ({ packageName: `sample.${name}`, label: name === 'old' ? 'Old' : 'New', icon: '', ownIcon: '', hidden: false }));
+  const base = {
+    protocol: 1,
+    paneId: 'home',
+    panes: [{ id: 'home', x: 0, y: 0, sameOrigin: true, kind: 'grid' }],
+    offMap: [],
+    apps,
+    insets: { top: 24, bottom: 16, left: 0, right: 0, ime: 0, dots: 0 },
+    visible: false,
+    theme: { lightWallpaper: false, palette: { primary: '#b4c5ff', secondary: '#c1c6dd', surface: '#1a1b21' } },
+    recents: { access: false, apps: [], usage: {} },
+    notifications: { access: false, counts: {} },
+    access: { contacts: false, calendar: false },
+    focus: { mode: null, allowAppsUntil: null, byHand: false, missing: [] },
+  };
+  const first = { ...base, data: { grid: GRID, 'pane:home': { items: [tile('old')] } } };
+  const answer = { ...base, data: { grid: GRID, 'pane:home': { items: [tile('new')] } } };
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, colorScheme: 'dark' });
+  context.setDefaultTimeout(5000);
+  await context.addInitScript(([start, hello]) => {
+    window.__florbInit = start;
+    const port = {
+      onmessage: null,
+      postMessage(text) {
+        const { id, type } = JSON.parse(text);
+        // At once, before the next frame: before the effects of the first render run.
+        queueMicrotask(() => port.onmessage?.({ data: JSON.stringify({ type: 'reply', id, ok: true, value: type === 'hello' ? hello : null }) }));
+      },
+    };
+    window.florb = port;
+  }, [first, answer]);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/launcher/grid.html#pane=home`, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(800);
+    assert.deepEqual(await page.locator('.item [aria-label]').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['New']);
+    assert.deepEqual(errors, []);
+  } finally {
     await context.close();
   }
 });

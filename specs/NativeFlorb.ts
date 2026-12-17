@@ -32,6 +32,19 @@ export interface Spec extends TurboModule {
   /** Remote control: opens `url` in a sign-in WebView that shares the cookies of site pages (SignInActivity.kt). */
   openSignIn(url: string): void;
 
+  // --- Tiles of uninstalled apps (src/goneApps.ts, README R86) ---
+  /**
+   * The package names of the JSON list `names` that Android does not know for this user, as a JSON list. An installed
+   * app counts also when it is disabled or has no launcher entry.
+   */
+  missingPackages(names: string): Promise<string>;
+  /**
+   * JSON `{before, after}`: keys of the launcher data (web/launcher/src/goneApps.ts `DataChange`). On the UI thread, where
+   * the pages write their keys: it writes `after` only when each key still holds its value in `before`. Answers
+   * `stored`, `changed` (nothing written) or `none` (no layout yet).
+   */
+  changeLauncherData(json: string): Promise<string>;
+
   /**
    * The Android widget report (README R73, `WidgetsReport` of src/remote/protocol.ts) as JSON: the installed providers
    * with their size rules and the grid size of each widget pane. '' while the launcher does not run.

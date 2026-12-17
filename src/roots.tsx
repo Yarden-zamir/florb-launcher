@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, type ReactNode } from 'react';
 import { BackHandler, StyleSheet, Text } from 'react-native';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
 import type { Config } from './config';
+import { startGoneApps } from './goneAppsRuntime';
 import { startLauncherApps } from './launcherApps';
 import { watchLauncherBundle } from './launcherBundle';
 import { seedConfig } from './seed';
@@ -23,6 +24,8 @@ let seeding = false;
 startRemote();
 // The app list with its icons for the launcher panes.
 startLauncherApps();
+// Tiles of uninstalled apps leave the layout (README R86).
+startGoneApps();
 // A signed bundle of the launcher pages, when the layout names one (README R39).
 watchLauncherBundle();
 

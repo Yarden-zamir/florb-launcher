@@ -20,7 +20,8 @@ export function Badge({ text, size }: { text: string; size: number }) {
 
 /**
  * An app icon in the icon shape. The launcher picked the icon through the active icon pack; when that file does not
- * load, the app's own icon shows, and without any image a tile with the first letter.
+ * load, the app's own icon shows, and without any image a tile with the first letter. An app that is not in the list
+ * shows an empty dashed box (README R86).
  *
  * With `badge` (null or a badge text), the icon sits in a box that can hold the notification dot. A caller that shows
  * dots always passes it, so the image never mounts again when a dot comes or goes.
@@ -47,11 +48,16 @@ function IconImage({ app, size, shape }: { app: AppEntry | undefined; size: numb
   if (app?.live !== undefined && !failed.includes(LIVE)) {
     return <LiveIconImage live={app.live} style={style} onError={() => fail(LIVE)} />;
   }
-  const source = app === undefined ? null : iconSource([app.icon, app.ownIcon], failed);
+  if (app === undefined) {
+    // An app that the page's list does not have (README R86): disabled, or not on this phone. An empty dashed box in
+    // the icon shape, so it never looks like an app with a letter icon.
+    return <div class="icon-letter icon-missing" style={style} />;
+  }
+  const source = iconSource([app.icon, app.ownIcon], failed);
   if (source === null) {
     return (
       <div class="icon-letter" style={{ ...style, fontSize: `${size * 0.42}px` }}>
-        {(app?.label ?? '?').charAt(0).toUpperCase()}
+        {app.label.charAt(0).toUpperCase()}
       </div>
     );
   }
