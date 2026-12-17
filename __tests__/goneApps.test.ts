@@ -3,7 +3,7 @@ import { appsToCheck, createGoneApps, type GoneNative, type WriteResult } from '
 import type { AppsState } from '../src/store';
 import { appOfTile, layoutApps, withoutApps, type DataChange } from '../web/launcher/src/goneApps';
 import { focusOf } from '../web/launcher/src/focus';
-import { parseLauncherData, type DockEntry, type GridItem, type IconTile, type Tile } from '../web/launcher/src/model';
+import { parseLauncherData, type CanvasTile, type DockEntry, type GridItem, type IconTile, type Tile } from '../web/launcher/src/model';
 import type { Json } from '../web/launcher/src/protocol';
 import { RECENT_RULE } from '../web/launcher/src/rules/presets';
 
@@ -35,7 +35,7 @@ const item = (id: string, tile: Tile, col = 0, row = 0, w = 1, h = 1): GridItem 
 const entry = (id: string, tile: IconTile): DockEntry => ({ id, tile });
 const folder = (id: string, tiles: DockEntry[], col = 0, row = 0, w = 1, h = 1): GridItem => item(id, { kind: 'folder', name: 'F', tiles, overflow: 'preview' }, col, row, w, h);
 const pane = (items: GridItem[]): Json => ({ items }) as unknown as Json;
-const canvasItem = (id: string, tile: Tile) => ({ id, x: 10, y: 20, w: 60, h: 60, tile });
+const canvasItem = (id: string, tile: CanvasTile) => ({ id, x: 10, y: 20, w: 60, h: 60, tile });
 
 /** The items of `pane:home` after the change. */
 function homeAfter(change: DataChange | null): GridItem[] {
