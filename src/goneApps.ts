@@ -89,7 +89,7 @@ export function createGoneApps(native: GoneNative): (apps: AppsState) => Promise
           return run(latest);
         })
         // A failed check changes nothing; the next app list or layout change checks again.
-        .catch(() => undefined);
+        .catch(problem => console.warn('Florb: the check of uninstalled apps failed', problem));
     }
     return chain;
   };
