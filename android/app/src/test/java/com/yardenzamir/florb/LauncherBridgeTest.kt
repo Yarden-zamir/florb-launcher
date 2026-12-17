@@ -32,6 +32,10 @@ class LauncherBridgeTest {
     assertEquals(Request.Notifications(9, "com.whatsapp"), BridgeMessages.parse("""{"id":9,"type":"notifications","packageName":"com.whatsapp"}"""))
     assertEquals(Request.DismissNotification(10, "0|com.whatsapp|1|null|10123"), BridgeMessages.parse("""{"id":10,"type":"dismissNotification","key":"0|com.whatsapp|1|null|10123"}"""))
     assertEquals(Request.OpenNotificationAccess(11), BridgeMessages.parse("""{"id":11,"type":"openNotificationAccess"}"""))
+    assertEquals(Request.CarryToHome(12, "com.whatsapp"), BridgeMessages.parse("""{"id":12,"type":"carryToHome","packageName":"com.whatsapp"}"""))
+    assertEquals(Request.ClaimPress(13), BridgeMessages.parse("""{"id":13,"type":"claimPress"}"""))
+    assertNull(runCatching { BridgeMessages.parse("""{"id":14,"type":"carryToHome","packageName":"not a package"}""") }.getOrNull())
+    assertTrue(BridgeMessages.bundledOnly(Request.CarryToHome(1, "com.whatsapp")) && BridgeMessages.bundledOnly(Request.ClaimPress(1)))
   }
 
   @Test

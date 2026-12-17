@@ -124,6 +124,8 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
 
   const pressApp = (app: AppEntry) => (event: PointerEvent) => {
     const element = event.currentTarget as HTMLElement;
+    // In a portal, the long press of an app belongs to this page, so the app can go on to Home (README R87).
+    call({ type: 'claimPress' });
     press(event, {
       onTap: () => open(app, element.querySelector('.icon, .icon-letter')),
       onLongPress: () => {
@@ -141,9 +143,9 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
         });
       },
       // Keep holding and move: the menu goes, and the app goes to Home with the finger (README R87).
-      onDragStart: (_start, now) => {
+      onDragStart: () => {
         setMenu(null);
-        carryToHome(state, data, mode, app.packageName, now);
+        carryToHome(state, data, mode, app.packageName);
       },
     });
   };

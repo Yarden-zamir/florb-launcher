@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.util.Base64
@@ -891,6 +892,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         if (config.paneAt(request.x, request.y) == null) throw Refused(request.id, "No pane at ${request.x}, ${request.y}")
         showPage(request.x, request.y)
       }
+      is Request.CarryToHome -> return carryToHome(pane, request.packageName)
+      is Request.ClaimPress -> portalHosts[pane.id]?.let { host -> views[host]?.bridge?.send(BridgeMessages.event("portalClaim").put("paneId", pane.id)) }
       is Request.OpenMiniPane -> openMiniPane(request.id, pane, request.paneId, request.widthDp, request.heightDp, request.anchor)
       is Request.SetData -> writeData(pane, request)
       is Request.ShowKeyboard -> if (currentPane()?.id == pane.id || mini?.paneId == pane.id) views[pane.id]?.showKeyboard()
@@ -1626,6 +1629,22 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+    touchAt = event.x to event.y
+    when (event.actionMasked) {
+      MotionEvent.ACTION_DOWN -> fingerDown = true
+      MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> fingerDown = false
+    }
+    val carrying = carry
+    if (carrying != null) {
+      when (event.actionMasked) {
+        MotionEvent.ACTION_MOVE -> carrying.touch(Carry.Touch.MOVE, event.x, event.y)
+        MotionEvent.ACTION_UP -> carrying.touch(Carry.Touch.UP, event.x, event.y)
+        MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_DOWN -> carrying.cancel()
+      }
+      if (carrying.ended) carry = null
+      // A new finger down after a lost lift starts a touch of its own.
+      if (event.actionMasked != MotionEvent.ACTION_DOWN) return true
+    }
     // A finger acts on the live panes, never on the copy.
     // A touch after a screen of the pane in the card did not start (for example a permission that Android grants at
     // once) ends the wait for it: an app that a widget opens next closes the card as usual.
@@ -1634,6 +1653,54 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       miniScreenOf = null
     }
     return super.dispatchTouchEvent(event)
+  }
+
+  // --- A drag of an app from the app list onto Home (README R87) --------------------------------------------------
+
+  /** The drag that a page handed to Home, from `carryToHome` until the finger lifts. */
+  private var carry: Carry? = null
+  /** True from a finger down in the window until it lifts: a hand-over after the lift starts no drag. */
+  private var fingerDown = false
+  /** The newest finger point, in window pixels. */
+  private var touchAt = 0f to 0f
+
+  /**
+   * Hands the touch of [source]'s page to Home's page: the views get ACTION_CANCEL (the press in the app list ends, the
+   * pager does not swipe), a mini pane closes, the pager shows Home, and the finger goes to Home's page from now on.
+   * Answers false when no drag starts.
+   */
+  private fun carryToHome(source: Pane, packageName: String): Boolean {
+    val home = config.paneAt(0, 0)?.pane as? Pane
+    val homeView = home?.let { views[it.id] }
+    if (!fingerDown || carry != null || home == null || homeView?.bridge == null || home.kind != "grid" || !home.bundled || home.id == source.id) {
+      return false
+    }
+    val now = SystemClock.uptimeMillis()
+    val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, touchAt.first, touchAt.second, 0)
+    super.dispatchTouchEvent(cancel)
+    cancel.recycle()
+    mini?.close(animate = false)
+    val density = resources.displayMetrics.density
+    val carrying =
+      Carry(home.id, packageName, { x, y ->
+        val origin = IntArray(2)
+        homeView.getLocationInWindow(origin)
+        ((x - origin[0]) / density).toDouble() to ((y - origin[1]) / density).toDouble()
+      }) { event -> views[home.id]?.bridge?.send(event) }
+    carry = carrying
+    showPage(0, 0)
+    carrying.start(touchAt.first, touchAt.second)
+    followSlide(carrying, homeView)
+    return true
+  }
+
+  /** While the pager slides Home in, the finger's point on Home's page changes each frame, also when it rests. */
+  private fun followSlide(carrying: Carry, homeView: View, frames: Int = 30) {
+    if (frames == 0 || carrying.ended || carry !== carrying) return
+    homeView.postOnAnimation {
+      carrying.moved()
+      followSlide(carrying, homeView, frames - 1)
+    }
   }
 
   override fun onPause() {
@@ -1648,6 +1715,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       views.values.filter { it.picking }.forEach { it.stopPicker() }
       // A drag that an app switch or the screen turning off interrupts must not stay between two pages.
       pager?.settleNow()
+      carry?.cancel()
+      carry = null
       views.values.forEach { it.flushCookies() }
     }
     super.onPause()

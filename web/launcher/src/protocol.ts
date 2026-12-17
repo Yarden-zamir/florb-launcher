@@ -462,11 +462,16 @@ export type Request =
    */
   | { readonly type: 'openMiniPane'; readonly paneId: string; readonly width: number; readonly height: number; readonly anchor?: Bounds }
   /**
-   * Hands the drag of an app to Home (README R87): the phone shows Home and sends the finger there as `carry` events.
-   * `x`, `y`: the finger in CSS pixels of this page. Answers false when no drag starts: Home is no app grid of this
-   * origin, the page is Home, or the finger is up already.
+   * Hands the drag of an app to Home (README R87): the phone shows Home and sends the finger there as `carry` events,
+   * until the finger lifts. This page's touch ends (`pointercancel`). Answers false when no drag starts: Home is no app
+   * grid of this origin, the page is Home, or the finger is up already.
    */
-  | { readonly type: 'carryToHome'; readonly packageName: string; readonly x: number; readonly y: number }
+  | { readonly type: 'carryToHome'; readonly packageName: string }
+  /**
+   * A press starts on an app of this page. When the page shows in a portal (README R68), the grid of the portal leaves
+   * the long press of this touch to this page, so the app can go on to Home (README R87).
+   */
+  | { readonly type: 'claimPress' }
   /** Answers true when the screen locked, false when the accessibility service is off. */
   | { readonly type: 'lockScreen' }
   /** `value` null removes the key. */
@@ -646,6 +651,8 @@ export type LauncherEvent =
   | { readonly type: 'portalStates'; readonly seq: number; readonly states: Readonly<Record<string, PortalState>> }
   /** The answer to `portalSnapshot`: a `data:image/webp` address, or null when the portal shows nothing now. */
   | { readonly type: 'portalSnapshot'; readonly itemId: string; readonly url: string | null }
+  /** To the grid of a portal: the pane `paneId` in it claims the press that starts now (`claimPress`). */
+  | { readonly type: 'portalClaim'; readonly paneId: string }
   | CarryEvent;
 
 /**

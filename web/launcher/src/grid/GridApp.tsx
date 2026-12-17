@@ -22,10 +22,10 @@ import { RECENT_RULE, type Preset } from '../rules/presets';
 import { withExclude, withPin, type AppRule } from '../rules/rule';
 import { allTags, withAppTags } from '../rules/tags';
 import { IconScaleBar, roundScale } from './IconScaleBar';
-import { cancelPress, press, type Point } from '../press';
+import { LONG_PRESS_MS, cancelPress, press, type Point } from '../press';
 import type { Json, LauncherState } from '../protocol';
 import { runAction } from '../runner';
-import { call, notify, onCarry, onCommand, setData, useLauncher } from '../store';
+import { call, notify, onCarry, onCommand, onPortalClaim, setData, useLauncher } from '../store';
 import { GesturesSheet, type PickerSources } from '../ui/GesturesSheet';
 import { TileIcon } from '../ui/TileIcon';
 import { Menu, type MenuRequest } from '../ui/Menu';
@@ -86,6 +86,8 @@ type Drag = {
 };
 
 const EMPTY: ReadonlyArray<GridItem> = [];
+/** A claim of a press (`portalClaim`) counts this long after the long press time: the claim comes through the phone. */
+const CLAIM_SLACK_MS = 250;
 const DWELL_MS = 220;
 /** A drag that rests this long at a side edge of the open folder turns its page, and again after each such rest. */
 const PAGE_TURN_MS = 500;
@@ -851,6 +853,12 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
     beginDrag({ from: 'list', entry: { id: newId('app'), tile } }, box, ghost, at, at);
   };
 
+  /** The pane in a portal that claimed a press last, and when (`claimPress`). */
+  const claim = useRef({ paneId: '', at: 0 });
+  useEffect(() => onPortalClaim(paneId => (claim.current = { paneId, at: Date.now() })), []);
+  /** True for a portal whose pane claimed the press of this long press. */
+  const claimedBy = (item: GridItem) => item.tile.kind === 'portal' && claim.current.paneId === item.tile.paneId && Date.now() - claim.current.at < LONG_PRESS_MS + CLAIM_SLACK_MS;
+
   const carry = useRef({ startCarry, moveDrag, endDrag });
   carry.current = { startCarry, moveDrag, endDrag };
   useEffect(() => {
@@ -1150,7 +1158,8 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
     press(event, {
       ...gestureHandlers(itemGestures(item), element, {
         onTap: () => itemTap(item, element, target),
-        onLongPress: () => longPress(itemMenu(item, element)),
+        // A pane in a portal that claimed this press keeps its long press: no menu, no drag of the portal (README R87).
+        onLongPress: () => (claimedBy(item) ? false : longPress(itemMenu(item, element))),
       }),
       ...dragHandlers({ from: 'grid', item }, element),
     });

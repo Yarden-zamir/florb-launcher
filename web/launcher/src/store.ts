@@ -53,6 +53,14 @@ export function onPortalEvent(listener: (event: PortalEvent) => void): () => voi
   return () => portalListeners.delete(listener);
 }
 
+const claimListeners = new Set<(paneId: string) => void>();
+
+/** A pane in a portal of this grid claims the press that starts now (README R87). */
+export function onPortalClaim(listener: (paneId: string) => void): () => void {
+  claimListeners.add(listener);
+  return () => claimListeners.delete(listener);
+}
+
 const carryListeners = new Set<(event: CarryEvent) => void>();
 
 /** A drag that another page handed to this page (README R87). */
@@ -129,6 +137,9 @@ bridge.on(event => {
       return;
     case 'carry':
       carryListeners.forEach(listener => listener(event));
+      return;
+    case 'portalClaim':
+      claimListeners.forEach(listener => listener(event.paneId));
       return;
     case 'searchQuery':
     case 'searchOpen':

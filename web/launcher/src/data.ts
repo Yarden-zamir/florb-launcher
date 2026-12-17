@@ -129,15 +129,14 @@ export function modeLocksGrid(mode: FocusMode | null, paneId: string): boolean {
 /**
  * A drag of an app from a list onto Home (README R87): the phone shows Home, and the app follows the finger there. When
  * Home is no app grid or is locked, no drag starts, and the app goes where Add to Home puts it, with its notice.
- * `at`: the finger in CSS pixels of this page.
  */
-export function carryToHome(state: LauncherState, data: LauncherData, mode: FocusMode | null, packageName: string, at: { readonly x: number; readonly y: number }): void {
+export function carryToHome(state: LauncherState, data: LauncherData, mode: FocusMode | null, packageName: string): void {
   const home = homePaneId(state);
   if (home === null || home === state.paneId || gridLocked(data, mode, home)) {
     addToHome(state, data, { kind: 'app', packageName });
     return;
   }
-  call({ type: 'carryToHome', packageName, x: at.x, y: at.y });
+  call({ type: 'carryToHome', packageName });
 }
 
 /** Adds the tile at the first free cell of Home: an app, or a search result (README R47). */
