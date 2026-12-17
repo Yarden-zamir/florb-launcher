@@ -461,6 +461,12 @@ export type Request =
    * pane is not in the layout, or is on screen.
    */
   | { readonly type: 'openMiniPane'; readonly paneId: string; readonly width: number; readonly height: number; readonly anchor?: Bounds }
+  /**
+   * Hands the drag of an app to Home (README R87): the phone shows Home and sends the finger there as `carry` events.
+   * `x`, `y`: the finger in CSS pixels of this page. Answers false when no drag starts: Home is no app grid of this
+   * origin, the page is Home, or the finger is up already.
+   */
+  | { readonly type: 'carryToHome'; readonly packageName: string; readonly x: number; readonly y: number }
   /** Answers true when the screen locked, false when the accessibility service is off. */
   | { readonly type: 'lockScreen' }
   /** `value` null removes the key. */
@@ -639,7 +645,17 @@ export type LauncherEvent =
   /** What each portal of the `portals` message `seq` shows, by item id (README R68). */
   | { readonly type: 'portalStates'; readonly seq: number; readonly states: Readonly<Record<string, PortalState>> }
   /** The answer to `portalSnapshot`: a `data:image/webp` address, or null when the portal shows nothing now. */
-  | { readonly type: 'portalSnapshot'; readonly itemId: string; readonly url: string | null };
+  | { readonly type: 'portalSnapshot'; readonly itemId: string; readonly url: string | null }
+  | CarryEvent;
+
+/**
+ * To Home: the finger of a drag that another page handed over (`carryToHome`, README R87), in CSS pixels of this page.
+ * `start` comes once, then `move`s, then one `end` (the finger lifted) or `cancel` (the system took the touch).
+ */
+export type CarryEvent =
+  | { readonly type: 'carry'; readonly phase: 'start'; readonly packageName: string; readonly x: number; readonly y: number }
+  | { readonly type: 'carry'; readonly phase: 'move' | 'end'; readonly x: number; readonly y: number }
+  | { readonly type: 'carry'; readonly phase: 'cancel' };
 
 /** The box of one portal tile in CSS pixels of the page, as it shows now. `live` false: the page shows a picture there. */
 export type PortalBox = {

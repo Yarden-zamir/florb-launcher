@@ -1,7 +1,7 @@
 import { applyTheme } from '../applyTheme';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SWIPE_TRIGGERS } from '../actions';
-import { addToHome, appEntries, launch, useData, useShownApps } from '../data';
+import { addToHome, appEntries, carryToHome, launch, useData, useShownApps } from '../data';
 import { FOCUS_ALLOW_MINUTES, hiddenByMode, type FocusMode } from '../focus';
 import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../model';
 import { press } from '../press';
@@ -139,7 +139,11 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
             ...appEntries(app.packageName),
           ],
         });
-        return false;
+      },
+      // Keep holding and move: the menu goes, and the app goes to Home with the finger (README R87).
+      onDragStart: (_start, now) => {
+        setMenu(null);
+        carryToHome(state, data, mode, app.packageName, now);
       },
     });
   };

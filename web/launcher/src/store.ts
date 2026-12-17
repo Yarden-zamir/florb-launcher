@@ -8,7 +8,7 @@ import { parseAction, type Action } from './actions';
 import { activeMode, changedKeys, focusOf } from './focus';
 import { InvalidDataError } from './model';
 import { setLiveIconsVisible } from './ui/liveVisibility';
-import type { Json, LauncherEvent, LauncherState, Request, SitePreview, SwipeDirection } from './protocol';
+import type { CarryEvent, Json, LauncherEvent, LauncherState, Request, SitePreview, SwipeDirection } from './protocol';
 
 const bridge = connect();
 let state: LauncherState = bridge.initial;
@@ -51,6 +51,14 @@ const portalListeners = new Set<(event: PortalEvent) => void>();
 export function onPortalEvent(listener: (event: PortalEvent) => void): () => void {
   portalListeners.add(listener);
   return () => portalListeners.delete(listener);
+}
+
+const carryListeners = new Set<(event: CarryEvent) => void>();
+
+/** A drag that another page handed to this page (README R87). */
+export function onCarry(listener: (event: CarryEvent) => void): () => void {
+  carryListeners.add(listener);
+  return () => carryListeners.delete(listener);
 }
 
 export type Notice = { readonly id: number; readonly text: string; readonly action?: { readonly label: string; readonly run: () => void } };
@@ -118,6 +126,9 @@ bridge.on(event => {
     case 'portalStates':
     case 'portalSnapshot':
       portalListeners.forEach(listener => listener(event));
+      return;
+    case 'carry':
+      carryListeners.forEach(listener => listener(event));
       return;
     case 'searchQuery':
     case 'searchOpen':
