@@ -1,6 +1,7 @@
 package com.yardenzamir.florb
 
 import android.content.pm.PackageManager
+import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -9,17 +10,22 @@ import org.json.JSONObject
  * data without the tiles of those apps ([LayoutStore.changeLauncherData]).
  */
 object GoneApps {
-  /** An installed app counts also when it is disabled, disabled until used, or has no launcher entry. */
+  /** An installed app counts also when it is disabled, disabled until used, archived (see [installed]), or has no launcher entry. */
   private const val FLAGS = PackageManager.MATCH_DISABLED_COMPONENTS or PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS
 
   /** The names of [names] that Android does not know for this user. */
   fun missing(manager: PackageManager, names: List<String>): List<String> = names.filter { !installed(manager, it) }
 
-  // getApplicationInfo(String, ApplicationInfoFlags) exists only on Android 13 and later.
-  @Suppress("DEPRECATION")
   private fun installed(manager: PackageManager, name: String): Boolean =
     try {
-      manager.getApplicationInfo(name, FLAGS)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+        // Android 15 and later archive apps (also the Play Store's auto-archive): the app is gone until a tap restores
+        // it, with its data. The default flags do not find an archived app, so without this flag its tiles would go.
+        manager.getApplicationInfo(name, PackageManager.ApplicationInfoFlags.of(FLAGS.toLong() or PackageManager.MATCH_ARCHIVED_PACKAGES))
+      } else {
+        @Suppress("DEPRECATION")
+        manager.getApplicationInfo(name, FLAGS)
+      }
       true
     } catch (_: PackageManager.NameNotFoundException) {
       false

@@ -6,7 +6,7 @@
  * after each change of the layout. So an app that left while Florb did not run goes at the next start.
  *
  * What is gone: the app of a tile that is not in a loaded app list with apps in it, and that Android does not know at
- * all (`missingPackages`: not as a disabled app either). So an update, a focus mode, a list that loads or failed, and an
+ * all (`missingPackages`: not as a disabled or an archived app either). So an update, a focus mode, a list that loads or failed, and an
  * empty list remove nothing.
  *
  * How: one write of the keys that change, on the phone's UI thread, only when each key still holds the value that the
