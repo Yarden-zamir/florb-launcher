@@ -2046,6 +2046,54 @@ await check('app icons: a missing file loads again once, a broken one falls back
   }
 });
 
+await check('the answer to hello wins over the start state, also when it comes before the page subscribed (R86)', async () => {
+  // The phone changed the layout while the page loaded (a tile of an uninstalled app left): the start script has the
+  // old layout, the answer to hello the new one.
+  const tile = name => ({ id: name, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: `sample.${name}` } });
+  const apps = ['old', 'new'].map(name => ({ packageName: `sample.${name}`, label: name === 'old' ? 'Old' : 'New', icon: '', ownIcon: '', hidden: false }));
+  const base = {
+    protocol: 1,
+    paneId: 'home',
+    panes: [{ id: 'home', x: 0, y: 0, sameOrigin: true, kind: 'grid' }],
+    offMap: [],
+    apps,
+    insets: { top: 24, bottom: 16, left: 0, right: 0, ime: 0, dots: 0 },
+    visible: false,
+    theme: { lightWallpaper: false, palette: { primary: '#b4c5ff', secondary: '#c1c6dd', surface: '#1a1b21' } },
+    recents: { access: false, apps: [], usage: {} },
+    notifications: { access: false, counts: {} },
+    access: { contacts: false, calendar: false },
+    focus: { mode: null, allowAppsUntil: null, byHand: false, missing: [] },
+  };
+  const first = { ...base, data: { grid: GRID, 'pane:home': { items: [tile('old')] } } };
+  const answer = { ...base, data: { grid: GRID, 'pane:home': { items: [tile('new')] } } };
+  const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1, colorScheme: 'dark' });
+  context.setDefaultTimeout(5000);
+  await context.addInitScript(([start, hello]) => {
+    window.__florbInit = start;
+    const port = {
+      onmessage: null,
+      postMessage(text) {
+        const { id, type } = JSON.parse(text);
+        // At once, before the next frame: before the effects of the first render run.
+        queueMicrotask(() => port.onmessage?.({ data: JSON.stringify({ type: 'reply', id, ok: true, value: type === 'hello' ? hello : null }) }));
+      },
+    };
+    window.florb = port;
+  }, [first, answer]);
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  try {
+    await page.goto(`http://127.0.0.1:${address.port}/launcher/grid.html#pane=home`, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(800);
+    assert.deepEqual(await page.locator('.item [aria-label]').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['New']);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
+
 // --- Portals (R68): the box report, the clear box, menus over it, the picture during a drag, Add pane here ----------
 
 const portalItem = (id, col, row, w, h, paneId) => ({ id, col, row, w, h, tile: { kind: 'portal', paneId } });

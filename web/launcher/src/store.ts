@@ -2,7 +2,7 @@
  * The state of a launcher page: the launcher state from the bridge, kept up to date by its events, and the stored
  * data with writes that show at once. Problems show as a notice on the page, never only in the console.
  */
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { BridgeError, connect } from './bridge';
 import { parseAction, type Action } from './actions';
 import { activeMode, changedKeys, focusOf } from './focus';
@@ -163,9 +163,15 @@ export function getState(): LauncherState {
 
 export function useLauncher(): LauncherState {
   const [, setVersion] = useState(0);
+  // The state of the first render. The effect runs after the paint, and a hidden page paints late: the answer to hello
+  // can come in between. Without this check the page shows the state of its start script until the next change.
+  const rendered = useRef(state);
   useEffect(() => {
     const listener = () => setVersion(version => version + 1);
     listeners.add(listener);
+    if (state !== rendered.current) {
+      listener();
+    }
     return () => {
       listeners.delete(listener);
     };
