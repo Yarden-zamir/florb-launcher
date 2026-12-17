@@ -1,7 +1,7 @@
 import { applyTheme } from '../applyTheme';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { SWIPE_TRIGGERS } from '../actions';
-import { addToHome, appEntries, launch, useData, useShownApps } from '../data';
+import { addToHome, appEntries, carryToHome, launch, useData, useShownApps } from '../data';
 import { FOCUS_ALLOW_MINUTES, hiddenByMode, type FocusMode } from '../focus';
 import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../model';
 import { press } from '../press';
@@ -72,6 +72,12 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
     list.current?.scrollTo({ top: 0 });
   };
 
+  /** From a long press on an app until the finger lifts: the pager leaves the moves to the page, so a drag can start. */
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    call({ type: 'holdPager', hold: held });
+  }, [held]);
+
   const layer = menu !== null || sheet || searchOpen || query !== '';
   useEffect(() => {
     call({ type: 'backLayer', open: layer });
@@ -124,10 +130,13 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
 
   const pressApp = (app: AppEntry) => (event: PointerEvent) => {
     const element = event.currentTarget as HTMLElement;
+    // In a portal, the long press of an app belongs to this page, so the app can go on to Home (README R87).
+    call({ type: 'claimPress' });
     press(event, {
       onTap: () => open(app, element.querySelector('.icon, .icon-letter')),
       onLongPress: () => {
         call({ type: 'haptic', kind: 'pick' });
+        setHeld(true);
         input.current?.blur();
         setMenu({
           anchor: rectOf(element),
@@ -139,8 +148,16 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
             ...appEntries(app.packageName),
           ],
         });
-        return false;
       },
+      // Keep holding and move: the menu goes, and the app goes to Home with the finger (README R87).
+      onDragStart: () => {
+        setMenu(null);
+        carryToHome(state, data, mode, app.packageName);
+        // The phone has the touch now, or Add to Home ran.
+        setHeld(false);
+      },
+      onDragEnd: () => setHeld(false),
+      onRelease: () => setHeld(false),
     });
   };
 

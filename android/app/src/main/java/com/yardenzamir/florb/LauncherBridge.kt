@@ -395,6 +395,10 @@ object BridgeMessages {
     data class FocusAuto(override val id: Int) : Request
     data class OpenLastApp(override val id: Int) : Request
     data class ShowPane(override val id: Int, val x: Int, val y: Int) : Request
+    /** README R87: the drag of an app from a launcher page goes on over Home ([Carry]). */
+    data class CarryToHome(override val id: Int, val packageName: String) : Request
+    /** README R87: a press starts on an app of the page; the grid of its portal leaves the long press to it. */
+    data class ClaimPress(override val id: Int) : Request
     /** A pane in a floating card of at most [widthDp] × [heightDp], next to [anchor] (CSS pixels of the sender) when it is there (README R57). */
     data class OpenMiniPane(override val id: Int, val paneId: String, val widthDp: Int, val heightDp: Int, val anchor: Bounds?) : Request
     /** [value] is a JSON value (JSONObject, JSONArray, String, Number, Boolean); null removes the key. */
@@ -521,6 +525,9 @@ object BridgeMessages {
       request is Request.Portals ||
       request is Request.PortalSnapshot ||
       request is Request.AddPane ||
+      // Only a bundled page lists apps, and Home's page takes the drag.
+      request is Request.CarryToHome ||
+      request is Request.ClaimPress ||
       sheetOnly(request)
 
   fun isPackageName(value: String): Boolean =
@@ -631,6 +638,8 @@ object BridgeMessages {
       "focusAuto" -> Request.FocusAuto(id)
       "openLastApp" -> Request.OpenLastApp(id)
       "showPane" -> Request.ShowPane(id, coordinate("x"), coordinate("y"))
+      "carryToHome" -> Request.CarryToHome(id, packageName())
+      "claimPress" -> Request.ClaimPress(id)
       "openMiniPane" -> {
         fun size(name: String): Int {
           val value = message.opt(name)

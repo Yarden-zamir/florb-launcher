@@ -8,7 +8,7 @@ import { parseAction, type Action } from './actions';
 import { activeMode, changedKeys, focusOf } from './focus';
 import { InvalidDataError } from './model';
 import { setLiveIconsVisible } from './ui/liveVisibility';
-import type { Json, LauncherEvent, LauncherState, Request, SitePreview, SwipeDirection } from './protocol';
+import type { CarryEvent, Json, LauncherEvent, LauncherState, Request, SitePreview, SwipeDirection } from './protocol';
 
 const bridge = connect();
 let state: LauncherState = bridge.initial;
@@ -51,6 +51,22 @@ const portalListeners = new Set<(event: PortalEvent) => void>();
 export function onPortalEvent(listener: (event: PortalEvent) => void): () => void {
   portalListeners.add(listener);
   return () => portalListeners.delete(listener);
+}
+
+const claimListeners = new Set<(paneId: string) => void>();
+
+/** A pane in a portal of this grid claims the press that starts now (README R87). */
+export function onPortalClaim(listener: (paneId: string) => void): () => void {
+  claimListeners.add(listener);
+  return () => claimListeners.delete(listener);
+}
+
+const carryListeners = new Set<(event: CarryEvent) => void>();
+
+/** A drag that another page handed to this page (README R87). */
+export function onCarry(listener: (event: CarryEvent) => void): () => void {
+  carryListeners.add(listener);
+  return () => carryListeners.delete(listener);
 }
 
 export type Notice = { readonly id: number; readonly text: string; readonly action?: { readonly label: string; readonly run: () => void } };
@@ -118,6 +134,12 @@ bridge.on(event => {
     case 'portalStates':
     case 'portalSnapshot':
       portalListeners.forEach(listener => listener(event));
+      return;
+    case 'carry':
+      carryListeners.forEach(listener => listener(event));
+      return;
+    case 'portalClaim':
+      claimListeners.forEach(listener => listener(event.paneId));
       return;
     case 'searchQuery':
     case 'searchOpen':

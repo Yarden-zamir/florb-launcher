@@ -3,7 +3,7 @@ import { useMemo } from 'preact/hooks';
 import { InvalidActionError } from './actions';
 import { addTile } from './grid';
 import { gridSettingsEntries } from './reflow';
-import { activeMode, focusOf, hiddenByMode, modeColors, withMode, withoutHidden, type FocusMode } from './focus';
+import { activeMode, changedKeys, focusOf, hiddenByMode, modeColors, withMode, withoutHidden, type FocusMode } from './focus';
 import { InvalidDataError, KEYS, contactRequest, parseLauncherData, toJson, type ColorSource, type DockEntry, type GridPaneData, type GridSettings, type IconTile, type LauncherData } from './model';
 import { parseShortcutStart, type AppEntry, type Json, type LauncherState } from './protocol';
 import { call, getState, notify, setData } from './store';
@@ -110,6 +110,33 @@ export function openIconTile(data: LauncherData, tile: IconTile, itemId: string,
 /** The id of the Home pane when it is an app grid of this origin. */
 export function homePaneId(state: LauncherState): string | null {
   return state.panes.find(pane => pane.x === 0 && pane.y === 0 && pane.sameOrigin && pane.kind === 'grid')?.id ?? null;
+}
+
+/**
+ * True when the grid `paneId` takes no moves now: Lock layout, or a focus mode that shows the grid's tiles or the dock
+ * in another way (README R81). A change would store the mode's tiles.
+ */
+export function gridLocked(data: LauncherData, mode: FocusMode | null, paneId: string): boolean {
+  return data.grid.lockLayout || modeLocksGrid(mode, paneId);
+}
+
+/** True when `mode` shows the tiles of the grid `paneId` or the dock in another way, so it locks them. */
+export function modeLocksGrid(mode: FocusMode | null, paneId: string): boolean {
+  const changed = changedKeys(mode);
+  return changed.has(KEYS.pane(paneId)) || changed.has(KEYS.dock);
+}
+
+/**
+ * A drag of an app from a list onto Home (README R87): the phone shows Home, and the app follows the finger there. When
+ * Home is no app grid or is locked, no drag starts, and the app goes where Add to Home puts it, with its notice.
+ */
+export function carryToHome(state: LauncherState, data: LauncherData, mode: FocusMode | null, packageName: string): void {
+  const home = homePaneId(state);
+  if (home === null || home === state.paneId || gridLocked(data, mode, home)) {
+    addToHome(state, data, { kind: 'app', packageName });
+    return;
+  }
+  call({ type: 'carryToHome', packageName });
 }
 
 /** Adds the tile at the first free cell of Home: an app, or a search result (README R47). */

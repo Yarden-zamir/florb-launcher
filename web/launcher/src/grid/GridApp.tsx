@@ -11,9 +11,9 @@ import {
   type ItemTrigger,
 } from '../actions';
 import { badgeFor } from '../badges';
-import { ICON_SELECTOR, appEntries, launch, openIconTile, saveGridSettings, savePane, useApps, useData } from '../data';
+import { ICON_SELECTOR, appEntries, launch, modeLocksGrid, openIconTile, saveGridSettings, savePane, useApps, useData } from '../data';
 import { coverApp, firstApp, resolveFolderStyle, shownGestures, styleOf, withCover, withOwnStyle } from '../folderStyle';
-import { changedKeys, focusNote, focusOf, hasRules, FOCUS_ACCESS_ALLOW, type FocusMode } from '../focus';
+import { focusNote, focusOf, hasRules, FOCUS_ACCESS_ALLOW, type FocusMode } from '../focus';
 import { applyDrop, entryOf, iconTileOf, packageOf, reorderedTiles, sizeOf, type DragSource, type DropTarget, type Layout } from '../drop';
 import { addDynamic, addGlance, addPortal, drawOrder, layered, portalSize, removeFromFolder, removeItem, resizeItem, tileApps, updateDynamic, withIconScale } from '../grid';
 import { FOLDER_OVERFLOWS, KEYS, isFolder, isIconTile, newId, toJson, type AnyFolderTile, type DockEntry, type FolderOverflow, type FolderStyle, type GlanceTile, type GridItem, type IconTile, type LauncherData, type Tile, type TileKind } from '../model';
@@ -22,10 +22,10 @@ import { RECENT_RULE, type Preset } from '../rules/presets';
 import { withExclude, withPin, type AppRule } from '../rules/rule';
 import { allTags, withAppTags } from '../rules/tags';
 import { IconScaleBar, roundScale } from './IconScaleBar';
-import { cancelPress, press, type Point } from '../press';
+import { LONG_PRESS_MS, cancelPress, press, type Point } from '../press';
 import type { Json, LauncherState } from '../protocol';
 import { runAction } from '../runner';
-import { call, notify, onCommand, setData, useLauncher } from '../store';
+import { call, notify, onCarry, onCommand, onPortalClaim, setData, useLauncher } from '../store';
 import { GesturesSheet, type PickerSources } from '../ui/GesturesSheet';
 import { TileIcon } from '../ui/TileIcon';
 import { Menu, type MenuRequest } from '../ui/Menu';
@@ -86,6 +86,8 @@ type Drag = {
 };
 
 const EMPTY: ReadonlyArray<GridItem> = [];
+/** A claim of a press (`portalClaim`) counts this long after the long press time: the claim comes through the phone. */
+const CLAIM_SLACK_MS = 250;
 const DWELL_MS = 220;
 /** A drag that rests this long at a side edge of the open folder turns its page, and again after each such rest. */
 const PAGE_TURN_MS = 500;
@@ -217,11 +219,7 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
   const modes = focus.modes;
   // With rules, one chip is Auto; a mode chip shows as picked only when someone picked it by hand.
   const rules = hasRules(focus);
-  // A mode that shows this grid's tiles or the dock in another way locks them: a change would store the mode's tiles.
-  const modeLocks = useMemo(() => {
-    const changed = changedKeys(mode);
-    return changed.has(KEYS.pane(state.paneId)) || changed.has(KEYS.dock);
-  }, [mode, state.paneId]);
+  const modeLocks = useMemo(() => modeLocksGrid(mode, state.paneId), [mode, state.paneId]);
   const locked = data.grid.lockLayout || modeLocks;
   /** What the rules of dynamic folders read (README R70). Usage and notifications stay on the phone. */
   const facts = useMemo(() => phoneFacts({ apps: state.apps, recents: state.recents, notifications: state.notifications }, data), [state.apps, state.recents, state.notifications, data]);
@@ -742,7 +740,11 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
 
   const startDrag = (source: DragSource, element: HTMLElement, start: Point, now: Point) => {
     const box = source.from === 'grid' ? cellBox(live.current.m, source.item) : settledRect(element, element);
-    const ghost = ghostShape(source, element);
+    beginDrag(source, box, ghostShape(source, element), start, now);
+  };
+
+  /** `box`: where the tile sat at pick-up. `ghost`: what the ghost shows there (`tileShape`). */
+  const beginDrag = (source: DragSource, box: Box, ghost: Shape, start: Point, now: Point) => {
     const inFolder = source.from === 'folder' && live.current.openFolder === source.folderId ? { id: source.folderId, entered: true } : null;
     const offset = { x: start.x - box.x, y: start.y - box.y };
     const ghostOffset = { x: start.x - ghost.x, y: start.y - ghost.y };
@@ -826,6 +828,69 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
       save(next);
     }
   };
+
+  // --- A drag that another page handed over (README R87) ---------------------------------------------------------
+
+  /**
+   * An app from the app list: a new tile of one cell, like a drag from a list on this page. The ghost sits centred under
+   * the finger, at the size of a grid icon. On a locked grid no drag starts (the app list checks that first).
+   */
+  const startCarry = (packageName: string, at: Point) => {
+    const { m: mm, data: d } = live.current;
+    if (locked) {
+      return;
+    }
+    cancelPress();
+    closeAll();
+    setSearchOpen(false);
+    const tile: IconTile = { kind: 'app', packageName };
+    const cell = cellBox(mm, { col: 0, row: 0, w: 1, h: 1 });
+    const box = { ...cell, x: at.x - cell.width / 2, y: at.y - cell.height / 2 };
+    const icon = tileShape(mm, d.grid, box, tile);
+    // The icon's centre under the finger: the label line under it moves the icon up in its cell.
+    const ghost = { ...icon, x: at.x - icon.width / 2, y: at.y - icon.height / 2 };
+    setHeld(true);
+    beginDrag({ from: 'list', entry: { id: newId('app'), tile } }, box, ghost, at, at);
+  };
+
+  /** The pane in a portal that claimed a press last, and when (`claimPress`). */
+  const claim = useRef({ paneId: '', at: 0 });
+  useEffect(() => onPortalClaim(paneId => (claim.current = { paneId, at: Date.now() })), []);
+  /** True for a portal whose pane claimed the press of this long press. */
+  const claimedBy = (item: GridItem) => item.tile.kind === 'portal' && claim.current.paneId === item.tile.paneId && Date.now() - claim.current.at < LONG_PRESS_MS + CLAIM_SLACK_MS;
+
+  const carry = useRef({ startCarry, moveDrag, endDrag });
+  carry.current = { startCarry, moveDrag, endDrag };
+  useEffect(() => {
+    // The phone sends each move of the finger; the drag takes the newest one once per frame, like press.ts.
+    let frame = 0;
+    let latest: Point = { x: 0, y: 0 };
+    const stop = onCarry(event => {
+      if (event.phase === 'cancel') {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        carry.current.endDrag(latest, true);
+        return;
+      }
+      latest = { x: event.x, y: event.y };
+      if (event.phase === 'start') {
+        carry.current.startCarry(event.packageName, latest);
+      } else if (event.phase === 'end') {
+        cancelAnimationFrame(frame);
+        frame = 0;
+        carry.current.endDrag(latest, false);
+      } else if (frame === 0) {
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          carry.current.moveDrag(latest);
+        });
+      }
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      stop();
+    };
+  }, []);
 
   /** The dynamic folder that a drop target puts the tile in, or null. */
   const dynamicOf = (target: Target) => {
@@ -1093,7 +1158,8 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
     press(event, {
       ...gestureHandlers(itemGestures(item), element, {
         onTap: () => itemTap(item, element, target),
-        onLongPress: () => longPress(itemMenu(item, element)),
+        // A pane in a portal that claimed this press keeps its long press: no menu, no drag of the portal (README R87).
+        onLongPress: () => (claimedBy(item) ? false : longPress(itemMenu(item, element))),
       }),
       ...dragHandlers({ from: 'grid', item }, element),
     });
