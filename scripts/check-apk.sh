@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fails when a release APK is larger than 12 MiB, or misses the native code of a dependency that uses React Native codegen.
+# Fails when a release APK is larger than 16 MiB, or misses the native code of a dependency that uses React Native codegen.
 # Why: a stale android/app/.cxx cache once built libappmodules.so without a codegen library, so a native module
 # was missing and the app crashed on startup (1.1). Delete android/app/.cxx after you add or remove such a dependency.
 set -euo pipefail
@@ -18,12 +18,12 @@ specs=$(node -e '
     if (name) console.log(name);
   }')
 status=0
-# 12 MiB (12.58 MB): the APK limit of build.gradle (`useLegacyPackaging`). The release site takes larger files, so
-# raise this on purpose, not by accident.
-max_bytes=12582912
+# 16 MiB: a guard against an accidental jump in size, such as a second CPU architecture. The release site takes files up
+# to about 100 MiB, so this is not a limit of the site. Raise it on purpose when the APK needs more room.
+max_bytes=16777216
 size=$(wc -c < "$apk" | tr -d ' ')
 if [ "$size" -gt "$max_bytes" ]; then
-  echo "FAIL: the APK has $size bytes, more than $max_bytes (12 MiB)." >&2
+  echo "FAIL: the APK has $size bytes, more than $max_bytes (16 MiB)." >&2
   status=1
 else
   echo "ok: the APK has $size bytes (limit $max_bytes)"

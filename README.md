@@ -247,7 +247,7 @@ scripts/check-apk.sh
 
 `npm run test:web` checks the built launcher pages (`scripts/web-checks.mjs`) and the layout editor against the sync server's API code (`scripts/editor-checks.mjs`) in headless Chromium: page logic and layout that need no phone. Prefer it to the emulator. Use the emulator only for native views, WebView security headers, the bundle loader and touches across native and web views. It uses the `playwright-core` dev dependency and its `chrome-headless-shell` from the Playwright browser cache. Install that browser once: `npx playwright-core install --only-shell chromium`.
 
-`scripts/check-apk.sh` fails when the APK is larger than 12 MiB, or misses the native side of a codegen module. If it fails, delete `android/app/.cxx` and build again. A stale `.cxx` cache once shipped a build that crashed on startup.
+`scripts/check-apk.sh` fails when the APK is larger than 16 MiB, or misses the native side of a codegen module. If it fails, delete `android/app/.cxx` and build again. A stale `.cxx` cache once shipped a build that crashed on startup.
 
 Gradle builds `web/launcher` with Vite (`npm run build:web`) into the APK assets. To work on the launcher pages in a browser, run `npm run build:web && npx vite preview web/launcher` and open `/launcher/grid.html`: without Florb, the pages keep their data in localStorage and show sample apps. To inspect the panes of a test build with `chrome://inspect`, add `-PflorbWebDebug=true` to the Gradle command. Never ship that build.
 

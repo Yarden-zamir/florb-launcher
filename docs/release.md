@@ -13,7 +13,7 @@ Each workflow deploys only its own app of `kitshn.recipe.ts`: `releases`, `packs
 ## Release an APK
 
 1. Raise `versionCode` and `versionName` in `android/app/build.gradle`, and merge that change to main.
-2. The release workflow builds the APK: `npm ci`, then `./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a`, then `scripts/check-apk.sh`. That script fails when the APK is larger than 12 MiB or misses the native code of a codegen module.
+2. The release workflow builds the APK: `npm ci`, then `./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a`, then `scripts/check-apk.sh`. That script fails when the APK is larger than 16 MiB or misses the native code of a codegen module.
 3. `scripts/release-site.mjs` fills `release/` from the APK. It reads the version from Gradle's `output-metadata.json`, so the files always match the APK.
 4. The deploy job sends `release/` to the site `releases`.
 
@@ -71,4 +71,4 @@ Each APK carries its own launcher pages, and a bundle serves only the APK with i
 ## Known limits
 
 - The site holds only the newest release: each deploy replaces all of its files. `FlorbLauncher-<versionName>.apk` of an earlier version is gone after the next release. Revisit if old APKs must stay online.
-- `check-apk.sh` keeps the 12 MiB limit of the earlier upload path (`useLegacyPackaging` in `android/app/build.gradle`). A site file can be about 100 MiB. Revisit when the APK needs more room.
+- `check-apk.sh` fails above 16 MiB, as a guard against an accidental jump in size. A site file can be about 100 MiB. `android/app/build.gradle` still compresses native libraries (`useLegacyPackaging`) for the old 12 MiB upload path; revisit that, and this guard, when the APK needs more room.
