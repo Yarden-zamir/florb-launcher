@@ -1,5 +1,6 @@
-# Deploys the sync server and the layout editor (kitshn.recipe.ts) when their files change on main.
-# The editor bundles code from web/launcher/src and src/, so those paths deploy too.
+# Deploys the sync server and the layout editor (the app `app` of kitshn.recipe.ts) when their files change on main.
+# The editor bundles code from web/launcher/src and src/, so those paths deploy too. The APK and the icon packs have
+# their own workflows (release.yml, packs.yml).
 name: kitshn
 on:
   push:
@@ -12,4 +13,6 @@ permissions:
 jobs:
   kitshn:
     uses: Yarden-zamir/kitshn/.github/workflows/kitshn-deploy.yml@main
+    with:
+      app: app
     secrets: inherit

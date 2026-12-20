@@ -1,0 +1,18 @@
+# Deploys the Florb icon packs (the site `packs` of kitshn.recipe.ts) to https://florb-packs.<zone> when a pack
+# changes on main. The recipe's build publishes only the pack JSON, never apps.json or make.py.
+name: packs
+on:
+  push:
+    branches: [main]
+    paths: [packs/neo-minimal/pack.json, .github/workflows/packs.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    uses: Yarden-zamir/kitshn/.github/workflows/kitshn-deploy.yml@main
+    with:
+      app: packs
+    secrets: inherit

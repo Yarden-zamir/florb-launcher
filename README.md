@@ -175,7 +175,7 @@ A pack image at an https address follows the existing image rules (at most 2 MiB
 
 ### Packs in this repo
 
-- `packs/neo-minimal/`: "Neo minimal", flat tiles in the tick3d neo-brutalism style. Every app in `apps.json` (the output of Share app list) gets a drawing from `ICONS` or a monogram; other apps get the fallback tile. `uv run packs/neo-minimal/make.py` writes `pack.json` and `preview.html`.
+- `packs/neo-minimal/`: "Neo minimal", flat tiles in the tick3d neo-brutalism style. Every app in `apps.json` (the output of Share app list) gets a drawing from `ICONS` or a monogram; other apps get the fallback tile. `uv run packs/neo-minimal/make.py` writes `pack.json` and `preview.html`. On main, the packs workflow publishes `pack.json` at https://florb-packs.yarden-zamir.com/florb-neo-minimal.json ([`docs/release.md`](docs/release.md)): paste that address in Settings > Icons.
 
 ### Make a Florb icon pack
 
@@ -247,7 +247,7 @@ scripts/check-apk.sh
 
 `npm run test:web` checks the built launcher pages (`scripts/web-checks.mjs`) and the layout editor against the sync server's API code (`scripts/editor-checks.mjs`) in headless Chromium: page logic and layout that need no phone. Prefer it to the emulator. Use the emulator only for native views, WebView security headers, the bundle loader and touches across native and web views. It uses the `playwright-core` dev dependency and its `chrome-headless-shell` from the Playwright browser cache. Install that browser once: `npx playwright-core install --only-shell chromium`.
 
-`scripts/check-apk.sh` fails when the APK misses the native side of a codegen module. If it fails, delete `android/app/.cxx` and build again. A stale `.cxx` cache once shipped a build that crashed on startup.
+`scripts/check-apk.sh` fails when the APK is larger than 16 MiB, or misses the native side of a codegen module. If it fails, delete `android/app/.cxx` and build again. A stale `.cxx` cache once shipped a build that crashed on startup.
 
 Gradle builds `web/launcher` with Vite (`npm run build:web`) into the APK assets. To work on the launcher pages in a browser, run `npm run build:web && npx vite preview web/launcher` and open `/launcher/grid.html`: without Florb, the pages keep their data in localStorage and show sample apps. To inspect the panes of a test build with `chrome://inspect`, add `-PflorbWebDebug=true` to the Gradle command. Never ship that build.
 
@@ -257,6 +257,10 @@ How it fits together:
 - The configuration (`src/config.ts`) is one JSON document stored by the native side (`FlorbModule.kt`). JavaScript owns its schema; the native side reads the panes and writes the stored data of launcher panes (`appData`).
 - React Native (`src/roots.tsx`) writes the starting layout, runs the sync, and sends the installed apps with their final icons to the native side (`src/launcherApps.ts`). The native side keeps the last list, so panes have it in their first paint.
 - `PagerGestures.kt` decides who owns a gesture after the touch slop. Web pages report their scroll areas ahead of time. A drag in a launcher pane holds the pager through the bridge (`holdPager`).
+
+## Release
+
+Raise `versionCode` and `versionName` in `android/app/build.gradle` on main. GitHub Actions builds the APK and publishes it at https://florb.yarden-zamir.com/FlorbLauncher.apk. The icon packs publish the same way at https://florb-packs.yarden-zamir.com/. The first deploy of each site needs one approval. [`docs/release.md`](docs/release.md) has the steps and how to check a release.
 
 ## Known limits
 

@@ -2,6 +2,8 @@
 
 A signed bundle updates the launcher pages (the grid, the app list and search: `web/launcher`) without a new APK (README R39).
 
+Each APK carries its own pages, and the release workflow publishes every APK ([`release.md`](release.md)). A bundle serves only the APK with its exact `versionCode` (RB9), so a bundle built with an APK only repeats that APK's pages. Build a bundle by hand only to fix the pages of the current APK before the next APK. The release workflow builds no bundle.
+
 ## Requirements
 
 - RB1. A bundle is one JSON file: `{"florbBundle": 1, "payload": "<JSON text>", "signature": "<128 hex digits>"}`. The payload is `{"florbBundle": 1, "version": "<1 to 40 characters>", "appVersionCode": <whole number>, "sequence": <whole number>, "files": {"<path>": "<file text>"}}`.
@@ -28,7 +30,7 @@ A signed bundle updates the launcher pages (the grid, the app list and search: `
 Run these in a checkout of the commit to ship.
 
 1. Build the pages: `npm ci && npm run build:web`.
-2. Sign them: `bin/florb-bundle.mjs build --out /tmp/florb-launcher.bundle.json`. The tool reads the private key from its default place. The version is `<versionName>+<commit>`, and `appVersionCode` is the `versionCode` of `android/app/build.gradle`. The `sequence` is one more than the number in `bundle-sequence.txt`. Use `--version`, `--app-version` and `--sequence` to change them. Only the APK with that `versionCode` serves the bundle (RB9), so build a new bundle for each new APK.
+2. Sign them: `bin/florb-bundle.mjs build --out /tmp/florb-launcher.bundle.json`. The tool reads the private key from its default place. The version is `<versionName>+<commit>`, and `appVersionCode` is the `versionCode` of `android/app/build.gradle`. The `sequence` is one more than the number in `bundle-sequence.txt`. Use `--version`, `--app-version` and `--sequence` to change them. Only the APK with that `versionCode` serves the bundle (RB9), so a bundle fixes only the current APK.
 3. Check it: `bin/florb-bundle.mjs verify /tmp/florb-launcher.bundle.json`.
 4. Publish the file at a public https address, for example as a kitshn file. The phone sends no cookies, so the address must not need a sign-in.
 5. Name it in the layout (`docs/remote.md`):
