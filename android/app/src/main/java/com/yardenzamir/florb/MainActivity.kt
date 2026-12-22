@@ -956,7 +956,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
           throw Refused(request.id, problem.message ?: "No weather")
         } catch (problem: java.io.IOException) {
           throw Refused(request.id, "No connection to Open-Meteo")
-        } catch (problem: org.json.JSONException) {
+        } catch (problem: JSONException) {
           throw Refused(request.id, "Open-Meteo sent an answer that Florb cannot read")
         }
       is Request.AskProviders -> return askProviders(pane, request)
