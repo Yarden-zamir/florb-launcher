@@ -317,7 +317,7 @@ export async function chooseLayout(side: 'phone' | 'online'): Promise<void> {
     throw new Error('No layout choice is open');
   }
   try {
-    update(side === 'phone' ? choosePhone(settingsStore.get(), status.online, Date.now()) : await chooseOnline(localSide, status.online));
+    update(side === 'phone' ? choosePhone(status.online, Date.now()) : await chooseOnline(localSide, status.online));
   } catch (error) {
     statusStore.set({ kind: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() });
     return;
