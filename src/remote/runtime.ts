@@ -2,7 +2,9 @@
  * Runs the remote control on the phone: it syncs the configuration and the app list with the sync server
  * (docs/remote.md) when the launcher comes to the front, when the live socket reports a new revision (RC22), every
  * minute while it is in front and the socket is down, and a few seconds after a local change. The socket is open only
- * while the launcher is in front: the screen off or another app in front closes it.
+ * while the launcher is in front: the screen off or another app in front closes it. Signed out, or waiting for the
+ * first-link choice, the poll and the socket stop until something changes (RC5). Nothing saves the sync settings before
+ * they load.
  *
  * Sign-in: Cloudflare Access guards the server. "Sign in" opens the server in a WebView (SignInActivity.kt). The
  * Access cookie lands in the WebView cookie store, and React Native's fetch on Android uses that same store
