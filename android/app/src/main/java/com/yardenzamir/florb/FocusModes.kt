@@ -10,6 +10,8 @@ import org.json.JSONObject
  */
 object FocusModes {
   /** The same limits as `FOCUS_LIMITS` of web/launcher/src/focus.ts. */
+  /** The launcher data key of the modes: a write of it changes what shows. */
+  const val KEY = "focus"
   const val ID_LIMIT = 40
   private const val ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
 
@@ -25,13 +27,13 @@ object FocusModes {
 
   /** The automations of [config] (README R83). Throws [Broken] when they do not read. */
   fun automations(config: LauncherConfig): List<Automations.Automation> {
-    val focus = config.appData[Pane.LAUNCHER_ORIGIN]?.opt("focus") ?: return emptyList()
+    val focus = config.appData[Pane.LAUNCHER_ORIGIN]?.opt(KEY) ?: return emptyList()
     return Automations.parse(focus as? JSONObject ?: throw Broken("focus is not an object"))
   }
 
   /** The modes of [config], in their order. Throws [Broken] when the key does not read. */
   fun modes(config: LauncherConfig): List<Mode> {
-    val focus = config.appData[Pane.LAUNCHER_ORIGIN]?.opt("focus") ?: return emptyList()
+    val focus = config.appData[Pane.LAUNCHER_ORIGIN]?.opt(KEY) ?: return emptyList()
     try {
       val list = (focus as? JSONObject ?: throw Broken("focus is not an object")).getJSONArray("modes")
       return (0 until list.length()).map { index ->

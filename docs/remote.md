@@ -21,7 +21,7 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 ## Requirements
 
 - RC1. The server stores the configuration with a revision number. Each accepted write adds 1.
-- RC2. Every configuration passes `validateConfig` (`src/config.ts`) on the server before it is stored, and again on the phone before it is applied. The native side parses it a third time before it stores it. A bad configuration never replaces a good one.
+- RC2. Every configuration passes `validateConfig` (`src/config.ts`) on the server before it is stored, and again on the phone before it is applied. The native side parses it a third time before it stores it (`LayoutStore.kt`, README R88). A bad configuration never replaces a good one.
 - RC3. Conflict rule (`decideWrite`): a write names the revision that it started from and the time of the edit.
   1. A write from the current revision is accepted.
   2. A write with the same configuration as the stored one changes nothing.
@@ -30,7 +30,7 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC4. The server keeps the last 50 replaced or lost versions (`HISTORY_LIMIT`).
 - RC5. The phone syncs when the launcher comes to the front, when the live socket reports a revision that the phone does not have (RC22), every 60 seconds while the launcher is in front and the socket is down, and 3 seconds after a local change.
 - RC6. A configuration from the server is not a local change, so it never goes back up.
-- RC7. A local change that happens while a sync call is open stays marked and goes up on the next sync.
+- RC7. A local change that happens while a sync call is open stays marked and goes up on the next sync. A server version is stored only when the phone layout is still the one that the sync step read (its generation, README R88), so a change on the phone just before that write stays too.
 - RC8. The phone sends its app list (label and package name) only when the list changed.
 - RC9. First link (a new phone, or a new server address): an empty server gets the phone layout. If the server has another layout, the phone asks "Use this phone's layout" or "Use the online layout", and syncs nothing until the user picks one. The replaced layout goes to the history.
 - RC10. The phone holds no secret. It uses the Access cookie in the shared WebView cookie store (see "Sign-in").
@@ -50,7 +50,7 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC24. A client acts only on a revision that it does not have. A status that comes while the phone syncs or the editor saves waits until that call ends, so a client's own write never comes back as a change from elsewhere or as a conflict. The phone keeps its socket open only while Remote control is on and the launcher is in front: the screen off or another app in front closes it. The phone applies a pushed layout with the same sync step as RC5, so RC6 holds, and the native pager keeps the view of each pane that did not change.
 - RC25. "Last seen" (`lastSeen` of the status): a call writes the time of its client to storage only when the stored time is 60 seconds old or more (`SEEN_WRITE_MS`); the answer of the call has the exact time. A client with an open socket counts as seen at its last ping, with no write. A close stores the last ping. `live` of the status lists the clients with an open socket.
 
-`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16, RC18, RC19, RC21 to RC23, RC25 and the Access check. `__tests__/live.test.ts` checks the client side of RC22 and RC23. `scripts/editor-checks.mjs` checks RC22 and RC24 in the editor. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
+`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16, RC18, RC19, RC21 to RC23, RC25 and the Access check. `__tests__/layoutWrites.test.ts` checks the generation check of RC7. `__tests__/live.test.ts` checks the client side of RC22 and RC23. `scripts/editor-checks.mjs` checks RC22 and RC24 in the editor. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
 
 ## Sign-in
 

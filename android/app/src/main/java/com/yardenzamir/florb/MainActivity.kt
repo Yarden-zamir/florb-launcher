@@ -259,10 +259,24 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   /**
+   * [LayoutStore] stored [stored] (README R88). A write of one key of a page's data keeps every pane as it is: the shown
+   * layout takes the new data, and the page that wrote tells the other panes ([writeData]). Any other change, also the
+   * `focus` key (README R81), applies the whole layout.
+   */
+  fun storedChanged(stored: LauncherConfig, how: LayoutOwner.How) {
+    if (how is LayoutOwner.How.Data && !(how.origin == Pane.LAUNCHER_ORIGIN && how.key == FocusModes.KEY)) {
+      storedConfig = stored
+      config = config.copy(appData = stored.appData)
+    } else {
+      applyConfig(stored)
+    }
+  }
+
+  /**
    * Shows exactly the panes of [stored] in the focus mode that is on (in safe mode, [LauncherConfig.safe]). Panes that stay keep their state, for
    * example a site's session. Launcher panes get the stored data that changed and the new page map.
    */
-  fun applyConfig(stored: LauncherConfig) {
+  private fun applyConfig(stored: LauncherConfig) {
     val launcher = pager ?: return
     val paneHost = host ?: return
     storedConfig = stored
@@ -362,7 +376,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     if (views[id] !== view) return
     dropView(id)
     // Not inside the WebView's own callback.
-    pager?.post(Guard.runnable("new view of pane $id") { if (!isDestroyed) applyConfig(config) })
+    pager?.post(Guard.runnable("new view of pane $id") { if (!isDestroyed) applyConfig(storedConfig) })
   }
 
   /** What `panes` and `offMap` of the state hold: a change sends the `panes` event. */
@@ -519,23 +533,22 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
    */
   private fun addPane(request: Request.AddPane) {
     val id = request.pane.getString("id")
-    if (config.pane(id) != null) throw Refused(request.id, "The layout has a pane $id already")
-    val json = LauncherConfig.readJson(this)
-    if (json.isEmpty()) throw Refused(request.id, "The launcher has no layout yet")
-    val root = JSONObject(json)
-    root.getJSONArray("panes").put(JSONObject(request.pane.toString()))
-    val text = root.toString()
-    val parsed =
-      try {
-        LauncherConfig.parse(text)
-      } catch (error: IllegalArgumentException) {
-        throw Refused(request.id, "That pane cannot be added: ${error.message}")
+    if (storedConfig.pane(id) != null) throw Refused(request.id, "The layout has a pane $id already")
+    val outcome =
+      LayoutStore.owner(this).edit(
+        accept = { parsed ->
+          val added = parsed.offMap.firstOrNull { it.id == id } ?: throw Refused(request.id, "A page adds off-map panes only")
+          if (added.launcher) throw Refused(request.id, "A page cannot add a launcher pane")
+        }
+      ) { root ->
+        root.getJSONArray("panes").put(JSONObject(request.pane.toString()))
+        true
       }
-    val added = parsed.offMap.firstOrNull { it.id == id } ?: throw Refused(request.id, "A page adds off-map panes only")
-    if (added.launcher) throw Refused(request.id, "A page cannot add a launcher pane")
-    LauncherConfig.writeJson(this, text)
-    applyConfig(parsed)
-    emit("florbConfigChanged")
+    when (outcome) {
+      is LayoutOwner.Outcome.Stored -> Unit
+      is LayoutOwner.Outcome.Refused -> throw Refused(request.id, "That pane cannot be added: ${outcome.message}")
+      else -> throw Refused(request.id, "The launcher has no layout yet")
+    }
   }
 
   private fun launcherViews(): List<PaneView> = views.values.filter { it.bridge != null }
@@ -943,7 +956,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
           throw Refused(request.id, problem.message ?: "No weather")
         } catch (problem: java.io.IOException) {
           throw Refused(request.id, "No connection to Open-Meteo")
-        } catch (problem: org.json.JSONException) {
+        } catch (problem: JSONException) {
           throw Refused(request.id, "Open-Meteo sent an answer that Florb cannot read")
         }
       is Request.AskProviders -> return askProviders(pane, request)
@@ -1327,32 +1340,20 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     return result
   }
 
-  /** Reads, changes and stores the configuration JSON. The result must parse, or nothing is stored. */
-  private fun changeStored(id: Int, change: (JSONObject) -> Unit) {
-    val json = LauncherConfig.readJson(this)
-    if (json.isEmpty()) throw Refused(id, "The launcher has no layout yet")
-    val text =
-      try {
-        JSONObject(json).also(change).toString()
-      } catch (error: JSONException) {
-        throw Refused(id, "The stored layout cannot be read: ${error.message}")
-      }
-    val parsed =
-      try {
-        LauncherConfig.parse(text)
-      } catch (error: IllegalArgumentException) {
-        throw Refused(id, "The stored layout cannot be read: ${error.message}")
-      }
-    LauncherConfig.writeJson(this, text)
-    config = parsed
-    emit("florbConfigChanged")
+  /** Changes the stored layout through [LayoutStore] (README R88). Refused when there is none, or the result does not read. */
+  private fun changeStored(id: Int, how: LayoutOwner.How, change: (JSONObject) -> Unit) {
+    when (val outcome = LayoutStore.owner(this).edit(how) { root -> change(root).let { true } }) {
+      is LayoutOwner.Outcome.Stored -> Unit
+      is LayoutOwner.Outcome.Refused -> throw Refused(id, outcome.message)
+      else -> throw Refused(id, "The launcher has no layout yet")
+    }
   }
 
   override fun widgetTile(paneId: String, itemId: String): Widget? = Widget.tile(config.appData[Pane.LAUNCHER_ORIGIN], paneId, itemId)
 
   /** Stores one key of the pane's origin. Other panes of the origin get the new value at once. */
   private fun writeData(pane: Pane, request: Request.SetData) {
-    changeStored(request.id) { root ->
+    changeStored(request.id, LayoutOwner.How.Data(pane.origin, request.key)) { root ->
       val all = root.getJSONObject("appData")
       all.put(pane.origin, BridgeMessages.applyWrite(all.optJSONObject(pane.origin), request, all.length()))
     }
@@ -1366,7 +1367,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   /** The app list of JavaScript follows: it sends the apps again with the new `hidden`. */
   private fun setAppHidden(request: Request.SetAppHidden) {
-    changeStored(request.id) { root ->
+    changeStored(request.id, LayoutOwner.How.Layout) { root ->
       val list = root.getJSONObject("settings").getJSONArray("hiddenApps")
       val names = (0 until list.length()).map { list.getString(it) }.filter { it != request.packageName }
       root.getJSONObject("settings").put("hiddenApps", JSONArray(if (request.hidden) names + request.packageName else names))
@@ -1409,20 +1410,18 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     Guard.run("activity result $requestCode") { appWidgets.onActivityResult(requestCode, resultCode, data) }
   }
 
-  /** Changes the pane [paneId] in the stored configuration, applies the result, and tells JavaScript. */
+  /**
+   * Changes the pane [paneId] in the stored configuration through [LayoutStore] (README R88), which applies the result
+   * and tells JavaScript. A result that does not read is not stored, and leaves a diagnostic line.
+   */
   private fun changePane(paneId: String, change: (JSONObject) -> Unit) {
-    val json = LauncherConfig.readJson(this)
-    if (json.isEmpty()) return
-    val root = JSONObject(json)
-    val panes = root.getJSONArray("panes")
-    for (index in 0 until panes.length()) {
-      val pane = panes.getJSONObject(index)
-      if (pane.getString("id") == paneId) change(pane)
-    }
-    val updated = root.toString()
-    LauncherConfig.writeJson(this, updated)
-    applyConfig(LauncherConfig.forDisplay(updated))
-    emit("florbConfigChanged")
+    val outcome =
+      LayoutStore.owner(this).edit { root ->
+        val panes = root.getJSONArray("panes")
+        val pane = (0 until panes.length()).map { panes.getJSONObject(it) }.firstOrNull { it.getString("id") == paneId }
+        pane?.let(change) != null
+      }
+    if (outcome is LayoutOwner.Outcome.Refused) Diagnostics.record(Diagnostics.Tag.PANE, "A change of pane $paneId does not read, so it was not stored")
   }
 
   /** Shows a website pane in picker mode. The pager holds still until the person taps Done. */

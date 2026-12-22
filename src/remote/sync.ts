@@ -26,10 +26,14 @@ export type RemoteCalls = {
 };
 
 export type LocalSide = {
-  /** The local configuration, or null while there is none that can be read. */
-  config(): Config | null;
-  /** Stores a configuration from the server. Throws when the launcher refuses it; the old one then stays. */
-  apply(config: Config): void;
+  /** The stored layout now (null while there is none that can be read), with its native generation (README R88). */
+  read(): { config: Config | null; generation: number };
+  /**
+   * Stores a configuration from the server when the stored layout is still the generation `base`. Answers `changed`
+   * when a local change came first: nothing is stored, and that change goes up next (RC7). Throws when the launcher
+   * refuses it; the old one then stays.
+   */
+  apply(config: Config, base: number): Promise<'stored' | 'changed'>;
   /** The current sync state. It changes while a call is open when the user changes the layout. */
   state(): SyncState;
 };
@@ -50,11 +54,13 @@ export type SyncResult =
  * - Without local changes, a newer server revision replaces the local configuration.
  * - A change that the user makes while a call is open stays dirty and goes up on the next step.
  * - Without a local configuration that the phone can read, the server's configuration replaces it.
+ * - A server version is stored only when the phone layout is still the one that the step read (README R88), so a
+ *   change on the phone during the step stays and goes up next.
  * - First link (syncedRevision 0): an empty server gets the phone layout. A server with another layout returns
  *   `choose`, and the step changes nothing until the user picks a side.
  */
 export async function syncConfig(remote: RemoteCalls, local: LocalSide): Promise<{ state: SyncState; result: SyncResult }> {
-  const config = local.config();
+  const { config, generation } = local.read();
   const start = local.state();
   if (config === null) {
     // The phone has no layout that it can read, for example one of an older version: take the server's layout.
@@ -62,7 +68,10 @@ export async function syncConfig(remote: RemoteCalls, local: LocalSide): Promise
     if (online === null) {
       return { state: start, result: { kind: 'no-local-config' } };
     }
-    local.apply(online.config);
+    if ((await local.apply(online.config, generation)) === 'changed') {
+      // The phone got a layout during the call (the starting layout, a restore): it stays, and the next step links it.
+      return { state: { ...local.state(), dirty: true }, result: { kind: 'up-to-date', revision: start.syncedRevision } };
+    }
     return { state: { ...local.state(), syncedRevision: online.revision, dirty: false }, result: { kind: 'pulled', revision: online.revision } };
   }
   const changedSinceStart = () => local.state().editedAt !== start.editedAt;
@@ -86,12 +95,11 @@ export async function syncConfig(remote: RemoteCalls, local: LocalSide): Promise
     if (reply.outcome !== 'rejected') {
       return { state: { ...local.state(), syncedRevision: revision, dirty: changedSinceStart() }, result: { kind: 'pushed', revision } };
     }
-    if (changedSinceStart()) {
+    if (changedSinceStart() || (await local.apply(reply.current.config, generation)) === 'changed') {
       // The user changed the layout again after the lost version. That change is newer: it goes up next.
-      return { state: { ...local.state(), syncedRevision: revision }, result: { kind: 'lost-conflict', revision } };
+      return { state: { ...local.state(), syncedRevision: revision, dirty: true }, result: { kind: 'lost-conflict', revision } };
     }
-    local.apply(reply.current.config);
-    return { state: { ...start, syncedRevision: revision, dirty: false }, result: { kind: 'lost-conflict', revision } };
+    return { state: { ...local.state(), syncedRevision: revision, dirty: changedSinceStart() }, result: { kind: 'lost-conflict', revision } };
   }
 
   const current = await remote.getConfig();
@@ -103,8 +111,10 @@ export async function syncConfig(remote: RemoteCalls, local: LocalSide): Promise
   if (current.revision === start.syncedRevision || changedSinceStart()) {
     return { state: local.state(), result: { kind: 'up-to-date', revision: start.syncedRevision } };
   }
-  local.apply(current.config);
-  return { state: { ...start, syncedRevision: current.revision }, result: { kind: 'pulled', revision: current.revision } };
+  if ((await local.apply(current.config, generation)) === 'changed') {
+    return { state: { ...local.state(), dirty: true }, result: { kind: 'up-to-date', revision: start.syncedRevision } };
+  }
+  return { state: { ...local.state(), syncedRevision: current.revision }, result: { kind: 'pulled', revision: current.revision } };
 }
 
 /** First link, "Use this phone's layout": a new edit on top of the online revision, so it replaces that one. */
@@ -112,9 +122,14 @@ export function choosePhone(state: SyncState, online: Stored, now: number): Sync
   return { ...state, syncedRevision: online.revision, dirty: true, editedAt: now };
 }
 
-/** First link, "Use the online layout": stores the online layout. Throws when the launcher refuses it. */
-export function chooseOnline(local: LocalSide, online: Stored): SyncState {
-  local.apply(online.config);
+/**
+ * First link, "Use the online layout": stores the online layout. Throws when the launcher refuses it, or when a change
+ * on the phone came during the write (the person picks again).
+ */
+export async function chooseOnline(local: LocalSide, online: Stored): Promise<SyncState> {
+  if ((await local.apply(online.config, local.read().generation)) === 'changed') {
+    throw new Error('The layout on this phone changed just now. Pick a layout again.');
+  }
   return { ...local.state(), syncedRevision: online.revision, dirty: false };
 }
 

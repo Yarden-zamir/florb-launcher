@@ -76,6 +76,8 @@ function world(server: Stored | null, phone: Config | null, state: SyncState) {
   let current = server;
   let local = phone;
   let live = state;
+  /** The native generation of the phone layout (README R88). */
+  let generation = 1;
   const calls: string[] = [];
   const remote: RemoteCalls = {
     async getConfig() {
@@ -101,9 +103,14 @@ function world(server: Stored | null, phone: Config | null, state: SyncState) {
     },
   };
   const side: LocalSide = {
-    config: () => local,
-    apply: config => {
+    read: () => ({ config: local, generation }),
+    apply: async (config, base) => {
+      if (base !== generation) {
+        return 'changed';
+      }
       local = config;
+      generation += 1;
+      return 'stored';
     },
     state: () => live,
   };
@@ -115,7 +122,13 @@ function world(server: Stored | null, phone: Config | null, state: SyncState) {
     phone: () => local,
     edit: (config: Config, at: number) => {
       local = config;
+      generation += 1;
       live = { ...live, dirty: true, editedAt: at };
+    },
+    /** A page write on the phone whose event has not reached JavaScript yet: the layout changed, the state not. */
+    pageWrite: (config: Config) => {
+      local = config;
+      generation += 1;
     },
   };
 }
@@ -197,11 +210,53 @@ describe('phone sync step', () => {
 
   it('leaves the layout as it is when the launcher refuses the server version', async () => {
     const w = world(stored(6, 'agent', 500), layout('phone'), { syncedRevision: 5, dirty: false, editedAt: 10 });
-    w.side.apply = () => {
+    w.side.apply = async () => {
       throw new Error('refused');
     };
     await expect(syncConfig(w.remote, w.side)).rejects.toThrow('refused');
     expect(w.phone()).toEqual(layout('phone'));
+  });
+
+  it('does not pull over a page write that comes between the read and the write of the server layout (README R88)', async () => {
+    const w = world(stored(6, 'agent', 500), layout('phone'), { syncedRevision: 5, dirty: false, editedAt: 10 });
+    const get = w.remote.getConfig;
+    w.remote.getConfig = async () => {
+      const reply = await get();
+      w.pageWrite(layout('moved'));
+      return reply;
+    };
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result).toEqual({ kind: 'up-to-date', revision: 5 });
+    expect(state).toMatchObject({ syncedRevision: 5, dirty: true });
+    expect(w.phone()).toEqual(layout('moved'));
+  });
+
+  it('keeps a page write that comes during a lost conflict, and sends it next', async () => {
+    const w = world(stored(6, 'agent', 900), layout('phone'), { syncedRevision: 5, dirty: true, editedAt: 800 });
+    const put = w.remote.putConfig;
+    w.remote.putConfig = async request => {
+      const reply = await put(request);
+      w.pageWrite(layout('moved'));
+      return reply;
+    };
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result).toEqual({ kind: 'lost-conflict', revision: 6 });
+    expect(state).toMatchObject({ syncedRevision: 6, dirty: true });
+    expect(w.phone()).toEqual(layout('moved'));
+  });
+
+  it('keeps a layout that the phone made while it took the server layout for an unreadable one', async () => {
+    const w = world(stored(5, 'agent', 500), null, { syncedRevision: 3, dirty: false, editedAt: 10 });
+    const get = w.remote.getConfig;
+    w.remote.getConfig = async () => {
+      const reply = await get();
+      w.pageWrite(layout('seed'));
+      return reply;
+    };
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result).toEqual({ kind: 'up-to-date', revision: 3 });
+    expect(state).toMatchObject({ syncedRevision: 3, dirty: true });
+    expect(w.phone()).toEqual(layout('seed'));
   });
 });
 
@@ -234,7 +289,7 @@ describe('first link', () => {
   it('"online" stores the online layout and links to its revision', async () => {
     const online = stored(4, 'online', 400);
     const w = world(online, layout('phone'), { syncedRevision: 0, dirty: true, editedAt: 900 });
-    expect(chooseOnline(w.side, online)).toMatchObject({ syncedRevision: 4, dirty: false });
+    expect(await chooseOnline(w.side, online)).toMatchObject({ syncedRevision: 4, dirty: false });
     expect(w.phone()).toEqual(layout('online'));
   });
 });

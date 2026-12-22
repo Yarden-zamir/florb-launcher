@@ -1,9 +1,12 @@
 import { useSyncExternalStore } from 'react';
-import { DeviceEventEmitter } from 'react-native';
+import { Alert, DeviceEventEmitter } from 'react-native';
 import Florb from '../specs/NativeFlorb';
 import type { LauncherApp } from './apps';
-import { InvalidConfigError, parseConfig, validateConfig, type Config } from './config';
+import type { Config } from './config';
 import { loadApps, watchAppChanges } from './launcher';
+import { changeLayout, readState, writeIfSame, type ConfigState } from './layoutWrites';
+
+export type { ConfigState } from './layoutWrites';
 
 /**
  * Shared state of the launcher. Every pane surface and the settings screen run in the same JavaScript runtime, so
@@ -31,32 +34,26 @@ export function createStore<T>(initial: T) {
 }
 
 // --- Configuration ----------------------------------------------------------------------------------------------
-
-export type ConfigState =
-  | { readonly kind: 'missing' }
-  | { readonly kind: 'ready'; readonly config: Config }
-  | { readonly kind: 'broken'; readonly message: string };
-
-function readStoredConfig(): ConfigState {
-  const json = Florb.getConfig();
-  if (json === '') {
-    return { kind: 'missing' };
-  }
-  try {
-    return { kind: 'ready', config: parseConfig(json) };
-  } catch (error) {
-    if (error instanceof InvalidConfigError) {
-      return { kind: 'broken', message: error.message };
-    }
-    throw error;
-  }
-}
+// The native side owns the stored layout (README R88, LayoutStore.kt). JavaScript shows a layout as stored only after
+// the native write succeeded, and never replaces a newer generation with an older one.
 
 const configStore = createStore<ConfigState | null>(null);
 
-// The native side changed the stored configuration, for example when a site pane allowed a new host.
+/** The stored layout, read now from the native side. */
+export function readStoredConfig(): ConfigState {
+  return readState(Florb);
+}
+
+function publish(state: ConfigState): void {
+  const shown = configStore.get();
+  if (shown === null || state.generation >= shown.generation) {
+    configStore.set(state);
+  }
+}
+
+// The native side changed the stored configuration, for example when a page moved a tile or a site pane allowed a new host.
 DeviceEventEmitter.addListener('florbConfigChanged', () => {
-  configStore.set(readStoredConfig());
+  publish(readStoredConfig());
   notifyLocalChange();
 });
 
@@ -86,29 +83,41 @@ export function getConfigState(): ConfigState {
 }
 
 /**
- * Checks and stores a configuration. The native pager rebuilds its panes from it.
- * `source` is `remote` only for a configuration from the sync server, so it does not go back up as a local change.
+ * Changes the stored layout on the phone: `change` gets the stored layout and answers the new one, or null for no
+ * change. When a page wrote in between, `change` runs again on the new layout. Answers false when nothing was stored;
+ * a failure shows an alert, and the stored layout stays.
  */
-export function saveConfig(next: Config, source: 'local' | 'remote' = 'local'): void {
-  const checked = validateConfig(next);
-  Florb.setConfig(JSON.stringify(checked));
-  configStore.set({ kind: 'ready', config: checked });
-  if (source === 'local') {
+export async function writeConfig(change: (state: ConfigState) => Config | null): Promise<boolean> {
+  try {
+    const stored = await changeLayout(Florb, change);
+    if (stored === null) {
+      return false;
+    }
+    publish({ kind: 'ready', config: stored.config, generation: stored.generation });
     notifyLocalChange();
+    return true;
+  } catch (error) {
+    Alert.alert('The layout did not change', error instanceof Error ? error.message : String(error));
+    return false;
   }
 }
 
+/** Changes the stored configuration (see `writeConfig`). Nothing happens while there is none that can be read. */
+export function updateConfig(change: (config: Config) => Config): Promise<boolean> {
+  return writeConfig(state => (state.kind === 'ready' ? change(state.config) : null));
+}
+
 /**
- * Changes the stored configuration. Throws when no configuration exists yet. It reads the stored configuration
- * first, because the native side writes the stored data of launcher panes (LauncherBridge.kt) without a round trip.
+ * Stores a configuration from the sync server when the stored one is still the generation `base`, so a change on the
+ * phone in between is never lost (it goes up next, docs/remote.md RC7). It is not a local change (RC6). Answers
+ * `changed` when a change came first; throws when the launcher refuses it.
  */
-export function updateConfig(change: (config: Config) => Config): void {
-  const state = readStoredConfig();
-  configStore.set(state);
-  if (state.kind !== 'ready') {
-    throw new Error('The launcher has no configuration yet');
+export async function applyRemoteConfig(config: Config, base: number): Promise<'stored' | 'changed'> {
+  const outcome = await writeIfSame(Florb, config, base);
+  if (outcome.kind === 'stored') {
+    publish({ kind: 'ready', config: outcome.config, generation: outcome.generation });
   }
-  saveConfig(change(state.config));
+  return outcome.kind;
 }
 
 /** The configuration outside React. Calls `listener` now and after each change. */

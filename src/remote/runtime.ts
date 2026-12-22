@@ -12,7 +12,7 @@ import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Florb from '../../specs/NativeFlorb';
-import { createStore, getConfigState, onLocalConfigChange, saveConfig, subscribeApps } from '../store';
+import { applyRemoteConfig, createStore, onLocalConfigChange, readStoredConfig, subscribeApps } from '../store';
 import { liveAddress, parseDiagnostics, parseStored, parseWidgets, type DiagnosticLine, type InstalledApp, type Status, type Stored, type WidgetsReport, type WriteRequest } from './protocol';
 import { connectLive, type LiveConnection, type SocketLike } from './live';
 import { checkServer, chooseOnline, choosePhone, syncApps, syncConfig, syncDiagnostics, syncWidgets, type LocalSide, type RemoteCalls, type SyncResult, type SyncState, type WriteReply } from './sync';
@@ -146,11 +146,11 @@ let pushedRevision: number | null = null;
 const NOTES: Record<Exclude<SyncResult['kind'], 'choose'>, string> = { pushed: 'Sent the layout', pulled: 'Took the layout from the server', 'lost-conflict': 'A newer change on the server won; your version is in its history', 'up-to-date': 'Up to date', 'no-local-config': 'No layout yet' };
 
 const localSide: LocalSide = {
-  config: () => {
-    const configState = getConfigState();
-    return configState.kind === 'ready' ? configState.config : null;
+  read: () => {
+    const stored = readStoredConfig();
+    return { config: stored.kind === 'ready' ? stored.config : null, generation: stored.generation };
   },
-  apply: config => saveConfig(config, 'remote'),
+  apply: (config, base) => applyRemoteConfig(config, base),
   state: () => settingsStore.get(),
 };
 
@@ -204,7 +204,7 @@ export function syncNow(): Promise<void> {
 
 /**
  * A status from the live socket. Only a revision that the phone does not have starts a sync, so the phone's own write
- * never comes back: its sync stores that revision first. The sync applies the layout through `saveConfig`, and the
+ * never comes back: its sync stores that revision first. The sync applies the layout through `applyRemoteConfig`, and the
  * native pager keeps every pane that did not change (`MainActivity.applyConfig`).
  */
 function onLiveStatus(status: Status): void {
@@ -311,13 +311,13 @@ export function setDiagnosticsEnabled(diagnostics: boolean): void {
 }
 
 /** First link: the user picked a layout. "phone" replaces the online one (the server keeps it in its history). */
-export function chooseLayout(side: 'phone' | 'online'): void {
+export async function chooseLayout(side: 'phone' | 'online'): Promise<void> {
   const status = statusStore.get();
   if (status.kind !== 'choose') {
     throw new Error('No layout choice is open');
   }
   try {
-    update(side === 'phone' ? choosePhone(settingsStore.get(), status.online, Date.now()) : chooseOnline(localSide, status.online));
+    update(side === 'phone' ? choosePhone(settingsStore.get(), status.online, Date.now()) : await chooseOnline(localSide, status.online));
   } catch (error) {
     statusStore.set({ kind: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() });
     return;
