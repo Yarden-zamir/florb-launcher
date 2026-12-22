@@ -1769,6 +1769,8 @@ const sheetBoxes = page => page.evaluate(() => ['.fsheet-preview', '.fsheet-fram
 await check('add sheet: the preview fills in with no layout shift; name, icon, colour, redirect and sign-in setup (R61)', async () => {
   const url = 'https://shop.example.com/start';
   const { page, context, errors } = await openSheet(`mode=add&url=${encodeURIComponent(url)}`);
+  // The icon loads from here, so the check does not depend on how fast the runner fails to reach that host (the sheet drops an icon that fails).
+  await context.route('https://app.shopcloud.io/icon-192.png', route => route.fulfill({ status: 200, contentType: 'image/png', body: DOT_PNG }));
   assert.deepEqual((await sent(page, 'previewSite')).map(message => message.url), [url]);
   await page.waitForTimeout(260);
   const frame = (await sent(page, 'previewFrame')).at(-1);
