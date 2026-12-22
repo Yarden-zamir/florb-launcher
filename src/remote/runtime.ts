@@ -2,7 +2,9 @@
  * Runs the remote control on the phone: it syncs the configuration and the app list with the sync server
  * (docs/remote.md) when the launcher comes to the front, when the live socket reports a new revision (RC22), every
  * minute while it is in front and the socket is down, and a few seconds after a local change. The socket is open only
- * while the launcher is in front: the screen off or another app in front closes it.
+ * while the launcher is in front: the screen off or another app in front closes it. Signed out, or waiting for the
+ * first-link choice, the poll and the socket stop until something changes (RC5). Nothing saves the sync settings before
+ * they load.
  *
  * Sign-in: Cloudflare Access guards the server. "Sign in" opens the server in a WebView (SignInActivity.kt). The
  * Access cookie lands in the WebView cookie store, and React Native's fetch on Android uses that same store
@@ -55,8 +57,17 @@ const liveStore = createStore<boolean>(false);
 
 class SignedOutError extends Error {}
 
+/** False until the stored settings loaded: nothing saves the settings before that, and no sync runs. */
+let loaded = false;
+/** Changes that came before the load, for example a local layout change at the start (README R86). They go over the loaded settings. */
+let early: Partial<RemoteSettings> = {};
+
 function update(patch: Partial<RemoteSettings>): void {
   settingsStore.set({ ...settingsStore.get(), ...patch });
+  if (!loaded) {
+    early = { ...early, ...patch };
+    return;
+  }
   AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(settingsStore.get())).catch(() => undefined);
 }
 
@@ -83,8 +94,8 @@ function parseSaved(raw: string | null): RemoteSettings {
   };
 }
 
-async function call(method: 'GET' | 'PUT', path: string, body?: unknown): Promise<{ status: number; value: Record<string, unknown> }> {
-  const response = await fetch(`${settingsStore.get().server}${path}`, {
+async function call(server: string, method: 'GET' | 'PUT', path: string, body?: unknown): Promise<{ status: number; value: Record<string, unknown> }> {
+  const response = await fetch(`${server}${path}`, {
     method,
     credentials: 'include',
     headers: { accept: 'application/json', 'content-type': 'application/json', 'x-florb-client': 'phone' },
@@ -102,29 +113,32 @@ async function call(method: 'GET' | 'PUT', path: string, body?: unknown): Promis
   return { status: response.status, value };
 }
 
-const http: RemoteCalls = {
-  async getConfig(): Promise<Stored | null> {
-    const { value } = await call('GET', '/api/config');
-    return value.current === null ? null : parseStored(value.current);
-  },
-  async putConfig(write: WriteRequest): Promise<WriteReply> {
-    const { value } = await call('PUT', '/api/config', write);
-    const outcome = value.outcome;
-    if (outcome !== 'accepted' && outcome !== 'unchanged' && outcome !== 'rejected') {
-      throw new Error('The server sent an unknown outcome');
-    }
-    return { outcome, current: parseStored(value.current) };
-  },
-  async putApps(apps: ReadonlyArray<InstalledApp>): Promise<void> {
-    await call('PUT', '/api/apps', { apps });
-  },
-  async putWidgets(report: WidgetsReport): Promise<void> {
-    await call('PUT', '/api/widgets', report);
-  },
-  async putDiagnostics(lines: ReadonlyArray<DiagnosticLine>): Promise<void> {
-    await call('PUT', '/api/diagnostics', { lines });
-  },
-};
+/** The calls of one sync, all to the server that it started with. */
+function http(server: string): RemoteCalls {
+  return {
+    async getConfig(): Promise<Stored | null> {
+      const { value } = await call(server, 'GET', '/api/config');
+      return value.current === null ? null : parseStored(value.current);
+    },
+    async putConfig(write: WriteRequest): Promise<WriteReply> {
+      const { value } = await call(server, 'PUT', '/api/config', write);
+      const outcome = value.outcome;
+      if (outcome !== 'accepted' && outcome !== 'unchanged' && outcome !== 'rejected') {
+        throw new Error('The server sent an unknown outcome');
+      }
+      return { outcome, current: parseStored(value.current) };
+    },
+    async putApps(list: ReadonlyArray<InstalledApp>): Promise<void> {
+      await call(server, 'PUT', '/api/apps', { apps: list });
+    },
+    async putWidgets(report: WidgetsReport): Promise<void> {
+      await call(server, 'PUT', '/api/widgets', report);
+    },
+    async putDiagnostics(lines: ReadonlyArray<DiagnosticLine>): Promise<void> {
+      await call(server, 'PUT', '/api/diagnostics', { lines });
+    },
+  };
+}
 
 /** The phone's widget report, checked with the server's rules; null while the launcher does not run. */
 async function readWidgets(): Promise<WidgetsReport | null> {
@@ -142,44 +156,85 @@ let changeTimer: ReturnType<typeof setTimeout> | null = null;
 let live: LiveConnection | null = null;
 /** A revision that the socket reported while a sync ran. That sync can be the write of this revision itself. */
 let pushedRevision: number | null = null;
+/** A sync was asked for while one ran: one more runs after it. */
+let again = false;
+/** Signed out, or waiting for the first-link choice: no poll and no socket (`pause`, `resume`). */
+let paused = false;
 
 const NOTES: Record<Exclude<SyncResult['kind'], 'choose'>, string> = { pushed: 'Sent the layout', pulled: 'Took the layout from the server', 'lost-conflict': 'A newer change on the server won; your version is in its history', 'up-to-date': 'Up to date', 'no-local-config': 'No layout yet' };
 
-const localSide: LocalSide = {
-  read: () => {
-    const stored = readStoredConfig();
-    return { config: stored.kind === 'ready' ? stored.config : null, generation: stored.generation };
-  },
-  apply: (config, base) => applyRemoteConfig(config, base),
-  state: () => settingsStore.get(),
-};
+/**
+ * The phone's layout for one sync. While `current` is false (Remote control off, or another server), a server layout
+ * is never stored: it belongs to the old settings.
+ */
+function localSide(current: () => boolean = () => true): LocalSide {
+  return {
+    read: () => {
+      const stored = readStoredConfig();
+      return { config: stored.kind === 'ready' ? stored.config : null, generation: stored.generation };
+    },
+    apply: (config, base) => (current() ? applyRemoteConfig(config, base) : Promise.resolve('changed')),
+    state: () => settingsStore.get(),
+  };
+}
 
 async function runOnce(): Promise<void> {
-  if (!settingsStore.get().enabled) {
+  const start = settingsStore.get();
+  if (!start.enabled) {
     statusStore.set({ kind: 'off' });
     return;
   }
+  // The person may turn Remote control off or name another server while this sync runs: its results belong to the old
+  // settings, so they are dropped, and the sync that the change asked for runs next.
+  const current = () => {
+    const now = settingsStore.get();
+    return now.enabled && now.server === start.server;
+  };
+  const remote = http(start.server);
   statusStore.set({ kind: 'working' });
   try {
-    const { state, result } = await syncConfig(http, localSide);
+    const { state, result } = await syncConfig(remote, localSide(current));
+    if (!current()) {
+      return;
+    }
     update(state);
     if (result.kind === 'choose') {
+      // Nothing syncs until the person picks a layout: no poll, no socket (RC9).
+      pause();
       statusStore.set({ kind: 'choose', online: result.online });
       return;
     }
+    resume();
     if (apps !== null) {
-      update({ appsKey: await syncApps(http, apps, settingsStore.get().appsKey) });
+      const appsKey = await syncApps(remote, apps, settingsStore.get().appsKey);
+      if (!current()) {
+        return;
+      }
+      update({ appsKey });
     }
     const widgets = await readWidgets();
     if (widgets !== null) {
-      update({ widgetsKey: await syncWidgets(http, widgets, settingsStore.get().widgetsKey) });
+      const widgetsKey = await syncWidgets(remote, widgets, settingsStore.get().widgetsKey);
+      if (!current()) {
+        return;
+      }
+      update({ widgetsKey });
     }
     if (settingsStore.get().diagnostics) {
-      update({ diagnosticsSeq: await syncDiagnostics(http, readDiagnostics, settingsStore.get().diagnosticsSeq) });
+      const diagnosticsSeq = await syncDiagnostics(remote, readDiagnostics, settingsStore.get().diagnosticsSeq);
+      if (!current()) {
+        return;
+      }
+      update({ diagnosticsSeq });
     }
     statusStore.set({ kind: 'synced', revision: state.syncedRevision, at: Date.now(), note: NOTES[result.kind] });
   } catch (error) {
+    if (!current()) {
+      return;
+    }
     if (error instanceof SignedOutError) {
+      // No poll and no socket until a sign-in, a new choice or the launcher in front again.
+      pause();
       statusStore.set({ kind: 'signed-out' });
       return;
     }
@@ -187,21 +242,44 @@ async function runOnce(): Promise<void> {
   }
 }
 
-/** Runs one sync now. A sync that already runs is not started twice. */
+/**
+ * Runs one sync now. While one runs, it runs one more after it, so a sync that is asked for then is never lost. Before
+ * the stored settings load, the load starts the first sync.
+ */
 export function syncNow(): Promise<void> {
-  if (running === null) {
-    running = runOnce().finally(() => {
-      running = null;
-      const pushed = pushedRevision;
-      pushedRevision = null;
-      if (pushed !== null && pushed !== settingsStore.get().syncedRevision) {
-        syncNow();
-      }
-    });
+  if (!loaded) {
+    return Promise.resolve();
   }
+  if (running !== null) {
+    again = true;
+    return running;
+  }
+  running = runOnce().finally(() => {
+    running = null;
+    const pushed = pushedRevision;
+    pushedRevision = null;
+    const next = again || (pushed !== null && pushed !== settingsStore.get().syncedRevision);
+    again = false;
+    if (next) {
+      syncNow();
+    }
+  });
   return running;
 }
 
+/** Signed out, or a first link that waits for the person's choice: the poll and the socket stop (`updateLive`). */
+function pause(): void {
+  paused = true;
+  updateLive();
+}
+
+/** Something changed that can end a pause: a sign-in, a choice, new settings, or the launcher in front again. */
+function resume(): void {
+  if (paused) {
+    paused = false;
+    updateLive();
+  }
+}
 /**
  * A status from the live socket. Only a revision that the phone does not have starts a sync, so the phone's own write
  * never comes back: its sync stores that revision first. The sync applies the layout through `applyRemoteConfig`, and the
@@ -219,9 +297,9 @@ function onLiveStatus(status: Status): void {
   syncNow();
 }
 
-/** Opens the live socket when Remote control is on and the launcher is in front, else closes it. */
+/** Opens the live socket when Remote control is on, the launcher is in front and nothing pauses the sync, else closes it. */
 function updateLive(): void {
-  const wanted = settingsStore.get().enabled && AppState.currentState === 'active';
+  const wanted = loaded && settingsStore.get().enabled && AppState.currentState === 'active' && !paused;
   if (!wanted) {
     live?.close();
     live = null;
@@ -262,7 +340,11 @@ export function startRemote(): void {
   started = true;
   AsyncStorage.getItem(STORAGE_KEY)
     .then(raw => {
-      settingsStore.set(parseSaved(raw));
+      // A change before the load (a local layout change, R86) goes over the loaded settings; then they are saved.
+      settingsStore.set({ ...parseSaved(raw), ...early });
+      early = {};
+      loaded = true;
+      update({});
       syncNow();
       updateLive();
     })
@@ -284,12 +366,13 @@ export function startRemote(): void {
   });
   AppState.addEventListener('change', next => {
     if (next === 'active') {
+      paused = false;
       syncNow();
     }
     updateLive();
   });
   setInterval(() => {
-    if (AppState.currentState === 'active' && live?.connected() !== true) {
+    if (AppState.currentState === 'active' && !paused && live?.connected() !== true) {
       syncNow();
     }
   }, POLL_MS);
@@ -298,6 +381,7 @@ export function startRemote(): void {
 /** Turns the remote control on or off. On a first link to a server with another layout, the user then picks one. */
 export function setRemoteEnabled(enabled: boolean): void {
   update({ enabled });
+  paused = false;
   syncNow();
   updateLive();
 }
@@ -317,11 +401,12 @@ export async function chooseLayout(side: 'phone' | 'online'): Promise<void> {
     throw new Error('No layout choice is open');
   }
   try {
-    update(side === 'phone' ? choosePhone(settingsStore.get(), status.online, Date.now()) : await chooseOnline(localSide, status.online));
+    update(side === 'phone' ? choosePhone(status.online, Date.now()) : await chooseOnline(localSide(), status.online));
   } catch (error) {
     statusStore.set({ kind: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() });
     return;
   }
+  resume();
   syncNow();
 }
 
@@ -332,14 +417,14 @@ export function setRemoteServer(url: string): boolean {
     return false;
   }
   update({ server, syncedRevision: 0, appsKey: '', widgetsKey: '', diagnosticsSeq: 0 });
+  paused = false;
   syncNow();
   restartLive();
   return true;
 }
 
 /**
- * Opens the Access sign-in in a WebView. The sync runs again when the launcher comes back to the front; the socket
- * keeps its retries until the new cookie lets it in.
+ * Opens the Access sign-in in a WebView. The sync and the socket start again when the launcher comes back to the front.
  */
 export function signIn(): void {
   Florb.openSignIn(`${settingsStore.get().server}/signed-in`);
@@ -348,7 +433,7 @@ export function signIn(): void {
 /** Ends the Access session of the server on this phone. The open socket closes too: it was opened with that session. */
 export async function signOut(): Promise<void> {
   await fetch(`${settingsStore.get().server}/cdn-cgi/access/logout`, { credentials: 'include' }).catch(() => undefined);
-  restartLive();
+  pause();
   statusStore.set({ kind: 'signed-out' });
 }
 

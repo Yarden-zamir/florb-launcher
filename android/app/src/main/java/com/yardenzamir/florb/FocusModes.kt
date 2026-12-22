@@ -9,9 +9,9 @@ import org.json.JSONObject
  * launcher pages apply the rest: tiles, the dock, colours and hidden apps. No Android types, so JVM tests cover it.
  */
 object FocusModes {
-  /** The same limits as `FOCUS_LIMITS` of web/launcher/src/focus.ts. */
   /** The launcher data key of the modes: a write of it changes what shows. */
   const val KEY = "focus"
+  /** The same limits as `FOCUS_LIMITS` of web/launcher/src/focus.ts. */
   const val ID_LIMIT = 40
   private const val ID_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789-"
 

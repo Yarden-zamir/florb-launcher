@@ -47,10 +47,17 @@ export type SyncResult =
   | { readonly kind: 'choose'; readonly online: Stored }
   | { readonly kind: 'no-local-config' };
 
+/** Only the fields of the sync state, so a sync result never brings back other settings of an older moment. */
+export function syncFields(state: SyncState): SyncState {
+  return { syncedRevision: state.syncedRevision, dirty: state.dirty, editedAt: state.editedAt };
+}
+
 /**
- * Sends the local changes, or takes the server's changes. Returns the new state; the caller stores it.
+ * Sends the local changes, or takes the server's changes. Returns the new sync state (only its fields: `syncFields`);
+ * the caller stores it.
  * - Local changes go up first. The server decides a conflict (src/remote/protocol.ts `decideWrite`). When the phone
- *   loses, it applies the server version, and the server keeps the phone version in its history.
+ *   loses, it applies the server version, and the server keeps the phone version in its history. Every upload does
+ *   this, also the first one to an empty server.
  * - Without local changes, a newer server revision replaces the local configuration.
  * - A change that the user makes while a call is open stays dirty and goes up on the next step.
  * - Without a local configuration that the phone can read, the server's configuration replaces it.
@@ -61,65 +68,71 @@ export type SyncResult =
  */
 export async function syncConfig(remote: RemoteCalls, local: LocalSide): Promise<{ state: SyncState; result: SyncResult }> {
   const { config, generation } = local.read();
-  const start = local.state();
+  const start = syncFields(local.state());
+  const now = () => syncFields(local.state());
   if (config === null) {
     // The phone has no layout that it can read, for example one of an older version: take the server's layout.
     const online = await remote.getConfig();
     if (online === null) {
-      return { state: start, result: { kind: 'no-local-config' } };
+      return { state: now(), result: { kind: 'no-local-config' } };
     }
     if ((await local.apply(online.config, generation)) === 'changed') {
       // The phone got a layout during the call (the starting layout, a restore): it stays, and the next step links it.
-      return { state: { ...local.state(), dirty: true }, result: { kind: 'up-to-date', revision: start.syncedRevision } };
+      return { state: { ...now(), dirty: true }, result: { kind: 'up-to-date', revision: start.syncedRevision } };
     }
-    return { state: { ...local.state(), syncedRevision: online.revision, dirty: false }, result: { kind: 'pulled', revision: online.revision } };
+    return { state: { ...now(), syncedRevision: online.revision, dirty: false }, result: { kind: 'pulled', revision: online.revision } };
   }
   const changedSinceStart = () => local.state().editedAt !== start.editedAt;
+
+  /**
+   * Sends the phone layout from `baseRevision`. A lost conflict (RC3) applies the server version, unless a change on the
+   * phone came after the read: that change is newer and goes up next (RC7).
+   */
+  const push = async (baseRevision: number): Promise<{ state: SyncState; result: SyncResult }> => {
+    const reply = await remote.putConfig({ baseRevision, editedAt: start.editedAt, client: 'phone', config });
+    const revision = reply.current.revision;
+    if (reply.outcome !== 'rejected') {
+      return { state: { ...now(), syncedRevision: revision, dirty: changedSinceStart() }, result: { kind: 'pushed', revision } };
+    }
+    if (changedSinceStart() || (await local.apply(reply.current.config, generation)) === 'changed') {
+      return { state: { ...now(), syncedRevision: revision, dirty: true }, result: { kind: 'lost-conflict', revision } };
+    }
+    return { state: { ...now(), syncedRevision: revision, dirty: changedSinceStart() }, result: { kind: 'lost-conflict', revision } };
+  };
 
   if (start.syncedRevision === 0) {
     const online = await remote.getConfig();
     if (online === null) {
       // The server is empty: the first sync uploads the phone layout.
-      const reply = await remote.putConfig({ baseRevision: 0, editedAt: start.editedAt, client: 'phone', config });
-      return { state: { ...local.state(), syncedRevision: reply.current.revision, dirty: changedSinceStart() }, result: { kind: 'pushed', revision: reply.current.revision } };
+      return push(0);
     }
     if (!sameConfig(online.config, config)) {
-      return { state: start, result: { kind: 'choose', online } };
+      return { state: now(), result: { kind: 'choose', online } };
     }
-    return { state: { ...local.state(), syncedRevision: online.revision, dirty: changedSinceStart() }, result: { kind: 'up-to-date', revision: online.revision } };
+    return { state: { ...now(), syncedRevision: online.revision, dirty: changedSinceStart() }, result: { kind: 'up-to-date', revision: online.revision } };
   }
 
   if (start.dirty) {
-    const reply = await remote.putConfig({ baseRevision: start.syncedRevision, editedAt: start.editedAt, client: 'phone', config });
-    const revision = reply.current.revision;
-    if (reply.outcome !== 'rejected') {
-      return { state: { ...local.state(), syncedRevision: revision, dirty: changedSinceStart() }, result: { kind: 'pushed', revision } };
-    }
-    if (changedSinceStart() || (await local.apply(reply.current.config, generation)) === 'changed') {
-      // The user changed the layout again after the lost version. That change is newer: it goes up next.
-      return { state: { ...local.state(), syncedRevision: revision, dirty: true }, result: { kind: 'lost-conflict', revision } };
-    }
-    return { state: { ...local.state(), syncedRevision: revision, dirty: changedSinceStart() }, result: { kind: 'lost-conflict', revision } };
+    return push(start.syncedRevision);
   }
 
   const current = await remote.getConfig();
   if (current === null) {
     // The server lost its data after a link: the phone layout fills it again.
-    const reply = await remote.putConfig({ baseRevision: 0, editedAt: start.editedAt, client: 'phone', config });
-    return { state: { ...local.state(), syncedRevision: reply.current.revision, dirty: changedSinceStart() }, result: { kind: 'pushed', revision: reply.current.revision } };
+    return push(0);
   }
   if (current.revision === start.syncedRevision || changedSinceStart()) {
-    return { state: local.state(), result: { kind: 'up-to-date', revision: start.syncedRevision } };
+    return { state: now(), result: { kind: 'up-to-date', revision: start.syncedRevision } };
   }
   if ((await local.apply(current.config, generation)) === 'changed') {
-    return { state: { ...local.state(), dirty: true }, result: { kind: 'up-to-date', revision: start.syncedRevision } };
+    return { state: { ...now(), dirty: true }, result: { kind: 'up-to-date', revision: start.syncedRevision } };
   }
-  return { state: { ...local.state(), syncedRevision: current.revision }, result: { kind: 'pulled', revision: current.revision } };
+  return { state: { ...now(), syncedRevision: current.revision }, result: { kind: 'pulled', revision: current.revision } };
 }
 
 /** First link, "Use this phone's layout": a new edit on top of the online revision, so it replaces that one. */
-export function choosePhone(state: SyncState, online: Stored, now: number): SyncState {
-  return { ...state, syncedRevision: online.revision, dirty: true, editedAt: now };
+export function choosePhone(online: Stored, now: number): SyncState {
+  return { syncedRevision: online.revision, dirty: true, editedAt: now };
 }
 
 /**
@@ -130,9 +143,8 @@ export async function chooseOnline(local: LocalSide, online: Stored): Promise<Sy
   if ((await local.apply(online.config, local.read().generation)) === 'changed') {
     throw new Error('The layout on this phone changed just now. Pick a layout again.');
   }
-  return { ...local.state(), syncedRevision: online.revision, dirty: false };
+  return { ...syncFields(local.state()), syncedRevision: online.revision, dirty: false };
 }
-
 /** A stable key of the app list, so the phone uploads it only after it changes. */
 export function appsKey(apps: ReadonlyArray<InstalledApp>): string {
   return JSON.stringify(

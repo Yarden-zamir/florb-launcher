@@ -119,6 +119,10 @@ function world(server: Stored | null, phone: Config | null, state: SyncState) {
     side,
     calls,
     server: () => current,
+    /** Another client writes between two calls of the phone. */
+    setServer: (next: Stored) => {
+      current = next;
+    },
     phone: () => local,
     edit: (config: Config, at: number) => {
       local = config;
@@ -280,7 +284,7 @@ describe('first link', () => {
   it('"this phone" replaces the online layout, also when that layout has a later edit time', async () => {
     const online = stored(4, 'online', 5_000);
     const w = world(online, layout('phone'), { syncedRevision: 0, dirty: false, editedAt: 0 });
-    const chosen = choosePhone(w.side.state(), online, 100);
+    const chosen = choosePhone(online, 100);
     const { state } = await syncConfig(w.remote, { ...w.side, state: () => chosen });
     expect(state).toMatchObject({ syncedRevision: 5, dirty: false });
     expect(w.server()?.config).toEqual(layout('phone'));
@@ -330,5 +334,66 @@ describe('server address', () => {
     expect(checkServer('http://localhost:8787')).toBe('http://localhost:8787');
     expect(checkServer('http://example.com')).toBeNull();
     expect(checkServer('https://')).toBeNull();
+  });
+});
+
+describe('sync state of a step', () => {
+  it('answers only the sync fields, so it never brings back other settings of an older moment', async () => {
+    const w = world(stored(6, 'agent', 500), layout('phone'), { syncedRevision: 5, dirty: false, editedAt: 10 });
+    const settings = { ...w.side.state(), enabled: true, server: 'https://old.example' };
+    const { state } = await syncConfig(w.remote, { ...w.side, state: () => settings });
+    expect(Object.keys(state).sort()).toEqual(['dirty', 'editedAt', 'syncedRevision']);
+    const first = world(stored(4, 'online', 400), layout('phone'), { syncedRevision: 0, dirty: true, editedAt: 900 });
+    const choose = await syncConfig(first.remote, { ...first.side, state: () => ({ ...first.side.state(), enabled: true }) as SyncState });
+    expect(Object.keys(choose.state).sort()).toEqual(['dirty', 'editedAt', 'syncedRevision']);
+  });
+
+  it('first link: a rejected upload to a server that just got a newer layout is a lost conflict, not a push', async () => {
+    const w = world(null, layout('phone'), { syncedRevision: 0, dirty: false, editedAt: 0 });
+    const get = w.remote.getConfig;
+    w.remote.getConfig = async () => {
+      const reply = await get();
+      w.setServer(stored(1, 'editor', 500));
+      return reply;
+    };
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result).toEqual({ kind: 'lost-conflict', revision: 1 });
+    expect(state).toEqual({ syncedRevision: 1, dirty: false, editedAt: 0 });
+    // The phone shows what the server keeps, so both sides agree.
+    expect(w.phone()).toEqual(layout('editor'));
+  });
+
+  it('a rejected upload to a server that lost its data and got a newer layout is a lost conflict too', async () => {
+    const w = world(null, layout('phone'), { syncedRevision: 7, dirty: false, editedAt: 100 });
+    const get = w.remote.getConfig;
+    w.remote.getConfig = async () => {
+      const reply = await get();
+      w.setServer(stored(1, 'editor', 500));
+      return reply;
+    };
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result).toEqual({ kind: 'lost-conflict', revision: 1 });
+    expect(state).toMatchObject({ syncedRevision: 1, dirty: false });
+    expect(w.phone()).toEqual(layout('editor'));
+  });
+
+  it('a lost first upload keeps a change that the phone made during the call', async () => {
+    const w = world(null, layout('phone'), { syncedRevision: 0, dirty: false, editedAt: 0 });
+    const put = w.remote.putConfig;
+    const get = w.remote.getConfig;
+    w.remote.getConfig = async () => {
+      const reply = await get();
+      w.setServer(stored(1, 'editor', 500));
+      return reply;
+    };
+    w.remote.putConfig = async request => {
+      const reply = await put(request);
+      w.edit(layout('newer'), 600);
+      return reply;
+    };
+    const { state, result } = await syncConfig(w.remote, w.side);
+    expect(result).toEqual({ kind: 'lost-conflict', revision: 1 });
+    expect(state).toEqual({ syncedRevision: 1, dirty: true, editedAt: 600 });
+    expect(w.phone()).toEqual(layout('newer'));
   });
 });
