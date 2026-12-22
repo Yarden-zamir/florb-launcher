@@ -11,7 +11,12 @@ permissions:
   contents: read
   id-token: write
 jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+    with:
+      android: false
   kitshn:
+    needs: checks
     uses: Yarden-zamir/kitshn/.github/workflows/kitshn-deploy.yml@main
     with:
       app: app

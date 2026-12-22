@@ -1,0 +1,73 @@
+# The tests of the repo. A pull request and a push to main run them. The release and the server deploy call this
+# workflow first and do not deploy when it fails (release.yml, kitshn.yml).
+name: checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      android:
+        description: Also run the Android unit tests.
+        type: boolean
+        default: true
+permissions:
+  contents: read
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npx playwright-core install --with-deps --only-shell chromium
+      - run: npm run test:web
+  android:
+    # Only a call can turn this job off. The other events have no inputs, and GitHub reads a missing input as equal to
+    # false, so this compares text.
+    if: format('{0}', inputs.android) != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      # The versions come from android/build.gradle.
+      - name: Android SDK packages
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;27.1.12297006" > /dev/null
+      - run: npm ci --no-audit --no-fund
+      - name: Android unit tests
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest -PreactNativeArchitectures=arm64-v8a
