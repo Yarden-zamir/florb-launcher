@@ -8,7 +8,7 @@ import { watchLauncherBundle } from './launcherBundle';
 import { seedConfig } from './seed';
 import { startRemote } from './remote/runtime';
 import { SettingsScreen } from './settings/SettingsScreen';
-import { appsByPackage, saveConfig, useApps, useConfigState } from './store';
+import { appsByPackage, useApps, useConfigState, writeConfig } from './store';
 import { IconPicker } from './ui/IconPicker';
 
 /**
@@ -36,7 +36,11 @@ function useConfig(): { config: Config } | { message: string } | null {
   useEffect(() => {
     if (state.kind === 'missing' && apps.kind === 'ready' && !seeding) {
       seeding = true;
-      saveConfig(seedConfig(apps.apps));
+      // Only while no layout is stored: one that came meanwhile (a restore, the sync) stays.
+      const seed = seedConfig(apps.apps);
+      writeConfig(current => (current.kind === 'missing' ? seed : null)).finally(() => {
+        seeding = false;
+      });
     }
   }, [state.kind, apps]);
   if (state.kind === 'ready') {

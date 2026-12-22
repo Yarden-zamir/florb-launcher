@@ -7,10 +7,17 @@ import { TurboModuleRegistry } from 'react-native';
  * `florbFocusChanged`, after another focus mode came on (README R81).
  */
 export interface Spec extends TurboModule {
-  /** The stored launcher configuration as JSON, or '' before the first save. */
-  getConfig(): string;
-  /** Stores the launcher configuration. The native pager rebuilds its pages from it. */
-  setConfig(json: string): void;
+  /**
+   * The stored launcher configuration as JSON ('' before the first save), and its generation: the count of writes
+   * that LayoutStore.kt made in this process (README R88).
+   */
+  readConfig(): { generation: number; json: string };
+  /**
+   * Stores the launcher configuration when the stored one is still `baseGeneration`, and shows it. Answers JSON
+   * `{outcome: "stored", generation}`, `{outcome: "changed", generation}` (another write came first: nothing stored;
+   * read again and change that), or `{outcome: "refused", message}` (the native side cannot read it: nothing stored).
+   */
+  setConfig(json: string, baseGeneration: number): Promise<string>;
   /** The focus mode that shows now: JSON `FocusState` of web/launcher/src/protocol.ts (Focus.kt). */
   getFocus(): string;
   /**

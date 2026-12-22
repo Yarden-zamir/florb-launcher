@@ -4,10 +4,12 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import com.facebook.react.BaseReactPackage
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.UiThreadUtil
+import com.facebook.react.bridge.WritableMap
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
 import com.yardenzamir.florb.specs.NativeFlorbSpec
@@ -22,20 +24,37 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
   private val launcher: MainActivity?
     get() = MainActivity.current
 
-  override fun getConfig(): String = LauncherConfig.readJson(reactApplicationContext)
+  override fun readConfig(): WritableMap {
+    val snapshot = LayoutStore.owner(reactApplicationContext).snapshot()
+    return Arguments.createMap().apply {
+      putDouble("generation", snapshot.generation.toDouble())
+      putString("json", snapshot.json)
+    }
+  }
 
   override fun getFocus(): String = Focus.state(reactApplicationContext).pageJson(System.currentTimeMillis()).toString()
 
+  override fun setConfig(json: String, baseGeneration: Double, promise: Promise) {
+    // The UI thread, like every write of the layout (README R88): the write and the views change in one step, and the
+    // owner refuses the write when a page wrote since JavaScript read the layout.
+    UiThreadUtil.runOnUiThread {
+      try {
+        val answer =
+          when (val outcome = LayoutStore.owner(reactApplicationContext).commit(LayoutOwner.How.Layout, base = baseGeneration.toLong(), notify = false) { json }) {
+            is LayoutOwner.Outcome.Stored -> JSONObject().put("outcome", "stored").put("generation", outcome.generation)
+            is LayoutOwner.Outcome.Changed -> JSONObject().put("outcome", "changed").put("generation", outcome.generation)
+            is LayoutOwner.Outcome.Refused -> JSONObject().put("outcome", "refused").put("message", outcome.message)
+            else -> throw IllegalStateException("Unexpected outcome $outcome")
+          }
+        promise.resolve(answer.toString())
+      } catch (error: Exception) {
+        promise.reject("florb", error.message ?: error.toString(), error)
+      }
+    }
+  }
+
   // The void methods run on React Native's module thread and answer nothing: a throw there ends the Home process, so
   // each one is guarded (README R79). JavaScript checks its values first (src/store.ts), so a failure is a Florb bug.
-
-  override fun setConfig(json: String) =
-    Guard.run("setConfig") {
-      // Parse first, so a configuration that the pager cannot show never gets stored.
-      val config = LauncherConfig.parse(json)
-      LauncherConfig.writeJson(reactApplicationContext, json)
-      onUiThread("applyConfig") { launcher?.applyConfig(config) }
-    }
 
   override fun openSettings() =
     Guard.run("openSettings") {

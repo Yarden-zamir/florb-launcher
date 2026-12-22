@@ -5,7 +5,7 @@ import { createGoneApps, type WriteResult } from './goneApps';
 import { subscribeApps, subscribeConfig, type AppsState } from './store';
 
 function readLauncherData(): Readonly<Record<string, Json>> | null {
-  const json = Florb.getConfig();
+  const { json } = Florb.readConfig();
   if (json === '') {
     return null;
   }

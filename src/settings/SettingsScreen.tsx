@@ -37,7 +37,7 @@ import {
 import { isDefaultHome, openHomeSettings, requestDefaultHome } from '../launcher';
 import { withPortalOnHome } from '../portals';
 import { seedConfig } from '../seed';
-import { saveConfig, updateConfig, useApps } from '../store';
+import { updateConfig, useApps, writeConfig } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
 import { Button, HIT_SLOP, Row, Section, Stepper, Toggle, palette } from './controls';
 import { PaneEditor } from './PaneEditor';
@@ -607,9 +607,13 @@ export function SettingsScreen({ config }: { config: Config }) {
             label="Restore this backup"
             onPress={() => {
               try {
-                saveConfig(parseConfig(importText));
-                setImportText('');
-                setMessage('Backup restored.');
+                const backup = parseConfig(importText);
+                writeConfig(() => backup).then(stored => {
+                  if (stored) {
+                    setImportText('');
+                    setMessage('Backup restored.');
+                  }
+                });
               } catch (error) {
                 if (error instanceof InvalidConfigError) {
                   setMessage(`Not restored: ${error.message}`);
@@ -624,8 +628,8 @@ export function SettingsScreen({ config }: { config: Config }) {
             danger
             onPress={() => {
               if (apps.length > 0) {
-                saveConfig(seedConfig(apps));
-                setMessage('Layout reset.');
+                const seed = seedConfig(apps);
+                writeConfig(() => seed).then(stored => stored && setMessage('Layout reset.'));
               }
             }}
           />

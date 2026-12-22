@@ -7,9 +7,8 @@ import org.json.JSONObject
 
 /**
  * The parts of the launcher configuration that the native side needs: the panes on the page map (web pages and Android
- * widget panes) and the stored data
- * of launcher panes. JavaScript owns the full schema (`src/config.ts`) and stores it as JSON through
- * [FlorbModule.setConfig]. [LauncherBridge] writes the stored data here directly.
+ * widget panes) and the stored data of launcher panes. JavaScript owns the full schema (`src/config.ts`). [LayoutStore]
+ * stores the JSON and is the only writer of it (README R88).
  */
 data class LauncherConfig(
   /** The panes on the page map. */
@@ -56,8 +55,6 @@ data class LauncherConfig(
   }
 
   companion object {
-    private const val PREFS = "florb"
-    private const val KEY = "config"
     const val VERSION = 2
     /** `DEFAULT_PAGE_DOTS` and `PAGE_DOTS_HOLD_MS` of src/config.ts. */
     val DEFAULT_PAGE_DOTS = PageDots(shown = true, holdMs = 400)
@@ -94,14 +91,7 @@ data class LauncherConfig(
         complete = false,
       )
 
-    fun readJson(context: Context): String =
-      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "") ?: ""
-
-    fun writeJson(context: Context, json: String) {
-      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, json).apply()
-    }
-
-    fun load(context: Context): LauncherConfig = forDisplay(readJson(context))
+    fun load(context: Context): LauncherConfig = forDisplay(LayoutStore.readJson(context))
 
     /**
      * The stored layout [json] as the launcher shows it. Never throws: an Android widget pane that the phone cannot read

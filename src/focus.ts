@@ -67,7 +67,7 @@ export function subscribeShownConfig(listener: (state: ConfigState) => void): ()
   let state: ConfigState | null = null;
   const send = () => {
     if (state !== null) {
-      listener(state.kind === 'ready' ? { kind: 'ready', config: shownConfig(state.config, focusStore.get()) } : state);
+      listener(state.kind === 'ready' ? { ...state, config: shownConfig(state.config, focusStore.get()) } : state);
     }
   };
   const stopConfig = subscribeConfig(next => {
