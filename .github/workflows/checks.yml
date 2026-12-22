@@ -14,9 +14,9 @@ on:
 permissions:
   contents: read
 jobs:
-  web:
+  code:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -29,11 +29,24 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
       - run: npx playwright-core install --with-deps --only-shell chromium
       - run: npm run test:web
   android:
-    # A call sets the input. The other events have no inputs, and always run the Android tests.
-    if: inputs.android != false
+    # Only a call can turn this job off. The other events have no inputs, and GitHub reads a missing input as equal to
+    # false, so this compares text.
+    if: format('{0}', inputs.android) != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
