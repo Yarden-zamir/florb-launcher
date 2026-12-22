@@ -17,6 +17,10 @@ concurrency:
   group: release-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: false
 jobs:
+  # A pull request runs the checks workflow on its own.
+  checks:
+    if: github.event_name != 'pull_request'
+    uses: ./.github/workflows/checks.yml
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -50,7 +54,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   deploy:
-    needs: build
+    # Without a status function in `if`, a failed or skipped need skips this job.
+    needs: [checks, build]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     permissions:
       contents: read

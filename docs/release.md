@@ -15,7 +15,7 @@ Each workflow deploys only its own app of `kitshn.recipe.ts`: `releases`, `packs
 1. Raise `versionCode` and `versionName` in `android/app/build.gradle`, and merge that change to main.
 2. The release workflow builds the APK: `npm ci`, then `./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a`, then `scripts/check-apk.sh`. That script fails when the APK is larger than 16 MiB or misses the native code of a codegen module.
 3. `scripts/release-site.mjs` fills `release/` from the APK. It reads the version from Gradle's `output-metadata.json`, so the files always match the APK.
-4. The deploy job sends `release/` to the site `releases`.
+4. The deploy job sends `release/` to the site `releases`, but only when the checks pass too: types, lint, Jest, the web tests and the Android unit tests (`.github/workflows/checks.yml`). The sync server deploys after the same checks, without the Android tests. When a check fails, the old version stays online.
 
 To release the same version again, run the workflow by hand: Actions > release > Run workflow, on main.
 
