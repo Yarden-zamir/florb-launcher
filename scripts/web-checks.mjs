@@ -1636,7 +1636,13 @@ await check('a vertical touch drag that starts on a row with side swipes scrolls
     const box = await row.boundingBox();
     assert(box !== null, 'no row with side swipes');
     const cdp = await context.newCDPSession(page);
-    await cdp.send('Input.synthesizeScrollGesture', { x: box.x + box.width / 2, y: box.y + box.height / 2, yDistance: -100, gestureSourceType: 'touch', speed: 400 });
+    // Single touch events: Chromium's own Input.synthesizeScrollGesture scrolls nothing on Linux (the CI runner).
+    const finger = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [finger] });
+    for (let step = 1; step <= 10; step += 1) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: finger.x, y: finger.y - step * 10 }] });
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await page.waitForTimeout(200);
     const scrolled = await page.locator('.search-results').evaluate(element => element.scrollTop);
     assert(scrolled > 50, `the results scrolled ${scrolled} px at ${viewport.width} × ${viewport.height}`);
