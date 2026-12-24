@@ -1,6 +1,6 @@
 # Release the APK and the icon packs
 
-GitHub Actions builds the APK and deploys it, with the icon packs, to two public kitshn sites. A release needs no upload by hand. After the first deploy of each site, it needs no approval either.
+GitHub Actions builds the APK and deploys it, with the icon packs, to two public kitshn sites. A release needs no upload by hand and no approval.
 
 | What | Address | Workflow | Runs when |
 |---|---|---|---|
@@ -33,16 +33,9 @@ The APK is signed with the debug keystore in the repo (`android/app/debug.keysto
 
 A pull request that changes `release.yml`, `release-site.mjs` or `check-apk.sh` runs only the build job, as proof. It never deploys. Download its artifact `florb-release` from the run to check the APK.
 
-## The first deploy of each site
+## Why no deploy asks
 
-The first deploy of `releases` and of `packs` creates the card of that site. kitshn asks Yarden once per site:
-
-1. Run the workflow on main (or let a push run it).
-2. In the log of the step "kitshn deploy", open the `/ask/…` link.
-3. Check the Room "Shared files" and the hostname, and approve. "Shared files" gives `everyone` view, so the site is public.
-4. If the run does not go on by itself, rerun its failed deploy job.
-
-Later deploys reuse the card and need no approval.
+The Room "Public apps" has a Wire for this repo: `control`, only for `deploy.ensure_card`, with no approver. So a workflow on main creates its site on the first deploy and updates it later, with no approval. The other public sites of Yarden-zamir have the same Wire. If a deploy asks or is refused, check that Wire first. "Public apps" gives `everyone` view, so the sites are public.
 
 ## Check a release
 
