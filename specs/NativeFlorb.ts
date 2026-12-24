@@ -36,8 +36,8 @@ export interface Spec extends TurboModule {
   openAddSite(url: string): void;
   /** Opens the Florb actions list (README R60). */
   openFlorbActions(): void;
-  /** Remote control: opens `url` in a sign-in WebView that shares the cookies of site pages (SignInActivity.kt). */
-  openSignIn(url: string): void;
+  /** Remote control: opens the sign-in of the sync server `server` in the browser (SignInActivity.kt). */
+  openSignIn(server: string): void;
 
   // --- Tiles of uninstalled apps (src/goneApps.ts, README R86) ---
   /**

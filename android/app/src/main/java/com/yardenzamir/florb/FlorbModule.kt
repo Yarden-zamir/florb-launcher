@@ -107,14 +107,7 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
       reactApplicationContext.startActivity(SheetActivity.intent(reactApplicationContext, SheetActivity.Mode.ACTIONS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-  override fun openSignIn(url: String) =
-    Guard.run("openSignIn") {
-      reactApplicationContext.startActivity(
-        Intent(reactApplicationContext, SignInActivity::class.java)
-          .putExtra(SignInActivity.EXTRA_URL, url)
-          .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-      )
-    }
+  override fun openSignIn(server: String) = onUiThread("openSignIn") { SignInActivity.open(reactApplicationContext, server) }
 
   private fun onUiThread(label: String, block: () -> Unit) {
     UiThreadUtil.runOnUiThread(Guard.runnable(label, block))
