@@ -1,6 +1,6 @@
 # Release the APK and the icon packs
 
-GitHub Actions builds the APK and deploys it, with the icon packs, to two public kitshn sites. A release needs no upload by hand and no approval.
+GitHub Actions builds the APK and deploys it, with the icon packs, to two public kitshn sites. A release needs no upload by hand and no approval. Only a new site needs one (see "A new site").
 
 | What | Address | Workflow | Runs when |
 |---|---|---|---|
@@ -35,7 +35,24 @@ A pull request that changes `release.yml`, `release-site.mjs` or `check-apk.sh` 
 
 ## Why no deploy asks
 
-The Room "Public apps" has a Wire for this repo: `control`, only for `deploy.ensure_card`, with no approver. So a workflow on main creates its site on the first deploy and updates it later, with no approval. The other public sites of Yarden-zamir have the same Wire. If a deploy asks or is refused, check that Wire first. "Public apps" gives `everyone` view, so the sites are public.
+The first deploy of `releases` and of `packs` gave this repo `control` on the card of that site. So a workflow on main updates it with no approval. The Room "Public apps" gives `everyone` view, so the sites are public. If a deploy of an existing site asks or is refused, check the Wire of this repo on that card first.
+
+## A new site
+
+A new site with an address needs two permissions for this repo:
+
+- `control` on the Room "Public apps", only for `deploy.ensure_card`. It has this Wire.
+- `use` on the domain card `yarden-zamir.com`, only for `deploy.ensure_card`. It has no lasting Wire for this, because that would let it claim any free address there.
+
+Without the second one, the first deploy asks. For a site whose files are the same in each build, such as `packs`, approve that request.
+
+For a site whose build changes its files, such as `releases` (`builtAt` in `latest.json`), do not approve that request: the approval covers exactly those files, and kitshn then runs the whole workflow again, builds other files and asks again. Give the repo the second permission for one day instead, and approve that:
+
+```sh
+kitshn access grant zone-yarden-zamir_com repo:yarden-zamir/florb-launcher --level use --op deploy.ensure_card --until 1d
+```
+
+Then run only the failed deploy job again: `gh run rerun <run id> --failed`. It takes the files that are already built.
 
 ## Check a release
 
