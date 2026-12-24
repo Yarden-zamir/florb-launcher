@@ -8,7 +8,7 @@ import { cfApp, defineApps, site } from "kitshn";
 //   to the deploy as the artifact `florb-release` (scripts/release-site.mjs).
 // - `packs`: the Florb icon packs at florb-packs.<zone>. The build copies only the pack JSON: never `apps.json`, which
 //   lists the installed apps of a phone, and never `make.py`. Workflow: .github/workflows/packs.yml.
-// "Public apps" gives `everyone` view, so both sites are public. This repo may deploy there without an approval.
+// "Public apps" gives `everyone` view, so both sites are public. Later deploys need no approval (docs/release.md).
 export default defineApps({
   app: cfApp({
     main: "server/worker.ts",
