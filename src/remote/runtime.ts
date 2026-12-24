@@ -6,9 +6,9 @@
  * first-link choice, the poll and the socket stop until something changes (RC5). Nothing saves the sync settings before
  * they load.
  *
- * Sign-in: Cloudflare Access guards the server. "Sign in" opens the server in a WebView (SignInActivity.kt). The
- * Access cookie lands in the WebView cookie store, and React Native's fetch on Android uses that same store
- * (ForwardingCookieHandler) when `credentials` is `include`. So the phone holds no secret of its own.
+ * Sign-in: Cloudflare Access guards the server. "Sign in" opens the server in the browser, and the browser hands
+ * the Access session back (SignInActivity.kt). It becomes a cookie in the WebView cookie store, and React Native's fetch
+ * on Android uses that same store (ForwardingCookieHandler) when `credentials` is `include`.
  */
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
@@ -424,10 +424,10 @@ export function setRemoteServer(url: string): boolean {
 }
 
 /**
- * Opens the Access sign-in in a WebView. The sync and the socket start again when the launcher comes back to the front.
+ * Opens the Access sign-in in the browser. The sync and the socket start again when the launcher comes back to the front.
  */
 export function signIn(): void {
-  Florb.openSignIn(`${settingsStore.get().server}/signed-in`);
+  Florb.openSignIn(settingsStore.get().server);
 }
 
 /** Ends the Access session of the server on this phone. The open socket closes too: it was opened with that session. */

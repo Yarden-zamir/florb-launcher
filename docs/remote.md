@@ -12,7 +12,7 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 | Phone sync | `src/remote/sync.ts`, `src/remote/runtime.ts` | One sync step, and the loop that runs it. |
 | Live updates | `server/live.ts`, `src/remote/live.ts` | The WebSocket that tells the phone and the editor about each change (RC22 to RC25). |
 | Phone settings | `src/settings/RemoteSection.tsx` | Settings > Remote control. |
-| Phone sign-in | `SignInActivity.kt` | The Access login in a WebView. |
+| Phone sign-in | `SignInActivity.kt`, `SignInLink.kt`, `server/phone.ts` | The Access login in the browser, and the way back to Florb. |
 | Agent CLI | `bin/florb-remote.mjs` | Read and write the configuration, and read the diagnostic log, from a computer. |
 | Diagnostic log | `Diagnostics.kt`, `web/launcher/src/ui/iconCheck.ts` | Florb's diagnostic lines on the phone (README R69). |
 | Layout editor | `web/editor/` | A web page at `/editor/` to change the layout with the mouse (see "Layout editor"). |
@@ -33,7 +33,7 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC7. A local change that happens while a sync call is open stays marked and goes up on the next sync. So does a change before the phone loaded its sync settings at the start (for example the removal of README R86): nothing saves the settings before they load, and the change goes over them. A server version is stored only when the phone layout is still the one that the sync step read (its generation, README R88), so a change on the phone just before that write stays too.
 - RC8. The phone sends its app list (label and package name) only when the list changed.
 - RC9. First link (a new phone, or a new server address): an empty server gets the phone layout. When another client writes first, that upload follows RC3 like any other: a lost write applies the server layout. If the server has another layout, the phone asks "Use this phone's layout" or "Use the online layout", and syncs nothing until the user picks one. The replaced layout goes to the history.
-- RC10. The phone holds no secret. It uses the Access cookie in the shared WebView cookie store (see "Sign-in").
+- RC10. The phone holds no secret except its Access session: the cookie in the shared WebView cookie store (see "Sign-in").
 - RC11. The configuration includes the stored data of launcher panes (`appData`, by origin and key), so the grids, the dock and the grid settings sync with the layout. A launcher pane writes its keys on the phone (`LauncherBridge.kt`); that write is a local change (RC5, RC7). The phone also takes the tiles of uninstalled apps out of the launcher data (README R86); that write is a local change too.
 - RC12. When the phone cannot read its own configuration (for example a version 1 layout after the update to 1.8), the sync takes the server's configuration and sends nothing up.
 - RC13. The Worker serves the layout editor at `/editor/` from the assets folder of `kitshn.recipe.ts`, with `runWorkerFirst`. Every request goes to the Worker first, so the editor files pass the same Access check as the API. `/editor` sends to `/editor/`.
@@ -56,11 +56,11 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 
 Cloudflare Access guards the server address.
 
-- **Phone.** Settings > Remote control > Sign in opens `/signed-in` of the server in a WebView. Access shows its login first: the email code or GitHub. The Access cookie of the server lands in the WebView cookie store. React Native's `fetch` on Android uses the same store (`ForwardingCookieHandler`) when `credentials` is `include`, so the sync calls carry the cookie. The session lasts as long as the Access session of the card (30 days by default, kitshn K-109). When it ends, the status shows "Not signed in".
+- **Phone.** Settings > Remote control > Sign in opens `/phone?state=…` of the server in the browser of the phone, so saved logins and passkeys work. After the Access login, the page shows "Return to Florb". The button hands the Access session of the browser to Florb. Florb takes it only with the `state` that it made for this sign-in, once, and stores it as the Access cookie in the WebView cookie store. React Native's `fetch` on Android uses the same store (`ForwardingCookieHandler`) when `credentials` is `include`, so the sync calls carry the cookie. The button names Florb's package, so no other app can get the session. The session lasts as long as the Access session of the browser (30 days from its login by default, kitshn K-109). When it ends, the status shows "Not signed in".
 - **Agent or person on a computer.** The CLI gets a token with `cloudflared access token`. The first call runs `cloudflared access login`, which opens the browser for the same Access login.
 - **Server.** The Worker verifies `Cf-Access-Jwt-Assertion` with the keys of the Access team, and checks `iss` and `aud` (kitshn `docs/user/app-identity.md`).
 
-Known limit: an Access passkey check cannot finish inside a WebView (see the README). The card must sit in a circle that lets Yarden in without a passkey.
+Known limit: the button needs a browser that opens `intent:` addresses.
 
 ## Agent use
 

@@ -165,13 +165,21 @@
         android:exported="false"
         android:windowSoftInputMode="adjustResize"
         android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" />
-      <!-- Remote control: the Cloudflare Access sign-in of the sync server. -->
+      <!-- Remote control: the browser hands the session of the sync server back (server/phone.ts). BROWSABLE, because a
+           web page starts it. It takes only the answer to a sign-in that Florb started. -->
       <activity
         android:name=".SignInActivity"
-        android:theme="@style/SettingsTheme"
-        android:exported="false"
-        android:windowSoftInputMode="adjustResize"
-        android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode" />
+        android:theme="@android:style/Theme.Translucent.NoTitleBar"
+        android:excludeFromRecents="true"
+        android:taskAffinity=""
+        android:exported="true">
+        <intent-filter>
+          <action android:name="android.intent.action.VIEW" />
+          <category android:name="android.intent.category.DEFAULT" />
+          <category android:name="android.intent.category.BROWSABLE" />
+          <data android:scheme="florb" android:host="session" />
+        </intent-filter>
+      </activity>
       <!-- "Add to Florb Launcher" in the share sheet of a browser. -->
       <activity
         android:name=".ShareActivity"

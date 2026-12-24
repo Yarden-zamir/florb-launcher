@@ -42,6 +42,8 @@
     <string name="app_widgets_pin_no_pane">Add an Android widget pane in Florb settings first</string>
     <string name="app_widgets_pin_not_running">Open Florb Launcher, then try again</string>
     <string name="action_refused">Florb did not run that action: %1$s</string>
+    <string name="sign_in_done">Signed in</string>
+    <string name="sign_in_refused">Florb did not take that sign-in: %1$s. Tap Sign in again.</string>
     <string name="action_nothing_opens">Nothing on this phone opens that</string>
     <string name="action_lock_off">Turn on "Florb Launcher double-tap to lock" to lock the screen</string>
     <string name="action_no_app">%1$s is not installed</string>

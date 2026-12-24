@@ -3,7 +3,7 @@
 // keeps the storage in memory, and stands in for Cloudflare Access:
 // - a request with the header `cf-access-token: <token>` or the cookie `CF_Authorization=<token>` gets in, with a
 //   signed `Cf-Access-Jwt-Assertion` like Access sends;
-// - any other request goes to a login page that sets the cookie, like the Access login.
+// - any other request goes to a login page that sets the cookie, like the Access login. The cookie is an Access JWT.
 // It also stands in for the assets folder of kitshn.recipe.ts: it serves web/editor/dist (`npm run build:editor`),
 // and for the hibernatable WebSockets of the Durable Object (scripts/live-node.mjs), so /api/live works.
 // Usage: node scripts/sync-dev-server.mjs [port]. It prints the token for FLORB_REMOTE_TOKEN.
@@ -47,9 +47,13 @@ globalThis.fetch = (input, init) =>
   String(input) === `https://${TEAM}/cdn-cgi/access/certs` ? Promise.resolve(Response.json({ keys: [jwk] })) : realFetch(input, init);
 
 const b64 = value => Buffer.from(typeof value === 'string' ? value : new Uint8Array(value)).toString('base64url');
+/** The Access JWTs of this run. Each one is a valid cookie, like the application token of Access. */
+const issued = new Set([TOKEN]);
 async function accessJwt() {
-  const head = `${b64(JSON.stringify({ alg: 'RS256', kid: 'dev' }))}.${b64(JSON.stringify({ iss: `https://${TEAM}`, aud: [AUDIENCE], exp: Math.floor(Date.now() / 1000) + 300, email: 'dev@localhost' }))}`;
-  return `${head}.${b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(head)))}`;
+  const head = `${b64(JSON.stringify({ alg: 'RS256', kid: 'dev' }))}.${b64(JSON.stringify({ iss: `https://${TEAM}`, aud: [AUDIENCE], exp: Math.floor(Date.now() / 1000) + 86_400, email: 'dev@localhost' }))}`;
+  const token = `${head}.${b64(await crypto.subtle.sign('RSASSA-PKCS1-v1_5', keys.privateKey, new TextEncoder().encode(head)))}`;
+  issued.add(token);
+  return token;
 }
 
 const data = new Map();
@@ -90,15 +94,15 @@ const server = createServer(async (req, res) => {
   console.log(`${req.method} ${url.pathname} ${req.headers['x-florb-client'] ?? ''}`);
   if (url.pathname === '/dev-access/login') {
     if (req.method === 'POST') {
-      return send(302, { 'set-cookie': `CF_Authorization=${TOKEN}; Path=/; HttpOnly`, location: url.searchParams.get('next') ?? '/' }, '');
+      return send(302, { 'set-cookie': `CF_Authorization=${await accessJwt()}; Path=/; HttpOnly`, location: url.searchParams.get('next') ?? '/' }, '');
     }
     return send(200, { 'content-type': 'text/html' }, LOGIN(url.searchParams.get('next') ?? '/'));
   }
   if (url.pathname === '/cdn-cgi/access/logout') {
     return send(200, { 'set-cookie': 'CF_Authorization=; Path=/; Max-Age=0', 'content-type': 'text/html' }, 'Signed out');
   }
-  if (req.headers['cf-access-token'] !== TOKEN && cookie !== TOKEN) {
-    return send(302, { location: `/dev-access/login?next=${encodeURIComponent(url.pathname)}` }, '');
+  if (req.headers['cf-access-token'] !== TOKEN && !issued.has(cookie)) {
+    return send(302, { location: `/dev-access/login?next=${encodeURIComponent(url.pathname + url.search)}` }, '');
   }
   const headers = new Headers(Object.entries(req.headers).flatMap(([name, value]) => (typeof value === 'string' ? [[name, value]] : [])));
   headers.set('cf-access-jwt-assertion', await accessJwt());
@@ -117,7 +121,7 @@ server.on('upgrade', (req, socket, head) => {
   const cookie = (req.headers.cookie ?? '').split(';').map(part => part.trim()).find(part => part.startsWith('CF_Authorization='))?.slice('CF_Authorization='.length);
   const client = url.searchParams.get('client') ?? '';
   console.log(`UPGRADE ${url.pathname} ${client}`);
-  if ((req.headers['cf-access-token'] !== TOKEN && cookie !== TOKEN) || url.pathname !== LIVE_PATH || !isClientName(client)) {
+  if ((req.headers['cf-access-token'] !== TOKEN && !issued.has(cookie)) || url.pathname !== LIVE_PATH || !isClientName(client)) {
     socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
     return;
   }

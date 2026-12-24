@@ -6,6 +6,7 @@
 import { accessSettings, AccessError, verifyAccessToken } from './access';
 import { handleApi, type Storage } from './api';
 import { acceptLive, closeLive, liveOf, type LiveSocket, type LiveState } from './live';
+import { PHONE_PATH, phonePage } from './phone';
 import { isClientName, LIVE_PATH, LIVE_PING, LIVE_PONG } from '../src/remote/protocol';
 
 type DurableObjectId = unknown;
@@ -39,10 +40,6 @@ const IDENTITY_HEADER = 'x-florb-identity';
 /** The layout editor (web/editor). Its built files sit under this path in the assets folder. */
 export const EDITOR_PATH = '/editor';
 
-const SIGNED_IN_PAGE = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Florb sync</title><body style="font:18px system-ui;padding:32px;text-align:center">
-<h1>Signed in</h1><p>Florb Launcher can sync now. This page closes by itself.</p></body>`;
-
 const HOME_PAGE = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Florb sync</title><body style="font:16px system-ui;padding:24px;max-width:640px;margin:auto">
 <h1>Florb sync</h1><p>The remote control of Florb Launcher. See <code>docs/remote.md</code> in the repo.</p>
@@ -55,9 +52,10 @@ function html(body: string): Response {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const token = request.headers.get('cf-access-jwt-assertion') ?? '';
     let identity: string;
     try {
-      const verified = await verifyAccessToken(request.headers.get('cf-access-jwt-assertion'), accessSettings(env), Date.now());
+      const verified = await verifyAccessToken(token, accessSettings(env), Date.now());
       identity = verified.name;
     } catch (error) {
       if (error instanceof AccessError) {
@@ -66,8 +64,8 @@ export default {
       throw error;
     }
     const path = new URL(request.url).pathname;
-    if (path === '/signed-in') {
-      return html(SIGNED_IN_PAGE);
+    if (path === PHONE_PATH) {
+      return phonePage(request, token);
     }
     if (path === '/') {
       return html(HOME_PAGE);

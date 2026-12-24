@@ -297,6 +297,31 @@ describe('Worker routes', () => {
     expect(assets).not.toHaveBeenCalled();
   });
 
+  it('hands the session to Florb only, for a sign-in that Florb started (docs/remote.md "Sign-in")', async () => {
+    const token = await accessToken();
+    const state = '0123456789abcdef0123456789abcdef';
+    const response = await get(`/phone?state=${state}`, token);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(await response.text()).toContain(
+      `href="intent://session?state=${state}#Intent;scheme=florb;package=com.yardenzamir.florb;S.session=${token};end"`,
+    );
+  });
+
+  it('shows no session without a valid state, to a script, or without a login', async () => {
+    const token = await accessToken();
+    const state = '0123456789abcdef0123456789abcdef';
+    for (const path of ['/phone', '/phone?state=', `/phone?state=${state}"><script>`, `/phone?state=${state};package=evil`]) {
+      const response = await get(path, token);
+      expect(response.status).toBe(400);
+      expect(await response.text()).not.toContain(token);
+    }
+    const script = new Request(`https://florb-sync.example.com/phone?state=${state}`, { headers: { 'cf-access-jwt-assertion': token, 'sec-fetch-dest': 'empty' } });
+    expect((await worker.fetch(script, env())).status).toBe(400);
+    expect((await get(`/phone?state=${state}`, null)).status).toBe(401);
+  });
+
   it('sends /editor to /editor/ and keeps other paths away from the assets', async () => {
     const token = await accessToken();
     const redirect = await get('/editor', token);
