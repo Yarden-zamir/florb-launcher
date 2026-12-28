@@ -20,10 +20,10 @@ Each APK carries its own pages, and the release workflow publishes every APK ([`
 
 ## The signing key
 
-- Private key: `~/.config/florb/bundle-signing-key.pem` (mode 600) on Yarden's Mac. Never copy, print, commit or upload it.
+- Private key: `~/.config/florb/bundle-signing-key.pem` (mode 600) on Yarden's Mac "bigMac", made on 2026-12-28. Never copy, print, commit or upload it. When it is lost, make a new one.
 - Public key: `~/.config/florb/bundle-signing-key.pub.pem`. Its raw 32 bytes are `LauncherBundles.PUBLIC_KEY`.
-- Sequence: `~/.config/florb/bundle-sequence.txt` holds the highest `sequence` that the tool signed (RB8). Do not lower it.
-- A new key needs a new APK: change `PUBLIC_KEY` in `LauncherBundles.kt` and `bin/bundle-lib.mjs` together.
+- Sequence: `~/.config/florb/bundle-sequence.txt` holds the highest `sequence` that the tool signed (RB8). Do not lower it, also not for a new key: the phone keeps the highest number that it took, whatever key signed it. The key of 2026-12-28 started from 12, the last number of the key before.
+- A new key needs a new APK: change `PUBLIC_KEY` in `LauncherBundles.kt` and `bin/bundle-lib.mjs` together, and raise the version. The app then refuses every bundle of the old key and serves its own pages (RB5, RB6). The key before 2026-12-28 signed bundles up to 4.2 (code 34).
 
 ## Build, check and publish a bundle
 

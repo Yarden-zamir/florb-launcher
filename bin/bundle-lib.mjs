@@ -10,7 +10,7 @@
 import { createPublicKey, sign, verify } from 'node:crypto';
 
 /** The raw public key of the bundle signing key, in hex. The same as `LauncherBundles.PUBLIC_KEY`. */
-export const PUBLIC_KEY = '31a771f20ab601e4dd459c82847a7c61803b097cd0ee32dcf07fee66e3e91eb6';
+export const PUBLIC_KEY = '28ced250e217c7ab8a8968ee35c976a82978421c149d8c123f100c316cdf90fd';
 /** The same limits as LauncherBundles.kt. */
 export const SIZE_LIMIT = 8_000_000;
 export const FILES_LIMIT = 300;
