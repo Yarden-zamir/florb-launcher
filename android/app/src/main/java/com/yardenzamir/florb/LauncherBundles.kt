@@ -26,9 +26,9 @@ import org.json.JSONObject
 object LauncherBundles {
   /**
    * The raw public key of the bundle signing key, in hex: the last 32 bytes of its SubjectPublicKeyInfo
-   * `MCowBQYDK2VwAyEAMadx8gq2AeTdRZyChHp8YYA7CXzQ7jLc8H/uZuPpHrY=`. The same key as `PUBLIC_KEY` in bin/florb-bundle.mjs.
+   * `MCowBQYDK2VwAyEAKM7SUOIXx6uKiWjuNcl2qCl4QhwUnYwSPxAMMWzfkP0=`. The same key as `PUBLIC_KEY` in bin/bundle-lib.mjs.
    */
-  const val PUBLIC_KEY = "31a771f20ab601e4dd459c82847a7c61803b097cd0ee32dcf07fee66e3e91eb6"
+  const val PUBLIC_KEY = "28ced250e217c7ab8a8968ee35c976a82978421c149d8c123f100c316cdf90fd"
   /** Characters of a bundle file. The same as `SIZE_LIMIT` in src/launcherBundle.ts. */
   const val SIZE_LIMIT = 8_000_000
   const val FILES_LIMIT = 300
