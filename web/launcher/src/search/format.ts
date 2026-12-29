@@ -1,7 +1,7 @@
 /**
  * Words and dates of search rows (README R53, R54). Plain TypeScript without DOM types: the tests use it.
  */
-import type { CalendarEvent } from './protocol';
+import type { CalendarEvent } from '../protocol';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;

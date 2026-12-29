@@ -4,7 +4,7 @@ import { InvalidActionError } from './actions';
 import { addTile } from './grid';
 import { gridSettingsEntries } from './reflow';
 import { activeMode, changedKeys, focusOf, hiddenByMode, modeColors, withMode, withoutHidden, type FocusMode } from './focus';
-import { InvalidDataError, KEYS, contactRequest, parseLauncherData, toJson, type ColorSource, type DockEntry, type GridPaneData, type GridSettings, type IconTile, type LauncherData } from './model';
+import { InvalidDataError, KEYS, contactRequest, parseLauncherData, toJson, type ColorSource, type DockEntry, type GridItem, type GridSettings, type IconTile, type LauncherData, type Tile } from './model';
 import { parseShortcutStart, type AppEntry, type Json, type LauncherState } from './protocol';
 import { call, getState, notify, setData } from './store';
 
@@ -56,8 +56,8 @@ export function useApps(apps: LauncherState['apps']): ReadonlyMap<string, AppEnt
   return useMemo(() => new Map(apps.map(app => [app.packageName, app])), [apps]);
 }
 
-export function savePane(paneId: string, pane: GridPaneData, dock?: ReadonlyArray<DockEntry>): void {
-  const entries: Record<string, Json> = { [KEYS.pane(paneId)]: toJson(pane) };
+export function savePane(data: LauncherData, paneId: string, items: ReadonlyArray<GridItem>, dock?: ReadonlyArray<DockEntry>): void {
+  const entries: Record<string, Json> = { [KEYS.pane(paneId)]: toJson({ ...data.panes[paneId], items }) };
   if (dock !== undefined) {
     entries[KEYS.dock] = toJson(dock);
   }
@@ -108,6 +108,9 @@ export function openIconTile(data: LauncherData, tile: IconTile, itemId: string,
     case 'link':
       call({ type: 'openLinkTile', itemId });
       return;
+    case 'unknown':
+      notify('A newer Florb made this tile. Update Florb to use it.');
+      return;
   }
 }
 
@@ -157,7 +160,7 @@ export function addToHome(state: LauncherState, data: LauncherData, tile: IconTi
     notify('Home is full. Make room, or add a pane in the launcher settings.');
     return;
   }
-  savePane(home, { items: next });
+  savePane(data, home, next);
   notify('Added to Home.');
 }
 
@@ -204,4 +207,38 @@ export function lockScreen(): void {
       }, 7000);
     }
   });
+}
+
+// --- Names --------------------------------------------------------------------------------------------------------
+
+export function appName(apps: ReadonlyMap<string, AppEntry>, packageName: string): string {
+  return apps.get(packageName)?.label ?? packageName;
+}
+
+/** The name of a pane of the layout, on the map or off it; null when the layout does not have it. */
+export function paneName({ panes, offMap }: Pick<LauncherState, 'panes' | 'offMap'>, paneId: string): string | null {
+  return [...panes, ...offMap].find(pane => pane.id === paneId)?.label ?? null;
+}
+
+/** The name of a tile for people, also for TalkBack. */
+export function tileName(tile: Tile, state: Pick<LauncherState, 'panes' | 'offMap'>, apps: ReadonlyMap<string, AppEntry>): string {
+  switch (tile.kind) {
+    case 'app':
+      return appName(apps, tile.packageName);
+    case 'folder':
+      return `Folder ${tile.name}`;
+    case 'dynamic':
+      return tile.name;
+    case 'widget':
+      return 'Widget';
+    case 'glance':
+      return 'At a Glance';
+    case 'portal':
+      return paneName(state, tile.paneId) ?? 'Pane';
+    case 'shortcut':
+    case 'contact':
+    case 'link':
+    case 'unknown':
+      return tile.label;
+  }
 }

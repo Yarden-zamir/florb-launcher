@@ -4,11 +4,13 @@
  * flow (README R60).
  */
 import type { ComponentChildren } from 'preact';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { applyTheme } from '../applyTheme';
+import { useCallback, useRef, useState } from 'preact/hooks';
 import { useData } from '../data';
-import { call, onCommand, useLauncher } from '../store';
+import { FOCUS_OFF } from '../focus';
+import { call } from '../store';
+import { useLayer } from '../ui/layers';
 import { Notices } from '../ui/Notices';
+import { usePage } from '../ui/Page';
 import { ActionList } from './ActionList';
 import { AddSite } from './AddSite';
 import { SLIDE_MS } from './parts';
@@ -26,15 +28,13 @@ export function readHash(hash: string): { readonly mode: SheetMode; readonly url
 }
 
 export function SheetApp() {
-  const state = useLauncher();
-  const result = useData(state);
-  const colors = result.kind === 'ok' ? result.colors : 'fixed';
-  useLayoutEffect(() => applyTheme(state.theme, colors), [state.theme, colors]);
+  const { state, result } = usePage();
+  // The add sheet writes whole grids back, so it starts from the stored layout, never from what a focus mode shows: the
+  // write would remove the tiles that the mode hides, and store the ones that it swaps in (README R61, R81).
+  const stored = useData({ data: state.data, focus: FOCUS_OFF });
   const [{ mode, url }] = useState(() => readHash(location.hash));
   const [closing, setClosing] = useState(false);
   const closed = useRef(false);
-  /** A layer of the sheet that Back closes first, else null. */
-  const layer = useRef<(() => void) | null>(null);
 
   const close = useCallback(() => {
     if (closed.current) {
@@ -45,28 +45,13 @@ export function SheetApp() {
     call({ type: 'previewFrame', bounds: { x: 0, y: 0, width: 0, height: 0 } });
     setTimeout(() => call({ type: 'closeSheet' }), SLIDE_MS);
   }, []);
-  const setLayer = useCallback((run: (() => void) | null) => {
-    layer.current = run;
-  }, []);
+  // The sheet is no pane: there is no pager to hold.
+  useLayer(close, { holds: false });
 
-  useEffect(
-    () =>
-      onCommand(command => {
-        if (command.type === 'back') {
-          if (layer.current !== null) {
-            layer.current();
-          } else {
-            close();
-          }
-        }
-      }),
-    [close],
-  );
-
-  if (result.kind !== 'ok') {
+  if (result.kind !== 'ok' || stored.kind !== 'ok') {
     return (
       <Frame closing={closing} onClose={close} bottom={state.insets.bottom + state.insets.ime}>
-        <p class="fsheet-note">The launcher data cannot be read: {result.message}.</p>
+        <p class="fsheet-note">The launcher data cannot be read: {result.kind !== 'ok' ? result.message : ''}.</p>
       </Frame>
     );
   }
@@ -74,7 +59,7 @@ export function SheetApp() {
     <>
       <Frame closing={closing} onClose={close} bottom={state.insets.bottom + state.insets.ime}>
         {mode === 'add' ? (
-          <AddSite state={state} data={result.data} initialUrl={url} onClose={close} setLayer={setLayer} />
+          <AddSite state={state} data={stored.data} initialUrl={url} onClose={close} />
         ) : (
           <ActionList state={state} data={result.data} picker={mode === 'shortcut'} />
         )}

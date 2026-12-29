@@ -125,6 +125,12 @@ try {
       assert((await sent()).some(message => message.type === 'launch' && message.packageName === 'com.secret.12'), 'the app did not open');
       await page.waitForFunction(() => window.__sent.some(message => message.type === 'diagnostic'), undefined, { timeout: 10_000 });
     }),
+    check('the app list: a lock closes the open menu of a private app (R90)', 'drawer', async ({ page, hold }) => {
+      await hold(page.locator(`.drawer-slot[aria-label="${LABEL}"]`));
+      await page.locator('.menu').waitFor();
+      await page.evaluate(() => window.__emit({ type: 'profiles', profiles: [{ id: 12, kind: 'private', paused: true }], privateApps: [] }));
+      await page.locator('.menu').waitFor({ state: 'detached' });
+    }),
     // The typed text goes to every search provider, so the query here is not the whole name.
     check('search: found, opened, not recorded, no Add to Home (R90, R45)', 'search', async ({ page, sent, hold }) => {
       await page.locator('input').first().fill('hu');

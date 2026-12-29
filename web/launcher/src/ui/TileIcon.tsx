@@ -9,7 +9,7 @@
 import { useState } from 'preact/hooks';
 import type { IconShape, IconTile } from '../model';
 import { contactPhotoAddress, shortcutIconAddress, type AppEntry } from '../protocol';
-import { detailGlyph } from '../searchSources';
+import { detailGlyph } from '../search/chips';
 import { Icon, radius } from './Icon';
 
 /** The share of the icon size that the app badge of a shortcut takes. */
@@ -102,6 +102,8 @@ export function TileIcon(props: {
 }) {
   const { tile, apps, size, shape, privateImages, badge } = props;
   switch (tile.kind) {
+    case 'unknown':
+      return <Icon app={undefined} size={size} shape={shape} />;
     case 'app':
       return <Icon app={apps.get(tile.packageName)} size={size} shape={shape} badge={badge} />;
     case 'shortcut':

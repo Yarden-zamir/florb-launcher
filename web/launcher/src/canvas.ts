@@ -68,6 +68,7 @@ export function defaultSize(tile: CanvasTile, pageWidth: number): { readonly w: 
     case 'shortcut':
     case 'contact':
     case 'link':
+    case 'unknown':
       return { w: 80, h: 96 };
     case 'text':
       return { w: 200, h: 48 };

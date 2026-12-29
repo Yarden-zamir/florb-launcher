@@ -33,7 +33,6 @@ export function FolderStyleSheet({
   level,
   style,
   base,
-  bottom,
   onChange,
   onClose,
 }: {
@@ -42,7 +41,6 @@ export function FolderStyleSheet({
   style: FolderStyle;
   /** The style without this level: what `default` shows. */
   base: ResolvedFolderStyle;
-  bottom: number;
   onChange: (style: FolderStyle) => void;
   onClose: () => void;
 }) {
@@ -79,7 +77,7 @@ export function FolderStyleSheet({
   };
 
   return (
-    <Sheet title={TITLES[level]} bottom={bottom} onClose={onClose}>
+    <Sheet title={TITLES[level]} onClose={onClose}>
       <h3>Outside: the folder on the grid</h3>
       {colorRows('box', 'Box colour', BOX_COLORS, base.box)}
       <Choice

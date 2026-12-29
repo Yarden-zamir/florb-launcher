@@ -167,10 +167,19 @@ export function translate(x: number, y: number): string {
   return `translate3d(${x}px, ${y}px, 0)`;
 }
 
+/**
+ * How far the name of a tile may grow with Android's font size (`--label-fit` in styles.css): into the room under it in
+ * its cell, so it never covers the tile below.
+ */
+export function labelFit(m: Pick<Metrics, 'cellH' | 'iconSize'>): number {
+  return 1 + Math.max(0, (m.cellH - m.iconSize - LABEL_SPACE) / 2) / LABEL_LINE;
+}
+
 /** The gap between an icon and its name (`.tile` gap). */
 const LABEL_GAP = 4;
+const LABEL_LINE = 15;
 /** Height of a label under an icon with its gap (`.label` line height and `.tile` gap). */
-const LABEL_SPACE = 15 + LABEL_GAP;
+const LABEL_SPACE = LABEL_LINE + LABEL_GAP;
 /** Padding of a tile on each side (`.tile`). */
 const TILE_PAD = 4;
 

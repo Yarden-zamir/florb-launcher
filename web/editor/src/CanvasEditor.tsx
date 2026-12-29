@@ -31,6 +31,7 @@ function tileName(item: CanvasItem, apps: ReadonlyMap<string, AppEntry>, panes: 
     case 'shortcut':
     case 'contact':
     case 'link':
+    case 'unknown':
       return tile.label;
     case 'folder':
     case 'dynamic':

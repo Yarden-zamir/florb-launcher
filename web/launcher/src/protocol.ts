@@ -610,8 +610,6 @@ export type SitePreview = {
   readonly existing: ReadonlyArray<{ readonly id: string; readonly label: string; readonly onMap: boolean }>;
 };
 
-export type RequestType = Request['type'];
-export type Envelope = Request & { readonly id?: number };
 
 export type Shortcut = { readonly id: string; readonly label: string };
 

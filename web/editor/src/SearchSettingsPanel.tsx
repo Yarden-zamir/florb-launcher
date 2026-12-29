@@ -1,6 +1,6 @@
 /**
  * Search settings in the layout editor (README R64, R66, R76): the same layout key (`searchSettings`), the same schema
- * and the same rules as the phone's Search settings sheet (web/launcher/src/searchSettings.ts). Every change stores only
+ * and the same rules as the phone's Search settings sheet (web/launcher/src/search/settings.ts). Every change stores only
  * what differs from the defaults (`toStored`) and must read back with `parseSearchSettings`, so the editor never writes
  * settings that the phone refuses.
  */
@@ -27,7 +27,7 @@ import {
   type SearchSettings,
   type SwipeAction,
   type SwipeType,
-} from '../../launcher/src/searchSettings';
+} from '../../launcher/src/search/settings';
 import { moveGroup, readSearchSettings, withSearchSettings } from './layout';
 import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 

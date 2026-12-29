@@ -256,6 +256,7 @@ function ModeForm({
       case 'shortcut':
       case 'contact':
       case 'link':
+      case 'unknown':
         return tile.label;
     }
   };
