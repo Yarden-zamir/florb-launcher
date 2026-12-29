@@ -1,16 +1,12 @@
 /** Edits one pane: its name, address, hosts and flags. The server checks the result with `validateConfig` (RC2). */
-import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, isAndroidWidgetPane, isHomePane, isWidgetPane, launcherPaneKind, withCode, type Config, type PaneSpec, type SitePaneSpec } from '../../../src/config';
+import { PANE_CODE_LIMIT, defaultAppHosts, hostMatches, httpsHost, isAndroidWidgetPane, isHomePane, isWidgetPane, launcherPaneKind, movePane, paneAt, withCode, type Config, type PaneSpec, type SitePaneSpec } from '../../../src/config';
 import { useState } from 'preact/hooks';
 import { withPortalOnHome } from '../../../src/portals';
-import { putPane, removePane } from './layout';
+import { candidateCells, hostList, putPane, removePane, type Edit } from './layout';
 import { APP_WIDGET_GRID_LIMITS, backgroundChoice, resizeGrid, withBackground, withBackgroundChoice, type AppWidgetGrid, type BackgroundChoice } from '../../../src/appWidgetGrid';
 import { colorParts, paneColor, type PaneColor } from '../../../src/color';
 import { Button, CodeField, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
-
-function hostList(text: string): string[] {
-  return [...new Set(text.split(',').map(host => host.trim().toLowerCase()).filter(host => host !== ''))];
-}
 
 /** A new start address keeps its pages in the pane: like the phone's pane editor, add the site's whole domain when no listed host matches. */
 function withAddress(pane: SitePaneSpec, url: string): SitePaneSpec {
@@ -19,9 +15,7 @@ function withAddress(pane: SitePaneSpec, url: string): SitePaneSpec {
   return { ...pane, url: url.trim(), appHosts };
 }
 
-type FormProps = { pane: PaneSpec; edit: (change: (config: Config) => Config | null) => void; onRemoved: () => void };
-
-export function PaneForm({ pane, edit, onRemoved }: FormProps) {
+export function PaneForm({ config, pane, edit, onRemoved }: { config: Config; pane: PaneSpec; edit: Edit; onRemoved: () => void }) {
   const home = isHomePane(pane);
   const set = (next: PaneSpec) => edit(config => putPane(config, next));
   const [portalProblem, setPortalProblem] = useState<string | null>(null);
@@ -38,6 +32,14 @@ export function PaneForm({ pane, edit, onRemoved }: FormProps) {
       )}
       {portalProblem !== null && <p class="muted small">{portalProblem}</p>}
       <div class="row-end">
+        {!home && (
+          <Button
+            tip={pane.at === null ? 'Put this pane on the first free cell next to the others.' : 'Take this pane off the map: it opens only from a gesture (R56).'}
+            onClick={() => edit(current => movePane(current, pane.id, pane.at === null ? candidateCells(config).find(cell => paneAt(config, cell) === undefined) ?? null : null))}
+          >
+            {pane.at === null ? 'Put on the map' : 'Take off the map'}
+          </Button>
+        )}
         {!home && (
           <Button
             tip="Show this pane on Home in a portal (R68), at the free place nearest to the top left. A pane on the map then leaves its map cell on the phone."

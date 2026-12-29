@@ -12,7 +12,6 @@ import {
 } from '../web/launcher/src/actions';
 import { dropOnItem, removeFromFolder } from '../web/launcher/src/grid';
 import { parseLauncherData, type GridItem } from '../web/launcher/src/model';
-import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 
 describe('actions', () => {
   it('reads every kind of action', () => {

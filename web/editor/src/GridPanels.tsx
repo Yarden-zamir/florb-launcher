@@ -14,14 +14,12 @@ import type { AnyFolderTile, ContactTile, DockEntry, LinkTile, ShortcutTile } fr
 import { Icon } from '../../launcher/src/ui/Icon';
 import { TileIcon } from '../../launcher/src/ui/TileIcon';
 import type { Selection } from './GridEditor';
-import { setGridPane, setGridSettings, setLauncherKeys } from './layout';
+import { setGridPane, setGridSettings, setLauncherKeys, type Edit } from './layout';
 import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 import { WidgetFields } from './WidgetFields';
 import { FolderStyleFields } from './FolderStyleFields';
 import { EXAMPLE_WIDGET } from '../../launcher/src/widget';
 import { withCity, withWeatherApp } from '../../launcher/src/glance';
-
-type Edit = (change: (config: Config) => Config | null) => void;
 
 /** The icon scale of one app (README R41) in percent, in steps of 5 like the slider on the phone. */
 function IconScaleStepper({ value, onChange }: { value: number; onChange: (scale: number) => void }) {

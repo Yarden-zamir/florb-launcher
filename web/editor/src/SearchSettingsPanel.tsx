@@ -6,7 +6,7 @@
  */
 import { useState } from 'preact/hooks';
 import type { Config } from '../../../src/config';
-import type { AppEntry } from '../../launcher/src/protocol';
+import { moveInList } from '../../launcher/src/grid';
 import {
   CONTACT_DETAIL_CHOICES,
   DEFAULT_SEARCH_SETTINGS,
@@ -28,14 +28,9 @@ import {
   type SwipeAction,
   type SwipeType,
 } from '../../launcher/src/searchSettings';
-import { moveGroup, readSearchSettings, withSearchSettings } from './layout';
-import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
-
-type Edit = (change: (config: Config) => Config | null) => void;
-
-function label(apps: ReadonlyMap<string, AppEntry>, packageName: string): string {
-  return apps.get(packageName)?.label ?? packageName;
-}
+import { readSearchSettings, withSearchSettings, type Edit } from './layout';
+import { appLabel, appOptions, type Apps } from './names';
+import { Button, Field, SectionLabel, Segmented, Select, Stepper, Switch } from './ui';
 
 /** A list of apps with ✕ to take one out, and a menu to add one. */
 function AppListField({
@@ -50,45 +45,23 @@ function AppListField({
   title: string;
   tip: string;
   packages: ReadonlyArray<string>;
-  apps: ReadonlyMap<string, AppEntry>;
+  apps: Apps;
   installed: ReadonlyArray<string>;
   onAdd: (packageName: string) => void;
   onRemove: (packageName: string) => void;
 }) {
   return (
     <div class="search-apps">
-      <span class="field-label">{title}</span>
       {packages.length > 0 && (
-        <div class="search-app-chips">
+        <div class="chips">
           {packages.map(packageName => (
-            <button key={packageName} type="button" class="search-app-chip" data-tip={`Allow ${label(apps, packageName)} again.`} onClick={() => onRemove(packageName)}>
-              {label(apps, packageName)} <span aria-hidden="true">✕</span>
+            <button key={packageName} type="button" class="chip" data-tip={`Allow ${appLabel(apps, packageName)} again.`} onClick={() => onRemove(packageName)}>
+              {appLabel(apps, packageName)} <span aria-hidden="true">✕</span>
             </button>
           ))}
         </div>
       )}
-      <select
-        class="field"
-        data-tip={tip}
-        aria-label={title}
-        value=""
-        onChange={event => {
-          const value = event.currentTarget.value;
-          event.currentTarget.value = '';
-          if (value !== '') {
-            onAdd(value);
-          }
-        }}
-      >
-        <option value="">Add an app…</option>
-        {installed
-          .filter(packageName => !packages.includes(packageName))
-          .map(packageName => (
-            <option key={packageName} value={packageName}>
-              {label(apps, packageName)}
-            </option>
-          ))}
-      </select>
+      <Select label={title} tip={tip} pick="Add an app…" options={appOptions(apps, installed.filter(name => !packages.includes(name)))} onChange={onAdd} />
     </div>
   );
 }
@@ -138,7 +111,7 @@ function EngineFields({ engine, save }: { engine: Engine; save: (engine: Engine)
   );
 }
 
-export function SearchSettingsPanel({ config, apps, installed, edit }: { config: Config; apps: ReadonlyMap<string, AppEntry>; installed: ReadonlyArray<string>; edit: Edit }) {
+export function SearchSettingsPanel({ config, apps, installed, edit }: { config: Config; apps: Apps; installed: ReadonlyArray<string>; edit: Edit }) {
   const read = readSearchSettings(config);
   if (read.kind === 'broken') {
     return (
@@ -184,7 +157,7 @@ export function SearchSettingsPanel({ config, apps, installed, edit }: { config:
           <li key={group}>
             <span class="app-name">{ORDERED_GROUPS.find(entry => entry.id === group)?.label ?? group}</span>
             <span class="seg">
-              <button type="button" aria-label={`Move ${group} up`} data-tip="Move this group up." disabled={index === 0} onClick={() => save({ ...settings, order: moveGroup(settings.order, group, -1) })}>
+              <button type="button" aria-label={`Move ${group} up`} data-tip="Move this group up." disabled={index === 0} onClick={() => save({ ...settings, order: moveInList(settings.order, index, index - 1) })}>
                 ↑
               </button>
               <button
@@ -192,7 +165,7 @@ export function SearchSettingsPanel({ config, apps, installed, edit }: { config:
                 aria-label={`Move ${group} down`}
                 data-tip="Move this group down."
                 disabled={index === settings.order.length - 1}
-                onClick={() => save({ ...settings, order: moveGroup(settings.order, group, 1) })}
+                onClick={() => save({ ...settings, order: moveInList(settings.order, index, index + 1) })}
               >
                 ↓
               </button>
@@ -300,30 +273,20 @@ function HandlerFields({
   kind: HandlerKind;
   name: string;
   settings: SearchSettings;
-  apps: ReadonlyMap<string, AppEntry>;
+  apps: Apps;
   installed: ReadonlyArray<string>;
   save: (settings: SearchSettings) => void;
 }) {
   const chosen = settings.handlers.defaults[kind];
   return (
     <div class="search-handler">
-      <label class="field-row">
-        <span class="field-label">{name}</span>
-        <select
-          class="field"
-          data-tip={`The app that search uses for ${name.toLocaleLowerCase()}.`}
-          value={chosen ?? ''}
-          onChange={event => save(withDefault(settings, kind, event.currentTarget.value === '' ? null : event.currentTarget.value))}
-        >
-          <option value="">Android default</option>
-          {chosen !== undefined && !installed.includes(chosen) && <option value={chosen}>{label(apps, chosen)} (not installed)</option>}
-          {installed.map(packageName => (
-            <option key={packageName} value={packageName}>
-              {label(apps, packageName)}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Select
+        label={name}
+        tip={`The app that search uses for ${name.toLocaleLowerCase()}.`}
+        value={chosen}
+        options={[['', 'Android default'], ...(chosen === undefined || installed.includes(chosen) ? [] : [[chosen, `${appLabel(apps, chosen)} (not installed)`] as const]), ...appOptions(apps, installed)]}
+        onChange={app => save(withDefault(settings, kind, app === '' ? null : app))}
+      />
       <AppListField
         title={`Never use for ${name.toLocaleLowerCase()}`}
         tip={`No button of these apps shows for ${name.toLocaleLowerCase()}, and the phone never picks them.`}
@@ -341,28 +304,12 @@ function SwipeSelect({ type, side, settings, save }: { type: SwipeType; side: 'r
   const actions: ReadonlyArray<SwipeAction> = SWIPE_TYPES[type].actions;
   const name = side === 'right' ? 'Swipe right' : 'Swipe left';
   return (
-    <label class="field-row">
-      <span class="field-label muted small">{name}</span>
-      <select
-        class="field"
-        data-tip={`What a ${name.toLocaleLowerCase()} on a row of ${SWIPE_TYPES[type].label.toLocaleLowerCase()} does.`}
-        value={settings.swipes[type][side] ?? ''}
-        onChange={event => {
-          const value = event.currentTarget.value;
-          const action = value === '' ? null : actions.find(entry => entry === value);
-          if (action === undefined) {
-            throw new TypeError(`${value} is not a swipe action of ${type}`);
-          }
-          save({ ...settings, swipes: { ...settings.swipes, [type]: { ...settings.swipes[type], [side]: action } } });
-        }}
-      >
-        <option value="">None</option>
-        {actions.map(action => (
-          <option key={action} value={action}>
-            {SWIPE_ACTION_NAMES[action]}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select
+      label={name}
+      tip={`What a ${name.toLocaleLowerCase()} on a row of ${SWIPE_TYPES[type].label.toLocaleLowerCase()} does.`}
+      value={settings.swipes[type][side] ?? ''}
+      options={[['', 'None'], ...actions.map(action => [action, SWIPE_ACTION_NAMES[action]] as const)]}
+      onChange={value => save({ ...settings, swipes: { ...settings.swipes, [type]: { ...settings.swipes[type], [side]: actions.find(action => action === value) ?? null } } })}
+    />
   );
 }

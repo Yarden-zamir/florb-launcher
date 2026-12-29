@@ -1,6 +1,7 @@
 import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, newSitePane, validateConfig, type Config } from '../src/config';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
-import { moveGroup, readSearchSettings, removePane, withSearchSettings } from '../web/editor/src/layout';
+import { moveInList } from '../web/launcher/src/grid';
+import { readSearchSettings, removePane, withSearchSettings } from '../web/editor/src/layout';
 import { DEFAULT_SEARCH_SETTINGS, SEARCH_SETTINGS_KEY, toStored, withBlocked, withDefault } from '../web/launcher/src/searchSettings';
 
 function layout(): Config {
@@ -27,7 +28,7 @@ describe('editor layout changes', () => {
 
 describe('editor search settings (R76)', () => {
   it('stores only what differs from the defaults, and the phone reads it back the same', () => {
-    const settings = withBlocked(withDefault({ ...DEFAULT_SEARCH_SETTINGS, engine: { kind: 'kagi' }, order: moveGroup(DEFAULT_SEARCH_SETTINGS.order, 'apps', -1) }, 'call', 'com.example.dialer'), 'message', 'com.example.sms');
+    const settings = withBlocked(withDefault({ ...DEFAULT_SEARCH_SETTINGS, engine: { kind: 'kagi' }, order: moveInList(DEFAULT_SEARCH_SETTINGS.order, 2, 1) }, 'call', 'com.example.dialer'), 'message', 'com.example.sms');
     const config = withSearchSettings(layout(), settings);
     expect(config.appData[LAUNCHER_ORIGIN][SEARCH_SETTINGS_KEY]).toEqual({
       off: [],
@@ -50,12 +51,5 @@ describe('editor search settings (R76)', () => {
 
   it('throws instead of writing settings that the phone would refuse', () => {
     expect(() => withSearchSettings(layout(), { ...DEFAULT_SEARCH_SETTINGS, engine: { kind: 'custom', template: 'http://no-https/%s' } })).toThrow(TypeError);
-  });
-
-  it('moves a group one place and keeps the ends', () => {
-    const order = DEFAULT_SEARCH_SETTINGS.order;
-    expect(moveGroup(order, 'typed', -1)).toEqual([...order]);
-    expect(moveGroup(order, 'typed', 1).slice(0, 2)).toEqual(['math', 'typed']);
-    expect(moveGroup(order, 'web', 1)).toEqual([...order]);
   });
 });

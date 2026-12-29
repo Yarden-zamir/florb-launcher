@@ -22,7 +22,7 @@ import {
   type WidgetRules,
 } from '../src/appWidgetGrid';
 import { colorParts, paneColor } from '../src/color';
-import { isAndroidWidgetPane, isLauncherPane, isSitePane, launcherPaneKind, newAndroidWidgetPane, parseConfig, validateConfig } from '../src/config';
+import { isAndroidWidgetPane, isLauncherPane, isSitePane, launcherPaneKind, newAndroidWidgetPane, parseConfig } from '../src/config';
 import { seedConfig } from '../src/seed';
 
 const clock = 'com.google.android.deskclock/com.android.alarmclock.DigitalAppWidgetProvider';

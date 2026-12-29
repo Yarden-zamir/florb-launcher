@@ -12,7 +12,7 @@ import type { AppEntry } from '../../launcher/src/protocol';
 import { TileIcon } from '../../launcher/src/ui/TileIcon';
 import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
 import { widgetFrameSrc } from '../../launcher/src/widget';
-import { setLauncherKeys } from './layout';
+import { setLauncherKeys, type Edit } from './layout';
 import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
 
 /** The phone screen in CSS pixels of the editor; the canvas stores CSS pixels of a phone 412 wide. */
@@ -20,8 +20,6 @@ const SCREEN = { width: 412 * 0.8, height: 915 * 0.8 } as const;
 const SCALE = 0.8;
 const ALIGN_TEXT = { start: 'Left', center: 'Centre', end: 'Right' } as const;
 const LAYER_TEXT: Readonly<Record<LayerMove, string>> = { front: 'To front', forward: 'Forward', backward: 'Backward', back: 'To back' };
-
-type Edit = (change: (config: Config) => Config | null) => void;
 
 function tileName(item: CanvasItem, apps: ReadonlyMap<string, AppEntry>, panes: ReadonlyArray<{ id: string; label: string }>): string {
   const tile = item.tile;

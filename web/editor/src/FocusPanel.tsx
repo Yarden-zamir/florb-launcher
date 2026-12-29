@@ -32,10 +32,8 @@ import {
 import { LAUNCHER_ORIGIN, type AppEntry } from '../../launcher/src/protocol';
 import { AutomationFields } from './AutomationFields';
 import { WhenFields } from './WhenFields';
-import { setLauncherKeys } from './layout';
+import { setLauncherKeys, type Edit } from './layout';
 import { Button, Field, SectionLabel, Segmented } from './ui';
-
-type Edit = (change: (config: Config) => Config | null) => void;
 
 /** The modes of `config`, or why they do not read. */
 export function readFocus(config: Config): FocusData | string {
