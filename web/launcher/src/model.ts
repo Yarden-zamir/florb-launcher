@@ -23,6 +23,7 @@
  * has its own id, so a move, a remove, Undo, gestures and the icon size act on one copy.
  * Plain TypeScript without DOM types: React Native (src/seed.ts) and the tests use it too.
  */
+import { isObject } from '../../../src/util';
 import { DEFAULT_GLOBAL_GESTURES, parseGlobalGestures, parseItemGestures, type GlobalGestures, type ItemGestures } from './actions';
 import { ADDRESS_LIMIT, DETAIL_ACTIONS, GLANCE_CITY_LIMIT, isHttpsAddress, isPackageName, parseDetailRef, type ContactAction, type DetailRef, type Json, type Request } from './protocol';
 import type { FocusData } from './focus';
@@ -354,10 +355,6 @@ export class InvalidDataError extends Error {}
 
 function fail(message: string): never {
   throw new InvalidDataError(message);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function int(value: unknown, what: string): number {

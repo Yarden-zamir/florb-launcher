@@ -3,6 +3,7 @@
  * types, so the tests, the layout editor and React Native use it too. A dynamic folder (README R70) holds one
  * `AppRule`; the phone computes its apps (match.ts), the layout holds only the rule.
  */
+import { isObject } from '../../../../src/util';
 import { keep } from '../keep';
 import { APP_CATEGORIES, USAGE_WINDOWS, type AppCategory, type UsageWindow } from '../protocol';
 
@@ -83,10 +84,6 @@ export const RULE_LIMITS = {
 
 /** The error of `parseAppRule`; model.ts passes its own, so a broken rule is broken layout data. */
 type Fail = (message: string) => never;
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function oneOf<T extends string | number>(value: unknown, options: ReadonlyArray<T>, what: string, fail: Fail): T {
   if (!(options as ReadonlyArray<unknown>).includes(value)) {

@@ -70,7 +70,6 @@ describe('typed text (R54)', () => {
     expect(keys('wifi', { settings, recentKeys: [] })).not.toContain('setting:wifi');
     const noMaps = parseSearchSettings({ off: ['maps', 'web', 'math'] });
     expect(keys('2+2', { settings: noMaps, recentKeys: [] })).toEqual([]);
-    expect(() => parseSearchSettings({ off: ['nope'] })).toThrow(TypeError);
   });
 });
 

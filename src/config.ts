@@ -259,8 +259,8 @@ function parsePane(value: unknown, what: string): PaneSpec {
   };
   if (value.widget !== undefined) {
     only('widget', 'a widget pane');
-    const widget = { ...parseWidget(value.widget, `${what}.widget`, fail), ...unknownFields(value.widget, ['html', 'hosts']) };
-    return { ...base, widget, ...extra };
+    const { html, hosts } = parseWidget(value.widget, `${what}.widget`, fail);
+    return { ...base, widget: { html, hosts, ...unknownFields(value.widget, ['html', 'hosts']) }, ...extra };
   }
   if (value.appWidgets !== undefined) {
     only('appWidgets', 'an Android widget pane');

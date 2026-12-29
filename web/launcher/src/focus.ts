@@ -12,6 +12,7 @@
  *
  * Plain TypeScript without DOM types: React Native, the layout editor and the tests use it too.
  */
+import { isObject } from '../../../src/util';
 import { PAGE_DOTS_HOLD_MS, isIconPackId, type IconPackId, type MapCell, type PageDots } from '../../../src/config';
 import { keep } from './keep';
 import { MAP_LIMIT, PANE_ID_LIMIT } from './actions';
@@ -151,10 +152,6 @@ function fail(message: string): never {
   throw new InvalidDataError(message);
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 export function isModeId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= FOCUS_LIMITS.id && [...value].every(char => ID_CHARS.includes(char));
 }
@@ -207,7 +204,7 @@ function parsePanes(value: unknown, what: string): Record<string, MapCell | null
     if (!isObject(at)) {
       fail(`${where} is not a map cell {x, y} or null`);
     }
-    const cell = { x: coordinate(at.x, `${where}.x`), y: coordinate(at.y, `${where}.y`) };
+    const cell = keep(at, { x: coordinate(at.x, `${where}.x`), y: coordinate(at.y, `${where}.y`) });
     const key = `${cell.x},${cell.y}`;
     if (cells.has(key)) {
       fail(`${what} puts two panes at ${key}`);
@@ -350,7 +347,7 @@ export function withMode(data: LauncherData, mode: FocusMode | null): LauncherDa
   if (mode === null) {
     return data;
   }
-  const panes = Object.fromEntries(Object.entries(data.panes).map(([paneId, pane]) => [paneId, { items: shownItems(pane.items, mode.grids[paneId]) }]));
+  const panes = Object.fromEntries(Object.entries(data.panes).map(([paneId, pane]) => [paneId, { ...pane, items: shownItems(pane.items, mode.grids[paneId]) }]));
   return { ...data, panes, dock: mode.dock ?? data.dock };
 }
 

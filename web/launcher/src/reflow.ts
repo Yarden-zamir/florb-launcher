@@ -13,6 +13,7 @@
  * 5. Every size comes from the layout before the first change (`ReflowBase`), so a return to that size gives that
  *    layout back exactly. Any other change of the layout makes the current layout the new base.
  */
+import { sameJson } from './keep';
 import { entryOfItem, fits, insideGrid, itemOfEntry, nearestFree, overlaps, pinnedIds, type GridSize } from './grid';
 import { KEYS, isIconTile, toJson, type DockEntry, type GridItem, type GridSettings, type LauncherData, type ReflowBase } from './model';
 import type { Json } from './protocol';
@@ -118,22 +119,6 @@ export function reflow(base: ReflowBase, size: GridSize, dockPane: string | null
     panes[paneId] = reflowItems(base.panes[paneId] ?? [], size, paneId === dockPane ? dockExtras : []);
   }
   return { panes, dock: base.dock.slice(0, size.columns) };
-}
-
-/** True for two JSON values with the same content, in any key order. */
-export function sameJson(a: unknown, b: unknown): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((entry, index) => sameJson(entry, b[index]));
-  }
-  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) {
-    return false;
-  }
-  const keysA = Object.keys(a).filter(key => (a as Record<string, unknown>)[key] !== undefined);
-  const keysB = Object.keys(b).filter(key => (b as Record<string, unknown>)[key] !== undefined);
-  return keysA.length === keysB.length && keysA.every(key => sameJson((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
 }
 
 /** True when the layout is still what `base` gives at `size`: no other change came after the last change of size. */

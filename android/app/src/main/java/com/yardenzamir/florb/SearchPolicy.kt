@@ -6,7 +6,7 @@ import org.json.JSONObject
 /**
  * The parts of the search settings that the phone applies when it builds an intent (README R64): the app for each
  * kind of action, the apps that never handle a kind, the apps hidden from search, and the web search engine. The page
- * shows the same rules (web/launcher/src/searchSettings.ts), but only this check counts: a page cannot go around it.
+ * shows the same rules (web/launcher/src/search/settings.ts), but only this check counts: a page cannot go around it.
  * No Android types, so JVM tests cover it.
  */
 object SearchPolicy {
@@ -19,10 +19,10 @@ object SearchPolicy {
     WEB("web"),
   }
 
-  /** The key of the launcher data (`SEARCH_SETTINGS_KEY` in searchSettings.ts). */
+  /** The key of the launcher data (`SEARCH_SETTINGS_KEY` in search/settings.ts). */
   const val KEY = "searchSettings"
 
-  /** The same limits as `HANDLER_APPS_LIMIT` and `TEMPLATE_LIMIT` in searchSettings.ts. */
+  /** The same limits as `HANDLER_APPS_LIMIT` and `TEMPLATE_LIMIT` in search/settings.ts. */
   const val APPS_LIMIT = 100
   const val TEMPLATE_LIMIT = 500
   const val GOOGLE = "https://www.google.com/search?q=%s"
@@ -37,7 +37,7 @@ object SearchPolicy {
 
   val DEFAULTS = Settings(Handlers(emptyMap(), emptyMap(), emptySet()), GOOGLE)
 
-  /** The rule of `isEngineTemplate` in searchSettings.ts. */
+  /** The rule of `isEngineTemplate` in search/settings.ts. */
   fun isTemplate(value: String): Boolean =
     value.length <= TEMPLATE_LIMIT &&
       value.startsWith("https://") &&
@@ -47,15 +47,14 @@ object SearchPolicy {
 
   /**
    * The settings of the stored value `searchSettings`, or [DEFAULTS] for none. Reads only `handlers` and `engine`; the
-   * page checks the rest. Throws [IllegalArgumentException] for a value of another shape.
+   * page checks the rest. A kind of a newer Florb (an action, an engine) falls back alone. Throws
+   * [IllegalArgumentException] for a value of another shape.
    */
   fun parse(value: Any?): Settings {
     if (value == null || value == JSONObject.NULL) return DEFAULTS
     require(value is JSONObject) { "searchSettings is not an object" }
     return Settings(handlers(value.opt("handlers")), engine(value.opt("engine")))
   }
-
-  private fun kindOf(name: String): Kind = Kind.entries.firstOrNull { it.json == name } ?: throw IllegalArgumentException("$name is not a kind of action")
 
   private fun packages(value: Any?, what: String): Set<String> {
     require(value is JSONArray && value.length() <= APPS_LIMIT) { "$what is not a list of at most $APPS_LIMIT package names" }
@@ -68,14 +67,14 @@ object SearchPolicy {
     if (value == null) return DEFAULTS.handlers
     require(value is JSONObject) { "handlers is not an object" }
     val defaults = (value.optJSONObject("defaults") ?: JSONObject()).let { json ->
-      json.keys().asSequence().associate { name ->
-        val app = json.opt(name)
-        require(app is String && BridgeMessages.isPackageName(app)) { "handlers.defaults.$name is not a package name" }
-        kindOf(name) to app
+      Kind.entries.filter { json.has(it.json) }.associateWith { kind ->
+        val app = json.opt(kind.json)
+        require(app is String && BridgeMessages.isPackageName(app)) { "handlers.defaults.${kind.json} is not a package name" }
+        app
       }
     }
     val blocked = (value.optJSONObject("blocked") ?: JSONObject()).let { json ->
-      json.keys().asSequence().associate { name -> kindOf(name) to packages(json.opt(name), "handlers.blocked.$name") }
+      Kind.entries.filter { json.has(it.json) }.associateWith { packages(json.opt(it.json), "handlers.blocked.${it.json}") }
     }
     val hidden = if (value.has("hidden")) packages(value.opt("hidden"), "handlers.hidden") else emptySet()
     return Handlers(defaults, blocked, hidden)
@@ -90,7 +89,7 @@ object SearchPolicy {
       require(isTemplate(template)) { "engine.template is not an https address with %s" }
       return template
     }
-    return ENGINES[kind] ?: throw IllegalArgumentException("engine.kind $kind is unknown")
+    return ENGINES[kind] ?: GOOGLE
   }
 
   /** The address of a web search: the template with the query in place of each `%s`. [encode] is `Uri.encode`. */

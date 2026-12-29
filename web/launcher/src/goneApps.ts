@@ -29,7 +29,7 @@ import {
   type Tile,
 } from './model';
 import type { Json } from './protocol';
-import { sameJson } from './reflow';
+import { sameJson } from './keep';
 
 /** True for a tile of one cell that stays. */
 type Keep = (tile: IconTile) => boolean;

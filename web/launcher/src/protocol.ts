@@ -8,6 +8,7 @@
  * main frame. The page sends JSON text with `florb.postMessage`; Florb answers and sends events to `florb.onmessage`.
  * The first state comes before any page script runs, in `window.__florbInit` (a document-start script).
  */
+import { isObject } from '../../../src/util';
 
 /** Any JSON value. Stored data of a launcher pane is JSON. */
 export type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json };
@@ -738,10 +739,6 @@ export function isPackageName(value: unknown): value is string {
 
 export function isDataKey(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 1 && value.length <= DATA_LIMITS.key;
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** The kinds of search actions that apps handle. The same list as `SearchPolicy.Kind` in SearchPolicy.kt. */

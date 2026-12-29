@@ -9,6 +9,8 @@
  *
  * Plain TypeScript without DOM types: the tests use it.
  */
+import { isObject } from '../../../../src/util';
+import { sameJson } from '../keep';
 import { isPackageName, type ContactDetailKind, type Json, type SearchHandlerKind } from '../protocol';
 
 export const SEARCH_SOURCES = [
@@ -137,6 +139,8 @@ export const DEFAULT_SWIPES: { readonly [T in SwipeType]: SwipePair } = {
   provider: { right: null, left: null },
 };
 
+type JsonObject = { readonly [key: string]: Json };
+
 export type SearchSettings = {
   /** The sources that are off. Every source is on by default. */
   readonly off: ReadonlySet<SearchSource>;
@@ -153,8 +157,8 @@ export type SearchSettings = {
   readonly match: 'anywhere' | 'start';
   readonly handlers: Handlers;
   readonly swipes: { readonly [T in SwipeType]: SwipePair };
-  /** Fields that this version does not know: a newer Florb or the layout editor wrote them, and `toStored` keeps them. */
-  readonly unknown: Readonly<Record<string, Json>>;
+  /** The value that these settings were read from, with all that this version does not know. `toStored` changes it. */
+  readonly stored: JsonObject;
 };
 
 export const SEARCH_SETTINGS_KEY = 'searchSettings';
@@ -172,42 +176,47 @@ export const DEFAULT_SEARCH_SETTINGS: SearchSettings = {
   match: 'anywhere',
   handlers: { defaults: {}, blocked: {}, hidden: [] },
   swipes: DEFAULT_SWIPES,
-  unknown: {},
+  stored: {},
 };
 // --- Reading ---------------------------------------------------------------------------------------------------------
-
-type JsonObject = { readonly [key: string]: Json };
 
 function fail(what: string): never {
   throw new TypeError(`${SEARCH_SETTINGS_KEY}.${what}`);
 }
 
 function objectOf(value: Json | undefined, what: string): JsonObject {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (value !== undefined && !isObject(value)) {
     fail(`${what} is not an object`);
   }
-  return value as JsonObject;
+  return (value ?? {}) as JsonObject;
 }
 
-function oneOf<T extends string>(value: Json | undefined, options: ReadonlyArray<T>, what: string): T {
-  if (typeof value !== 'string' || !(options as ReadonlyArray<string>).includes(value)) {
-    fail(`${what} is not one of ${options.join(', ')}`);
+/** One of `options`; `fallback` for no value, and for a text that is none of them: a newer version knows it. */
+function oneOf<T extends string>(value: Json | undefined, options: ReadonlyArray<T>, fallback: T, what: string): T {
+  if (value !== undefined && typeof value !== 'string') {
+    fail(`${what} is not text`);
   }
-  return value as T;
+  return options.find(option => option === value) ?? fallback;
 }
 
+/** The entries of a list that this version knows. */
 function listOf<T extends string>(value: Json | undefined, options: ReadonlyArray<T>, what: string): T[] {
-  if (!Array.isArray(value)) {
-    fail(`${what} is not a list`);
+  if (value === undefined) {
+    return [...options];
   }
-  const list = value.map((item, index) => oneOf(item, options, `${what}[${index}]`));
-  if (new Set(list).size !== list.length) {
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) {
+    fail(`${what} is not a list of texts`);
+  }
+  if (new Set(value).size !== value.length) {
     fail(`${what} has an entry twice`);
   }
-  return list;
+  return value.filter((item): item is T => (options as ReadonlyArray<Json>).includes(item));
 }
 
-function whole(value: Json | undefined, min: number, max: number, what: string): number {
+function whole(value: Json | undefined, min: number, max: number, fallback: number, what: string): number {
+  if (value === undefined) {
+    return fallback;
+  }
   if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
     fail(`${what} is not a whole number from ${min} to ${max}`);
   }
@@ -215,13 +224,17 @@ function whole(value: Json | undefined, min: number, max: number, what: string):
 }
 
 function flag(value: Json | undefined, what: string): boolean {
-  if (typeof value !== 'boolean') {
+  if (value !== undefined && typeof value !== 'boolean') {
     fail(`${what} is not true or false`);
   }
-  return value;
+  // Every switch is on by default.
+  return value ?? true;
 }
 
 function packages(value: Json | undefined, what: string): string[] {
+  if (value === undefined) {
+    return [];
+  }
   if (!Array.isArray(value) || value.length > HANDLER_APPS_LIMIT || !value.every(isPackageName) || new Set(value).size !== value.length) {
     fail(`${what} is not a list of at most ${HANDLER_APPS_LIMIT} different package names`);
   }
@@ -240,39 +253,35 @@ export function isEngineTemplate(value: unknown): value is string {
   );
 }
 
-const HANDLER_IDS = HANDLER_KINDS.map(kind => kind.id);
-
 function parseHandlers(value: Json | undefined): Handlers {
-  if (value === undefined) {
-    return DEFAULT_SEARCH_SETTINGS.handlers;
-  }
   const object = objectOf(value, 'handlers');
+  const storedDefaults = objectOf(object.defaults, 'handlers.defaults');
+  const storedBlocked = objectOf(object.blocked, 'handlers.blocked');
   const defaults: Partial<Record<HandlerKind, string>> = {};
-  for (const [kind, app] of Object.entries(objectOf(object.defaults ?? {}, 'handlers.defaults'))) {
-    const id = oneOf(kind, HANDLER_IDS, 'handlers.defaults key');
+  const blocked: Partial<Record<HandlerKind, ReadonlyArray<string>>> = {};
+  for (const { id } of HANDLER_KINDS) {
+    const app = storedDefaults[id];
+    const apps = packages(storedBlocked[id], `handlers.blocked.${id}`);
+    if (apps.length > 0) {
+      blocked[id] = apps;
+    }
+    if (app === undefined) {
+      continue;
+    }
     if (!isPackageName(app)) {
-      fail(`handlers.defaults.${kind} is not a package name`);
+      fail(`handlers.defaults.${id} is not a package name`);
+    }
+    if (apps.includes(app)) {
+      fail(`handlers: ${app} is the default and blocked for ${id}`);
     }
     defaults[id] = app;
   }
-  const blocked: Partial<Record<HandlerKind, ReadonlyArray<string>>> = {};
-  for (const [kind, apps] of Object.entries(objectOf(object.blocked ?? {}, 'handlers.blocked'))) {
-    blocked[oneOf(kind, HANDLER_IDS, 'handlers.blocked key')] = packages(apps, `handlers.blocked.${kind}`);
-  }
-  for (const [kind, app] of Object.entries(defaults)) {
-    if (blocked[kind as HandlerKind]?.includes(app) === true) {
-      fail(`handlers: ${app} is the default and blocked for ${kind}`);
-    }
-  }
-  return { defaults, blocked, hidden: object.hidden === undefined ? [] : packages(object.hidden, 'handlers.hidden') };
+  return { defaults, blocked, hidden: packages(object.hidden, 'handlers.hidden') };
 }
 
 function parseEngine(value: Json | undefined): Engine {
-  if (value === undefined) {
-    return DEFAULT_SEARCH_SETTINGS.engine;
-  }
   const object = objectOf(value, 'engine');
-  const kind = oneOf(object.kind, [...ENGINES.map(engine => engine.id), 'custom'] as const, 'engine.kind');
+  const kind = oneOf(object.kind, [...ENGINES.map(engine => engine.id), 'custom'] as const, DEFAULT_SEARCH_SETTINGS.engine.kind, 'engine.kind');
   if (kind !== 'custom') {
     return { kind };
   }
@@ -283,117 +292,68 @@ function parseEngine(value: Json | undefined): Engine {
 }
 
 function parseSwipes(value: Json | undefined): SearchSettings['swipes'] {
-  if (value === undefined) {
-    return DEFAULT_SWIPES;
-  }
   const object = objectOf(value, 'swipes');
-  const swipes = { ...DEFAULT_SWIPES };
-  for (const [type, pair] of Object.entries(object)) {
-    const id = oneOf(type, Object.keys(SWIPE_TYPES) as SwipeType[], 'swipes key');
-    const sides = objectOf(pair, `swipes.${type}`);
-    const actions: ReadonlyArray<string> = SWIPE_TYPES[id].actions;
-    const side = (name: 'right' | 'left'): SwipeAction | null => {
-      const chosen = sides[name];
-      if (chosen === undefined) {
-        return DEFAULT_SWIPES[id][name];
-      }
-      return chosen === null ? null : (oneOf(chosen, actions, `swipes.${type}.${name}`) as SwipeAction);
-    };
-    swipes[id] = { right: side('right'), left: side('left') };
-  }
-  return swipes;
+  const pair = (type: SwipeType): SwipePair => {
+    const sides = objectOf(object[type], `swipes.${type}`);
+    const side = (name: 'right' | 'left') => (sides[name] === null ? null : SWIPE_TYPES[type].actions.find(action => action === sides[name]) ?? DEFAULT_SWIPES[type][name]);
+    return { right: side('right'), left: side('left') };
+  };
+  return Object.fromEntries((Object.keys(SWIPE_TYPES) as SwipeType[]).map(type => [type, pair(type)])) as SearchSettings['swipes'];
 }
 
-const SOURCE_IDS = SEARCH_SOURCES.map(source => source.id);
-
-/** The stored settings; no value gives the defaults. Throws a `TypeError` with the first problem. */
+/**
+ * The stored settings; no value gives the defaults. A kind that this version does not know (a source, a group, an
+ * engine, an action) falls back alone and stays in `stored`. Throws a `TypeError` with the first broken value.
+ */
 export function parseSearchSettings(value: Json | undefined): SearchSettings {
-  if (value === undefined) {
-    return DEFAULT_SEARCH_SETTINGS;
-  }
-  const object = objectOf(value, '(settings)');
-  const known = ['off', 'order', 'max', 'contactDetails', 'contactApps', 'engine', 'recents', 'enterOpensFirst', 'keyboardAtOnce', 'match', 'handlers', 'swipes'];
+  const stored = objectOf(value, '(settings)');
   const d = DEFAULT_SEARCH_SETTINGS;
-  const order = object.order === undefined ? d.order : listOf(object.order, d.order, 'order');
-  if (order.length !== d.order.length) {
-    fail(`order does not name every group: ${d.order.join(', ')}`);
-  }
-  const max = { ...d.max };
-  for (const [group, count] of Object.entries(object.max === undefined ? {} : objectOf(object.max, 'max'))) {
-    const entry = LIMITED_GROUPS.find(limited => limited.id === group) ?? fail(`max.${group} is not a group with a limit`);
-    max[entry.id] = whole(count, 1, entry.most, `max.${group}`);
-  }
-  const recents = object.recents === undefined ? undefined : objectOf(object.recents, 'recents');
+  const order = listOf(stored.order, d.order, 'order');
+  const max = objectOf(stored.max, 'max');
+  const recents = objectOf(stored.recents, 'recents');
   return {
-    off: new Set(object.off === undefined ? [] : listOf(object.off, SOURCE_IDS, 'off')),
-    order,
-    max,
-    contactDetails: object.contactDetails === undefined ? d.contactDetails : new Set(listOf(object.contactDetails, CONTACT_DETAIL_CHOICES.map(choice => choice.id), 'contactDetails')),
-    contactApps: object.contactApps === undefined ? d.contactApps : flag(object.contactApps, 'contactApps'),
-    engine: parseEngine(object.engine),
-    recents:
-      recents === undefined
-        ? d.recents
-        : {
-            keep: recents.keep === undefined ? d.recents.keep : whole(recents.keep, RECENTS_KEEP.min, RECENTS_KEEP.max, 'recents.keep'),
-            record: recents.record === undefined ? d.recents.record : flag(recents.record, 'recents.record'),
-          },
-    enterOpensFirst: object.enterOpensFirst === undefined ? d.enterOpensFirst : flag(object.enterOpensFirst, 'enterOpensFirst'),
-    keyboardAtOnce: object.keyboardAtOnce === undefined ? d.keyboardAtOnce : flag(object.keyboardAtOnce, 'keyboardAtOnce'),
-    match: object.match === undefined ? d.match : oneOf(object.match, ['anywhere', 'start'] as const, 'match'),
-    handlers: parseHandlers(object.handlers),
-    swipes: parseSwipes(object.swipes),
-    unknown: Object.fromEntries(Object.entries(object).filter(([key]) => !known.includes(key))),
+    off: new Set(stored.off === undefined ? [] : listOf(stored.off, SEARCH_SOURCES.map(source => source.id), 'off')),
+    // A group that the list leaves out goes last.
+    order: [...order, ...d.order.filter(group => !order.includes(group))],
+    max: Object.fromEntries(LIMITED_GROUPS.map(group => [group.id, whole(max[group.id], 1, group.most, group.initial, `max.${group.id}`)])) as SearchSettings['max'],
+    contactDetails: new Set(listOf(stored.contactDetails, CONTACT_DETAIL_CHOICES.map(choice => choice.id), 'contactDetails')),
+    contactApps: flag(stored.contactApps, 'contactApps'),
+    engine: parseEngine(stored.engine),
+    recents: { keep: whole(recents.keep, RECENTS_KEEP.min, RECENTS_KEEP.max, d.recents.keep, 'recents.keep'), record: flag(recents.record, 'recents.record') },
+    enterOpensFirst: flag(stored.enterOpensFirst, 'enterOpensFirst'),
+    keyboardAtOnce: flag(stored.keyboardAtOnce, 'keyboardAtOnce'),
+    match: oneOf(stored.match, ['anywhere', 'start'] as const, d.match, 'match'),
+    handlers: parseHandlers(stored.handlers),
+    swipes: parseSwipes(stored.swipes),
+    stored,
   };
 }
 
 // --- Writing ---------------------------------------------------------------------------------------------------------
 
-/** The settings as stored data: only what differs from the defaults, so a layout stays short. */
+function plain({ stored: _, off, contactDetails, ...rest }: SearchSettings): Json {
+  return { ...rest, off: [...off], contactDetails: [...contactDetails] } as unknown as Json;
+}
+
+/** `stored` with only what differs between `before` and `after`: what this version does not know stays as it is. */
+function changed(stored: Json | undefined, before: Json | undefined, after: Json | undefined): Json | undefined {
+  if (sameJson(before, after)) {
+    return stored;
+  }
+  if (isObject(before) && isObject(after)) {
+    const from = (isObject(stored) ? stored : {}) as JsonObject;
+    const keys = new Set([...Object.keys(from), ...Object.keys(after)]);
+    return Object.fromEntries([...keys].map(key => [key, changed(from[key], before[key] as Json, after[key] as Json)]).filter(([, value]) => value !== undefined)) as JsonObject;
+  }
+  if (Array.isArray(stored) && Array.isArray(before) && Array.isArray(after)) {
+    return [...after, ...stored.filter(item => !before.includes(item))];
+  }
+  return after;
+}
+
+/** The settings as stored data: `stored` with the changes since it was read, so a layout stays short. */
 export function toStored(settings: SearchSettings): Json {
-  const d = DEFAULT_SEARCH_SETTINGS;
-  const out: { [key: string]: Json } = { ...settings.unknown, off: SOURCE_IDS.filter(id => settings.off.has(id)) };
-  if (settings.order.join() !== d.order.join()) {
-    out.order = [...settings.order];
-  }
-  const max = Object.fromEntries(LIMITED_GROUPS.filter(group => settings.max[group.id] !== group.initial).map(group => [group.id, settings.max[group.id]]));
-  if (Object.keys(max).length > 0) {
-    out.max = max;
-  }
-  if (settings.contactDetails.size !== d.contactDetails.size) {
-    out.contactDetails = CONTACT_DETAIL_CHOICES.map(choice => choice.id).filter(id => settings.contactDetails.has(id));
-  }
-  if (!settings.contactApps) {
-    out.contactApps = false;
-  }
-  if (settings.engine.kind !== 'google') {
-    out.engine = settings.engine.kind === 'custom' ? { kind: 'custom', template: settings.engine.template } : { kind: settings.engine.kind };
-  }
-  if (settings.recents.keep !== d.recents.keep || settings.recents.record !== d.recents.record) {
-    out.recents = { keep: settings.recents.keep, record: settings.recents.record };
-  }
-  for (const key of ['enterOpensFirst', 'keyboardAtOnce'] as const) {
-    if (settings[key] !== d[key]) {
-      out[key] = settings[key];
-    }
-  }
-  if (settings.match !== d.match) {
-    out.match = settings.match;
-  }
-  const { defaults, blocked, hidden } = settings.handlers;
-  const blockedLists = Object.fromEntries(Object.entries(blocked).filter(([, apps]) => apps !== undefined && apps.length > 0)) as { [key: string]: Json };
-  if (Object.keys(defaults).length > 0 || Object.keys(blockedLists).length > 0 || hidden.length > 0) {
-    out.handlers = { defaults: { ...defaults } as { [key: string]: Json }, blocked: blockedLists, hidden: [...hidden] };
-  }
-  const swipes = Object.fromEntries(
-    (Object.keys(SWIPE_TYPES) as SwipeType[])
-      .filter(type => settings.swipes[type].right !== DEFAULT_SWIPES[type].right || settings.swipes[type].left !== DEFAULT_SWIPES[type].left)
-      .map(type => [type, { right: settings.swipes[type].right, left: settings.swipes[type].left }]),
-  );
-  if (Object.keys(swipes).length > 0) {
-    out.swipes = swipes;
-  }
-  return out;
+  return { off: [], ...(changed(settings.stored, plain(parseSearchSettings(settings.stored)), plain(settings)) as JsonObject) };
 }
 
 export function isOn(settings: SearchSettings, source: SearchSource): boolean {

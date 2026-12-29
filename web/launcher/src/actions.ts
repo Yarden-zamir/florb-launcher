@@ -12,6 +12,7 @@
  *
  * Plain TypeScript without DOM types: the tests use it.
  */
+import { isObject } from '../../../src/util';
 import { keep } from './keep';
 import { MINI_PANE_SIZE, isPackageName, type SwipeDirection } from './protocol';
 
@@ -144,10 +145,6 @@ function fail(message: string): never {
   throw new InvalidActionError(message);
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function text(value: unknown, limit: number, what: string): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > limit) {
     fail(`${what} is not text of 1 to ${limit} characters`);
@@ -215,14 +212,7 @@ export function parseItemGestures(value: unknown, what: string): ItemGestures {
   if (!isObject(value)) {
     fail(`${what} is not an object`);
   }
-  const result: Partial<Record<ItemTrigger, Action>> = {};
-  for (const [trigger, action] of Object.entries(value)) {
-    if (!(ITEM_TRIGGERS as ReadonlyArray<string>).includes(trigger)) {
-      fail(`${what}.${trigger.slice(0, 40)} is not a trigger`);
-    }
-    result[trigger as ItemTrigger] = parseAction(action, `${what}.${trigger}`);
-  }
-  return result;
+  return keep(value, Object.fromEntries(ITEM_TRIGGERS.filter(trigger => value[trigger] !== undefined).map(trigger => [trigger, parseAction(value[trigger], `${what}.${trigger}`)])));
 }
 
 /** Every trigger must be there: a missing one is a broken write, not a default. */

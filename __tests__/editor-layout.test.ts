@@ -44,7 +44,7 @@ describe('editor search settings (R76)', () => {
       off: [],
       order: ['typed', 'apps', 'math', 'settings', 'shortcuts', 'web'],
       engine: { kind: 'kagi' },
-      handlers: { defaults: { call: 'com.example.dialer' }, blocked: { message: ['com.example.sms'] }, hidden: [] },
+      handlers: { defaults: { call: 'com.example.dialer' }, blocked: { call: [], message: ['com.example.sms'] } },
     });
     const read = readSearchSettings(config);
     expect(read.kind === 'ok' && toStored(read.settings)).toEqual(toStored(settings));
@@ -53,10 +53,10 @@ describe('editor search settings (R76)', () => {
 
   it('says what is wrong with settings that the phone cannot read', () => {
     const base = layout();
-    const broken: Config = { ...base, appData: { [LAUNCHER_ORIGIN]: { ...base.appData[LAUNCHER_ORIGIN], [SEARCH_SETTINGS_KEY]: { off: ['nope'] } } } };
+    const broken: Config = { ...base, appData: { [LAUNCHER_ORIGIN]: { ...base.appData[LAUNCHER_ORIGIN], [SEARCH_SETTINGS_KEY]: { off: 'nope' } } } };
     const read = readSearchSettings(broken);
     expect(read.kind).toBe('broken');
-    expect(readSearchSettings(withSearchSettings(broken, DEFAULT_SEARCH_SETTINGS))).toEqual({ kind: 'ok', settings: DEFAULT_SEARCH_SETTINGS });
+    expect(readSearchSettings(withSearchSettings(broken, DEFAULT_SEARCH_SETTINGS))).toEqual({ kind: 'ok', settings: { ...DEFAULT_SEARCH_SETTINGS, stored: { off: [] } } });
   });
 
   it('throws instead of writing settings that the phone would refuse', () => {

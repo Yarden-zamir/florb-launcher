@@ -3,6 +3,7 @@
  * and the agent CLI (bin/florb-remote.mjs) exchange, and the conflict rule. The rule lives here only, so the server
  * and the tests use the same code.
  */
+import { isObject } from '../util';
 import { InvalidConfigError, validateConfig, type Config } from '../config';
 import { isProviderName, type ResizeMode, type WidgetRules } from '../appWidgetGrid';
 
@@ -154,10 +155,6 @@ const DP_LIMIT = 10_000;
 // --- Parsing ----------------------------------------------------------------------------------------------------
 
 export class InvalidMessageError extends Error {}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function wholeNumber(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
