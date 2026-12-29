@@ -10,11 +10,11 @@ import { useLayer } from '../ui/layers';
 import { TileIcon } from '../ui/TileIcon';
 import { iconRadius } from './metrics';
 import type { Slot } from './FolderTile';
-import { OVERLAY_ROWS, overlaySlotAt, type OverlayGeometry } from './overlayGeometry';
+import { overlaySlotAt, type OverlayGeometry } from './overlayGeometry';
 
 /**
  * An open folder or the open recent apps, full screen over a dimmed launcher: the name and the tiles in pages of
- * 3 × 4, with dots. Swipe sideways between pages. A tap that is not on a tile closes it. GridApp keeps the page
+ * 3 or 4 columns, with dots. Swipe sideways between pages. A tap that is not on a tile closes it. GridApp keeps the page
  * (`page`, `onPage`): a drag that rests at a side edge turns it.
  *
  * Rename: a tap on the name turns it into a text field at the same place and size, and opens the keyboard. Enter or
@@ -193,7 +193,7 @@ export function FolderOverlay({
       <div
         ref={pagesRef}
         class="overlay-pages"
-        style={{ position: 'absolute', overflowY: 'hidden', top: `${g.gridTop}px`, left: `${g.left}px`, width: `${g.gridW}px`, height: `${g.slotH * OVERLAY_ROWS}px` }}
+        style={{ position: 'absolute', overflowY: 'hidden', top: `${g.gridTop}px`, left: `${g.left}px`, width: `${g.gridW}px`, height: `${g.slotH * g.rows}px` }}
         onScroll={event => {
           const next = Math.round(event.currentTarget.scrollLeft / g.gridW);
           if (turningTo.current !== null) {
@@ -246,7 +246,7 @@ export function FolderOverlay({
         })}
       </div>
       {pages.length > 1 && (
-        <div class="overlay-dots" style={{ position: 'absolute', top: `${g.gridTop + g.slotH * OVERLAY_ROWS + 16}px` }}>
+        <div class="overlay-dots" style={{ position: 'absolute', top: `${g.gridTop + g.slotH * g.rows + 16}px` }}>
           {pages.map((_, index) => (
             <span key={index} class={index === page ? 'on' : ''} />
           ))}

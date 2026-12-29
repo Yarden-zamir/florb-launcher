@@ -5,6 +5,8 @@ import {
   HOME,
   check,
   openPage,
+  phoneState,
+  openPhone,
   pixel,
   GRID,
   appItem,
@@ -128,5 +130,16 @@ check('Add pane here… makes a new Android widgets pane with a portal at the pr
   const shown = (await stored(page))['pane:home'].items.find(item => item.tile.kind === 'portal' && item.tile.paneId === 'calendar');
   assert.deepEqual([shown.col, shown.row], [0, 0]);
   assert.deepEqual(errors, []);
+  await context.close();
+});
+
+check('a portal that drags before the phone says that it shows gets its picture when the answer comes (R68)', async () => {
+  const data = { grid: GRID, 'pane:home': { items: [portalItem('p1', 0, 1, 2, 2, 'calendar')] } };
+  const { page, context, send, requests } = await openPhone(HOME, phoneState({ data, offMap: [{ id: 'calendar', label: 'Calendar', sameOrigin: false, kind: 'appWidgets' }] }));
+  await holdAt(page, await centreOf(page.locator('.tile.portal')), cellCentre(page, 2, 4));
+  assert.deepEqual(await requests('portalSnapshot'), []);
+  await send({ type: 'portalStates', seq: (await requests('portals')).at(-1).seq, states: { p1: 'shown' } });
+  await page.waitForFunction(() => window.__requests.some(request => request.type === 'portalSnapshot' && request.itemId === 'p1'));
+  await lift(page);
   await context.close();
 });

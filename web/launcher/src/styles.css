@@ -30,6 +30,12 @@
   --label-shadow: 0 1px 3px rgba(255, 255, 255, 0.7);
 }
 
+/* The app list dims the wallpaper, so its text is light on every wallpaper. */
+.drawer {
+  --label: #ffffff;
+  --label-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
 *,
 *::before,
 *::after {
@@ -136,6 +142,16 @@ button {
   color: #fff;
   font-weight: 600;
   flex: none;
+}
+
+/* On a light wallpaper a white sign on a white tile does not show. */
+.light-wallpaper :is(.item, .dock, .canvas-item) .icon-letter {
+  background: rgba(20, 22, 26, 0.14);
+  color: var(--label);
+}
+
+.light-wallpaper :is(.item, .dock, .canvas-item) .icon-missing {
+  border-color: rgba(20, 22, 26, 0.5);
 }
 
 /* An app that the page's list does not have (README R86): the icon shape, empty and dashed. */
@@ -378,7 +394,7 @@ button {
   justify-content: center;
   height: 100%;
   padding: 4px 8px;
-  color: var(--accent);
+  color: var(--label);
   font-size: 1.2rem;
   font-weight: 600;
   line-height: 1.5rem;
@@ -528,6 +544,15 @@ button {
   justify-content: center;
   align-items: center;
   transition: transform 200ms var(--ease), opacity 150ms linear;
+}
+
+/* The whole place of a dock tile takes the touch, not only its icon. */
+.dock-slot > .press {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
 }
 
 .ghost {
@@ -685,6 +710,7 @@ button {
   outline: none;
   width: 80%;
   margin-bottom: 28px;
+  min-height: 48px;
   padding: 4px 0;
   border-bottom: 1px solid transparent;
 }
@@ -1085,7 +1111,9 @@ button {
 .focus-hidden .chip::after,
 .search-chip::after,
 .fsheet-link::after,
-.fsheet-chips button::after {
+.fsheet-chips button::after,
+.fsheet-tabs button::after,
+.fsheet-cell.free::after {
   content: '';
   position: absolute;
   inset: calc((100% - max(100%, 48px)) / 2) -2px;
@@ -1156,6 +1184,7 @@ button {
 
 .sheet-button {
   display: block;
+  min-height: 48px;
   width: 100%;
   margin-top: 14px;
   padding: 13px;
@@ -1226,6 +1255,7 @@ button {
 
 .search {
   flex: 1;
+  min-width: 0;
   height: max(48px, 3rem);
   border-radius: 24px;
   border: 0;
@@ -1245,6 +1275,7 @@ button {
   height: 48px;
   border-radius: 24px;
   background: var(--search);
+  color: #fff;
   font-size: 2rem;
   display: flex;
   align-items: center;
@@ -1925,6 +1956,7 @@ button {
 }
 
 .fsheet-tabs button {
+  position: relative;
   flex: 1;
   min-height: 40px;
   border-radius: 10px;
@@ -1956,6 +1988,7 @@ button {
 }
 
 .fsheet-cell {
+  position: relative;
   width: 38px;
   height: 38px;
   border-radius: 10px;
@@ -2129,11 +2162,15 @@ button {
   text-overflow: ellipsis;
 }
 .glance-date {
+  display: block;
   flex: 0 1 auto;
 }
 .glance-weather {
   flex: none;
   font-variant-numeric: tabular-nums;
+}
+.glance-weather.allow {
+  flex: 0 1000 auto;
 }
 .glance-weather::before {
   content: '';

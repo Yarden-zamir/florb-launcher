@@ -145,12 +145,12 @@ export const phoneState = change => ({
 
 /**
  * A page with the launcher's side of the bridge. It answers `hello` with `hello` (else the start state), and each other
- * request with `answers[type]` or null. `requests(type)`: what the page asked; `send(event)`: a launcher event.
+ * request with `answers[type]` or null, `replyAfter` ms later. `requests(type)`: what the page asked; `send(event)`: a launcher event.
  */
-export async function openPhone(file, state, { hello = state, answers = {}, beforeLoad = async () => undefined, ...options } = {}) {
+export async function openPhone(file, state, { hello = state, answers = {}, replyAfter = 0, beforeLoad = async () => undefined, ...options } = {}) {
   const session = await newPage(options);
   const { page, context } = session;
-  await context.addInitScript(([start, replies]) => {
+  await context.addInitScript(([start, replies, wait]) => {
     if (window !== window.top) {
       return;
     }
@@ -162,12 +162,17 @@ export async function openPhone(file, state, { hello = state, answers = {}, befo
         const request = JSON.parse(text);
         window.__requests.push(request);
         // At once, before the next frame: an answer can come before the effects of the first render run.
-        queueMicrotask(() => window.__send({ type: 'reply', id: request.id, ok: true, value: replies[request.type] ?? null }));
+        const reply = () => window.__send({ type: 'reply', id: request.id, ok: true, value: replies[request.type] ?? null });
+        if (wait === 0) {
+          queueMicrotask(reply);
+        } else {
+          setTimeout(reply, wait);
+        }
       },
     };
     window.florb = port;
     window.__send = event => port.onmessage?.({ data: JSON.stringify(event) });
-  }, [state, { ...answers, hello }]);
+  }, [state, { ...answers, hello }, replyAfter]);
   await beforeLoad(session);
   await page.goto(`${origin}/launcher/${file}`, { waitUntil: 'domcontentloaded' });
   return {

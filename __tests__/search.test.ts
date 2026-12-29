@@ -11,6 +11,17 @@ describe('app search', () => {
     expect(searchApps(apps, 'google').map(entry => entry.label)).toEqual(['Google Pay', 'Maps']);
   });
 
+  it('finds a name typed without its accents, signs and spaces, and the words inside a joined name', () => {
+    const names = [app('Notes', 'a.tube'), app('YouTube', 'a.b'), app('Wi-Fi Map', 'a.c'), app('Café', 'a.d'), app('Facebook', 'a.e'), app('הוֹדָעוֹת', 'a.f')];
+    const found = (query: string) => searchApps(names, query).map(entry => entry.label);
+    expect(found('tube')).toEqual(['YouTube', 'Notes']);
+    expect(found('wifi')).toEqual(['Wi-Fi Map']);
+    expect(found('cafe')).toEqual(['Café']);
+    expect(found('face book')).toEqual(['Facebook']);
+    expect(found('הודעות')).toEqual(['הוֹדָעוֹת']);
+    expect(found('-')).toEqual(['Wi-Fi Map']);
+  });
+
   it('returns every app for an empty query', () => {
     expect(searchApps(apps, '   ')).toBe(apps);
   });

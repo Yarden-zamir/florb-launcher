@@ -72,7 +72,11 @@ check('app icons: a missing file loads again once, a broken one falls back to th
     }
     return route.fulfill({ status: 200, contentType: 'image/png', body: DOT_PNG });
   });
-  const { page, context, errors, send } = await openPhone(HOME, state, { beforeLoad });
+  const { page, context, errors, send } = await openPhone(HOME, state, {
+    beforeLoad,
+    // Late, after the first files failed: an equal app list in the answer must not read them again.
+    replyAfter: 300,
+  });
   try {
     await page.waitForFunction(() => document.querySelectorAll('.item').length === 5).catch(problem => {
       throw new Error(`${problem.message}; page errors: ${errors.join('; ')}`);

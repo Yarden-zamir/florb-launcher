@@ -132,7 +132,7 @@ export function GlanceView({ tile, width, height, state }: { tile: GlanceTile; w
         <span class="glance-part glance-date" data-glance-part="date">
           {dateText(new Date(now))}
         </span>
-        <span class="glance-part glance-weather" data-glance-part={canAsk ? 'weather' : 'allowLocation'} title={look?.name ?? problem ?? undefined}>
+        <span class={`glance-part glance-weather${canAsk ? '' : ' allow'}`} data-glance-part={canAsk ? 'weather' : 'allowLocation'} title={look?.name ?? problem ?? undefined}>
           {weather !== null && look !== null ? (
             <>
               <span aria-hidden="true">{look.sign}</span> {degrees(weather.temperature)}
