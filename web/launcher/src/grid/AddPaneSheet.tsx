@@ -1,48 +1,43 @@
 import { useState } from 'preact/hooks';
 import { DEFAULT_APP_WIDGET_GRID } from '../../../../src/appWidgetGrid';
 import { newAndroidWidgetPane, newId, newSitePane, newWidgetPane, type PaneSpec } from '../../../../src/config';
-import { press } from '../press';
-import { PANE_KIND_NAMES, type PaneRef } from '../protocol';
-import { Sheet, SheetButton } from '../ui/Sheet';
+import { onTap } from '../press';
+import { PANE_KIND_NAMES, type Json, type LauncherState, type PaneRef } from '../protocol';
+import { call } from '../store';
+import { RowButton, Sheet, SheetButton } from '../ui/Sheet';
 import { EXAMPLE_WIDGET } from '../widget';
-
-const KIND_NAMES = PANE_KIND_NAMES;
 
 /**
  * Grid menu > "Add pane here…" (README R68): pick a pane of the layout for a portal, or make a new off-map pane for it.
  * Off-map panes come first: a pane on the map leaves its map cell while a portal shows it.
  */
 export function AddPaneSheet({
-  panes,
-  offMap,
-  selfId,
+  state: { panes, offMap, paneId: selfId },
   size,
-  bottom,
   onPick,
-  onCreate,
   onClose,
 }: {
-  panes: ReadonlyArray<PaneRef>;
-  offMap: ReadonlyArray<PaneRef>;
-  /** This grid: it cannot show itself. */
-  selfId: string;
+  /** The page of the state cannot show itself. */
+  state: Pick<LauncherState, 'panes' | 'offMap' | 'paneId'>;
   /** The cells of the new portal: a new Android widget pane gets the same cell grid. */
   size: { readonly w: number; readonly h: number };
-  bottom: number;
+  /** The pane to show: one of the layout, or a new one that the launcher added. The sheet closed already. */
   onPick: (paneId: string) => void;
-  onCreate: (pane: PaneSpec) => void;
   onClose: () => void;
 }) {
   const [url, setUrl] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const row = (pane: PaneRef, where: string) => (
-    <div key={pane.id} class="row" onPointerDown={event => press(event, { onTap: () => onPick(pane.id) })}>
-      <span class="row-label">{pane.label}</span>
-      <span class="row-detail">
-        {KIND_NAMES[pane.kind]} · {where}
-      </span>
-    </div>
+    <RowButton key={pane.id} label={pane.label} detail={`${PANE_KIND_NAMES[pane.kind]} · ${where}`} onPress={() => {
+        onClose();
+        onPick(pane.id);
+      }}
+    />
   );
+  const create = (pane: PaneSpec) => {
+    onClose();
+    call({ type: 'addPane', pane: pane as unknown as Json }).then(added => added === true && onPick(pane.id));
+  };
   const addSite = () => {
     const text = url.trim();
     const pane = newSitePane(text.includes('://') ? text : `https://${text}`, null, newId('site'));
@@ -50,16 +45,16 @@ export function AddPaneSheet({
       setProblem('Type an https address, for example example.com');
       return;
     }
-    onCreate(pane);
+    create(pane);
   };
   return (
-    <Sheet title="Add pane here" bottom={bottom} onClose={onClose}>
+    <Sheet title="Add pane here" onClose={onClose}>
       <div class="row-detail">The pane shows here and takes your taps and scrolls. Long-press it to move, resize or remove it.</div>
       <SheetButton
         label="New Android widgets pane"
-        onPress={() => onCreate({ ...newAndroidWidgetPane(null, newId('widgets')), appWidgets: { ...DEFAULT_APP_WIDGET_GRID, columns: size.w, rows: size.h, screenRows: size.h, margin: 0 } })}
+        onPress={() => create({ ...newAndroidWidgetPane(null, newId('widgets')), appWidgets: { ...DEFAULT_APP_WIDGET_GRID, columns: size.w, rows: size.h, screenRows: size.h, margin: 0 } })}
       />
-      <SheetButton label="New web widget" onPress={() => onCreate(newWidgetPane(EXAMPLE_WIDGET, null, newId('widget')))} />
+      <SheetButton label="New web widget" onPress={() => create(newWidgetPane(EXAMPLE_WIDGET, null, newId('widget')))} />
       <div class="row">
         <input
           class="sheet-input"
@@ -74,7 +69,7 @@ export function AddPaneSheet({
           }}
           onKeyDown={event => event.key === 'Enter' && addSite()}
         />
-        <button class="row-button" onPointerDown={event => press(event, { onTap: addSite })}>
+        <button class="row-button" onPointerDown={onTap(addSite)}>
           Add
         </button>
       </div>

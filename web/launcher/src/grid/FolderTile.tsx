@@ -113,6 +113,8 @@ export function FolderTile({
         class={`folder-slot press${slot.id === hidden && dropping ? ' dropping' : ''}`}
         style={{ width: `${layout.slotW}px`, height: `${layout.slotH}px`, opacity: slot.id === hidden && !dropping ? 0 : 1 }}
         onPointerDown={pressSlot(slot.id)}
+        role="button"
+        tabIndex={0}
         aria-label={slot.tile.kind === 'app' ? (apps.get(slot.tile.packageName)?.label ?? slot.tile.packageName) : slot.tile.label}
       >
         {/* The icon stays while the tile drags: a touch belongs to the element that it started on (press.ts). */}
@@ -133,6 +135,8 @@ export function FolderTile({
               class="folder-slot press"
               style={{ width: `${layout.slotW}px`, height: `${layout.slotH}px` }}
               onPointerDown={pressFolder}
+              role="button"
+              tabIndex={0}
               aria-label={`Open ${name}, ${rest.length} more`}
             >
               <div class="icon-box" style={{ width: `${layout.icon}px`, height: `${layout.icon}px` }}>
@@ -171,7 +175,7 @@ export function FolderTile({
   const small = w === 1 && h === 1;
   const shownAsCover = small && cover !== null;
   return (
-    <div class="folder-wrap press" onPointerDown={pressFolder} aria-label={label} data-florb-swipe={swipeAttribute} data-folder-kind={kind}>
+    <div class="folder-wrap press" onPointerDown={pressFolder} role={small ? 'button' : 'group'} tabIndex={small ? 0 : undefined} aria-label={label} data-florb-swipe={swipeAttribute} data-folder-kind={kind}>
       <div
         class={`folder-box${shownAsCover ? ' cover' : ''}${style.border ? '' : ' no-rim'}`}
         style={{
@@ -198,7 +202,7 @@ export function FolderTile({
         </span>
       )}
       {box.labelY !== null && !style.hideName && (
-        <div class="label folder-label" style={{ top: `${box.labelY}px` }}>
+        <div class="label folder-label" dir="auto" style={{ top: `${box.labelY}px` }} {...(small ? {} : { role: 'button', tabIndex: 0, 'aria-label': `Open ${name}` })}>
           {name}
         </div>
       )}

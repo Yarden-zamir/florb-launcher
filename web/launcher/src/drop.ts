@@ -36,7 +36,8 @@ export type Layout = { readonly items: ReadonlyArray<GridItem>; readonly dock: R
 /** The source as an entry of a folder or the dock, or null for a tile of more than one cell. */
 export function entryOf(source: DragSource): DockEntry | null {
   if (source.from === 'grid') {
-    return isIconTile(source.item.tile) ? entryOfItem(source.item) : null;
+    // A tile that this version does not know may be one that no folder takes.
+    return isIconTile(source.item.tile) && source.item.tile.kind !== 'unknown' ? entryOfItem(source.item) : null;
   }
   return source.entry;
 }

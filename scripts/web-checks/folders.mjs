@@ -91,7 +91,7 @@ check('focus modes: the grid menu chips switch a mode in place; its tiles lock; 
   await longPressAt(page, 206, 600);
   const chips = page.locator('.menu .menu-chip');
   assert.deepEqual(await chips.allTextContents(), ['No mode', 'Work']);
-  assert.equal(await chips.first().getAttribute('aria-pressed'), 'true');
+  assert.equal(await chips.first().getAttribute('aria-checked'), 'true');
   await page.screenshot({ path: join(SHOTS, 'focus-menu.png') });
   await chips.nth(1).click();
   await page.waitForFunction(() => document.querySelectorAll('.item').length === 2);
@@ -153,7 +153,7 @@ check('focus rules: with a rule, the grid menu offers Auto; a mode by hand holds
   const night = { ...WORK_MODE, id: 'night', name: 'Night', grids: {}, dock: undefined, when: { match: 'all', conditions: [{ kind: 'charging' }] } };
   const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [appItem('maps', 0, 0, 'maps')] }, focus: { modes: [WORK_MODE, night] } });
   const chips = page.locator('.menu .menu-chip');
-  const selected = () => chips.evaluateAll(all => all.filter(chip => chip.getAttribute('aria-pressed') === 'true').map(chip => chip.textContent));
+  const selected = () => chips.evaluateAll(all => all.filter(chip => chip.getAttribute('aria-checked') === 'true').map(chip => chip.textContent));
   await longPressAt(page, 206, 600);
   assert.deepEqual(await chips.allTextContents(), ['Auto', 'No mode', 'Work', 'Night']);
   assert.deepEqual(await selected(), ['Auto']);

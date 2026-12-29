@@ -50,8 +50,8 @@ describe('dynamic folder tile', () => {
     expect(() => parseGridPane(broken({ sort: { by: 'usage' } }))).toThrow('window');
   });
 
-  it('is the only form of the recent apps: an old recent apps tile is broken data', () => {
-    expect(() => parseGridPane({ items: [{ id: 'r', col: 0, row: 0, w: 1, h: 1, tile: { kind: 'recents', name: 'Recent' } }] })).toThrow('kind is unknown');
+  it('is the only form of the recent apps: an old recent apps tile is a tile of an unknown kind', () => {
+    expect(() => parseGridPane({ items: [{ id: 'r', col: 0, row: 0, w: 1, h: 1, tile: { kind: 'recents', name: 'Recent' } }] })).not.toThrow();
   });
 
   it('adds a full row at the first free row, a shorter one when no row is free, and none on a full grid', () => {

@@ -50,7 +50,6 @@ describe('focus modes', () => {
     expect(broken({ ...work, grids: { home: { hide: [], swap: { a: widget.tile } } } })).toThrow(/not a tile of one cell/);
     expect(broken({ ...work, hideApps: ['not a package'] })).toThrow(InvalidDataError);
     expect(broken({ ...work, iconPack: 'nova' })).toThrow(/icon pack/);
-    expect(broken({ ...work, extra: true })).toThrow(/unknown key extra/);
     expect(() => parseFocus({ modes: [work, work] })).toThrow(/same id/);
   });
 

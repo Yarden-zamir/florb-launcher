@@ -1,4 +1,4 @@
-import type { AppEntry } from './protocol';
+import type { AppEntry } from '../protocol';
 
 /** 0: the name starts with the query, 1: a word of the name does, 2: the name or package name holds it elsewhere. */
 export function matchRank(app: AppEntry, needle: string): number | null {

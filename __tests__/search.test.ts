@@ -1,4 +1,4 @@
-import { byLabel, searchApps } from '../web/launcher/src/search';
+import { byLabel, searchApps } from '../web/launcher/src/search/apps';
 import type { AppEntry } from '../web/launcher/src/protocol';
 
 const app = (label: string, packageName: string): AppEntry => ({ label, packageName, icon: '', ownIcon: '', hidden: false });

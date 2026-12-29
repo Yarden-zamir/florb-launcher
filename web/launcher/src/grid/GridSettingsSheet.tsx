@@ -6,13 +6,11 @@ import { Choice, Sheet, SheetButton, Stepper, Toggle } from '../ui/Sheet';
 /** The grid settings: the stored data of the launcher pages, so they sync with the layout. Changes show at once. */
 export function GridSettingsSheet({
   data,
-  bottom,
   onClose,
   onGestures,
   onFolderStyle,
 }: {
   data: LauncherData;
-  bottom: number;
   onClose: () => void;
   onGestures: () => void;
   /** Opens the folder style of every folder or of dynamic folders (README R85). */
@@ -23,7 +21,7 @@ export function GridSettingsSheet({
   const change = <K extends keyof GridSettings>(key: K, value: GridSettings[K]) => saveGridSettings(data, { ...grid, [key]: value });
   return (
     // A short sheet that leaves the top of the grid in sight: a change of columns or rows shows there at once (R42).
-    <Sheet title="Grid settings" bottom={bottom} onClose={onClose} short>
+    <Sheet title="Grid settings" onClose={onClose} short>
       <Stepper label="Columns" value={grid.columns} range={GRID_LIMITS.columns} onChange={value => change('columns', value)} />
       <Stepper label="Rows" value={grid.rows} range={GRID_LIMITS.rows} onChange={value => change('rows', value)} />
       <Stepper label="Icon size" value={grid.iconSize} range={GRID_LIMITS.iconSize} step={2} onChange={value => change('iconSize', value)} />

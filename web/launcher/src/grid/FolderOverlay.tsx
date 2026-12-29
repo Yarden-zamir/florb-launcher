@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { appName } from '../data';
 import type { ResolvedFolderStyle } from '../folderStyle';
 import { tileApps } from '../grid';
 import { NAME_LIMIT, type GridSettings } from '../model';
-import { press } from '../press';
+import { onTap } from '../press';
 import type { AppEntry } from '../protocol';
-import { call } from '../store';
+import { call, useLauncher } from '../store';
+import { useLayer } from '../ui/layers';
 import { TileIcon } from '../ui/TileIcon';
 import { iconRadius } from './metrics';
 import type { Slot } from './FolderTile';
@@ -16,7 +18,7 @@ import { OVERLAY_ROWS, overlaySlotAt, type OverlayGeometry } from './overlayGeom
  * (`page`, `onPage`): a drag that rests at a side edge turns it.
  *
  * Rename: a tap on the name turns it into a text field at the same place and size, and opens the keyboard. Enter or
- * a tap outside keeps the new name; Back (GridApp ends `editing`) keeps the old one; an empty name keeps the old one.
+ * a tap outside keeps the new name; Back, also when the keyboard takes it, keeps the old one, and so does an empty name.
  *
  * The folder's style (README R85) sets the colour and the blur behind it; `geometry` has the style's columns.
  */
@@ -29,7 +31,6 @@ export function FolderOverlay({
   grid,
   geometry,
   renamable,
-  editing,
   hidden,
   dropAt,
   leaving,
@@ -38,7 +39,6 @@ export function FolderOverlay({
   onPage,
   pressSlot,
   onClose,
-  onEditing,
   onRename,
   badgeOf,
 }: {
@@ -53,8 +53,6 @@ export function FolderOverlay({
   geometry: OverlayGeometry;
   /** False with Lock layout, and for the recent apps of the action. */
   renamable: boolean;
-  /** The name is a text field. GridApp keeps this, so Back can end it. */
-  editing: boolean;
   hidden: string | null;
   /** The place in `slots` where the dragged tile lands: it shows the drop place there. */
   dropAt: number | null;
@@ -67,16 +65,28 @@ export function FolderOverlay({
   onPage: (page: number) => void;
   pressSlot: (id: string) => (event: PointerEvent) => void;
   onClose: () => void;
-  onEditing: (editing: boolean) => void;
   onRename: (name: string) => void;
   badgeOf: (packageNames: ReadonlyArray<string>) => string | null;
 }) {
+  /** The name is a text field. */
+  const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
   const field = useRef<HTMLInputElement>(null);
   const pagesRef = useRef<HTMLDivElement>(null);
   /** The page that a scroll from `page` goes to: its scroll events report no page on the way there. */
   const turningTo = useRef<number | null>(null);
   const selectAll = useRef(false);
+  const { ime } = useLauncher().insets;
+  useLayer(onClose);
+  useLayer(() => setEditing(false), { open: editing });
+  // The keyboard closed while the name still had the focus: Back closed it.
+  const keyboard = useRef(ime);
+  useEffect(() => {
+    if (keyboard.current > 0 && ime === 0) {
+      setEditing(false);
+    }
+    keyboard.current = ime;
+  }, [ime]);
   useEffect(() => {
     if (!editing) {
       setDraft(name);
@@ -117,29 +127,30 @@ export function FolderOverlay({
     } else {
       setDraft(name);
     }
-    onEditing(false);
+    setEditing(false);
   };
-  const labelOf = (slot: Slot) => (slot.tile.kind === 'app' ? (apps.get(slot.tile.packageName)?.label ?? slot.tile.packageName) : slot.tile.label);
+  const labelOf = (slot: Slot) => (slot.tile.kind === 'app' ? appName(apps, slot.tile.packageName) : slot.tile.label);
   const dropTile = dropAt === null ? undefined : slots[dropAt]?.tile;
   const drop = dropAt === null || dropTile === undefined ? null : { ...overlaySlotAt(g, dropAt), radius: iconRadius(dropTile, grid.iconShape, g.icon) };
   return (
     <div
       class={`overlay${leaving ? ' leaving' : ''}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label={name}
       style={{
         ...(style.panel === null ? {} : { background: style.panel }),
         ...(style.blur === 0 ? {} : { backdropFilter: `blur(${style.blur}px)`, WebkitBackdropFilter: `blur(${style.blur}px)` }),
       }}
-      onPointerDown={event => {
-        // A tap outside the field during an edit only ends the edit (the blur keeps the name); the folder stays open.
-        const wasEditing = editing;
-        press(event, { onTap: wasEditing ? () => field.current?.blur() : onClose });
-      }}
+      // A tap outside the field during an edit only ends the edit (the blur keeps the name); the folder stays open.
+      onPointerDown={onTap(editing ? () => field.current?.blur() : onClose)}
     >
       {/* One element for the name and the field: it never moves or changes its size when the edit starts. */}
       <input
         ref={field}
         class={`overlay-title${editing ? ' editing' : ''}`}
         style={{ position: 'absolute', top: `${g.titleTop}px` }}
+        dir="auto"
         value={editing ? draft : name}
         readOnly={!editing}
         tabIndex={renamable ? 0 : -1}
@@ -149,7 +160,7 @@ export function FolderOverlay({
           event.stopPropagation();
           if (renamable && !editing) {
             selectAll.current = true;
-            onEditing(true);
+            setEditing(true);
           }
         }}
         onClick={event => {
@@ -173,7 +184,7 @@ export function FolderOverlay({
         <div class="overlay-note" style={{ position: 'absolute', top: `${g.gridTop}px`, left: `${g.left}px`, width: `${g.gridW}px` }}>
           <div>{note.text}</div>
           {note.action !== undefined && (
-            <button class="overlay-note-action" onPointerDown={event => press(event, { onTap: note.action?.run })}>
+            <button class="overlay-note-action" onPointerDown={onTap(note.action.run)}>
               {note.action.label}
             </button>
           )}
@@ -212,6 +223,8 @@ export function FolderOverlay({
             <div
               key={slot.id}
               class="overlay-slot press"
+              role="button"
+              tabIndex={0}
               style={{
                 position: 'absolute',
                 left: 0,
@@ -225,7 +238,9 @@ export function FolderOverlay({
               aria-label={labelOf(slot)}
             >
               <TileIcon tile={slot.tile} apps={apps} size={g.icon} shape={grid.iconShape} privateImages badge={badgeOf(tileApps(slot.tile))} />
-              <div class="label">{labelOf(slot)}</div>
+              <div class="label" dir="auto">
+                {labelOf(slot)}
+              </div>
             </div>
           );
         })}

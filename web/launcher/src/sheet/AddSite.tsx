@@ -10,6 +10,7 @@ import { MINI_SIZES } from '../florbActions';
 import type { LauncherData } from '../model';
 import { isHttpsAddress, type LauncherState, type MiniSizeName, type SitePreview } from '../protocol';
 import { call, onCommand } from '../store';
+import { useLayer } from '../ui/layers';
 import { RemoteIcon } from '../ui/TileIcon';
 import { Chips, SLIDE_MS } from './parts';
 
@@ -32,7 +33,7 @@ export function typedAddress(text: string): string | null {
   return isHttpsAddress(url) && host !== null && host.includes('.') ? url : null;
 }
 
-export function AddSite({ state, data, initialUrl, onClose, setLayer }: { state: LauncherState; data: LauncherData; initialUrl: string | null; onClose: () => void; setLayer: (run: (() => void) | null) => void }) {
+export function AddSite({ state, data, initialUrl, onClose }: { state: LauncherState; data: LauncherData; initialUrl: string | null; onClose: () => void }) {
   const [url, setUrl] = useState<string | null>(initialUrl !== null && isHttpsAddress(initialUrl) ? initialUrl : null);
   const [typed, setTyped] = useState('');
   const [preview, setPreview] = useState<SitePreview | null>(null);
@@ -87,7 +88,7 @@ export function AddSite({ state, data, initialUrl, onClose, setLayer }: { state:
   }, [url]);
 
   // Back from the preview of a typed address goes back to the field.
-  useEffect(() => setLayer(url !== null && initialUrl === null ? () => setUrl(null) : null), [url, initialUrl, setLayer]);
+  useLayer(() => setUrl(null), { open: url !== null && initialUrl === null, holds: false });
 
   const setup = useMemo(() => (url === null ? null : siteSetup(url, preview)), [url, preview]);
   const shownName = name ?? (url === null ? '' : suggestedName(url, preview));

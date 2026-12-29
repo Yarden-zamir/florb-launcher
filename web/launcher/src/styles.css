@@ -16,6 +16,12 @@
   --search: rgba(255, 255, 255, 0.16);
   --scrim: rgba(24, 26, 32, 0.86);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  /*
+   * Android's font size: the launcher sets it on this element (1 to 2). 1rem is 10 px at the size 1, and every text of the
+   * pages has its size in rem. Boxes grow with their text; the tiles of a grid keep their places (`.label`).
+   */
+  --font-scale: 1;
+  font-size: calc(10px * var(--font-scale));
   color-scheme: dark;
 }
 
@@ -39,6 +45,7 @@ body {
   overflow: hidden;
   overscroll-behavior: none;
   font-family: system-ui, -apple-system, 'Roboto', sans-serif;
+  font-size: 1.6rem;
   color: var(--label);
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
@@ -70,6 +77,22 @@ button {
 #app {
   position: fixed;
   inset: 0;
+}
+
+/* Only a keyboard and a switch show the focus; a finger does not. */
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
 }
 
 /* --- Icons and tiles ------------------------------------------------------------------------------------------- */
@@ -153,11 +176,18 @@ button {
   text-align: center;
 }
 
+/*
+ * The name of a tile. A larger font size makes it grow down into the room that its cell has (`--label-fit`, set where the
+ * cells are measured), never into the layout: the negative margin keeps its place 15 px high, so no icon moves.
+ */
 .label {
+  --line: min(1.5rem, calc(15px * var(--label-fit, 2)));
   color: var(--label);
   text-shadow: var(--label-shadow);
-  font-size: 12px;
-  line-height: 15px;
+  font-size: calc(var(--line) * 0.8);
+  line-height: var(--line);
+  margin-bottom: calc(15px - var(--line));
+  flex: none;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
@@ -246,7 +276,7 @@ button {
   justify-content: center;
   padding: 8px;
   text-align: center;
-  font-size: 13px;
+  font-size: 1.3rem;
   color: var(--label);
   text-shadow: var(--label-shadow);
   border: 1px dashed var(--folder-border);
@@ -267,7 +297,7 @@ button {
 .sheet-input {
   flex: 1;
   min-width: 0;
-  height: 34px;
+  height: max(44px, 3.2rem);
   padding: 0 10px;
   border-radius: 10px;
   border: 1px solid var(--folder-border);
@@ -349,9 +379,9 @@ button {
   height: 100%;
   padding: 4px 8px;
   color: var(--accent);
-  font-size: 12px;
+  font-size: 1.2rem;
   font-weight: 600;
-  line-height: 15px;
+  line-height: 1.5rem;
   text-align: center;
   text-shadow: var(--label-shadow);
   overflow: hidden;
@@ -490,6 +520,10 @@ button {
 }
 
 .dock-slot {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
   display: flex;
   justify-content: center;
   align-items: center;
@@ -549,7 +583,7 @@ button {
   margin: 6px 4px 6px;
   border-radius: 16px;
   color: var(--panel-text);
-  font-size: 14px;
+  font-size: 1.4rem;
   font-weight: 600;
   background: var(--card);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
@@ -613,11 +647,13 @@ button {
 }
 
 .hint span {
+  max-width: calc(100% - 24px);
+  text-align: center;
   background: var(--panel);
   color: var(--panel-text);
   padding: 6px 12px;
   border-radius: 12px;
-  font-size: 13px;
+  font-size: 1.3rem;
 }
 
 /* --- Open folder ----------------------------------------------------------------------------------------------- */
@@ -640,7 +676,7 @@ button {
 }
 
 .overlay-title {
-  font-size: 30px;
+  font-size: min(3rem, 38px);
   font-weight: 500;
   text-align: center;
   color: #fff;
@@ -668,8 +704,8 @@ button {
 /* Under the name of an open dynamic folder: the rule sorts it (R85). */
 .overlay-hint {
   color: var(--panel-muted);
-  font-size: 13px;
-  line-height: 16px;
+  font-size: min(1.3rem, 15px);
+  line-height: 1.25;
   text-align: center;
   pointer-events: none;
 }
@@ -680,8 +716,8 @@ button {
   align-items: center;
   gap: 16px;
   color: var(--panel-text);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 1.4rem;
+  line-height: 2rem;
   text-align: center;
 }
 
@@ -719,8 +755,8 @@ button {
 }
 
 .overlay-slot .label {
-  font-size: 14px;
-  line-height: 18px;
+  --line: min(1.8rem, 27px);
+  margin-bottom: 0;
   max-width: 94%;
   color: #fff;
   text-shadow: none;
@@ -760,33 +796,40 @@ button {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.4);
   /* Menu places the menu after it measures it, then shows it. */
   visibility: hidden;
+  max-height: calc(100% - 48px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
   animation: pop-in 140ms var(--ease);
 }
 
 .menu-title {
   color: var(--panel-muted);
-  font-size: 13px;
+  font-size: 1.3rem;
   padding: 10px 18px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-align: left;
 }
 
 /* The focus mode chips of the grid menu (README R81). */
 .menu-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
   padding: 8px 12px 4px;
 }
 
 .menu-chip,
 .focus-hidden .chip {
+  position: relative;
+  min-height: 32px;
   border: 1px solid var(--folder-border);
   background: transparent;
   color: var(--panel-text);
   font: inherit;
-  font-size: 13px;
+  font-size: 1.3rem;
   border-radius: 999px;
   padding: 6px 12px;
 }
@@ -811,7 +854,17 @@ button {
   margin: 8px 16px 0;
   color: var(--label);
   text-shadow: var(--label-shadow);
-  font-size: 13px;
+  font-size: 1.3rem;
+}
+
+/* Left also for a Hebrew name (`dir="auto"` cuts a long one at its end). */
+.menu-note-title,
+.menu-note-text,
+.row-label,
+.search-title,
+.search-subtitle,
+.notice span {
+  text-align: left;
 }
 
 .menu-entry {
@@ -820,7 +873,7 @@ button {
   text-align: left;
   padding: 14px 20px;
   color: var(--panel-text);
-  font-size: 17px;
+  font-size: 1.7rem;
 }
 
 /* An entry with its line icon, like the stock launcher: icon, label, and a thin divider under the label only. */
@@ -875,7 +928,7 @@ button {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 62px;
+  height: max(62px, 5rem);
   padding: 0 6px 0 18px;
   color: var(--panel-text);
 }
@@ -887,7 +940,7 @@ button {
 /* A dismissed notification keeps its row until the menu closes, so nothing moves. */
 .menu-note.dismissed {
   color: var(--panel-muted);
-  font-size: 13px;
+  font-size: 1.3rem;
 }
 
 .menu-note-words {
@@ -903,22 +956,22 @@ button {
 }
 
 .menu-note-title {
-  font-size: 14px;
+  font-size: 1.4rem;
   font-weight: 600;
 }
 
 .menu-note-text {
-  font-size: 13px;
+  font-size: 1.3rem;
   color: var(--panel-muted);
 }
 
 .menu-note-dismiss {
   flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: 20px;
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
   color: var(--panel-muted);
-  font-size: 15px;
+  font-size: 1.5rem;
 }
 
 .sheet-layer {
@@ -940,6 +993,8 @@ button {
   animation: slide-up 180ms var(--ease);
   max-height: 85%;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
 }
 
 /* The icon size bar of one app (R41): over the grid, away from the app, so the app shows each value. */
@@ -967,12 +1022,12 @@ button {
 
 .scale-label,
 .scale-value {
-  font-size: 14px;
+  font-size: 1.4rem;
   white-space: nowrap;
 }
 
 .scale-value {
-  width: 42px;
+  min-width: 4.2rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -986,7 +1041,7 @@ button {
 }
 
 .sheet h2 {
-  font-size: 17px;
+  font-size: 1.7rem;
   font-weight: 600;
   margin: 8px 0 6px;
 }
@@ -1001,7 +1056,7 @@ button {
 }
 
 .row-label {
-  font-size: 15px;
+  font-size: 1.5rem;
 }
 
 .stepper {
@@ -1014,20 +1069,26 @@ button {
 .choice button {
   position: relative;
   min-width: 40px;
-  height: 36px;
+  min-height: max(36px, 2.6rem);
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.08);
-  font-size: 15px;
+  font-size: 1.5rem;
   padding: 0 10px;
   transition: background 120ms linear;
 }
 
-/* The touch area is 48 px high: 6 px above and under the 36 px button. The 4 px gap between buttons stays shared. */
+/* The touch area of a control that looks smaller: 48 px high. Controls that wrap share the gap between their rows. */
 .stepper button::after,
-.choice button::after {
+.choice button::after,
+.row-button::after,
+.menu-chip::after,
+.focus-hidden .chip::after,
+.search-chip::after,
+.fsheet-link::after,
+.fsheet-chips button::after {
   content: '';
   position: absolute;
-  inset: -6px -2px;
+  inset: calc((100% - max(100%, 48px)) / 2) -2px;
 }
 
 /* Option values come from the layout in lower case ("circle", "on"); a label starts with a capital letter. */
@@ -1100,7 +1161,7 @@ button {
   padding: 13px;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.1);
-  font-size: 15px;
+  font-size: 1.5rem;
 }
 
 .notices {
@@ -1123,7 +1184,7 @@ button {
   color: var(--panel-text);
   border-radius: 14px;
   padding: 12px 14px;
-  font-size: 14px;
+  font-size: 1.4rem;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
   animation: slide-up 160ms var(--ease);
 }
@@ -1135,7 +1196,9 @@ button {
 .notice button {
   color: var(--accent);
   font-weight: 600;
-  padding: 4px 6px;
+  min-height: 48px;
+  margin: -12px -8px -12px 0;
+  padding: 0 14px;
 }
 
 /* --- App list -------------------------------------------------------------------------------------------------- */
@@ -1163,14 +1226,14 @@ button {
 
 .search {
   flex: 1;
-  height: 44px;
-  border-radius: 22px;
+  height: max(48px, 3rem);
+  border-radius: 24px;
   border: 0;
   outline: none;
   background: var(--search);
   color: #fff;
   padding: 0 18px;
-  font-size: 16px;
+  font-size: 1.6rem;
 }
 
 .search::placeholder {
@@ -1178,11 +1241,11 @@ button {
 }
 
 .gear {
-  width: 44px;
-  height: 44px;
-  border-radius: 22px;
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
   background: var(--search);
-  font-size: 20px;
+  font-size: 2rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1205,6 +1268,7 @@ button {
 }
 
 .drawer-slot .label {
+  margin-bottom: 0;
   max-width: 92%;
 }
 
@@ -1216,7 +1280,7 @@ button {
   text-align: center;
   color: #fff;
   margin-top: 32px;
-  font-size: 15px;
+  font-size: 1.5rem;
 }
 
 /* --- Search (ui/SearchPanel.tsx) ------------------------------------------------------------------------------ */
@@ -1272,7 +1336,7 @@ button {
   display: flex;
   align-items: center;
   gap: 14px;
-  height: 56px;
+  height: max(56px, 4.4rem);
 }
 
 .search-row.top .search-row-body {
@@ -1293,16 +1357,17 @@ button {
 }
 
 .search-chip {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   max-width: 100%;
-  height: 28px;
+  height: max(32px, 2.4rem);
   padding: 0 10px 0 6px;
-  border-radius: 14px;
+  border-radius: 999px;
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
-  font-size: 13px;
+  font-size: 1.3rem;
 }
 
 .search-chip.pressed {
@@ -1319,7 +1384,7 @@ button {
   flex: none;
   width: 16px;
   text-align: center;
-  font-size: 13px;
+  font-size: 1.3rem;
 }
 
 .search-chip-label {
@@ -1336,7 +1401,7 @@ button {
   align-items: center;
   padding: 0 22px;
   border-radius: 16px;
-  font-size: 14px;
+  font-size: 1.4rem;
   font-weight: 600;
   color: #fff;
   background: #5c6370;
@@ -1399,11 +1464,11 @@ button {
 }
 
 .search-title {
-  font-size: 15px;
+  font-size: 1.5rem;
 }
 
 .search-subtitle {
-  font-size: 12px;
+  font-size: 1.2rem;
   color: rgba(255, 255, 255, 0.65);
 }
 
@@ -1445,13 +1510,11 @@ button {
 
 .search-hint {
   color: rgba(255, 255, 255, 0.75);
-  font-size: 14px;
+  font-size: 1.4rem;
   line-height: 1.45;
   padding: 8px 12px;
 }
 
-.detail-glyph,
-.detail-app,
 .event-icon {
   display: flex;
   align-items: center;
@@ -1460,17 +1523,12 @@ button {
   height: 36px;
 }
 
-.detail-glyph {
-  font-size: 18px;
-  color: rgba(255, 255, 255, 0.7);
-}
-
 /* A calendar event: its day in a ring of the calendar's colour. */
 .event-icon {
   box-sizing: border-box;
   border: 3px solid;
   border-radius: 50%;
-  font-size: 14px;
+  font-size: 1.4rem;
   font-weight: 600;
 }
 
@@ -1488,7 +1546,7 @@ button {
 /* Search settings (ui/SearchSettingsSheet.tsx). */
 .sheet h3 {
   margin: 18px 0 4px;
-  font-size: 13px;
+  font-size: 1.3rem;
   font-weight: 600;
   color: var(--panel-muted);
   text-transform: uppercase;
@@ -1510,7 +1568,7 @@ button {
 
 .drag-handle {
   color: var(--panel-muted);
-  font-size: 18px;
+  font-size: 1.8rem;
 }
 
 .settings-apps {
@@ -1527,18 +1585,18 @@ button {
 .search-settings-link {
   display: block;
   margin-top: 12px;
-  padding: 8px 0;
+  min-height: 48px;
   color: var(--accent);
-  font-size: 14px;
+  font-size: 1.4rem;
 }
 
 .search-allow {
-  height: 40px;
+  min-height: 48px;
   padding: 0 18px;
-  border-radius: 20px;
+  border-radius: 24px;
   background: var(--accent);
   color: #10131a;
-  font-size: 15px;
+  font-size: 1.5rem;
   font-weight: 600;
 }
 
@@ -1565,21 +1623,21 @@ button {
 /* --- Gestures (actions.ts) --- */
 
 .row-value {
-  font-size: 13px;
+  font-size: 1.3rem;
   opacity: 0.7;
   text-align: right;
   max-width: 55%;
 }
 
 .row-detail {
-  font-size: 13px;
+  font-size: 1.3rem;
   opacity: 0.7;
   padding: 10px 0;
 }
 
 .picker-filter {
   width: 100%;
-  height: 42px;
+  height: max(48px, 3.2rem);
   margin: 4px 0 6px;
   padding: 0 12px;
   border-radius: 12px;
@@ -1602,7 +1660,7 @@ button {
   position: absolute;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.1);
-  font-size: 18px;
+  font-size: 1.8rem;
 }
 
 .pane-cell.grid,
@@ -1648,11 +1706,12 @@ button {
 }
 
 .row-button {
-  height: 34px;
+  min-height: max(34px, 2.6rem);
   padding: 0 12px;
+  position: relative;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.1);
-  font-size: 14px;
+  font-size: 1.4rem;
   flex: none;
 }
 
@@ -1704,13 +1763,13 @@ button {
 }
 
 .fsheet-body h2 {
-  font-size: 18px;
+  font-size: 1.8rem;
   font-weight: 650;
   margin: 2px 0 10px;
 }
 
 .fsheet-note {
-  font-size: 13px;
+  font-size: 1.3rem;
   color: var(--panel-muted);
   margin: 6px 0 10px;
   line-height: 1.35;
@@ -1726,14 +1785,14 @@ button {
 .fsheet-name {
   flex: 1;
   min-width: 0;
-  height: 44px;
+  height: max(48px, 3.2rem);
   padding: 0 14px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.07);
   color: var(--panel-text);
   font: inherit;
-  font-size: 16px;
+  font-size: 1.6rem;
   outline: none;
   user-select: text;
   -webkit-user-select: text;
@@ -1747,10 +1806,10 @@ button {
 .fsheet-primary,
 .fsheet-secondary,
 .fsheet-link {
-  height: 44px;
+  min-height: 48px;
   padding: 0 18px;
   border-radius: 14px;
-  font-size: 15px;
+  font-size: 1.5rem;
   font-weight: 600;
 }
 
@@ -1776,7 +1835,8 @@ button {
 }
 
 .fsheet-link {
-  height: 32px;
+  position: relative;
+  min-height: 32px;
   padding: 0 12px;
   margin-left: 8px;
   background: rgba(255, 255, 255, 0.12);
@@ -1787,7 +1847,7 @@ button {
 .fsheet-preview {
   display: flex;
   gap: 14px;
-  height: 196px;
+  min-height: 196px;
   margin-bottom: 12px;
 }
 
@@ -1831,12 +1891,12 @@ button {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 48px;
+  min-height: 48px;
 }
 
 .fsheet-host {
-  height: 18px;
-  font-size: 13px;
+  height: 1.8rem;
+  font-size: 1.3rem;
   color: var(--panel-muted);
   overflow: hidden;
   white-space: nowrap;
@@ -1845,10 +1905,10 @@ button {
 
 /* Four lines at most, always the same height: a warning that comes late moves nothing. */
 .fsheet-status {
-  height: 76px;
+  height: 7.6rem;
   overflow: hidden;
-  font-size: 13px;
-  line-height: 19px;
+  font-size: 1.3rem;
+  line-height: 1.9rem;
   color: var(--panel-muted);
 }
 
@@ -1866,9 +1926,9 @@ button {
 
 .fsheet-tabs button {
   flex: 1;
-  height: 36px;
+  min-height: 40px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: 1.4rem;
 }
 
 .fsheet-tabs button.on {
@@ -1902,7 +1962,7 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 14px;
+  font-size: 1.4rem;
   font-weight: 600;
 }
 
@@ -1929,7 +1989,7 @@ button {
 }
 
 .fsheet-label {
-  font-size: 12px;
+  font-size: 1.2rem;
   color: var(--panel-muted);
   margin: 2px 0 6px;
 }
@@ -1941,11 +2001,12 @@ button {
 }
 
 .fsheet-chips button {
-  min-height: 34px;
+  position: relative;
+  min-height: max(34px, 2.6rem);
   padding: 0 12px;
   border-radius: 17px;
   background: rgba(255, 255, 255, 0.08);
-  font-size: 14px;
+  font-size: 1.4rem;
 }
 
 .fsheet-chips button.on {
@@ -1955,7 +2016,7 @@ button {
 
 .fsheet-problem {
   min-height: 20px;
-  font-size: 13px;
+  font-size: 1.3rem;
   color: var(--danger);
 }
 
@@ -1983,13 +2044,13 @@ button {
 }
 
 .fsheet-action-label {
-  font-size: 15px;
+  font-size: 1.5rem;
 }
 
 .fsheet-action-uri {
   max-width: 100%;
   font-family: ui-monospace, monospace;
-  font-size: 12px;
+  font-size: 1.2rem;
   color: var(--panel-muted);
   overflow: hidden;
   white-space: nowrap;
@@ -2031,6 +2092,7 @@ button {
 /* At a Glance (README R74). Every row has a fixed height from --glance-unit, so nothing moves when data comes. */
 .glance {
   display: grid;
+  flex: none;
   grid-template-rows: calc(var(--glance-unit) * 1.4) repeat(auto-fill, var(--glance-unit));
   align-content: center;
   padding: 0 12px;
@@ -2107,10 +2169,6 @@ button {
 .tile.glance-tile {
   padding: 0;
 }
-.glance {
-  flex: none;
-}
-
 /* Canvas pane (README R75): tiles anywhere, turned around their centre, in the order of their layers. */
 .canvas-item {
   position: absolute;

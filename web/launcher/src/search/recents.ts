@@ -7,7 +7,8 @@
  *
  * Plain TypeScript without DOM types: the tests use it.
  */
-import { detailResult, SETTING_ENTRIES, type SearchResult } from './searchSources';
+import { detailResult, type SearchResult } from './results';
+import { SETTING_ENTRIES } from './settingsPages';
 import {
   CONTACT_ACTIONS,
   DETAIL_ACTIONS,
@@ -23,7 +24,7 @@ import {
   type ContactDetail,
   type ProviderItem,
   type QuickAction,
-} from './protocol';
+} from '../protocol';
 
 /**
  * A result as the list keeps it: enough to show it again with the icons and names of now. No sums, units, app actions
