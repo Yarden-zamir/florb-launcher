@@ -848,7 +848,8 @@ button {
 }
 
 .menu-chip,
-.focus-hidden .chip {
+.focus-hidden .chip,
+.drawer-profile .chip {
   position: relative;
   min-height: 32px;
   border: 1px solid var(--folder-border);
@@ -1109,6 +1110,7 @@ button {
 .row-button::after,
 .menu-chip::after,
 .focus-hidden .chip::after,
+.drawer-profile .chip::after,
 .search-chip::after,
 .fsheet-link::after,
 .fsheet-chips button::after,
@@ -1286,6 +1288,37 @@ button {
 .drawer-grid {
   display: grid;
   padding: 0 8px;
+}
+
+.drawer-profile {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  margin: 16px 8px 0;
+  border-top: 1px solid var(--folder-border);
+  color: var(--label);
+  text-shadow: var(--label-shadow);
+}
+
+.drawer-profile h2 {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+}
+
+.drawer-profile-state {
+  font-size: 1.3rem;
+  opacity: 0.7;
+}
+
+.drawer-profile .chip {
+  margin-left: auto;
+}
+
+.drawer-profile .chip[aria-busy='true'] {
+  opacity: 0.5;
 }
 
 .drawer-slot {

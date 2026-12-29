@@ -122,7 +122,7 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     apps.read { result ->
       promise.settle(
         result.map { list ->
-          ProfileApps.forJavaScript(list) { app -> apps.iconFile(app).let { if (it.isFile) Uri.fromFile(it).toString() else "" } }.toString()
+          ProfileApps.forJavaScript(list) { app -> apps.iconFile(app)?.let { Uri.fromFile(it).toString() }.orEmpty() }.toString()
         }
       )
     }

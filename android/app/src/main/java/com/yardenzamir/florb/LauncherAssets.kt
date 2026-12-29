@@ -108,6 +108,7 @@ object LauncherAppList {
     if (apps.length() == 0) {
       context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)?.let { show(JSONArray(it)) }
     }
+    ProfileApps.restore(context)
     AppPlatform.get(context, packages)
   }
 

@@ -36,6 +36,7 @@ import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnable
 import com.facebook.react.defaults.DefaultReactActivityDelegate
 import com.yardenzamir.florb.BridgeMessages.Refused
 import com.yardenzamir.florb.BridgeMessages.Request
+import com.yardenzamir.florb.apps.AppPlatform
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 import kotlin.system.exitProcess
@@ -261,6 +262,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   private fun resumed() {
+    AppPlatform.get(this).shown()
     miniClosedOnPause = false
     inFront = true
     applyVisibility()

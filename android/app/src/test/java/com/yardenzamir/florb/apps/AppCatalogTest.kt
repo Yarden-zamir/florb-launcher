@@ -64,6 +64,27 @@ class AppCatalogTest {
   }
 
   @Test
+  fun `an app shows its earlier icon until the new one is there, and never the icon of another app or profile`() {
+    val app = build(listOf(own), screen("com.a", stamp = "v2")).single()
+    val old = build(listOf(own), screen("com.a")).single().iconFile
+    val others = setOf("com.a.10-1a2b.png", "com.a.0.1a2b3c4d-1a2b.png", "com.ab-1a2b.png", "$old.tmp")
+    assertEquals(null, AppCatalog.iconFor(app, others))
+    assertEquals(old, AppCatalog.iconFor(app, others + old))
+    assertEquals(app.iconFile, AppCatalog.iconFor(app, others + old + app.iconFile))
+  }
+
+  @Test
+  fun `a private icon that is drawn after the lock does not come in`() {
+    val icons = PrivateIcons()
+    icons.keep(setOf("a", "b"))
+    assertTrue(icons.put("a", ByteArray(1)))
+    icons.keep(emptySet())
+    assertEquals(null, icons.get("a"))
+    assertFalse(icons.put("b", ByteArray(1)))
+    assertEquals(null, icons.get("b"))
+  }
+
+  @Test
   fun `an unused icon file goes after the grace time, and one that is used again stays`() {
     val files = StaleFiles(graceMs = 100)
     assertEquals(emptySet<String>(), files.sweep(setOf("a", "b"), setOf("a"), now = 0))

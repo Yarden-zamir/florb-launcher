@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PatternMatcher
+import android.os.Process
 import android.os.SystemClock
 import android.os.UserHandle
 import android.os.UserManager
@@ -25,8 +26,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The apps of the phone, for every profile of the person. [LauncherApps] and its callback are the only source: this
- * object reads the list, draws the icons that changed, and tells its listeners. All reading and drawing is on its own
- * thread.
+ * object reads the list and tells its listeners, then draws the icons that changed and tells them again. The list never
+ * waits for an icon: until the new one is there, the app shows its last one. Reading and drawing have a thread each.
  *
  * This package has no React Native: FlorbModule.kt is the adapter for JavaScript.
  */
@@ -35,8 +36,10 @@ class AppPlatform private constructor(private val context: Context) {
   private val users = context.getSystemService(UserManager::class.java)
   private val packages = context.packageManager
   private val worker = Handler(HandlerThread("florb-apps").apply { start() }.looper)
+  private val painter = Handler(HandlerThread("florb-icons", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }.looper)
   private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
   private val icons = AppIcons(context)
+  private val names = AppNames(prefs.getString(NAMES, null)) { prefs.edit().putString(NAMES, it).apply() }
   private val uninstalls = Uninstalls(Phone())
 
   /** Why there is no list, or null. */
@@ -69,7 +72,8 @@ class AppPlatform private constructor(private val context: Context) {
   /** The app with this key, or null when it is not in the list. */
   fun app(key: String): App? = byKey[key]
 
-  fun iconFile(app: App): File = icons.file(app.iconFile)
+  /** The file of the app's icon, else of an earlier icon of it, or null while there is none ([AppIcons.fileOf]). */
+  fun iconFile(app: App): File? = icons.fileOf(app)
 
   /** The PNG of an app of the unlocked private space, by [App.iconFile]. */
   fun privateIcon(name: String): ByteArray? = icons.privateIcon(name)
@@ -107,26 +111,41 @@ class AppPlatform private constructor(private val context: Context) {
     worker.postDelayed(load, TOGETHER_MS)
   }
 
+  private var home = false
+
+  /**
+   * The launcher came to the front. Android shows the private space only to the Home app and tells nobody when the person
+   * picks another one, so the list is read again after such a change.
+   */
+  fun shown() {
+    worker.post {
+      val held = HomeRole.held(context)
+      if (held != home && apps != null) refresh()
+      home = held
+    }
+  }
+
   /** An uninstall reaches the listener also when the list stays the same: the app had no launcher screen. */
   private var tellAlways = false
 
   private val load = Runnable {
     try {
-      val start = SystemClock.elapsedRealtime()
-      val (seen, next) = readApps()
-      Log.i(TAG, "Read ${next.size} apps in ${SystemClock.elapsedRealtime() - start} ms")
+      val (seen, next, toDraw) = readApps()
       val changed = next != apps || seen != profiles
       problem = null
       apps = next
       profiles = seen
       byKey = next.associateBy { it.key.toString() }
+      icons.show(next)
       if (uninstalls.had(AppCatalog.storable(next).map { it.key })) {
         prefs.edit().putStringSet(KNOWN, uninstalls.known().map { it.toString() }.toSet()).apply()
       }
       waiting.forEach { answer -> Guard.run("app list") { answer(Result.success(next)) } }
       waiting = emptyList()
-      if (changed || tellAlways) listeners.forEach { Guard.run("app list", it) }
+      if (changed || tellAlways) tell()
       tellAlways = false
+      painter.removeCallbacksAndMessages(null)
+      painter.post(Guard.runnable("app icons") { draw(next, toDraw) })
     } catch (error: Exception) {
       // The last list stays: a failed read never looks like uninstalled apps.
       problem = error
@@ -136,38 +155,79 @@ class AppPlatform private constructor(private val context: Context) {
     }
   }
 
-  private fun readApps(): Pair<List<Profile>, List<App>> {
+  private fun tell() = listeners.forEach { Guard.run("app list", it) }
+
+  /** Draws the icons of [list] that are not there yet, until a newer list comes. Tells the listeners now and then. */
+  private fun draw(list: List<App>, activities: List<Pair<App, LauncherActivityInfo>>) {
+    val start = SystemClock.elapsedRealtime()
+    var told = start
+    var drawn = 0
+    var untold = false
+    for ((app, activity) in activities) {
+      if (apps !== list) break
+      if (!icons.draw(app, activity)) continue
+      drawn += 1
+      untold = true
+      val now = SystemClock.elapsedRealtime()
+      if (now - told >= TELL_MS) {
+        worker.post(::tell)
+        told = now
+        untold = false
+      }
+    }
+    if (untold) worker.post(::tell)
+    if (apps === list) icons.sweep(list, SystemClock.elapsedRealtime())
+    if (drawn > 0) Log.i(TAG, "Drew $drawn icons in ${SystemClock.elapsedRealtime() - start} ms")
+  }
+
+  private class Read(val profiles: List<Profile>, val apps: List<App>, val activities: List<Pair<App, LauncherActivityInfo>>) {
+    operator fun component1() = profiles
+
+    operator fun component2() = apps
+
+    operator fun component3() = activities
+  }
+
+  private fun readApps(): Read {
+    val start = SystemClock.elapsedRealtime()
     val handles = handles()
     val listed = handles.map { (serial, user) -> list(profile(serial, user), user) }
     val profiles = listed.map { it.first }
-    val updated = packages.getInstalledPackages(0).associate { it.packageName to it.lastUpdateTime }
+    val own = packages.getInstalledPackages(0).associateBy { it.packageName }
+    val language = context.resources.configuration.locales.toLanguageTags()
+    val queried = SystemClock.elapsedRealtime()
     val screens = HashMap<Pair<Long, String>, List<LauncherActivityInfo>>()
     val facts =
       listed.flatMap { (profile, activities) ->
         activities.map { activity ->
           val info = activity.applicationInfo
           val packageName = activity.componentName.packageName
+          val className = activity.componentName.className
           val stamp = icons.stamp(activity)
+          // Android answers `firstInstallTime` from Florb's own profile too, with one call per app.
+          val times = own[packageName]
+          val installed = times?.firstInstallTime ?: activity.firstInstallTime
           screens.merge(profile.serial to packageName, listOf(activity)) { a, b -> a + b }
           Screen(
             profile = profile.serial,
             packageName = packageName,
-            className = activity.componentName.className,
-            label = icons.label(activity, stamp),
+            className = className,
+            label = names.get(names.key(language, stamp, className), keep = !profile.kind.private) { activity.label?.toString().orEmpty() },
             stamp = stamp,
             suspended = info.flags and ApplicationInfo.FLAG_SUSPENDED != 0,
-            installed = activity.firstInstallTime,
-            updated = updated[packageName].takeIf { profile.kind == Profile.Kind.OWN } ?: activity.firstInstallTime,
+            installed = installed,
+            updated = times?.lastUpdateTime ?: installed,
             category = info.category,
           )
         }
       }
+    names.done()
     val list = AppCatalog.build(context.packageName, profiles, facts, apps.orEmpty(), icons.style())
     // Florb itself is in every good answer.
     check(facts.any { it.profile == AppKey.OWN && it.packageName == context.packageName }) { "Android gave a broken app list" }
-    icons.draw(list.mapNotNull { app -> screens[app.key.profile to app.key.packageName]?.firstOrNull { matches(it, app.key) }?.let { app to it } })
-    icons.sweep(list, SystemClock.elapsedRealtime())
-    return profiles to list
+    val named = SystemClock.elapsedRealtime()
+    Log.i(TAG, "Read ${list.size} apps in ${named - start} ms: ${queried - start} ms for Android's lists, ${named - queried} ms for names")
+    return Read(profiles, list, list.mapNotNull { app -> screens[app.key.profile to app.key.packageName]?.firstOrNull { matches(it, app.key) }?.let { app to it } })
   }
 
   /**
@@ -375,7 +435,10 @@ class AppPlatform private constructor(private val context: Context) {
     private const val TAG = "FlorbApps"
     private const val PREFS = "florb-apps"
     private const val KNOWN = "known"
+    private const val NAMES = "names"
     private const val TOGETHER_MS = 150L
+    /** Between two messages about new icons: each one sends the whole list to the pages. */
+    private const val TELL_MS = 1000L
     private const val FLAGS =
       PackageManager.MATCH_DISABLED_COMPONENTS or PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS or PackageManager.MATCH_UNINSTALLED_PACKAGES
     private val OWN_USER: UserHandle = android.os.Process.myUserHandle()

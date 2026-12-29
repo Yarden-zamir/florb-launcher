@@ -33,18 +33,27 @@ class ProfileAppsTest {
     assertTrue("com.mail.10" in list)
     // The apps that the phone had (KNOWN) and the icon files come from this list.
     assertFalse(tells(AppCatalog.storable(apps).toString()))
+    // The headers of the next start: not even that there is a private space.
+    assertEquals("""[{"id":10,"kind":"work","paused":false}]""", sorted(ProfileApps.storable(listOf(own, work, space))))
+  }
+
+  @Test
+  fun `a private app without its icon yet has no address, and the icon brings a new state`() {
+    fun state(drawn: Boolean) = ProfileApps.json(listOf(own, space), apps(own, space)) { drawn }
+    assertEquals("", state(false).getJSONArray("privateApps").getJSONObject(0).getString("icon"))
+    assertTrue(state(true).getJSONArray("privateApps").getJSONObject(0).getString("icon").endsWith(".png"))
   }
 
   @Test
   fun `the bundled pages get the private apps with the flag, and nothing once the space locks`() {
-    val open = ProfileApps.json(listOf(own, work, space), apps(own, work, space))
+    val open = ProfileApps.json(listOf(own, work, space), apps(own, work, space)) { true }
     val app = open.getJSONArray("privateApps").getJSONObject(0)
     assertEquals(1, open.getJSONArray("privateApps").length())
     assertEquals("com.secret.12", app.getString("packageName"))
     assertTrue(app.getBoolean("private"))
     assertEquals("""[{"id":10,"kind":"work","paused":false},{"id":12,"kind":"private","paused":false}]""", sorted(open.getJSONArray("profiles")))
     val locked = space.copy(quiet = true)
-    val shut = ProfileApps.json(listOf(own, work, locked), apps(own, work, locked))
+    val shut = ProfileApps.json(listOf(own, work, locked), apps(own, work, locked)) { true }
     assertFalse(tells(shut.toString()))
     assertTrue(shut.getJSONArray("profiles").getJSONObject(1).getBoolean("paused"))
   }
@@ -52,19 +61,19 @@ class ProfileAppsTest {
   @Test
   fun `a space that hides when locked, and a profile that Android does not name, leave no trace`() {
     for (hidden in listOf(space.copy(quiet = true, hiddenWhenLocked = true), Profile(12, Profile.Kind.UNKNOWN, quiet = false, unlocked = true))) {
-      assertEquals(0, ProfileApps.json(listOf(own, hidden), emptyList()).getJSONArray("profiles").length())
+      assertEquals(0, ProfileApps.json(listOf(own, hidden), emptyList()) { true }.getJSONArray("profiles").length())
     }
   }
 
   @Test
   fun `state changes tell the pages once`() {
     val open = listOf(own, space)
-    assertTrue(ProfileApps.update(open, apps(own, space)))
+    assertTrue(ProfileApps.update(open, apps(own, space)) { true })
     assertTrue(ProfileApps.has("com.secret.12"))
-    assertFalse(ProfileApps.update(open, apps(own, space)))
-    assertTrue(ProfileApps.update(listOf(own, space.copy(quiet = true)), apps(own, space.copy(quiet = true))))
+    assertFalse(ProfileApps.update(open, apps(own, space)) { true })
+    assertTrue(ProfileApps.update(listOf(own, space.copy(quiet = true)), apps(own, space.copy(quiet = true))) { true })
     assertFalse(ProfileApps.has("com.secret.12"))
-    ProfileApps.update(emptyList(), emptyList())
+    ProfileApps.update(emptyList(), emptyList()) { true }
   }
 
   @Test
