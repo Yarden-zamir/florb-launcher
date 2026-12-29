@@ -246,7 +246,7 @@ class AppPlatform private constructor(private val context: Context) {
    */
   fun pause(serial: Long, paused: Boolean): Boolean {
     val profile = profiles.firstOrNull { it.serial == serial && it.offered } ?: throw IllegalArgumentException("There is no such profile")
-    check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { "It needs Android 9" }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw IllegalStateException("It needs Android 9")
     return users.requestQuietModeEnabled(paused, checkNotNull(user(profile.serial)))
   }
 
