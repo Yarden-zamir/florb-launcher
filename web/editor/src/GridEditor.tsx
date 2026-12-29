@@ -108,7 +108,7 @@ export function GridEditor({
   latestLayout.current = layout;
   const labelOf = (packageName: string) => appLabel(apps, packageName);
   const iconLabel = (tile: IconTile) => tileName(tile, apps, panes);
-  const save = (next: Layout) => edit(current => setGridPane(current, paneId, { items: next.items }, next.dock === latestLayout.current.dock ? undefined : next.dock));
+  const save = (next: Layout) => edit(current => setGridPane(current, paneId, next.items, next.dock === latestLayout.current.dock ? undefined : next.dock));
   const place = (source: DragSource, to: { readonly col: number; readonly row: number }) => {
     const next = applyDrop(layout, source, { kind: 'cell', ...to }, gridSize, grid.columns, grid.allowOverlap);
     if (next !== null) {

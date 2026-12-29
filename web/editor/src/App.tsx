@@ -154,7 +154,7 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
         event.preventDefault();
         const items = data.data.panes[pane.id]?.items ?? [];
         const { dock } = data.data;
-        edit(current => (selection.kind === 'item' ? setGridPane(current, pane.id, { items: removeItem(items, selection.id) }) : setGridPane(current, pane.id, { items }, dock.filter(entry => entry.id !== selection.entryId))));
+        edit(current => (selection.kind === 'item' ? setGridPane(current, pane.id, removeItem(items, selection.id)) : setGridPane(current, pane.id, items, dock.filter(entry => entry.id !== selection.entryId))));
         setSelection(null);
       } else if (event.key === 'Escape') {
         setSelection(null);
@@ -356,7 +356,7 @@ function DrawerSettings({ data, edit }: { data: LauncherData; edit: Edit }) {
         value={data.drawer.columns}
         min={low}
         max={high}
-        onChange={columns => edit(config => setLauncherKeys(config, { [KEYS.drawer]: toJson({ columns }) }))}
+        onChange={columns => edit(config => setLauncherKeys(config, { [KEYS.drawer]: toJson({ ...data.drawer, columns }) }))}
       />
     </div>
   );

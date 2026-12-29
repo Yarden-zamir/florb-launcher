@@ -103,7 +103,7 @@ export function TilePanel({
 }) {
   const layout: Layout = { items: data.panes[paneId]?.items ?? [], dock: data.dock };
   const size = { columns: data.grid.columns, rows: data.grid.rows };
-  const save = (next: Layout) => edit(config => setGridPane(config, paneId, { items: next.items }, next.dock === layout.dock ? undefined : next.dock));
+  const save = (next: Layout) => edit(config => setGridPane(config, paneId, next.items, next.dock === layout.dock ? undefined : next.dock));
 
   if (selection === null) {
     const withWidget = addWidget(layout.items, size, EXAMPLE_WIDGET);
@@ -254,7 +254,7 @@ export function TilePanel({
         'Remove the widget from the grid.',
         <>
           <p class="muted small">It only shows: a tap, a long press and a drag act on the tile. Set its gestures on the phone. For a widget that takes touches, use a widget pane.</p>
-          <WidgetFields widget={tile.widget} onChange={widget => setTile({ kind: 'widget', widget })} />
+          <WidgetFields widget={tile.widget} onChange={widget => setTile({ ...tile, widget })} />
         </>,
       );
     case 'portal':

@@ -1,7 +1,7 @@
 import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, newSitePane, validateConfig, type Config } from '../src/config';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { moveInList } from '../web/launcher/src/grid';
-import { readSearchSettings, removePane, withSearchSettings } from '../web/editor/src/layout';
+import { launcherData, readSearchSettings, removePane, setGridPane, withSearchSettings } from '../web/editor/src/layout';
 import { DEFAULT_SEARCH_SETTINGS, SEARCH_SETTINGS_KEY, toStored, withBlocked, withDefault } from '../web/launcher/src/search/settings';
 
 function layout(): Config {
@@ -18,6 +18,16 @@ function layout(): Config {
 }
 
 describe('editor layout changes', () => {
+  it('new tiles of a grid pane keep the fields of the pane that this version does not know', () => {
+    const base = layout();
+    const config: Config = { ...base, appData: { [LAUNCHER_ORIGIN]: { ...base.appData[LAUNCHER_ORIGIN], 'pane:home': { items: [], background: { newer: true } } } } };
+    const item = { id: 'a', col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app' as const, packageName: 'com.a' } };
+    const next = setGridPane(config, 'home', [item]);
+    expect(next.appData[LAUNCHER_ORIGIN]['pane:home']).toEqual({ items: [item], background: { newer: true } });
+    expect(launcherData(next).kind).toBe('ok');
+    expect(setGridPane(base, 'new', [item]).appData[LAUNCHER_ORIGIN]['pane:new']).toEqual({ items: [item] });
+  });
+
   it('removes the tiles of a removed grid pane, and only those', () => {
     const removed = removePane(layout(), 'second');
     expect(removed.panes.map(pane => pane.id)).toEqual(['home', 'site']);

@@ -459,6 +459,39 @@ await check('a wide map never pushes the phone out of view, at any width; nothin
   await page.setViewportSize({ width: 1400, height: 1000 });
 });
 
+await check('edits keep fields that this version does not know: the pane, a widget tile, a focus mode and the app list', async () => {
+  const ORIGIN = 'https://appassets.androidplatform.net';
+  const current = await stored();
+  const data = current.config.appData[ORIGIN];
+  const items = [...data['pane:home'].items.filter(item => item.tile.kind !== 'widget'), { id: 'newer-widget', col: 0, row: 0, w: 1, h: 1, tile: { kind: 'widget', newer: 1, widget: { html: 'x', hosts: [] } } }];
+  const [mode] = data.focus.modes;
+  const newer = {
+    ...data,
+    'pane:home': { ...data['pane:home'], newer: 2, items },
+    drawer: { ...data.drawer, newer: 3 },
+    focus: { ...data.focus, modes: [{ ...mode, grids: { home: { hide: [], swap: {}, newer: 4 } } }] },
+  };
+  assert.equal((await call('PUT', '/api/config', { baseRevision: current.revision, editedAt: Date.now(), client: 'phone', config: { ...current.config, appData: { ...current.config.appData, [ORIGIN]: newer } } })).status, 200);
+  await page.getByText(`r${current.revision + 1}`, { exact: true }).waitFor();
+  await page.locator(HOME).click();
+  await page.locator('.item[aria-label^="Widget"]').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('textarea').first().fill('y');
+  await page.locator('textarea').first().blur();
+  const chip = page.locator('.focus-card .chips .chip', { hasText: mode.name });
+  if ((await chip.getAttribute('aria-selected')) !== 'true') {
+    await chip.click();
+  }
+  await page.locator('.focus-mode label.field-row', { hasText: 'Widget' }).last().locator('select').selectOption('hide');
+  await page.locator('[data-tip^="App list at"]').click();
+  await page.getByRole('button', { name: 'More App list columns' }).click();
+  const saved = (await save()).config.appData[ORIGIN];
+  assert.equal(saved['pane:home'].newer, 2);
+  assert.deepEqual(saved['pane:home'].items.find(item => item.id === 'newer-widget').tile, { kind: 'widget', newer: 1, widget: { html: 'y', hosts: [] } });
+  assert.deepEqual(saved.focus.modes[0].grids.home, { hide: ['newer-widget'], swap: {}, newer: 4 });
+  assert.equal(saved.drawer.newer, 3);
+});
+
 await check('a save without a network says so once, and the draft stays', async () => {
   await context.setOffline(true);
   await page.locator('[data-tip^="Riffle at"]').click();

@@ -154,7 +154,7 @@ function ModeForm({ mode, config, data, apps, installed, onChange }: { mode: Foc
     } else if (value !== 'show') {
       swap[itemId] = { kind: 'app', packageName: value };
     }
-    const grids: Record<string, GridChanges> = { ...mode.grids, [paneId]: { hide, swap } };
+    const grids: Record<string, GridChanges> = { ...mode.grids, [paneId]: { ...grid, hide, swap } };
     if (hide.length === 0 && Object.keys(swap).length === 0) {
       delete grids[paneId];
     }

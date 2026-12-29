@@ -11,7 +11,7 @@ import {
   parseLauncherData,
   toJson,
   type DockEntry,
-  type GridPaneData,
+  type GridItem,
   type GridSettings,
   type LauncherData,
 } from '../../launcher/src/model';
@@ -71,8 +71,10 @@ export function setLauncherKeys(config: Config, entries: Readonly<Record<string,
   return { ...config, appData: { ...config.appData, [LAUNCHER_ORIGIN]: data } };
 }
 
-export function setGridPane(config: Config, paneId: string, pane: GridPaneData, dock?: ReadonlyArray<DockEntry>): Config {
-  return setLauncherKeys(config, { [KEYS.pane(paneId)]: toJson(pane), ...(dock === undefined ? {} : { [KEYS.dock]: toJson(dock) }) });
+/** New tiles of a grid pane, and of the dock. The other fields of the stored pane stay, also ones of a newer Florb. */
+export function setGridPane(config: Config, paneId: string, items: ReadonlyArray<GridItem>, dock?: ReadonlyArray<DockEntry>): Config {
+  const stored = config.appData[LAUNCHER_ORIGIN]?.[KEYS.pane(paneId)] as object | undefined;
+  return setLauncherKeys(config, { [KEYS.pane(paneId)]: toJson({ ...stored, items }), ...(dock === undefined ? {} : { [KEYS.dock]: toJson(dock) }) });
 }
 
 /** New grid settings, with the same rule as the phone (`gridSettingsEntries`). */
