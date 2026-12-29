@@ -103,6 +103,8 @@ bridge.on(event => {
       throw new BridgeError('A reply reached the page listeners');
     case 'apps':
       return set({ ...state, apps: event.apps });
+    case 'profiles':
+      return set({ ...state, profiles: event.profiles, privateApps: event.privateApps });
     case 'panes':
       return set({ ...state, panes: event.panes, offMap: event.offMap });
     case 'data': {

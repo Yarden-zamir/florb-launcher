@@ -46,6 +46,7 @@ import com.yardenzamir.florb.BridgeMessages.Refused
 import com.yardenzamir.florb.BridgeMessages.Request
 import com.yardenzamir.florb.PortalRules.State
 import com.yardenzamir.florb.apps.AppActions
+import com.yardenzamir.florb.apps.AppPlatform
 import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
@@ -757,6 +758,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       .put("access", access())
       .put("glance", glanceLines.json(paneIds()))
       .put("focus", focusJson())
+      .also { if (pane.bundled) ProfileApps.addTo(it) }
 
   private val glanceLines = GlanceLines()
 
@@ -778,6 +780,15 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       view.bridge?.stateChanged()
     }
     refreshRecents()
+  }
+
+  /** A profile paused, locked or came back, or the private apps changed ([ProfileApps]): only the bundled pages hear it. */
+  fun profilesChanged() {
+    cover.forget()
+    for (view in launcherViews().filter { it.pane.bundled }) {
+      view.bridge?.send(ProfileApps.addTo(BridgeMessages.event("profiles")))
+      view.bridge?.stateChanged()
+    }
   }
 
   private var sentNotifications = ""
@@ -813,8 +824,12 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   override fun handle(pane: Pane, request: Request): Any {
-    fun installed(packageName: String) {
+    fun stored(packageName: String) {
       if (packageName !in LauncherAppList.packages) throw Refused(request.id, "$packageName is not an installed app")
+    }
+    // An app of the private space opens and shows its info, but nothing about it is stored (README R90).
+    fun installed(packageName: String) {
+      if (!pane.bundled || !ProfileApps.has(packageName)) stored(packageName)
     }
     if (BridgeMessages.bundledOnly(request) && !pane.bundled) throw Refused(request.id, "Only the bundled launcher pages may search contacts, shortcuts and providers")
     // Safe mode (README R80) skips the phone reads of At a Glance: the calendar, the location and the network.
@@ -852,11 +867,11 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         app(request.id) { AppActions.uninstall(this, request.packageName) }
       }
       is Request.ChangeIcon -> {
-        installed(request.packageName)
+        stored(request.packageName)
         start(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_ICON_FOR, request.packageName))
       }
       is Request.SetAppHidden -> {
-        installed(request.packageName)
+        stored(request.packageName)
         setAppHidden(request)
       }
       is Request.OpenSettings -> start(Intent(this, SettingsActivity::class.java))
@@ -906,7 +921,17 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         if (config.paneAt(request.x, request.y) == null) throw Refused(request.id, "No pane at ${request.x}, ${request.y}")
         showPage(request.x, request.y)
       }
-      is Request.CarryToHome -> return carryToHome(pane, request.packageName)
+      is Request.PauseProfile -> {
+        try {
+          return AppPlatform.get(this).pause(request.profile, request.paused)
+        } catch (error: RuntimeException) {
+          throw Refused(request.id, "Android did not do that. Florb must be the default Home app. ${error.message.orEmpty()}")
+        }
+      }
+      is Request.CarryToHome -> {
+        stored(request.packageName)
+        return carryToHome(pane, request.packageName)
+      }
       is Request.ClaimPress -> portalHosts[pane.id]?.let { host -> views[host]?.bridge?.send(BridgeMessages.event("portalClaim").put("paneId", pane.id)) }
       is Request.OpenMiniPane -> openMiniPane(request.id, pane, request.paneId, request.widthDp, request.heightDp, request.anchor)
       is Request.SetData -> writeData(pane, request)
@@ -1335,6 +1360,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private fun writeData(pane: Pane, request: Request.SetData) {
     changeStored(request.id, LayoutOwner.How.Data(pane.origin, request.key)) { root ->
       val all = root.getJSONObject("appData")
+      val before = all.optJSONObject(pane.origin)?.opt(request.key)
+      if (ProfileApps.added(before, request.value, AppPlatform.get(this).privateProfiles).isNotEmpty()) {
+        throw Refused(request.id, "Apps of the private space show only in the app list and search")
+      }
       all.put(pane.origin, BridgeMessages.applyWrite(all.optJSONObject(pane.origin), request, all.length()))
     }
     for (view in launcherViews().filter { it.pane.origin == pane.origin }) {

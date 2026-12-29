@@ -59,7 +59,9 @@ class FlorbNotifications : NotificationListenerService() {
         // The person turned off the access between two callbacks.
         emptyList()
       }
-    Notifications.replace(list.filterNot(::filteredOut).map { Notifications.entryOf(it, AppPlatform.get(this)::keyOf) })
+    val apps = AppPlatform.get(this)
+    // The counts go to every launcher pane, so notifications of the private space stay in Android's own shade (README R90).
+    Notifications.replace(list.filterNot { filteredOut(it) || apps.isPrivate(it.user) }.map { Notifications.entryOf(it, apps::keyOf) })
   }
 
   private fun filteredOut(sbn: StatusBarNotification): Boolean {

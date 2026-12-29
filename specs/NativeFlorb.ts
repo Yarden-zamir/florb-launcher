@@ -41,8 +41,8 @@ export interface Spec extends TurboModule {
 
   // --- Apps (the Kotlin package florb/apps) ---
   /**
-   * The apps of every profile, without Florb: JSON `[{packageName, label, icon, updated, private}]` (src/apps.ts). It
-   * waits for the first read after a start.
+   * The apps of every profile, without Florb and without the private space (ProfileApps.kt): JSON
+   * `[{packageName, label, icon, updated}]` (src/apps.ts). It waits for the first read after a start.
    */
   installedApps(): Promise<string>;
   isDefaultHome(): Promise<boolean>;

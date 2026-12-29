@@ -6,6 +6,7 @@ import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
+import com.yardenzamir.florb.apps.AppPlatform
 
 class MainApplication : Application(), ReactApplication {
 
@@ -24,7 +25,12 @@ class MainApplication : Application(), ReactApplication {
     Diagnostics.start(this)
     SafeMode.start(this)
     // The last app list for the first paint; it also starts the read of the new one.
-    Guard.run("last app list") { LauncherAppList.restore(this) }
+    Guard.run("last app list") {
+      LauncherAppList.restore(this)
+      val apps = AppPlatform.get(this)
+      val main = android.os.Handler(mainLooper)
+      apps.listen { if (ProfileApps.update(apps.profiles, apps.apps.orEmpty())) main.post(Guard.runnable("profiles") { MainActivity.current?.profilesChanged() }) }
+    }
     // Safe mode shows the APK's pages only (README R80).
     if (!SafeMode.active) LauncherBundles.load(this)
     // A start that runs this long without a crash is a good start: earlier crashes no longer count.

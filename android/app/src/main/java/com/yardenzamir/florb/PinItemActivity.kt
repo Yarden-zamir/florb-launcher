@@ -41,6 +41,8 @@ class PinItemActivity : Activity() {
   @RequiresApi(Build.VERSION_CODES.O)
   private fun addShortcut(request: PinItemRequest) {
     val shortcut = request.shortcutInfo ?: return
+    // Android's own launcher keeps private apps off the Home screen too (README R90).
+    if (AppPlatform.get(this).isPrivate(shortcut.userHandle)) return say(getString(R.string.pin_private))
     val label = (shortcut.shortLabel ?: shortcut.longLabel)?.toString().orEmpty().ifBlank { shortcut.id }
     val key = AppPlatform.get(this).keyOf(shortcut.`package`, shortcut.userHandle)
     val home = LauncherConfig.load(this).panes.filter { it.pane.kind == "grid" }.sortedBy { it.x != 0 || it.y != 0 }.map { it.id }

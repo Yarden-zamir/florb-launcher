@@ -1,4 +1,4 @@
-import { shareableApps, toLauncherApps } from '../src/apps';
+import { toLauncherApps } from '../src/apps';
 
 describe('toLauncherApps', () => {
   it('sorts case-insensitively and drops invalid or duplicate entries', () => {
@@ -21,16 +21,5 @@ describe('toLauncherApps', () => {
       packageName: 'no.label',
       icon: '',
     });
-  });
-});
-
-describe('apps of the private space', () => {
-  it('never leave the phone; every other app does', () => {
-    const apps = toLauncherApps([
-      { label: 'Bank', packageName: 'com.bank.12', icon: '', private: true, updated: 5 },
-      { label: 'Chat', packageName: 'com.chat.10', icon: '', private: false, updated: 6 },
-    ]);
-    expect(apps[0]).toEqual({ label: 'Bank', packageName: 'com.bank.12', icon: '', private: true, updated: 5 });
-    expect(shareableApps(apps).map(app => app.packageName)).toEqual(['com.chat.10']);
   });
 });

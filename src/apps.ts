@@ -9,8 +9,6 @@ export type LauncherApp = {
   readonly icon: string;
   /** Milliseconds since 1970 of the last update. */
   readonly updated?: number;
-  /** An app of Android's private space. Its name never leaves the phone (`shareableApps`). */
-  readonly private?: true;
 };
 
 /** Keeps only entries with the fields the UI needs. Drops duplicates by key. */
@@ -21,7 +19,7 @@ export function toLauncherApps(raw: ReadonlyArray<unknown>): LauncherApp[] {
     if (typeof entry !== 'object' || entry === null) {
       continue;
     }
-    const { label, packageName, icon, updated, private: isPrivate } = entry as Record<string, unknown>;
+    const { label, packageName, icon, updated } = entry as Record<string, unknown>;
     if (typeof packageName !== 'string' || packageName === '' || seen.has(packageName)) {
       continue;
     }
@@ -31,13 +29,7 @@ export function toLauncherApps(raw: ReadonlyArray<unknown>): LauncherApp[] {
       packageName,
       icon: typeof icon === 'string' ? icon : '',
       ...(typeof updated === 'number' ? { updated } : {}),
-      ...(isPrivate === true ? { private: true } : {}),
     });
   }
   return apps.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
-}
-
-/** The apps whose names may leave the phone: for the sync server and "Share app list". */
-export function shareableApps(apps: ReadonlyArray<LauncherApp>): LauncherApp[] {
-  return apps.filter(app => app.private !== true);
 }

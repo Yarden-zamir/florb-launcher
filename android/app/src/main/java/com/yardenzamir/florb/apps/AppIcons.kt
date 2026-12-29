@@ -11,6 +11,7 @@ import android.graphics.Paint
 import android.os.Build
 import android.util.DisplayMetrics
 import android.util.Log
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 
@@ -44,16 +45,27 @@ class AppIcons(private val context: Context) {
     return labels.getOrPut("$language|$stamp|${activity.componentName.className}") { activity.label?.toString().orEmpty() }
   }
 
-  /** Draws the icon of [app] unless its file is there. An icon that does not draw has no file: the page shows a letter. */
-  fun draw(app: App, activity: LauncherActivityInfo) {
-    val file = file(app.iconFile)
-    if (file.isFile) return
-    try {
-      write(file, render(app, activity))
-    } catch (error: Exception) {
-      Log.w(TAG, "Cannot draw the icon of ${app.key.packageName}", error)
-    }
+  /** The icons of the unlocked private space by file name. Only in memory: a file would tell of the app while it is locked. */
+  @Volatile private var privateIcons: Map<String, ByteArray> = emptyMap()
+
+  fun privateIcon(name: String): ByteArray? = privateIcons[name]
+
+  /** Draws the icons of [apps] that are not there yet. An icon that does not draw is missing: the page shows a letter. */
+  fun draw(apps: List<Pair<App, LauncherActivityInfo>>) {
+    val (secret, others) = apps.partition { (app, _) -> app.private }
+    val drawn = HashMap<String, ByteArray>()
+    for ((app, activity) in secret) (privateIcons[app.iconFile] ?: png(app, activity))?.let { drawn[app.iconFile] = it }
+    privateIcons = drawn
+    for ((app, activity) in others) if (!file(app.iconFile).isFile) png(app, activity)?.let { write(file(app.iconFile), it) }
   }
+
+  private fun png(app: App, activity: LauncherActivityInfo): ByteArray? =
+    try {
+      ByteArrayOutputStream().also { check(render(app, activity).compress(Bitmap.CompressFormat.PNG, 100, it)) }.toByteArray()
+    } catch (error: Exception) {
+      Log.w(TAG, "Cannot draw the icon of ${if (app.private) "a private app" else app.key}", error)
+      null
+    }
 
   private fun render(app: App, activity: LauncherActivityInfo): Bitmap {
     // The badge is Android's own sign of the profile; for Florb's own profile, the icon stays as it is.
@@ -69,20 +81,23 @@ class AppIcons(private val context: Context) {
     return grey
   }
 
-  private fun write(file: File, bitmap: Bitmap) {
-    dir.mkdirs()
+  /** A file that cannot be written (a full disk) costs only that icon. */
+  private fun write(file: File, bytes: ByteArray) {
     val temp = File(dir, "${file.name}.tmp")
-    val written = temp.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    if (!written || !temp.renameTo(file)) {
+    try {
+      dir.mkdirs()
+      temp.writeBytes(bytes)
+      if (!temp.renameTo(file)) throw IOException("Cannot name it")
+    } catch (error: IOException) {
       temp.delete()
-      throw IOException("Cannot write ${file.name}")
+      Log.w(TAG, "Cannot write ${file.name}", error)
     }
   }
 
   /** Deletes the files that [apps] did not use for a while. */
   fun sweep(apps: List<App>, now: Long) {
     apkTimes.clear()
-    stale.sweep(dir.list()?.toSet().orEmpty(), apps.map { it.iconFile }.toSet(), now).forEach { file(it).delete() }
+    stale.sweep(dir.list()?.toSet().orEmpty(), AppCatalog.storable(apps).map { it.iconFile }.toSet(), now).forEach { file(it).delete() }
   }
 
   companion object {

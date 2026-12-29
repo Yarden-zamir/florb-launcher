@@ -134,8 +134,8 @@ object LauncherAppList {
   fun categoryName(category: Int): String? = CATEGORIES[category]
 
   /**
-   * Checks and stores the list from JavaScript. Throws [IllegalArgumentException] for a list of another shape. The stored
-   * list has no apps of the private space: after a restart, they show only when the space is unlocked.
+   * Checks and stores the list from JavaScript. Throws [IllegalArgumentException] for a list of another shape. JavaScript
+   * has no apps of the private space ([ProfileApps]).
    */
   fun update(context: Context, json: String) {
     val list = JSONArray(json)
@@ -144,13 +144,11 @@ object LauncherAppList {
     val appIcons = LauncherAssets.appIconDir(context).absolutePath
     val packIcons = LauncherAssets.packIconDir(context).absolutePath
     val next = JSONArray()
-    val stored = JSONArray()
     for (index in 0 until list.length()) {
       val app = list.getJSONObject(index)
       val packageName = app.getString("packageName")
       require(BridgeMessages.isPackageName(packageName)) { "apps[$index].packageName is not a package name" }
-      val known = platform.app(packageName)
-      val entry =
+      next.put(
         JSONObject()
           .put("packageName", packageName)
           .put("label", app.getString("label"))
@@ -159,16 +157,15 @@ object LauncherAppList {
           .put("hidden", app.getBoolean("hidden"))
           .also { entry ->
             app.optJSONObject("live")?.let { live -> liveAddresses(live) { LauncherAssets.iconAddress(it, appIcons, packIcons) } }?.let { entry.put("live", it) }
-            known?.let { info ->
+            platform.app(packageName)?.let { info ->
               entry.put("installed", info.installed).put("updated", info.updated)
               categoryName(info.category)?.let { entry.put("category", it) }
             }
           }
-      next.put(entry)
-      if (known?.private != true) stored.put(entry)
+      )
     }
     show(next)
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, stored.toString()).apply()
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, next.toString()).apply()
   }
 
   /**
@@ -203,6 +200,7 @@ object LauncherAppList {
 /**
  * Images that only the bundled launcher pages get (README R46), on [Pane.LAUNCHER_ORIGIN]:
  * - `/private/shortcut/<package name>/<shortcut id>`: the shortcut's own icon as PNG (`LauncherApps.getShortcutIconDrawable`);
+ * - `/private/app/<file name>`: the icon of an app of the unlocked private space (README R90), from memory;
  * - `/private/contact/<lookup key>`: the contact's photo thumbnail (`PHOTO_THUMBNAIL_URI`), only with the Contacts permission.
  * The phone reads each image when the page asks and keeps nothing. The page gets the image bytes only, never a content
  * address that it could open. [PaneView] answers these addresses only in a bundled pane; every other pane gets 404.
@@ -217,6 +215,7 @@ object PrivateImages {
   sealed interface Image {
     data class ShortcutIcon(val packageName: String, val shortcutId: String) : Image
     data class ContactPhoto(val lookupKey: String) : Image
+    data class PrivateApp(val iconFile: String) : Image
   }
 
   /** True for any address under `/private/` of the launcher origin. */
@@ -230,6 +229,7 @@ object PrivateImages {
         if (segments.size == 4 && BridgeMessages.isPackageName(segments[2]) && segments[3].length in 1..BridgeMessages.SHORTCUT_ID_LIMIT) {
           Image.ShortcutIcon(segments[2], segments[3])
         } else null
+      "app" -> if (segments.size == 3) Image.PrivateApp(segments[2]) else null
       "contact" -> if (segments.size == 3 && segments[2].length in 1..BridgeMessages.CONTACT_KEY_LIMIT) Image.ContactPhoto(segments[2]) else null
       else -> null
     }
@@ -243,6 +243,7 @@ object PrivateImages {
       when (image) {
         is Image.ShortcutIcon -> "image/png" to shortcutIcon(context, image)
         is Image.ContactPhoto -> "image/jpeg" to contactPhoto(context, image)
+        is Image.PrivateApp -> "image/png" to AppPlatform.get(context).privateIcon(image.iconFile)
       }
     return if (bytes == null) notFound() else WebResourceResponse(type, null, 200, "OK", NO_STORE, ByteArrayInputStream(bytes))
   }
@@ -252,7 +253,7 @@ object PrivateImages {
   private fun shortcutIcon(context: Context, image: Image.ShortcutIcon): ByteArray? {
     val apps = context.getSystemService(LauncherApps::class.java)
     try {
-      if (image.packageName !in LauncherAppList.packages) return null
+      if (image.packageName !in LauncherAppList.packages && !ProfileApps.has(image.packageName)) return null
       val shortcut = AppActions.shortcuts(context, image.packageName, image.shortcutId).firstOrNull() ?: return null
       val drawable = apps.getShortcutBadgedIconDrawable(shortcut, context.resources.displayMetrics.densityDpi) ?: return null
       val bitmap = Bitmap.createBitmap(SHORTCUT_PX, SHORTCUT_PX, Bitmap.Config.ARGB_8888)

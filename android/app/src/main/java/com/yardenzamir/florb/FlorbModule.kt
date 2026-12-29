@@ -82,25 +82,14 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
   // --- Apps (the package apps) -------------------------------------------------------------------------------------
 
   private val apps: AppPlatform by lazy {
-    AppPlatform.get(context).also { it.onChange = { reactApplicationContext.emitDeviceEvent("florbAppsChanged") } }
+    AppPlatform.get(context).also { it.listen { reactApplicationContext.emitDeviceEvent("florbAppsChanged") } }
   }
 
   override fun installedApps(promise: Promise) =
     apps.read { result ->
       promise.settle(
         result.map { list ->
-          JSONArray(
-              list.map { app ->
-                val icon = apps.iconFile(app)
-                JSONObject()
-                  .put("packageName", app.key.toString())
-                  .put("label", app.label)
-                  .put("icon", if (icon.isFile) Uri.fromFile(icon).toString() else "")
-                  .put("updated", app.updated)
-                  .put("private", app.private)
-              }
-            )
-            .toString()
+          ProfileApps.forJavaScript(list) { app -> apps.iconFile(app).let { if (it.isFile) Uri.fromFile(it).toString() else "" } }.toString()
         }
       )
     }

@@ -7,21 +7,25 @@ import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
+import android.content.pm.LauncherUserInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.PatternMatcher
 import android.os.SystemClock
 import android.os.UserHandle
 import android.os.UserManager
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.yardenzamir.florb.Guard
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The apps of the phone, for every profile of the person. [LauncherApps] and its callback are the only source: this
- * object reads the list, draws the icons that changed, and tells one listener. All reading and drawing is on its own
+ * object reads the list, draws the icons that changed, and tells its listeners. All reading and drawing is on its own
  * thread.
  *
  * This package has no React Native: FlorbModule.kt is the adapter for JavaScript.
@@ -45,20 +49,38 @@ class AppPlatform private constructor(private val context: Context) {
 
   @Volatile private var byKey: Map<String, App> = emptyMap()
 
-  /** Called on the worker thread after the list changed, and after an uninstall. */
-  @Volatile var onChange: (() -> Unit)? = null
+  /** The profiles that the list was read from. */
+  @Volatile var profiles: List<Profile> = emptyList()
+    private set
+
+  private val listeners = ArrayList<() -> Unit>()
+
+  /**
+   * Calls [listener] on the worker thread after the list or a profile changed, after an uninstall, and once now when the
+   * first list is there already.
+   */
+  fun listen(listener: () -> Unit) {
+    worker.post {
+      listeners.add(listener)
+      if (apps != null) Guard.run("app list", listener)
+    }
+  }
 
   /** The app with this key, or null when it is not in the list. */
   fun app(key: String): App? = byKey[key]
 
   fun iconFile(app: App): File = icons.file(app.iconFile)
 
+  /** The PNG of an app of the unlocked private space, by [App.iconFile]. */
+  fun privateIcon(name: String): ByteArray? = icons.privateIcon(name)
+
   // --- Loading ----------------------------------------------------------------------------------------------------
 
   private fun start(before: Collection<String>) {
     uninstalls.had((prefs.getStringSet(KNOWN, null) ?: before).map(AppKey::parse))
     launcherApps.registerCallback(callback, worker)
-    ContextCompat.registerReceiver(context, profileChanges, IntentFilter().apply { CHANGES.forEach(::addAction) }, null, worker, ContextCompat.RECEIVER_NOT_EXPORTED)
+    ContextCompat.registerReceiver(context, changes, IntentFilter().apply { CHANGES.forEach(::addAction) }, null, worker, ContextCompat.RECEIVER_NOT_EXPORTED)
+    ContextCompat.registerReceiver(context, changes, iconShapeChanged(), null, worker, ContextCompat.RECEIVER_NOT_EXPORTED)
     worker.post(load)
   }
 
@@ -91,18 +113,19 @@ class AppPlatform private constructor(private val context: Context) {
   private val load = Runnable {
     try {
       val start = SystemClock.elapsedRealtime()
-      val next = readApps()
+      val (seen, next) = readApps()
       Log.i(TAG, "Read ${next.size} apps in ${SystemClock.elapsedRealtime() - start} ms")
-      val changed = next != apps
+      val changed = next != apps || seen != profiles
       problem = null
       apps = next
+      profiles = seen
       byKey = next.associateBy { it.key.toString() }
-      if (uninstalls.had(next.filter { !it.private }.map { it.key })) {
+      if (uninstalls.had(AppCatalog.storable(next).map { it.key })) {
         prefs.edit().putStringSet(KNOWN, uninstalls.known().map { it.toString() }.toSet()).apply()
       }
       waiting.forEach { answer -> Guard.run("app list") { answer(Result.success(next)) } }
       waiting = emptyList()
-      if (changed || tellAlways) Guard.run("app list") { onChange?.invoke() }
+      if (changed || tellAlways) listeners.forEach { Guard.run("app list", it) }
       tellAlways = false
     } catch (error: Exception) {
       // The last list stays: a failed read never looks like uninstalled apps.
@@ -113,7 +136,7 @@ class AppPlatform private constructor(private val context: Context) {
     }
   }
 
-  private fun readApps(): List<App> {
+  private fun readApps(): Pair<List<Profile>, List<App>> {
     val handles = handles()
     val listed = handles.map { (serial, user) -> list(profile(serial, user), user) }
     val profiles = listed.map { it.first }
@@ -142,12 +165,9 @@ class AppPlatform private constructor(private val context: Context) {
     val list = AppCatalog.build(context.packageName, profiles, facts, apps.orEmpty(), icons.style())
     // Florb itself is in every good answer.
     check(facts.any { it.profile == AppKey.OWN && it.packageName == context.packageName }) { "Android gave a broken app list" }
-    list.forEach { app ->
-      val activity = screens[app.key.profile to app.key.packageName]?.firstOrNull { matches(it, app.key) } ?: return@forEach
-      icons.draw(app, activity)
-    }
+    icons.draw(list.mapNotNull { app -> screens[app.key.profile to app.key.packageName]?.firstOrNull { matches(it, app.key) }?.let { app to it } })
     icons.sweep(list, SystemClock.elapsedRealtime())
-    return list
+    return profiles to list
   }
 
   /**
@@ -183,23 +203,51 @@ class AppPlatform private constructor(private val context: Context) {
     if (serial == AppKey.OWN) Profile(serial, Profile.Kind.OWN, quiet = false, unlocked = true)
     else
       try {
-        Profile(serial, kind(user), users.isQuietModeEnabled(user), users.isUserUnlocked(user))
+        Profile(serial, kind(user), users.isQuietModeEnabled(user), users.isUserUnlocked(user), hiddenWhenLocked(user))
       } catch (error: SecurityException) {
         Log.w(TAG, "Android refused the state of profile $serial", error)
-        Profile(serial, Profile.Kind.PRIVATE, quiet = false, unlocked = false)
+        Profile(serial, Profile.Kind.UNKNOWN, quiet = false, unlocked = false)
       }
 
   private fun kind(user: UserHandle): Profile.Kind {
     // Before Android 15 there is no private space, and no call that tells the others apart.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return Profile.Kind.OTHER
-    return when (launcherApps.getLauncherUserInfo(user)?.userType) {
+    // A user never becomes another kind.
+    return kinds.getOrPut(serial(user)) { askKind(user) ?: return Profile.Kind.UNKNOWN }
+  }
+
+  private val kinds = ConcurrentHashMap<Long, Profile.Kind>()
+
+  @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+  private fun askKind(user: UserHandle): Profile.Kind? =
+    when (launcherApps.getLauncherUserInfo(user)?.userType) {
       UserManager.USER_TYPE_PROFILE_MANAGED -> Profile.Kind.WORK
       UserManager.USER_TYPE_PROFILE_CLONE -> Profile.Kind.CLONE
       UserManager.USER_TYPE_PROFILE_PRIVATE -> Profile.Kind.PRIVATE
-      // Android tells nothing about it: treat it like the profile that must not show.
-      null -> Profile.Kind.PRIVATE
+      null -> null
       else -> Profile.Kind.OTHER
     }
+
+  /** The switch "Hide private space when locked". Android tells it from version 16 on. */
+  private fun hiddenWhenLocked(user: UserHandle): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && launcherApps.getLauncherUserInfo(user)?.userConfig?.getBoolean(LauncherUserInfo.PRIVATE_SPACE_ENTRYPOINT_HIDDEN) == true
+
+  /** The private space that this process saw, also while it is locked. */
+  val privateProfiles: Set<Long>
+    get() = kinds.filterValues { it.private }.keys
+
+  /** True for a user whose apps and notifications Florb must not keep or show outside the app list and search. */
+  fun isPrivate(user: UserHandle): Boolean = user != OWN_USER && kind(user).private
+
+  /**
+   * Pauses the profile [serial] (work apps stop, the private space locks), or turns it on again. Android allows it only
+   * for the Home app in front. Answers false when Android first asks the person for the screen lock; the change itself
+   * reaches the listeners. Throws a [RuntimeException] when Android refuses.
+   */
+  fun pause(serial: Long, paused: Boolean): Boolean {
+    val profile = profiles.firstOrNull { it.serial == serial && it.offered } ?: throw IllegalArgumentException("There is no such profile")
+    check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { "It needs Android 9" }
+    return users.requestQuietModeEnabled(paused, checkNotNull(user(profile.serial)))
   }
 
   /** The key of the app [packageName] of [user], for a notification or a shortcut of that profile. */
@@ -253,9 +301,11 @@ class AppPlatform private constructor(private val context: Context) {
       override fun onPackagesSuspended(packageNames: Array<out String>, user: UserHandle) = changed(packageNames, user)
 
       override fun onPackagesUnsuspended(packageNames: Array<out String>, user: UserHandle) = changed(packageNames, user)
+
+      override fun onUserConfigChanged(info: LauncherUserInfo) = refresh()
     }
 
-  private val profileChanges =
+  private val changes =
     object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) = refresh()
     }
@@ -330,6 +380,16 @@ class AppPlatform private constructor(private val context: Context) {
     private const val FLAGS =
       PackageManager.MATCH_DISABLED_COMPONENTS or PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS or PackageManager.MATCH_UNINSTALLED_PACKAGES
     private val OWN_USER: UserHandle = android.os.Process.myUserHandle()
+
+    /**
+     * The person picked another icon shape: Android changes the look of its own package. The action has no public name;
+     * Android's launcher listens to it too.
+     */
+    private fun iconShapeChanged() =
+      IntentFilter("android.intent.action.OVERLAY_CHANGED").apply {
+        addDataScheme("package")
+        addDataSchemeSpecificPart("android", PatternMatcher.PATTERN_LITERAL)
+      }
 
     /** What [LauncherApps.Callback] does not tell: profiles that come, go, pause or lock, and another language. */
     private val CHANGES =

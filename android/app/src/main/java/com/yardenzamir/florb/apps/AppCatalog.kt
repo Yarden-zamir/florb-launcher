@@ -3,16 +3,38 @@ package com.yardenzamir.florb.apps
 import java.security.MessageDigest
 
 /** A profile of the person: Florb's own, or one that shares its launcher. */
-data class Profile(val serial: Long, val kind: Kind, val quiet: Boolean, val unlocked: Boolean) {
-  enum class Kind { OWN, WORK, CLONE, PRIVATE, OTHER }
+data class Profile(
+  val serial: Long,
+  val kind: Kind,
+  val quiet: Boolean,
+  val unlocked: Boolean,
+  /** The person chose in Android that a locked private space leaves no trace in the launcher. */
+  val hiddenWhenLocked: Boolean = false,
+) {
+  /** UNKNOWN: Android does not say what it is, so its apps count as private. */
+  enum class Kind {
+    OWN,
+    WORK,
+    CLONE,
+    PRIVATE,
+    OTHER,
+    UNKNOWN;
+
+    val private: Boolean
+      get() = this == PRIVATE || this == UNKNOWN
+  }
 
   /** Its apps can run, and Android answers questions about them. */
   val ready: Boolean
     get() = !quiet && unlocked
 
-  /** A locked private space must not show that it exists. */
+  /** The apps of a locked private space show nowhere. */
   val concealed: Boolean
-    get() = kind == Kind.PRIVATE && !ready
+    get() = kind.private && !ready
+
+  /** The pages may offer to pause or lock it, and back. */
+  val offered: Boolean
+    get() = kind != Kind.OWN && kind != Kind.UNKNOWN && (ready || !hiddenWhenLocked)
 }
 
 /** One launcher screen as Android lists it. */
@@ -38,7 +60,7 @@ data class App(
   val iconFile: String,
   /** It does not run now: suspended, or its profile is paused. The icon is grey. */
   val paused: Boolean,
-  /** An app of the private space: its name never leaves the phone and is never stored. */
+  /** An app of the private space: it shows only in the app list and search, and is stored nowhere ([AppCatalog.storable]). */
   val private: Boolean,
   val installed: Long,
   val updated: Long,
@@ -64,6 +86,9 @@ object AppCatalog {
     }
   }
 
+  /** The apps that Florb may write to a file or to the layout, or give to JavaScript. */
+  fun storable(apps: List<App>): List<App> = apps.filterNot { it.private }
+
   /** The key of each screen (package and class) of one profile, or null for a screen that is in the list twice. */
   fun keys(profile: Long, screens: List<Pair<String, String>>): List<AppKey?> {
     val main = HashMap<String, String>()
@@ -85,7 +110,7 @@ object AppCatalog {
       label = screen.label.ifBlank { screen.packageName },
       iconFile = "$key-${hash("$style|${screen.stamp}|${screen.className}|$paused")}.png",
       paused = paused,
-      private = profile.kind == Profile.Kind.PRIVATE,
+      private = profile.kind.private,
       installed = screen.installed,
       updated = screen.updated,
       category = screen.category,
