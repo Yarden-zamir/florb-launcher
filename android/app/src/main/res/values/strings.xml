@@ -41,6 +41,11 @@
     <string name="app_widgets_pin_added">Added %1$s to %2$s</string>
     <string name="app_widgets_pin_no_pane">Add an Android widget pane in Florb settings first</string>
     <string name="app_widgets_pin_not_running">Open Florb Launcher, then try again</string>
+    <string name="pin_private">Apps of the private space cannot go on Home</string>
+    <string name="pin_failed">Florb did not add %1$s: %2$s</string>
+    <string name="pin_no_room">no app grid on the map has a free cell</string>
+    <string name="pin_expired">the app took its request back. Try again there</string>
+    <string name="pin_unreadable">the launcher data does not read</string>
     <string name="action_refused">Florb did not run that action: %1$s</string>
     <string name="sign_in_done">Signed in</string>
     <string name="sign_in_refused">Florb did not take that sign-in: %1$s. Tap Sign in again.</string>

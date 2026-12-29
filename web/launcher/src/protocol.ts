@@ -65,7 +65,15 @@ export type AppEntry = {
   /** Milliseconds since 1970 of the first install and of the last update. Missing in the layout editor. */
   readonly installed?: number;
   readonly updated?: number;
+  /** An app of the unlocked private space (README R90): only in `LauncherState.privateApps`. */
+  readonly private?: true;
 };
+
+/**
+ * Another profile of the person (README R90). `id` is the number in the keys of its apps (`com.app.<id>`). `other`: before
+ * Android 15, which does not tell work and cloned apps apart. A paused private space is locked.
+ */
+export type Profile = { readonly id: number; readonly kind: 'work' | 'clone' | 'private' | 'other'; readonly paused: boolean };
 
 /** Android's app categories (`ApplicationInfo.CATEGORY_*`). The same names as `LauncherAppList.CATEGORIES`. */
 export const APP_CATEGORIES = ['game', 'audio', 'video', 'image', 'social', 'news', 'maps', 'productivity', 'accessibility'] as const;
@@ -396,6 +404,13 @@ export type LauncherState = {
    */
   readonly glance: Readonly<Record<string, string>>;
   readonly focus: FocusState;
+  /** Bundled pages only; missing in the layout editor. */
+  readonly profiles?: ReadonlyArray<Profile>;
+  /**
+   * The apps of the private space, empty while it is locked. Only the app list and search show them (`useShownApps` of
+   * data.ts). Nothing may store them: no tile, no list of apps, no recent result, no diagnostic line.
+   */
+  readonly privateApps?: ReadonlyArray<AppEntry>;
 };
 
 /** The longest status line of a pane. The same as `GlanceLines.TEXT_LIMIT`. */
@@ -467,6 +482,11 @@ export type Request =
    * grid of this origin, the page is Home, or the finger is up already.
    */
   | { readonly type: 'carryToHome'; readonly packageName: string }
+  /**
+   * Pauses the profile `profile` (`Profile.id`), or turns it on again. Answers false when Android first asks the person
+   * for the screen lock. The new state comes as a `profiles` event. Fails unless Florb is the default Home app.
+   */
+  | { readonly type: 'pauseProfile'; readonly profile: number; readonly paused: boolean }
   /**
    * A press starts on an app of this page. When the page shows in a portal (README R68), the grid of the portal leaves
    * the long press of this touch to this page, so the app can go on to Home (README R87).
@@ -598,6 +618,8 @@ export type LauncherEvent =
   | { readonly type: 'reply'; readonly id: number; readonly ok: true; readonly value: Json }
   | { readonly type: 'reply'; readonly id: number; readonly ok: false; readonly error: string }
   | { readonly type: 'apps'; readonly apps: ReadonlyArray<AppEntry> }
+  /** A profile paused or came back, or the private apps changed. */
+  | { readonly type: 'profiles'; readonly profiles: ReadonlyArray<Profile>; readonly privateApps: ReadonlyArray<AppEntry> }
   | { readonly type: 'panes'; readonly panes: ReadonlyArray<MapPane>; readonly offMap: ReadonlyArray<PaneRef> }
   /** Another pane or the sync server changed a key. `value` null: the key is gone. */
   | { readonly type: 'data'; readonly key: string; readonly value: Json }

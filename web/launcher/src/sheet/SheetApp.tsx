@@ -5,6 +5,8 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useCallback, useRef, useState } from 'preact/hooks';
+import { useData } from '../data';
+import { FOCUS_OFF } from '../focus';
 import { call } from '../store';
 import { useLayer } from '../ui/layers';
 import { Notices } from '../ui/Notices';
@@ -27,6 +29,9 @@ export function readHash(hash: string): { readonly mode: SheetMode; readonly url
 
 export function SheetApp() {
   const { state, result } = usePage();
+  // The add sheet writes whole grids back, so it starts from the stored layout, never from what a focus mode shows: the
+  // write would remove the tiles that the mode hides, and store the ones that it swaps in (README R61, R81).
+  const stored = useData({ data: state.data, focus: FOCUS_OFF });
   const [{ mode, url }] = useState(() => readHash(location.hash));
   const [closing, setClosing] = useState(false);
   const closed = useRef(false);
@@ -43,10 +48,10 @@ export function SheetApp() {
   // The sheet is no pane: there is no pager to hold.
   useLayer(close, { holds: false });
 
-  if (result.kind !== 'ok') {
+  if (result.kind !== 'ok' || stored.kind !== 'ok') {
     return (
       <Frame closing={closing} onClose={close} bottom={state.insets.bottom + state.insets.ime}>
-        <p class="fsheet-note">The launcher data cannot be read: {result.message}.</p>
+        <p class="fsheet-note">The launcher data cannot be read: {result.kind !== 'ok' ? result.message : ''}.</p>
       </Frame>
     );
   }
@@ -54,7 +59,7 @@ export function SheetApp() {
     <>
       <Frame closing={closing} onClose={close} bottom={state.insets.bottom + state.insets.ime}>
         {mode === 'add' ? (
-          <AddSite state={state} data={result.data} initialUrl={url} onClose={close} />
+          <AddSite state={state} data={stored.data} initialUrl={url} onClose={close} />
         ) : (
           <ActionList state={state} data={result.data} picker={mode === 'shortcut'} />
         )}

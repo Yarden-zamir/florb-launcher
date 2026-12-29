@@ -15,9 +15,12 @@ const INTERVAL_MS = 60_000;
 /** When the check first saw each image that had not loaded yet. */
 const firstSeen = new WeakMap<HTMLImageElement, number>();
 
-/** The file name of an icon address, without the query: it holds the package name, never private data. */
+/** The file name of an icon address, without the query: it holds the package name. A private image has no name here. */
 function fileName(source: string): string {
   const path = source.split('?')[0] ?? '';
+  if (path.includes('/private/')) {
+    return 'private';
+  }
   return path.slice(path.lastIndexOf('/') + 1);
 }
 

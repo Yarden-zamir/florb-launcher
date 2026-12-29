@@ -287,6 +287,9 @@ export function SearchPanel({
     return shortcutsByPerson(shortcuts, personShortcuts(shortcuts), visible);
   }, [shortcuts, settings, apps]);
 
+  // The private space locked: a menu of one of its apps goes too (README R90).
+  useEffect(() => setMenu(null), [state.privateApps]);
+
   const recentKeys = useMemo(() => recents.map(recentKey), [recents]);
 
   const results = useMemo((): ReadonlyArray<SearchResult> => {
@@ -470,8 +473,8 @@ export function SearchPanel({
       ...(tile === null ? [] : [{ label: 'Add to Home', icon: 'home' as const, run: () => addToHome(state, data, tile) }]),
       // A typed link: the add sheet with its live preview (README R61).
       ...(result.kind === 'quick' && result.action === 'browse' ? [{ label: 'Add site to Florb…', icon: 'grid' as const, run: () => call({ type: 'openAddSite', url: result.value }) }] : []),
-      ...(result.kind === 'app' ? appEntries(result.app.packageName) : []),
-      ...(app === null ? [] : [{ label: `Never show ${app.label} in search`, icon: 'remove' as const, run: () => neverShow(app.packageName, null) }]),
+      ...(result.kind === 'app' ? appEntries(result.app.packageName, result.app.private) : []),
+      ...(app === null || app.private === true ? [] : [{ label: `Never show ${app.label} in search`, icon: 'remove' as const, run: () => neverShow(app.packageName, null) }]),
       ...(recent
         ? [
             { label: 'Remove from recent', icon: 'remove' as const, run: () => updateRecents(list => forget(list, result.key)) },
@@ -659,8 +662,7 @@ export function SearchPanel({
       {settingsOpen && (
         <SearchSettingsSheet
           settings={settings}
-          apps={state.apps}
-         
+          apps={launcher.apps}
           permissions={missing.map(permission => ({ label: PERMISSION_NAMES[permission].button, run: () => call({ type: 'requestPermission', permission }) }))}
           onClose={() => setSettingsOpen(false)}
         />

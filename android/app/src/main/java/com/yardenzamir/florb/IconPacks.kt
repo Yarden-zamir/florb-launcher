@@ -3,7 +3,6 @@ package com.yardenzamir.florb
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherActivityInfo
-import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.res.Resources
 import android.graphics.Bitmap
@@ -20,10 +19,10 @@ import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RotateDrawable
 import android.os.Build
 import android.net.Uri
-import android.os.Process
 import android.util.Base64
 import android.util.Log
 import com.caverock.androidsvg.SVG
+import com.yardenzamir.florb.apps.AppPlatform
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -420,40 +419,39 @@ object IconPacks {
     val icons = JSONObject()
     val fallback = JSONObject()
     val live = JSONObject()
-    val apps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
     val pm = context.packageManager
-    apps.getActivityList(null, Process.myUserHandle()).distinctBy { it.componentName.packageName }.forEach { activity ->
-      val packageName = activity.componentName.packageName
+    // Apps of other profiles keep their own icons, with Android's badge.
+    AppPlatform.get(context).ownScreens().forEach { (key, activity) ->
       try {
-        pack.live(activity, dir)?.let { live.put(packageName, it) }
+        pack.live(activity, dir)?.let { live.put(key, it) }
       } catch (error: Exception) {
-        Log.w(TAG, "Cannot draw the live icon of $packageName", error)
+        Log.w(TAG, "Cannot draw the live icon of $key", error)
       }
       val name = pack.iconFor(activity)
       val uri = name?.let { iconFile(dir, pack, it) }
       if (uri != null) {
-        icons.put(packageName, uri)
+        icons.put(key, uri)
         return@forEach
       }
       // The app's own icon changes with app updates.
       val updated =
         try {
-          pm.getPackageInfo(packageName, 0).lastUpdateTime
+          pm.getPackageInfo(activity.componentName.packageName, 0).lastUpdateTime
         } catch (_: PackageManager.NameNotFoundException) {
           return@forEach
         }
       // FALLBACK_RENDER in the name: a file of an older drawing rule is drawn again.
-      val file = File(dir, "fallback-$FALLBACK_RENDER-${safe(packageName)}-$updated.png")
+      val file = File(dir, "fallback-$FALLBACK_RENDER-${safe(key)}-$updated.png")
       val rendered =
         file.isFile ||
           (try {
-            pack.fallback(activity.getIcon(0), packageName)?.let { writePng(file, it) } ?: false
+            pack.fallback(activity.getIcon(0), key)?.let { writePng(file, it) } ?: false
           } catch (error: Exception) {
-            Log.w(TAG, "Cannot draw the fallback icon of $packageName", error)
+            Log.w(TAG, "Cannot draw the fallback icon of $key", error)
             false
           })
       if (rendered) {
-        fallback.put(packageName, Uri.fromFile(file).toString())
+        fallback.put(key, Uri.fromFile(file).toString())
       }
     }
     return JSONObject().put("icons", icons).put("fallback", fallback).put("live", live)

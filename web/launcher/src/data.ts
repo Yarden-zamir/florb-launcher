@@ -33,21 +33,22 @@ export function useData({ data, focus }: Pick<LauncherState, 'data' | 'focus'>):
 }
 
 /**
- * The state with the apps that the app list and search show: without the apps that the focus mode hides (README R81).
- * The same state when the mode hides none. Broken launcher data hides nothing; `useData` reports it.
+ * The state with the apps that the app list and search show: with the apps of the unlocked private space (README R90),
+ * and without the apps that the focus mode hides (README R81). The same state when there are none of both. Broken launcher data hides nothing; `useData` reports it.
  */
 export function useShownApps(state: LauncherState): LauncherState {
   return useMemo(() => {
+    const all = (state.privateApps ?? []).length === 0 ? state : { ...state, apps: [...state.apps, ...(state.privateApps ?? [])] };
     let hidden: ReadonlySet<string>;
     try {
       hidden = hiddenByMode(activeMode(focusOf(state.data), state.focus), state.focus, Date.now());
     } catch (problem) {
       if (problem instanceof InvalidDataError) {
-        return state;
+        return all;
       }
       throw problem;
     }
-    return hidden.size === 0 ? state : { ...state, apps: withoutHidden(state.apps, hidden) };
+    return hidden.size === 0 ? all : { ...all, apps: withoutHidden(all.apps, hidden) };
   }, [state]);
 }
 
@@ -72,7 +73,10 @@ export function saveGridSettings(data: LauncherData, grid: GridSettings): void {
 export function markKnown(data: LauncherData, packageName: string): void {
   if (data.known !== null && !data.known.includes(packageName)) {
     const installed = new Set(getState().apps.map(app => app.packageName));
-    setData({ [KEYS.known]: toJson([...data.known.filter(name => installed.has(name)), packageName]) });
+    // An app of the private space is not in the list, and nothing about it is stored.
+    if (installed.has(packageName)) {
+      setData({ [KEYS.known]: toJson([...data.known.filter(name => installed.has(name)), packageName]) });
+    }
   }
 }
 
@@ -184,9 +188,10 @@ export function startShortcut(packageName: string, shortcutId: string): void {
 }
 
 /** Menu entries that every app has, after its own entries. */
-export function appEntries(packageName: string) {
+export function appEntries(packageName: string, isPrivate = false) {
   return [
-    { label: 'Change icon…', icon: 'changeIcon' as const, run: () => call({ type: 'changeIcon', packageName }) },
+    // The layout stores a picked icon, and nothing about an app of the private space.
+    ...(isPrivate ? [] : [{ label: 'Change icon…', icon: 'changeIcon' as const, run: () => call({ type: 'changeIcon', packageName }) }]),
     { label: 'App info', icon: 'info' as const, run: () => call({ type: 'appInfo', packageName }) },
     { label: 'Uninstall', icon: 'uninstall' as const, run: () => call({ type: 'uninstall', packageName }), danger: true },
   ];

@@ -1,9 +1,8 @@
 /**
  * Which icon file an app icon shows (ui/Icon.tsx). Plain TypeScript without DOM types: the tests use it.
  *
- * The phone rewrites icon files while the pages can read them (react-native-launcher-kit writes the apps' own icons
- * in place), so one failed read can be a file in the middle of a write. Each address gets a second read with a retry
- * tag, which the browser does not have in its cache; the phone ignores the query.
+ * An icon file never changes, but it can be gone: the phone deletes files of older icons and older packs. So each address
+ * gets a second read with a retry tag, which the browser does not have in its cache; the phone ignores the query.
  */
 import { DIAGNOSTIC_TEXT_LIMIT } from './protocol';
 

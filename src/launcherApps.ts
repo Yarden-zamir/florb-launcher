@@ -18,6 +18,8 @@ export type NativeApp = {
   readonly ownIcon: string;
   readonly hidden: boolean;
   readonly live?: LiveIcon;
+  /** Not for the pages: it sends the list again after an update, so the phone reads the times again. */
+  readonly updated?: number;
 };
 
 export function launcherApps(apps: AppsState, config: Config, icons: IconsState): NativeApp[] {
@@ -34,6 +36,7 @@ export function launcherApps(apps: AppsState, config: Config, icons: IconsState)
       ownIcon: app.icon,
       hidden: hidden.has(app.packageName),
       ...(icon.live === undefined ? {} : { live: icon.live }),
+      ...(app.updated === undefined ? {} : { updated: app.updated }),
     };
   });
 }

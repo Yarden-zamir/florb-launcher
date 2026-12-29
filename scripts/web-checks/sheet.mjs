@@ -21,8 +21,8 @@ const SHEET_STATE = phoneState({
   data: { ...SHEET_DATA, focus: { modes: [{ id: 'deep-work', name: 'Deep work', panes: {}, grids: {}, hideApps: [] }] } },
 });
 
-async function openSheet(hash) {
-  const session = await openPhone(`sheet.html#${hash}`, SHEET_STATE);
+async function openSheet(hash, change = {}) {
+  const session = await openPhone(`sheet.html#${hash}`, { ...SHEET_STATE, ...change });
   await session.page.locator('.fsheet-body').waitFor();
   return session;
 }
@@ -112,6 +112,27 @@ check('add sheet: off the map with a gesture, a link tile in a folder, a mini pa
   await send(preview(url, { existing: [{ id: 'digest', label: 'Digest', onMap: true }], done: true }));
   await page.locator('.fsheet-status button', { hasText: 'Go there' }).click();
   assert.deepEqual((await requests('runFlorbAction')).map(message => message.uri), ['florb://action/pane?pane=digest']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+check('add sheet in a focus mode: each write keeps the tiles that the mode hides, swaps and shows in the dock (R61, R81)', async () => {
+  const url = 'https://digest.example.org/';
+  const mode = { id: 'deep-work', name: 'Deep work', panes: {}, hideApps: [], dock: [], grids: { home: { hide: ['Work'], swap: { cam: { kind: 'app', packageName: 'sample.swapped' } } } } };
+  const stored = SHEET_DATA['pane:home'].items;
+  const { page, context, errors, requests } = await openSheet(`mode=add&url=${encodeURIComponent(url)}`, {
+    data: { ...SHEET_DATA, focus: { modes: [mode] } },
+    focus: { mode: 'deep-work', allowAppsUntil: null, byHand: true, missing: [] },
+  });
+  for (const [tab, added] of [['Link tile', 1], ['Portal', 1]]) {
+    await page.evaluate(() => (window.__requests = []));
+    await page.getByRole('tab', { name: tab }).click();
+    await page.locator('.fsheet-primary.wide').click();
+    const [request] = await requests('addSite');
+    const { items } = request.writes['pane:home'];
+    assert.deepEqual(items.slice(0, -added).map(item => [item.id, item.tile.packageName ?? item.tile.name]), stored.map(item => [item.id, item.tile.packageName ?? item.tile.name]), tab);
+    assert.equal(items.length, stored.length + added, tab);
+  }
   assert.deepEqual(errors, []);
   await context.close();
 });

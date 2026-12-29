@@ -1,11 +1,17 @@
 export type LauncherApp = {
   readonly label: string;
+  /**
+   * The app's key: its package name, with a suffix for an app of another profile or for a second launcher screen of an
+   * app (android/…/florb/apps/AppKey.kt). The layout stores it.
+   */
   readonly packageName: string;
-  /** `file://` URI to a cached PNG, written by react-native-launcher-kit. */
+  /** `file://` address of a PNG, or ''. The file never changes: a new icon has a new address. */
   readonly icon: string;
+  /** Milliseconds since 1970 of the last update. */
+  readonly updated?: number;
 };
 
-/** Keeps only entries with the fields the UI needs. Drops duplicates by package name. */
+/** Keeps only entries with the fields the UI needs. Drops duplicates by key. */
 export function toLauncherApps(raw: ReadonlyArray<unknown>): LauncherApp[] {
   const seen = new Set<string>();
   const apps: LauncherApp[] = [];
@@ -13,12 +19,8 @@ export function toLauncherApps(raw: ReadonlyArray<unknown>): LauncherApp[] {
     if (typeof entry !== 'object' || entry === null) {
       continue;
     }
-    const { label, packageName, icon } = entry as Record<string, unknown>;
-    if (
-      typeof packageName !== 'string' ||
-      packageName === '' ||
-      seen.has(packageName)
-    ) {
+    const { label, packageName, icon, updated } = entry as Record<string, unknown>;
+    if (typeof packageName !== 'string' || packageName === '' || seen.has(packageName)) {
       continue;
     }
     seen.add(packageName);
@@ -26,54 +28,8 @@ export function toLauncherApps(raw: ReadonlyArray<unknown>): LauncherApp[] {
       label: typeof label === 'string' && label !== '' ? label : packageName,
       packageName,
       icon: typeof icon === 'string' ? icon : '',
+      ...(typeof updated === 'number' ? { updated } : {}),
     });
   }
-  return apps.sort((a, b) =>
-    a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }),
-  );
-}
-
-export function toggleFavorite(
-  favorites: ReadonlyArray<string>,
-  packageName: string,
-): string[] {
-  return favorites.includes(packageName)
-    ? favorites.filter(name => name !== packageName)
-    : [...favorites, packageName];
-}
-
-/**
- * Returns installed favorites in the order the user added them.
- * Favorites of uninstalled apps stay stored, so they come back after a reinstall.
- */
-export function favoriteApps(
-  apps: ReadonlyArray<LauncherApp>,
-  favorites: ReadonlyArray<string>,
-): LauncherApp[] {
-  const byPackage = new Map(apps.map(app => [app.packageName, app]));
-  return favorites.flatMap(name => {
-    const app = byPackage.get(name);
-    return app ? [app] : [];
-  });
-}
-
-export class CorruptFavoritesError extends Error {}
-
-/** Parses stored favorites. Throws `CorruptFavoritesError` on any unexpected shape. */
-export function parseFavorites(raw: string | null): string[] {
-  if (raw === null) {
-    return [];
-  }
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    throw new CorruptFavoritesError('Favorites are not valid JSON');
-  }
-  if (!Array.isArray(value) || !value.every(item => typeof item === 'string')) {
-    throw new CorruptFavoritesError(
-      'Favorites are not a list of package names',
-    );
-  }
-  return [...new Set(value)];
+  return apps.sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' }));
 }

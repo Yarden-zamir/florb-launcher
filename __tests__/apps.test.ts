@@ -1,28 +1,4 @@
-import {
-  CorruptFavoritesError,
-  favoriteApps,
-  parseFavorites,
-  toLauncherApps,
-  toggleFavorite,
-} from '../src/apps';
-
-const apps = toLauncherApps([
-  {
-    label: 'Maps',
-    packageName: 'com.google.android.apps.maps',
-    icon: 'file:///maps.png',
-  },
-  {
-    label: 'calendar',
-    packageName: 'com.example.calendar',
-    icon: 'file:///cal.png',
-  },
-  {
-    label: 'Camera',
-    packageName: 'com.example.camera',
-    icon: 'file:///cam.png',
-  },
-]);
+import { toLauncherApps } from '../src/apps';
 
 describe('toLauncherApps', () => {
   it('sorts case-insensitively and drops invalid or duplicate entries', () => {
@@ -45,30 +21,5 @@ describe('toLauncherApps', () => {
       packageName: 'no.label',
       icon: '',
     });
-  });
-});
-
-describe('favorites', () => {
-  it('toggles in insertion order', () => {
-    const added = toggleFavorite(toggleFavorite([], 'b'), 'a');
-    expect(added).toEqual(['b', 'a']);
-    expect(toggleFavorite(added, 'b')).toEqual(['a']);
-  });
-
-  it('keeps user order and skips uninstalled apps', () => {
-    const result = favoriteApps(apps, [
-      'com.example.camera',
-      'gone.app',
-      'com.example.calendar',
-    ]);
-    expect(result.map(app => app.label)).toEqual(['Camera', 'calendar']);
-  });
-
-  it('parses stored favorites and rejects corrupt data', () => {
-    expect(parseFavorites(null)).toEqual([]);
-    expect(parseFavorites('["a","b","a"]')).toEqual(['a', 'b']);
-    expect(() => parseFavorites('{')).toThrow(CorruptFavoritesError);
-    expect(() => parseFavorites('[1]')).toThrow(CorruptFavoritesError);
-    expect(() => parseFavorites('{"a":1}')).toThrow(CorruptFavoritesError);
   });
 });
