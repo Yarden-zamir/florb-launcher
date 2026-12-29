@@ -14,6 +14,7 @@ import java.io.IOException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -205,6 +206,12 @@ class LayoutOwner(
       }
     }
     return outcome
+  }
+
+  /** [LayoutCopies.toJson] with the copy of the update in it. Never on the UI thread. */
+  fun earlierLayouts(): JSONArray {
+    awaitUpdateCopy()
+    return copies.toJson()
   }
 
   /**

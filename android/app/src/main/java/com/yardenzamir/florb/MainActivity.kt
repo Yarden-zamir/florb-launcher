@@ -336,6 +336,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private fun closeWaysOut(): Boolean {
     val card = waysOut ?: return false
     waysOut = null
+    card.removeCallbacks(closeCard)
     (card.parent as? ViewGroup)?.removeView(card)
     return true
   }
@@ -816,6 +817,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun stateFor(pane: Pane): JSONObject =
     LauncherState.of(this, config, pane, LauncherState.Screen(views[pane.id]?.insets ?: PaneView.NO_INSETS, shownToPerson(pane.id), theme, recents, glanceJson()))
+      .also { if (pane.bundled) ProfileApps.addTo(it) }
 
   private fun glanceJson() = glanceLines.json(config.allPanes.map { it.id }.toSet())
 

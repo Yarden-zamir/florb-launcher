@@ -83,7 +83,7 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
       answer
     }
 
-  override fun listLayoutCopies(promise: Promise) = offThread(promise) { LayoutStore.owner(reactApplicationContext).copies.toJson().toString() }
+  override fun listLayoutCopies(promise: Promise) = offThread(promise) { LayoutStore.owner(reactApplicationContext).earlierLayouts().toString() }
 
   override fun readLayoutCopy(id: String, promise: Promise) = offThread(promise) { LayoutStore.owner(reactApplicationContext).copies.read(id) }
 
