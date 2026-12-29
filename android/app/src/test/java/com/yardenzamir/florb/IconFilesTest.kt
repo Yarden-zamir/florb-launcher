@@ -25,10 +25,10 @@ class IconFilesTest {
     "file://" + path.split('/').joinToString("/") { URLEncoder.encode(it, "UTF-8").replace("+", "%20") }
 
   @Test
-  fun `package names with capitals and the load tag of each JavaScript runtime keep their file`() {
-    for (name in listOf("com.Shufersal", "com.Slack", "il.co.Bit")) {
-      val address = LauncherAssets.iconAddress("file://$app/$name.png?load=1794093000000n2", app, pack)
-      assertEquals("https://appassets.androidplatform.net/icons/app/$name.png?load=1794093000000n2", address)
+  fun `app keys with capitals, of another profile or of a second screen keep their file`() {
+    for (name in listOf("com.Shufersal-0a1b", "com.Slack.10-0a1b", "il.co.Bit.0.1a2b3c4d-0a1b")) {
+      val address = LauncherAssets.iconAddress("file://$app/$name.png", app, pack)
+      assertEquals("https://appassets.androidplatform.net/icons/app/$name.png", address)
       assertEquals("$app/$name.png", fileOf(address))
     }
   }
@@ -46,7 +46,7 @@ class IconFilesTest {
   }
 
   @Test
-  fun `a query other than the load tag does not reach the page`() {
+  fun `a query does not reach the page`() {
     assertEquals(
       "https://appassets.androidplatform.net/icons/app/com.Slack.png",
       LauncherAssets.iconAddress("file://$app/com.Slack.png?load=1;x", app, pack),

@@ -4,13 +4,13 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.pm.LauncherApps
 import android.net.Uri
 import android.os.Bundle
-import android.os.Process
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
+import com.yardenzamir.florb.apps.AppActions
+import com.yardenzamir.florb.apps.AppPlatform
 import java.util.concurrent.Executors
 
 /**
@@ -123,16 +123,14 @@ class FlorbActionActivity : Activity() {
       Toast.makeText(context, if (name == null) context.getString(R.string.focus_off) else context.getString(R.string.focus_on, name), Toast.LENGTH_SHORT).show()
     }
 
-    private fun launcherApps(context: Context) = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
-
     /** Opens the main screen of an installed app. Nothing else of the app: no shortcut, no other screen. */
     private fun openApp(context: Context, packageName: String): Boolean {
-      val activity = launcherApps(context).getActivityList(packageName, Process.myUserHandle()).firstOrNull()
-      if (activity == null) {
+      try {
+        AppActions.launch(context, packageName)
+      } catch (_: AppActions.NotHere) {
         Toast.makeText(context, context.getString(R.string.action_no_app, packageName), Toast.LENGTH_LONG).show()
         return false
       }
-      launcherApps(context).startMainActivity(activity.componentName, Process.myUserHandle(), null, null)
       return true
     }
 
@@ -151,7 +149,7 @@ class FlorbActionActivity : Activity() {
       val installed = LauncherAppList.packages.ifEmpty { null }
       background.execute(
         Guard.runnable("last app") {
-          val all = installed ?: launcherApps(app).getActivityList(null, Process.myUserHandle()).map { it.componentName.packageName }.toSet()
+          val all = installed ?: AppPlatform.get(app).ownScreens().map { (key, _) -> key }.toSet()
           val recent = RecentApps.read(app, all).getJSONArray("apps")
           val index = if (launcherInFront) 0 else 1
           val target = if (recent.length() > index) recent.getString(index) else null

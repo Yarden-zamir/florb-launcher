@@ -144,11 +144,11 @@ class LauncherBridgeTest {
 
   @Test
   fun `gives icon files an address on the launcher origin, and nothing else of the app's files`() {
-    val app = "/data/user/0/com.yardenzamir.florb/cache/icons"
+    val app = "/data/user/0/com.yardenzamir.florb/files/app-icons"
     val pack = "/data/user/0/com.yardenzamir.florb/files/icon-cache"
     assertEquals(
-      "https://appassets.androidplatform.net/icons/app/com.android.chrome.png?load=3",
-      LauncherAssets.iconAddress("file://$app/com.android.chrome.png?load=3", app, pack),
+      "https://appassets.androidplatform.net/icons/app/com.android.chrome-1a2b.png",
+      LauncherAssets.iconAddress("file://$app/com.android.chrome-1a2b.png", app, pack),
     )
     assertEquals(
       "https://appassets.androidplatform.net/icons/pack/florb-neo-1/icon-a%252Fb.png",

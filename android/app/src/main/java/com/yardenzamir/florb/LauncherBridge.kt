@@ -412,6 +412,8 @@ object BridgeMessages {
     data class OpenLastApp(override val id: Int) : Request
     data class ShowPane(override val id: Int, val x: Int, val y: Int) : Request
     /** README R87: the drag of an app from a launcher page goes on over Home ([Carry]). */
+    /** Pauses the profile [profile] (its serial number) or turns it on again (README R90). */
+    data class PauseProfile(override val id: Int, val profile: Long, val paused: Boolean) : Request
     data class CarryToHome(override val id: Int, val packageName: String) : Request
     /** README R87: a press starts on an app of the page; the grid of its portal leaves the long press to it. */
     data class ClaimPress(override val id: Int) : Request
@@ -510,7 +512,7 @@ object BridgeMessages {
    * [LauncherHost.handle] must read no state of the UI thread for them.
    */
   fun readsOffMainThread(request: Request): Boolean =
-    request is Request.AllShortcuts || request is Request.SearchContacts || request is Request.SearchEvents || request is Request.UpcomingEvents || waitsForNetwork(request)
+    request is Request.PauseProfile || request is Request.AllShortcuts || request is Request.SearchContacts || request is Request.SearchEvents || request is Request.UpcomingEvents || waitsForNetwork(request)
 
   /** Requests that wait for the network: they get their own thread, so a slow answer never holds a search read. */
   fun waitsForNetwork(request: Request): Boolean = request is Request.Weather
@@ -521,6 +523,7 @@ object BridgeMessages {
   /** Requests that only the bundled pages may send ([Pane.bundled]): their answers hold contacts, events and shortcut names. */
   fun bundledOnly(request: Request): Boolean =
     request is Request.AllShortcuts ||
+      request is Request.PauseProfile ||
       request is Request.Diagnostic ||
       request is Request.SearchHandlers ||
       request is Request.SearchContacts ||
@@ -654,6 +657,7 @@ object BridgeMessages {
       "focusAuto" -> Request.FocusAuto(id)
       "openLastApp" -> Request.OpenLastApp(id)
       "showPane" -> Request.ShowPane(id, coordinate("x"), coordinate("y"))
+      "pauseProfile" -> Request.PauseProfile(id, long("profile", 1), bool("paused"))
       "carryToHome" -> Request.CarryToHome(id, packageName())
       "claimPress" -> Request.ClaimPress(id)
       "openMiniPane" -> {

@@ -143,16 +143,22 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
           title: app.label,
           shortcutsOf: app.packageName,
           entries: [
-            { label: 'Add to Home', icon: 'home', run: () => addToHome(state, data, { kind: 'app', packageName: app.packageName }) },
-            { label: app.hidden ? 'Show in app list' : 'Hide from app list', run: () => call({ type: 'setAppHidden', packageName: app.packageName, hidden: !app.hidden }) },
-            ...appEntries(app.packageName),
+            ...(app.private === true
+              ? []
+              : [
+                  { label: 'Add to Home', icon: 'home' as const, run: () => addToHome(state, data, { kind: 'app', packageName: app.packageName }) },
+                  { label: app.hidden ? 'Show in app list' : 'Hide from app list', run: () => call({ type: 'setAppHidden', packageName: app.packageName, hidden: !app.hidden }) },
+                ]),
+            ...appEntries(app.packageName, app.private),
           ],
         });
       },
       // Keep holding and move: the menu goes, and the app goes to Home with the finger (README R87).
       onDragStart: () => {
         setMenu(null);
-        carryToHome(state, data, mode, app.packageName);
+        if (app.private !== true) {
+          carryToHome(state, data, mode, app.packageName);
+        }
         // The phone has the touch now, or Add to Home ran.
         setHeld(false);
       },
@@ -218,7 +224,7 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
             <div key={app.packageName} class={`drawer-slot press${app.hidden ? ' hidden-app' : ''}`} onPointerDown={pressApp(app)} aria-label={app.label}>
               <Icon app={app} size={icon} shape={data.grid.iconShape} badge={badgeFor(state.notifications, data.grid.notificationDots, [app.packageName])} />
               <div class="label">
-                {known !== null && !known.has(app.packageName) && <span class="new-dot" />}
+                {known !== null && app.private !== true && !known.has(app.packageName) && <span class="new-dot" />}
                 {app.label}
               </div>
             </div>

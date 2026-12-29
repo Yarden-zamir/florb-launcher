@@ -2,8 +2,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Required by react-native-launcher-kit on Android 11+ to list installed apps. -->
+    <!-- A launcher shows every app, and asks whether the app of a tile is still installed (README R86). -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <!-- The apps of the private space while it is unlocked (README R90). Android 15 gives it only to the Home app. -->
+    <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
     <!-- Swipe down on a page with no page above opens the notifications. -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- The recent apps tile. Android grants it only when the person turns on Usage access for Florb. -->
@@ -203,14 +205,17 @@
           <data android:mimeType="text/plain" />
         </intent-filter>
       </activity>
-      <!-- "Add to Home screen" of an app's widget: it goes to the first Android widget pane. -->
+      <!-- "Add to Home screen" of an app: a widget goes to the first Android widget pane, a shortcut to an app grid. -->
       <activity
-        android:name=".PinWidgetActivity"
+        android:name=".PinItemActivity"
         android:theme="@android:style/Theme.NoDisplay"
         android:excludeFromRecents="true"
         android:exported="true">
         <intent-filter>
           <action android:name="android.content.pm.action.CONFIRM_PIN_APPWIDGET" />
+        </intent-filter>
+        <intent-filter>
+          <action android:name="android.content.pm.action.CONFIRM_PIN_SHORTCUT" />
         </intent-filter>
       </activity>
       <service

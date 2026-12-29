@@ -4,7 +4,7 @@ import { TurboModuleRegistry } from 'react-native';
 /**
  * The native side of Florb Launcher: android/app/src/main/java/com/yardenzamir/florb/FlorbModule.kt.
  * Events (DeviceEventEmitter): `florbConfigChanged`, after the native side changed the stored configuration;
- * `florbFocusChanged`, after another focus mode came on (README R81).
+ * `florbFocusChanged`, after another focus mode came on (README R81); `florbAppsChanged`, after the app list changed.
  */
 export interface Spec extends TurboModule {
   /**
@@ -47,12 +47,20 @@ export interface Spec extends TurboModule {
   /** Remote control: opens the sign-in of the sync server `server` in the browser (SignInActivity.kt). */
   openSignIn(server: string): void;
 
-  // --- Tiles of uninstalled apps (src/goneApps.ts, README R86) ---
+  // --- Apps (the Kotlin package florb/apps) ---
   /**
-   * The package names of the JSON list `names` that Android does not know for this user, as a JSON list. An installed
-   * app counts also when it is disabled or has no launcher entry.
+   * The apps of every profile, without Florb and without the private space (ProfileApps.kt): JSON
+   * `[{packageName, label, icon, updated}]` (src/apps.ts). It waits for the first read after a start.
    */
-  missingPackages(names: string): Promise<string>;
+  installedApps(): Promise<string>;
+  isDefaultHome(): Promise<boolean>;
+  /** Asks the person to make Florb the Home app. Answers whether it is, after the dialog. */
+  requestDefaultHome(): Promise<boolean>;
+  openHomeSettings(): void;
+
+  // --- Tiles of uninstalled apps (src/goneApps.ts, README R86) ---
+  /** The keys of the JSON list `names` whose app the person uninstalled, as a JSON list. It can take some seconds. */
+  uninstalledApps(names: string): Promise<string>;
   /**
    * JSON `{before, after}`: keys of the launcher data (web/launcher/src/goneApps.ts `DataChange`). On the UI thread, where
    * the pages write their keys: it writes `after` only when each key still holds its value in `before`. Answers
