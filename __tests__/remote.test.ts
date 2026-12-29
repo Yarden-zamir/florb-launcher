@@ -1,7 +1,7 @@
 import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from '../src/config';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
-import { DIAGNOSTICS_PER_UPLOAD, decideWrite, HISTORY_LIMIT, addToHistory, parseWriteRequest, InvalidMessageError, type Stored, type WriteRequest } from '../src/remote/protocol';
-import { appsKey, checkServer, chooseOnline, choosePhone, syncApps, syncConfig, syncDiagnostics, type LocalSide, type RemoteCalls, type SyncState } from '../src/remote/sync';
+import { DIAGNOSTICS_PER_UPLOAD, decideWrite, HISTORY_LIMIT, addToHistory, parseWriteRequest, InvalidMessageError, type KeptReason, type Stored, type WriteRequest } from '../src/remote/protocol';
+import { appsKey, checkServer, chooseOnline, choosePhone, layoutKey, syncApps, syncConfig, syncDiagnostics, type LocalSide, type RemoteCalls, type SyncState } from '../src/remote/sync';
 
 function layout(label: string): Config {
   return {
@@ -60,9 +60,9 @@ describe('conflict rule', () => {
   });
 
   it('keeps at most HISTORY_LIMIT versions, newest first', () => {
-    const history = Array.from({ length: HISTORY_LIMIT + 5 }, (_, index) => index).reduce<number[]>((list, item) => addToHistory(list, item), []);
+    const history = Array.from({ length: HISTORY_LIMIT + 5 }, (_, id) => ({ id, reason: 'replaced' as KeptReason })).reduce<{ id: number; reason: KeptReason }[]>(addToHistory, []);
     expect(history).toHaveLength(HISTORY_LIMIT);
-    expect(history[0]).toBe(HISTORY_LIMIT + 4);
+    expect(history[0].id).toBe(HISTORY_LIMIT + 4);
   });
 
   it('refuses a write whose configuration fails the launcher validator', () => {
@@ -72,10 +72,11 @@ describe('conflict rule', () => {
 });
 
 /** A server and a phone in memory. The server uses the real conflict rule. */
-function world(server: Stored | null, phone: Config | null, state: SyncState) {
+function world(server: Stored | null, phone: Config | null, state: Omit<SyncState, 'syncedKey'>, unreadable = '') {
   let current = server;
   let local = phone;
-  let live = state;
+  // In step with the server but for an edit that `dirty` names. __tests__/layoutSafety.test.ts has the other cases.
+  let live: SyncState = { ...state, syncedKey: phone === null ? '' : layoutKey(phone) };
   /** The native generation of the phone layout (README R88). */
   let generation = 1;
   const calls: string[] = [];
@@ -90,7 +91,10 @@ function world(server: Stored | null, phone: Config | null, state: SyncState) {
       if (outcome.kind === 'accepted') {
         current = outcome.current;
       }
-      return { outcome: outcome.kind, current: outcome.current };
+      return { outcome: outcome.kind, current: outcome.current, keptId: outcome.kind === 'rejected' ? outcome.kept.id : null };
+    },
+    async putUnreadable() {
+      calls.push('unreadable');
     },
     async putApps() {
       calls.push('apps');
@@ -103,7 +107,7 @@ function world(server: Stored | null, phone: Config | null, state: SyncState) {
     },
   };
   const side: LocalSide = {
-    read: () => ({ config: local, generation }),
+    read: () => ({ config: local, unreadable: local === null ? unreadable : '', generation }),
     apply: async (config, base) => {
       if (base !== generation) {
         return 'changed';
@@ -154,13 +158,13 @@ describe('phone sync step', () => {
     expect(w.phone()).toEqual(layout('agent'));
   });
 
-  it('replaces a local layout that the phone cannot read with the server layout, and pushes nothing', async () => {
-    const w = world(stored(5, 'agent', 500), null, { syncedRevision: 3, dirty: true, editedAt: 10 });
+  it('replaces a local layout that the phone cannot read with the server layout, after the server kept its text (RC12)', async () => {
+    const w = world(stored(5, 'agent', 500), null, { syncedRevision: 3, dirty: true, editedAt: 10 }, '{"version":1}');
     const { state, result } = await syncConfig(w.remote, w.side);
     expect(result).toEqual({ kind: 'pulled', revision: 5 });
     expect(state).toMatchObject({ syncedRevision: 5, dirty: false });
     expect(w.phone()).toEqual(layout('agent'));
-    expect(w.calls).toEqual(['get']);
+    expect(w.calls).toEqual(['get', 'unreadable']);
     const empty = world(null, null, { syncedRevision: 0, dirty: false, editedAt: 0 });
     expect((await syncConfig(empty.remote, empty.side)).result).toEqual({ kind: 'no-local-config' });
   });
@@ -269,7 +273,7 @@ describe('first link', () => {
     const w = world(stored(4, 'online', 400), layout('phone'), { syncedRevision: 0, dirty: true, editedAt: 900 });
     const { state, result } = await syncConfig(w.remote, w.side);
     expect(result).toMatchObject({ kind: 'choose', online: { revision: 4 } });
-    expect(state).toEqual({ syncedRevision: 0, dirty: true, editedAt: 900 });
+    expect(state).toMatchObject({ syncedRevision: 0, dirty: true, editedAt: 900 });
     expect(w.calls).toEqual(['get']);
     expect(w.phone()).toEqual(layout('phone'));
   });
@@ -293,7 +297,7 @@ describe('first link', () => {
   it('"online" stores the online layout and links to its revision', async () => {
     const online = stored(4, 'online', 400);
     const w = world(online, layout('phone'), { syncedRevision: 0, dirty: true, editedAt: 900 });
-    expect(await chooseOnline(w.side, online)).toMatchObject({ syncedRevision: 4, dirty: false });
+    expect(await chooseOnline(w.remote, w.side, online, 1_000)).toMatchObject({ syncedRevision: 4, dirty: false });
     expect(w.phone()).toEqual(layout('online'));
   });
 });
@@ -342,10 +346,10 @@ describe('sync state of a step', () => {
     const w = world(stored(6, 'agent', 500), layout('phone'), { syncedRevision: 5, dirty: false, editedAt: 10 });
     const settings = { ...w.side.state(), enabled: true, server: 'https://old.example' };
     const { state } = await syncConfig(w.remote, { ...w.side, state: () => settings });
-    expect(Object.keys(state).sort()).toEqual(['dirty', 'editedAt', 'syncedRevision']);
+    expect(Object.keys(state).sort()).toEqual(['dirty', 'editedAt', 'syncedKey', 'syncedRevision']);
     const first = world(stored(4, 'online', 400), layout('phone'), { syncedRevision: 0, dirty: true, editedAt: 900 });
     const choose = await syncConfig(first.remote, { ...first.side, state: () => ({ ...first.side.state(), enabled: true }) as SyncState });
-    expect(Object.keys(choose.state).sort()).toEqual(['dirty', 'editedAt', 'syncedRevision']);
+    expect(Object.keys(choose.state).sort()).toEqual(['dirty', 'editedAt', 'syncedKey', 'syncedRevision']);
   });
 
   it('first link: a rejected upload to a server that just got a newer layout is a lost conflict, not a push', async () => {
@@ -358,7 +362,7 @@ describe('sync state of a step', () => {
     };
     const { state, result } = await syncConfig(w.remote, w.side);
     expect(result).toEqual({ kind: 'lost-conflict', revision: 1 });
-    expect(state).toEqual({ syncedRevision: 1, dirty: false, editedAt: 0 });
+    expect(state).toEqual({ syncedRevision: 1, dirty: false, editedAt: 0, syncedKey: layoutKey(layout('editor')) });
     // The phone shows what the server keeps, so both sides agree.
     expect(w.phone()).toEqual(layout('editor'));
   });
@@ -393,7 +397,7 @@ describe('sync state of a step', () => {
     };
     const { state, result } = await syncConfig(w.remote, w.side);
     expect(result).toEqual({ kind: 'lost-conflict', revision: 1 });
-    expect(state).toEqual({ syncedRevision: 1, dirty: true, editedAt: 600 });
+    expect(state).toEqual({ syncedRevision: 1, dirty: true, editedAt: 600, syncedKey: layoutKey(layout('editor')) });
     expect(w.phone()).toEqual(layout('newer'));
   });
 });

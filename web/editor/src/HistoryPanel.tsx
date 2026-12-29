@@ -10,6 +10,7 @@ const REASON: Record<KeptReason, { text: string; tone: StickerTone; tip: string 
   replaced: { text: 'Replaced', tone: 'ok', tip: 'A normal save replaced this version.' },
   'conflict-replaced': { text: 'Conflict: replaced', tone: 'warn', tip: 'A newer edit from an older revision replaced this version.' },
   'conflict-lost': { text: 'Conflict: lost', tone: 'other', tip: 'This edit came from an older revision and was older than the stored version, so the server did not apply it.' },
+  unreadable: { text: 'Unreadable', tone: 'other', tip: 'The phone could not read this layout of its own, and took the server version. The editor cannot open it; bin/florb-remote.mjs kept prints it.' },
 };
 
 type HistoryState =
@@ -67,7 +68,7 @@ export function HistoryPanel({
 
   return (
     <Dialog title="History" onClose={onClose}>
-      <p class="muted small">The server keeps the last 50 replaced or lost versions. Restore loads one into the editor; Save writes it as a new revision.</p>
+      <p class="muted small">The server keeps the last 50 replaced versions, and the last 50 of conflicts. Restore loads one into the editor; Save writes it as a new revision.</p>
       {problem !== null && <div class="banner error">{problem}</div>}
       {state.kind === 'loading' && <p>Loading…</p>}
       {state.kind === 'failed' && <div class="banner error">{state.message}</div>}
