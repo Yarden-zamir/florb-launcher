@@ -91,6 +91,15 @@ class LauncherBridgeTest {
   }
 
   @Test
+  fun `a tap that looks something up runs off the UI thread`() {
+    for (text in listOf(
+      """{"id":1,"type":"openContact","key":"0r1"}""",
+      """{"id":1,"type":"openEvent","eventId":7,"begin":0,"end":0}""",
+      """{"id":1,"type":"startShortcut","packageName":"com.a.b","shortcutId":"s"}""",
+    )) assertTrue(text, BridgeMessages.readsOffMainThread(BridgeMessages.parse(text)))
+  }
+
+  @Test
   fun `reads contact details, events, quick actions and settings pages, and refuses what does not fit`() {
     assertEquals(
       Request.OpenContact(1, "0r1", ContactDetails.Target(ContactDetails.Ref(ContactDetails.Kind.PHONE, "Mobile", 1), ContactDetails.Action.MESSAGE)),
@@ -144,11 +153,11 @@ class LauncherBridgeTest {
 
   @Test
   fun `gives icon files an address on the launcher origin, and nothing else of the app's files`() {
-    val app = "/data/user/0/com.yardenzamir.florb/cache/icons"
+    val app = "/data/user/0/com.yardenzamir.florb/files/app-icons"
     val pack = "/data/user/0/com.yardenzamir.florb/files/icon-cache"
     assertEquals(
-      "https://appassets.androidplatform.net/icons/app/com.android.chrome.png?load=3",
-      LauncherAssets.iconAddress("file://$app/com.android.chrome.png?load=3", app, pack),
+      "https://appassets.androidplatform.net/icons/app/com.android.chrome-1a2b.png",
+      LauncherAssets.iconAddress("file://$app/com.android.chrome-1a2b.png", app, pack),
     )
     assertEquals(
       "https://appassets.androidplatform.net/icons/pack/florb-neo-1/icon-a%252Fb.png",

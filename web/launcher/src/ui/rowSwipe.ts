@@ -6,6 +6,7 @@
  * `pointercancel` and the swipe stops. A move that is first mostly vertical never becomes a swipe. A move of more than
  * the tap distance ends the row's tap (press.ts), so a swipe never also opens the row.
  */
+import { followPointer, type Point } from '../press';
 import { call } from '../store';
 
 /** The finger directions: `right` is a move to the right. */
@@ -30,46 +31,18 @@ export function startRowSwipe(event: PointerEvent, row: HTMLElement, body: HTMLE
   if (sides.size === 0 || !event.isPrimary) {
     return;
   }
-  const pointerId = event.pointerId;
-  const start = { x: event.clientX, y: event.clientY };
-  let swiping: SwipeSide | null = null;
-  let done = false;
-  let armed = false;
   const width = row.getBoundingClientRect().width;
   const distance = runDistance(width);
+  let swiping: SwipeSide | null = null;
+  let armed = false;
 
-  const finish = (run: boolean) => {
-    removeEventListener('pointermove', move);
-    removeEventListener('pointerup', up);
-    removeEventListener('pointercancel', cancel);
-    if (swiping === null) {
-      return;
-    }
-    const side = swiping;
-    body.style.transition = 'transform 160ms ease-out';
-    body.style.transform = '';
-    const clean = () => {
-      body.style.transition = '';
-      row.classList.remove('swiping', 'to-right', 'to-left', 'armed');
-    };
-    body.addEventListener('transitionend', clean, { once: true });
-    // A row that does not move (the same place) sends no transitionend.
-    setTimeout(clean, 220);
-    if (run) {
-      onRun(side);
-    }
-  };
-  const move = (moved: PointerEvent) => {
-    if (moved.pointerId !== pointerId || done) {
-      return;
-    }
-    const dx = moved.clientX - start.x;
-    const dy = moved.clientY - start.y;
+  const move = (now: Point) => {
+    const dx = now.x - event.clientX;
+    const dy = now.y - event.clientY;
     if (swiping === null) {
       if (Math.abs(dy) > START_PX && Math.abs(dy) >= Math.abs(dx)) {
         // A vertical move: the list scrolls, and this pointer never swipes.
-        done = true;
-        finish(false);
+        stop();
         return;
       }
       if (Math.abs(dx) < START_PX || Math.abs(dx) < Math.abs(dy) * 1.5) {
@@ -77,8 +50,7 @@ export function startRowSwipe(event: PointerEvent, row: HTMLElement, body: HTMLE
       }
       const side: SwipeSide = dx > 0 ? 'right' : 'left';
       if (!sides.has(side)) {
-        done = true;
-        finish(false);
+        stop();
         return;
       }
       swiping = side;
@@ -87,26 +59,26 @@ export function startRowSwipe(event: PointerEvent, row: HTMLElement, body: HTMLE
     // The row does not slide past its start in the other direction.
     const offset = swiping === 'right' ? Math.max(0, dx) : Math.min(0, dx);
     body.style.transform = `translateX(${offset}px)`;
-    const nowArmed = Math.abs(offset) >= distance;
-    if (nowArmed !== armed) {
-      armed = nowArmed;
+    if (Math.abs(offset) >= distance !== armed) {
+      armed = !armed;
       row.classList.toggle('armed', armed);
       if (armed) {
         call({ type: 'haptic', kind: 'tick' });
       }
     }
   };
-  const up = (ended: PointerEvent) => {
-    if (ended.pointerId === pointerId) {
-      finish(armed);
+  const stop = followPointer(event, move, lifted => {
+    if (swiping === null) {
+      return;
     }
-  };
-  const cancel = (ended: PointerEvent) => {
-    if (ended.pointerId === pointerId) {
-      finish(false);
+    body.style.transition = 'transform 160ms ease-out';
+    body.style.transform = '';
+    setTimeout(() => {
+      body.style.transition = '';
+      row.classList.remove('swiping', 'to-right', 'to-left', 'armed');
+    }, 180);
+    if (lifted && armed) {
+      onRun(swiping);
     }
-  };
-  addEventListener('pointermove', move, { passive: true });
-  addEventListener('pointerup', up);
-  addEventListener('pointercancel', cancel);
+  });
 }

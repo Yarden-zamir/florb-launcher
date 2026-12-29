@@ -8,7 +8,7 @@
  * keeps the picture until the phone says that the view drew there (`shown` with a `seq` of that report or later). So
  * the pane never shows twice and never shows an empty box.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Bounds, PortalBox, PortalState } from '../protocol';
 import { call, onPortalEvent } from '../store';
 import type { Shape } from './metrics';
@@ -42,10 +42,6 @@ export function portalBoxes(places: ReadonlyArray<PortalPlace>, moving: Readonly
   }));
 }
 
-/**
- * Reports `places` to the phone and follows its answers. `moving`: the portals that drag or resize now; they get a
- * picture. Returns what each portal shows, and `picture(itemId)` to ask for a picture ahead of a move (a long press).
- */
 /** The parts of `boxes` (tiles that draw over the portals) that lie on a portal, rounded like the portal boxes (README R77). */
 export function portalCovers(places: ReadonlyArray<PortalPlace>, boxes: ReadonlyArray<Bounds>): Bounds[] {
   return boxes.flatMap(box =>
@@ -59,7 +55,11 @@ export function portalCovers(places: ReadonlyArray<PortalPlace>, boxes: Readonly
   );
 }
 
-/** `above`: the boxes of the tiles that draw over the portals; the phone sends a touch there to the page (README R77). */
+/**
+ * Reports `places` to the phone and follows its answers. `moving`: the portals that drag or resize now; they get a
+ * picture. Returns what each portal shows, and `picture(itemId)` to ask for a picture ahead of a move (a long press).
+ * `above`: the boxes of the tiles that draw over the portals; the phone sends a touch there to the page (README R77).
+ */
 export function usePortals(places: ReadonlyArray<PortalPlace>, moving: ReadonlySet<string>, above: ReadonlyArray<Bounds> = []): { view: (itemId: string) => PortalView; picture: (itemId: string) => void } {
   const [pictures, setPictures] = useState<ReadonlyMap<string, string>>(new Map());
   const [states, setStates] = useState<{ readonly seq: number; readonly states: Readonly<Record<string, PortalState>> }>({ seq: 0, states: {} });
@@ -131,6 +131,20 @@ export function usePortals(places: ReadonlyArray<PortalPlace>, moving: ReadonlyS
     }
   }, [moving, states, liveSince]);
 
+  const picture = useCallback(
+    (itemId: string) => {
+      if (!asked.current.has(itemId) && states.states[itemId] === 'shown') {
+        asked.current.add(itemId);
+        call({ type: 'portalSnapshot', itemId });
+      }
+    },
+    [states],
+  );
+  // A portal that moves before the phone said that it shows: the long press got no picture for it.
+  useEffect(() => {
+    [...moving].filter(itemId => !pictures.has(itemId)).forEach(picture);
+  }, [moving, pictures, picture]);
+
   return {
     view: itemId => {
       const state = states.states[itemId] ?? null;
@@ -138,12 +152,6 @@ export function usePortals(places: ReadonlyArray<PortalPlace>, moving: ReadonlyS
       const waiting = !live || state !== 'shown' || states.seq < (liveSince.get(itemId) ?? 0);
       return { state, picture: waiting ? pictures.get(itemId) ?? null : null };
     },
-    picture: itemId => {
-      if (asked.current.has(itemId) || states.states[itemId] !== 'shown') {
-        return;
-      }
-      asked.current.add(itemId);
-      call({ type: 'portalSnapshot', itemId });
-    },
+    picture,
   };
 }

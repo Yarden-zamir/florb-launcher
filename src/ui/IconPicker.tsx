@@ -11,6 +11,7 @@ import { updateSettings } from '../store';
 import { messageOf } from '../util';
 import { colors } from './theme';
 
+/** At Android's normal text size; larger text gets fewer and wider cells (README R91). */
 const COLUMNS = 5;
 
 function setOverride(packageName: string, override: IconOverride | null): Promise<boolean> {
@@ -48,7 +49,8 @@ function PackIcon({ pack, name, size, rendered }: { pack: IconPackId; name: stri
 /** Full-page picker for one app's icon: an icon from the active pack, the pack's default, or the app's own icon. */
 export function IconPicker({ app, pack, onClose }: { app: LauncherApp; pack: IconPackId | null; onClose: () => void }) {
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  const columns = Math.max(2, Math.floor(COLUMNS / Math.max(fontScale, 1)));
   const [names, setNames] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -69,7 +71,7 @@ export function IconPicker({ app, pack, onClose }: { app: LauncherApp; pack: Ico
   }, [pack]);
 
   const ranked = useMemo(() => (names === null ? [] : rankIconNames(names, app, query)), [names, app, query]);
-  const cell = Math.floor((width - 32) / COLUMNS);
+  const cell = Math.floor((width - 32) / columns);
   const choose = async (override: IconOverride | null) => {
     // A failure shows an alert, and the picker stays for another try.
     if (await setOverride(app.packageName, override)) {
@@ -111,7 +113,8 @@ export function IconPicker({ app, pack, onClose }: { app: LauncherApp; pack: Ico
           {names !== null && ranked.length === 0 && <Text style={styles.message}>{names.length === 0 ? 'This pack has no icons.' : `No icon has "${query.trim()}" in its name.`}</Text>}
           <FlatList
             data={ranked}
-            numColumns={COLUMNS}
+            key={columns}
+            numColumns={columns}
             keyExtractor={name => name}
             keyboardShouldPersistTaps="handled"
             initialNumToRender={30}

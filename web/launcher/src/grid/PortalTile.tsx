@@ -27,7 +27,7 @@ export function PortalTile({
 }) {
   const note = view.state === 'elsewhere' || view.state === 'unavailable' ? NOTES[view.state] : null;
   return (
-    <div class="tile portal" onPointerDown={onPointerDown} aria-label={name}>
+    <div class="tile portal" role="group" onPointerDown={onPointerDown} aria-label={name}>
       <div
         class={`portal-hole${note === null ? '' : ' note'}`}
         style={{ left: `${shape.x - cells.x}px`, top: `${shape.y - cells.y}px`, width: `${shape.width}px`, height: `${shape.height}px`, borderRadius: `${shape.radius}px` }}
@@ -36,7 +36,7 @@ export function PortalTile({
         {note !== null && <span>{note}</span>}
       </div>
       {showName && (
-        <div class="label portal-label" style={{ top: `${shape.y - cells.y + shape.height + 4}px` }}>
+        <div class="label portal-label" dir="auto" style={{ top: `${shape.y - cells.y + shape.height + 4}px` }}>
           {name}
         </div>
       )}

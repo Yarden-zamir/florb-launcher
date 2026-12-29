@@ -46,4 +46,13 @@ class LauncherConfigTest {
     assertFalse(LauncherConfig.forDisplay("{").complete)
     assertSame(LauncherConfig.FALLBACK, LauncherConfig.forDisplay(""))
   }
+
+  @Test
+  fun `closed websites show a problem with a retry, and Home and its data stay (README R79)`() {
+    val site = JSONObject(home().toString()).put("id", "news").put("at", JSONObject().put("x", 1).put("y", 0)).put("url", "https://news.example/").put("appHosts", JSONArray(listOf("news.example"))).put("launcher", false)
+    val config = LauncherConfig.parse(layout(home(), site)).withoutWebsites("It crashed")
+    assertTrue(config.pane("home") is Pane)
+    assertEquals(ProblemPane("news", "Home", "site", "It crashed", retry = true), config.paneAt(1, 0)?.pane)
+    assertTrue(config.complete)
+  }
 }

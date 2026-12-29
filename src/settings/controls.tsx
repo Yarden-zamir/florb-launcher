@@ -1,5 +1,5 @@
 import React, { useEffect, type ReactNode } from 'react';
-import { BackHandler, Pressable, StyleSheet, Switch, Text, TextInput, View, type GestureResponderEvent, type Insets, type TextInputProps } from 'react-native';
+import { BackHandler, Pressable, StyleSheet, Switch, Text, TextInput, View, type GestureResponderEvent, type Insets, type TextInputProps, useWindowDimensions } from 'react-native';
 
 /** Small building blocks of the settings screen. */
 
@@ -68,9 +68,11 @@ export function Row({
   /** For a switch or a radio row. */
   checked?: boolean;
 }) {
+  const { fontScale } = useWindowDimensions();
   const content = (
     <>
-      <View style={styles.rowText}>
+      {/* With large text (README R91) the control goes under the label. */}
+      <View style={[styles.rowText, { flexBasis: 130 * fontScale }]}>
         <Text style={styles.label}>{label}</Text>
         {detail !== undefined && <Text style={styles.detail}>{detail}</Text>}
       </View>
@@ -197,8 +199,8 @@ const styles = StyleSheet.create({
   sectionTitle: { color: palette.muted, fontSize: 13, fontWeight: '600', marginBottom: 8, marginLeft: 4, textTransform: 'uppercase' },
   card: { backgroundColor: palette.card, borderRadius: 16, overflow: 'hidden' },
   hint: { color: palette.muted, fontSize: 13, marginTop: 6, marginHorizontal: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border },
-  rowText: { flex: 1, paddingRight: 12 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12, minHeight: 52, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: palette.border },
+  rowText: { flexGrow: 1, flexShrink: 1, paddingRight: 12 },
   pressed: { backgroundColor: palette.pressed },
   label: { color: palette.text, fontSize: 16 },
   detail: { color: palette.muted, fontSize: 13, marginTop: 2 },

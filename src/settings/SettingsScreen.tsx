@@ -151,7 +151,7 @@ export function SettingsScreen({ state }: { state: ConfigState }) {
         )}
         <RemoteSection />
         {state.kind === 'ready' && <BundleSection address={state.config.settings.launcherBundle} />}
-        <BackupSection generation={state.generation} apps={apps} notify={notify} onShare={share} />
+        <BackupSection generation={state.generation} apps={apps} notify={notify} />
       </ScrollView>
       {bar}
       {/* A solid strip under the status bar, so the clock never sits on top of scrolled text. */}
@@ -166,7 +166,7 @@ function NoLayout({ state, apps }: { state: Exclude<ConfigState, { kind: 'ready'
   if (state.kind === 'broken') {
     return (
       <Section title="Layout">
-        <Row label="Florb cannot read the launcher layout" detail={`${state.message}. Update Florb, restore an earlier layout or a backup, take the layout of your sync server, or reset the layout. Share backup saves the stored text.`} />
+        <Row label="Florb cannot read the launcher layout" detail={`${state.message}. Update Florb, restore an earlier layout or a backup, take the layout of your sync server, or reset the layout. Share backup saves the stored text as a file.`} />
       </Section>
     );
   }

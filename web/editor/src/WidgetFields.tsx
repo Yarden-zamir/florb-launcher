@@ -1,11 +1,8 @@
 /** The fields of a widget (README R38), for a widget pane and a widget tile. */
 import { useState } from 'preact/hooks';
 import { WIDGET_LIMITS, isWidgetHost, type Widget } from '../../launcher/src/widget';
+import { hostList } from './layout';
 import { CodeField, Field } from './ui';
-
-function hostList(text: string): string[] {
-  return [...new Set(text.split(',').map(host => host.trim().toLowerCase()).filter(host => host !== ''))];
-}
 
 export function WidgetFields({ widget, onChange }: { widget: Widget; onChange: (widget: Widget) => void }) {
   // A host list that did not save stays in the field, marked, until it is fixed.

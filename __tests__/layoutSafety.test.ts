@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Whatever the sync does, no layout gets lost (docs/remote.md RC3, RC4, RC7, RC9; README R89): the sync step of the phone
+ * Whatever the sync does, no layout gets lost (docs/remote.md RC3, RC4, RC7, RC9; README R92): the sync step of the phone
  * (src/remote/sync.ts) against the real server API (server/api.ts), both in memory. The phone here copies a layout before
  * it replaces it, like LayoutOwner (LayoutOwnerTest.kt, LayoutCopiesTest.kt check that part).
  */
@@ -76,7 +76,7 @@ class Cut extends Error {}
 
 /** What the phone has on its disk, and one step of its loop (src/remote/runtime.ts). */
 function createPhone(server: Server, label: string, state: Partial<SyncState>) {
-  const disk = { layout: layout(label), copies: [] as Config[], state: { syncedRevision: 1, dirty: false, editedAt: DEC_12, syncedKey: '', ...state } as SyncState };
+  const disk = { layout: layout(label), copies: [] as Config[], edited: [] as boolean[], state: { syncedRevision: 1, dirty: false, editedAt: DEC_12, syncedKey: '', ...state } as SyncState };
   let generation = 1;
   /** Steps until the cut: each call has one before the server gets it and one before the phone gets the answer. */
   let left = Infinity;
@@ -95,11 +95,12 @@ function createPhone(server: Server, label: string, state: Partial<SyncState>) {
   const remote: RemoteCalls = { ...server.calls, getConfig: through(server.calls.getConfig), putConfig: through(server.calls.putConfig) };
   const side: LocalSide = {
     read: () => ({ config: disk.layout, generation }),
-    apply: through(async (config, base) => {
+    apply: through(async (config, base, edited) => {
       if (base !== generation) {
         return 'changed';
       }
       disk.copies.push(disk.layout);
+      disk.edited.push(edited);
       step();
       disk.layout = config;
       generation += 1;
@@ -243,6 +244,19 @@ describe('an edit that never reached the sync state', () => {
   });
 });
 
+describe('the copy on the phone', () => {
+  it('tells an update from a layout that only the phone had, so updates never push that one out', async () => {
+    const server = await decemberServer();
+    const clean = createPhone(server, 'synced', { syncedKey: layoutKey(layout('synced')) });
+    await clean.sync();
+    const lost = createPhone(server, 'phone', { dirty: true });
+    await lost.sync();
+    const linked = createPhone(server, 'phone', { syncedRevision: 0 });
+    await linked.sync('online');
+    expect([clean.disk.edited, lost.disk.edited, linked.disk.edited]).toEqual([[false], [true], [true]]);
+  });
+});
+
 describe('changes while the choice of the first link is open', () => {
   it.each(['phone', 'online'] as const)('keeps every layout, picks %s', async choice => {
     const server = await decemberServer();
@@ -262,9 +276,9 @@ describe('changes while the choice of the first link is open', () => {
     const server = await decemberServer();
     const phone = createPhone(server, 'phone', { syncedRevision: 0 });
     const { apply } = phone.side;
-    phone.side.apply = (config, base) => {
+    phone.side.apply = (config, base, edited) => {
       phone.pageWrite('moved');
-      return apply(config, base);
+      return apply(config, base, edited);
     };
     await expect(phone.sync('online')).rejects.toThrow('Pick a layout again');
     expect(phone.disk.layout).toEqual(layout('moved'));

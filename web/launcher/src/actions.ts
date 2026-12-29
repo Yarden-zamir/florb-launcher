@@ -12,6 +12,7 @@
  *
  * Plain TypeScript without DOM types: the tests use it.
  */
+import { keep } from './keep';
 import { MINI_PANE_SIZE, isPackageName, type SwipeDirection } from './protocol';
 
 /** Actions without options, with their names. A new action without options is one entry here. */
@@ -41,7 +42,6 @@ export type Action =
   /** The pane `paneId`, on the map or off it, in a floating card of at most `width` × `height` dp (README R57). */
   | { readonly kind: 'miniPane'; readonly paneId: string; readonly width: number; readonly height: number };
 
-export type ActionKind = Action['kind'];
 
 export const ITEM_TRIGGERS = ['tap', 'longPress', 'swipeUp', 'swipeDown'] as const;
 export type ItemTrigger = (typeof ITEM_TRIGGERS)[number];
@@ -178,7 +178,10 @@ export function parseAction(value: unknown, what: string): Action {
   if (!isObject(value) || typeof value.kind !== 'string') {
     fail(`${what} is not an action`);
   }
-  const kind = value.kind;
+  return keep(value, parseKnownAction(value, value.kind, what));
+}
+
+function parseKnownAction(value: Readonly<Record<string, unknown>>, kind: string, what: string): Action {
   if (Object.hasOwn(SIMPLE_ACTIONS, kind)) {
     return { kind: kind as SimpleActionKind };
   }
@@ -227,7 +230,7 @@ export function parseGlobalGestures(value: unknown, what = 'gestures'): GlobalGe
   if (!isObject(value)) {
     fail(`${what} is not an object`);
   }
-  return Object.fromEntries(GLOBAL_TRIGGERS.map(trigger => [trigger, parseAction(value[trigger], `${what}.${trigger}`)])) as GlobalGestures;
+  return keep(value, Object.fromEntries(GLOBAL_TRIGGERS.map(trigger => [trigger, parseAction(value[trigger], `${what}.${trigger}`)])) as GlobalGestures);
 }
 
 /** The gestures without `trigger`; undefined when none are left, so the item stores nothing. */

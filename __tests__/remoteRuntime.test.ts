@@ -46,8 +46,14 @@ const mockEnv = {
   signedOut: false,
   /** The server takes the request, and its answer never comes. */
   dropAnswers: false,
+  /** The server never answers, and the connection stays open. */
+  silent: false,
   /** The live socket is open and in step. */
   connected: false,
+  /** The launcher refuses a server layout. */
+  refuse: false,
+  /** A write of a server layout that waits until the test lets it go on. */
+  applyGate: null as null | Deferred<void>,
   sockets: { opened: 0, closed: 0 },
 };
 
@@ -95,6 +101,12 @@ jest.mock('../src/store', () => {
     },
     readStoredConfig: () => ({ kind: 'ready', config: mockEnv.phone, generation: 1 }),
     applyRemoteConfig: async (config: Config) => {
+      if (mockEnv.applyGate !== null) {
+        await mockEnv.applyGate.promise;
+      }
+      if (mockEnv.refuse) {
+        throw new Error('The layout of now could not be copied');
+      }
       mockEnv.applied.push(config);
       mockEnv.phone = config;
       return 'stored';
@@ -119,7 +131,7 @@ function json(status: number, body: unknown) {
   return { status, ok: status >= 200 && status < 300, headers: { get: () => 'application/json' }, json: async () => body };
 }
 
-async function serve(url: string, init: { method?: string; body?: string }) {
+async function serve(url: string, init: { method?: string; body?: string; signal?: AbortSignal }) {
   const { origin, pathname } = new URL(url);
   const method = init.method ?? 'GET';
   const request = `${method} ${origin} ${pathname}`;
@@ -128,6 +140,9 @@ async function serve(url: string, init: { method?: string; body?: string }) {
     const gate = mockEnv.hold.gate;
     mockEnv.hold = null;
     await gate.promise;
+  }
+  if (mockEnv.silent) {
+    return new Promise<never>((_, reject) => init.signal?.addEventListener('abort', () => reject(new Error('Aborted'))));
   }
   if (mockEnv.signedOut) {
     return { status: 200, ok: true, headers: { get: () => 'text/html' }, json: async () => ({}) };
@@ -194,7 +209,10 @@ beforeEach(() => {
     hold: null,
     signedOut: false,
     dropAnswers: false,
+    silent: false,
     connected: false,
+    refuse: false,
+    applyGate: null,
     sockets: { opened: 0, closed: 0 },
   });
   (globalThis as { fetch: unknown }).fetch = serve;
@@ -210,7 +228,7 @@ describe('remote control start', () => {
   it('a local change before the settings load never saves the defaults, and goes up after the load (R86 at start)', async () => {
     mockEnv.servers.set(A, stored(5, 'phone'));
     start(linked);
-    // startGoneApps removes a tile of an uninstalled app before AsyncStorage answers.
+    // startGoneApps removes a tile of an uninstalled app before the sync settings load.
     mockEnv.phone = layout('without-gone-app');
     mockEnv.localListener?.();
     await settle();
@@ -275,6 +293,17 @@ describe('sync settings that do not load', () => {
   });
 });
 
+describe('stored numbers that are no count', () => {
+  it.each([-1, 2.5, '5', null, 1e400])('revision %p counts as 0, so the phone asks which layout to use', async syncedRevision => {
+    mockEnv.servers.set(A, stored(5, 'online'));
+    start({ ...linked, syncedRevision, editedAt: syncedRevision, dirty: true });
+    await finishLoad();
+    expect(mockEnv.requests).toEqual([`GET ${A} /api/config`]);
+    expect(mockEnv.applied).toEqual([]);
+    expect(mockEnv.saves[mockEnv.saves.length - 1]).toMatchObject({ syncedRevision: 0, editedAt: 0 });
+  });
+});
+
 describe('a lost answer', () => {
   it('the poll tries again, also while the live socket is healthy', async () => {
     mockEnv.servers.set(A, stored(5, 'phone'));
@@ -296,6 +325,54 @@ describe('a lost answer', () => {
     jest.advanceTimersByTime(600_000);
     await settle();
     expect(mockEnv.requests).toHaveLength(length);
+  });
+});
+
+describe('a server that never answers', () => {
+  it('the sync ends with an error after a minute, and the next one runs, also while the socket is healthy', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    start(linked);
+    await finishLoad();
+    mockEnv.connected = true;
+    mockEnv.silent = true;
+    mockEnv.phone = layout('moved');
+    mockEnv.localListener?.();
+    jest.advanceTimersByTime(3_000);
+    await settle();
+    mockEnv.silent = false;
+    jest.advanceTimersByTime(59_000);
+    await settle();
+    expect(mockEnv.servers.get(A)).toMatchObject({ revision: 5 });
+    // The call ends now with an error, and the next poll tries again.
+    jest.advanceTimersByTime(1_000);
+    await settle();
+    jest.advanceTimersByTime(60_000);
+    await settle();
+    expect(mockEnv.servers.get(A)).toMatchObject({ revision: 6, config: layout('moved') });
+  });
+
+  it('a call that answers leaves no timer behind that ends a later one', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    const runtime = start(linked);
+    await finishLoad();
+    jest.advanceTimersByTime(59_000);
+    const gate = deferred<void>();
+    mockEnv.hold = { match: `GET ${A} /api/config`, gate };
+    runtime.syncNow();
+    jest.advanceTimersByTime(30_000);
+    gate.resolve();
+    await settle();
+    expect(mockEnv.saves[mockEnv.saves.length - 1]).toMatchObject({ syncedRevision: 5, dirty: false });
+  });
+
+  it('Sign out ends too', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    const runtime = start(linked);
+    await finishLoad();
+    mockEnv.silent = true;
+    const out = runtime.signOut();
+    jest.advanceTimersByTime(60_000);
+    await expect(out).resolves.toBeUndefined();
   });
 });
 
@@ -381,5 +458,51 @@ describe('paused sync', () => {
     await settle();
     expect(mockEnv.servers.get(A)).toMatchObject({ revision: 5, config: layout('phone') });
     expect(mockEnv.sockets.opened).toBe(2);
+  });
+
+  it('"Use the online layout" that fails: the poll goes on and asks again', async () => {
+    mockEnv.servers.set(A, stored(4, 'online'));
+    const runtime = start({ ...linked, syncedRevision: 0 });
+    await finishLoad();
+    mockEnv.refuse = true;
+    await runtime.chooseLayout('online');
+    expect(mockEnv.phone).toEqual(layout('phone'));
+    const { length } = mockEnv.requests;
+    jest.advanceTimersByTime(60_000);
+    await settle();
+    expect(mockEnv.requests).toHaveLength(length + 1);
+    mockEnv.refuse = false;
+    await runtime.chooseLayout('online');
+    await settle();
+    expect(mockEnv.phone).toEqual(layout('online'));
+  });
+
+  it('a second tap while the first choice runs does nothing', async () => {
+    mockEnv.servers.set(A, stored(4, 'online'));
+    const runtime = start({ ...linked, syncedRevision: 0 });
+    await finishLoad();
+    mockEnv.applyGate = deferred<void>();
+    const first = runtime.chooseLayout('online');
+    await runtime.chooseLayout('phone');
+    await runtime.chooseLayout('online');
+    mockEnv.applyGate.resolve();
+    await first;
+    await settle();
+    expect(mockEnv.applied).toEqual([layout('online')]);
+    expect(mockEnv.servers.get(A)).toMatchObject({ revision: 4 });
+  });
+
+  it('a choice for a server that the person left changes no state of the new one', async () => {
+    mockEnv.servers.set(A, stored(4, 'online'));
+    const runtime = start({ ...linked, syncedRevision: 0 });
+    await finishLoad();
+    mockEnv.applyGate = deferred<void>();
+    const choice = runtime.chooseLayout('online');
+    runtime.setRemoteServer(B);
+    mockEnv.applyGate.resolve();
+    await choice;
+    await settle();
+    expect(mockEnv.saves[mockEnv.saves.length - 1]).toMatchObject({ server: B });
+    expect(mockEnv.saves.filter(save => save.server === B && save.syncedRevision === 4)).toEqual([]);
   });
 });

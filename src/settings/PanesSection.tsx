@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Alert, Animated, BackHandler, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type HostInstance } from 'react-native';
+import { Alert, Animated, BackHandler, Pressable, ScrollView, StyleSheet, Text, View, type GestureResponderEvent, type HostInstance, useWindowDimensions } from 'react-native';
 import Florb from '../../specs/NativeFlorb';
 import { EXAMPLE_WIDGET } from '../../web/launcher/src/widget';
 import { blankSitePane, isHomePane, launcherPane, launcherPaneKind, mapPanes, movePane, neighbours, newAndroidWidgetPane, newId, newWidgetPane, paneAt, reachablePanes, type Config, type MapCell, type PaneSpec } from '../config';
@@ -9,12 +9,10 @@ import { updateConfig } from '../store';
 import { touchPoint, type MenuEntry, type MenuRequest } from '../ui/Menu';
 import { Button, Section, palette, useBack } from './controls';
 
+/** The side of a map cell at Android's normal text size. The cells grow with the text (README R91), and the map scrolls. */
 const CELL = 58;
-/** A cell and its margins: the map draws cells of `CELL` with a margin of 3 on each side. */
-const PITCH = CELL + 2 * 3;
+const MARGIN = 3;
 const LONG_PRESS_MS = 350;
-/** The cells do not grow with the text, so their text grows only a little. The menu of a cell has the full name. */
-const CELL_FONT_SCALE = 1.3;
 const HOME_MOVES_BY_SWAP = 'Home (0, 0) always needs a pane. Drop Home on another pane to swap the two.';
 
 /** Where a lifted pane can go (README R84): a map cell, or off the map. */
@@ -95,6 +93,10 @@ export function PanesSection({
   const ghost = useRef(new Animated.ValueXY()).current;
   useBack(liftedId === null ? null : () => setLiftedId(null));
 
+  const cellSize = CELL * Math.max(useWindowDimensions().fontScale, 1);
+  const side = { width: cellSize, height: cellSize };
+  const pitch = cellSize + 2 * MARGIN;
+
   const reachable = reachablePanes(config);
   const offMap = config.panes.filter(pane => pane.at === null);
   const cells = mapPanes(config).map(pane => pane.at);
@@ -132,8 +134,8 @@ export function PanesSection({
     if (map === null || !inBox(map, pageX, pageY)) {
       return null;
     }
-    const x = columns[Math.floor((pageX - map.x) / PITCH)];
-    const y = rows[Math.floor((pageY - map.y) / PITCH)];
+    const x = columns[Math.floor((pageX - map.x) / pitch)];
+    const y = rows[Math.floor((pageY - map.y) / pitch)];
     return x === undefined || y === undefined ? null : { x, y };
   };
 
@@ -231,7 +233,7 @@ export function PanesSection({
     const nextToPane = neighbours(cell).some(next => reachable.has(paneAt(config, next)?.id ?? ''));
     if (pane === undefined && !nextToPane && lifted === undefined) {
       // No swipe could reach a pane here. A lifted pane can still go here, with a warning.
-      return <View key={x} style={styles.cell} />;
+      return <View key={x} style={[styles.cell, side]} />;
     }
     const lost = pane !== undefined && !reachable.has(pane.id);
     const isTarget = lifted !== undefined && sameTarget(hover, cell) && movePane(config, lifted.id, cell) !== null;
@@ -241,6 +243,7 @@ export function PanesSection({
         key={x}
         style={[
           styles.cell,
+          side,
           pane ? styles.cellFull : styles.cellEmpty,
           x === 0 && y === 0 && styles.cellHome,
           lost && styles.cellLost,
@@ -263,13 +266,11 @@ export function PanesSection({
           }
         }}
       >
-        <Text style={[styles.cellText, !pane && styles.cellPlus]} numberOfLines={2} maxFontSizeMultiplier={CELL_FONT_SCALE}>
+        <Text style={[styles.cellText, !pane && styles.cellPlus]} numberOfLines={2}>
           {pane ? describe(pane) : '+'}
         </Text>
         {lost && (
-          <Text style={styles.lostText} maxFontSizeMultiplier={CELL_FONT_SCALE}>
-            not reachable
-          </Text>
+          <Text style={styles.lostText}>not reachable</Text>
         )}
       </Pressable>
     );
@@ -288,7 +289,7 @@ export function PanesSection({
       onResponderMove={event => {
         const { area } = drag.current;
         if (area !== null) {
-          ghost.setValue({ x: event.nativeEvent.pageX - area.x - CELL / 2, y: event.nativeEvent.pageY - area.y - CELL / 2 });
+          ghost.setValue({ x: event.nativeEvent.pageX - area.x - cellSize / 2, y: event.nativeEvent.pageY - area.y - cellSize / 2 });
         }
         const target = targetAt(event);
         setHover(current => (sameTarget(current, target) ? current : target));
@@ -366,8 +367,8 @@ export function PanesSection({
         <Button label="Add an off-map pane…" onPress={event => onMenu({ at: touchPoint(event), title: 'Add an off-map pane', entries: addEntries(null) })} />
       </Section>
       {dragState === 'moving' && lifted !== undefined && (
-        <Animated.View pointerEvents="none" style={[styles.cell, styles.cellFull, styles.ghost, { transform: ghost.getTranslateTransform() }]}>
-          <Text style={styles.cellText} numberOfLines={2} maxFontSizeMultiplier={CELL_FONT_SCALE}>
+        <Animated.View pointerEvents="none" style={[styles.cell, side, styles.cellFull, styles.ghost, { transform: ghost.getTranslateTransform() }]}>
+          <Text style={styles.cellText} numberOfLines={2}>
             {describe(lifted)}
           </Text>
         </Animated.View>
@@ -382,7 +383,7 @@ const PANE_FILL = '#dfe6fb';
 const styles = StyleSheet.create({
   map: { padding: 14 },
   mapRow: { flexDirection: 'row' },
-  cell: { width: CELL, height: CELL, margin: 3, borderRadius: 12, alignItems: 'center', justifyContent: 'center', padding: 4 },
+  cell: { margin: MARGIN, borderRadius: 12, alignItems: 'center', justifyContent: 'center', padding: 4 },
   cellFull: { backgroundColor: PANE_FILL },
   cellEmpty: { borderWidth: 1, borderStyle: 'dashed', borderColor: '#c9c9d1' },
   cellHome: { borderWidth: 2, borderColor: palette.accent },

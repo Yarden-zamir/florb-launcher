@@ -4,7 +4,7 @@
 import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from '../src/config';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { AccessError, verifyAccessToken, type AccessSettings } from '../server/access';
-import { handleApi, SEEN_WRITE_MS, type Live, type Storage } from '../server/api';
+import { BODY_LIMIT, handleApi, SEEN_WRITE_MS, type Live, type Storage } from '../server/api';
 import { acceptLive, closeLive, liveOf, type LiveSocket, type LiveState } from '../server/live';
 import { DIAGNOSTIC_TEXT_LIMIT, DIAGNOSTICS_KEEP, DIAGNOSTICS_PER_UPLOAD, LIVE_PING, LIVE_PONG, parseStatus, type Status } from '../src/remote/protocol';
 import worker, { FlorbStore, type Env } from '../server/worker';
@@ -89,6 +89,45 @@ describe('sync API', () => {
     expect(response.status).toBe(400);
     expect(response.body.error).toContain('Home pane');
     expect((await api(storage, 'GET', '/api/config')).body.current).toBeNull();
+  });
+
+  it('takes a layout with much site data, and counts the limit in bytes', async () => {
+    const storage = memoryStorage();
+    const put = (text: string, sites: number) => {
+      const data = Object.fromEntries(Array.from({ length: sites }, (_, index) => [`https://site${index}.example`, { data: text }]));
+      const config = { ...layout('a'), appData: { ...layout('a').appData, ...data } };
+      return api(storage, 'PUT', '/api/config', { baseRevision: 0, editedAt: 1, client: 'phone', config });
+    };
+    expect((await put('x'.repeat(200_000), 8)).status).toBe(200);
+    // Three bytes a character: fewer characters than the limit, more bytes.
+    expect(200_000 * 8).toBeLessThan(BODY_LIMIT);
+    expect((await put('界'.repeat(200_000), 8)).status).toBe(413);
+    expect((await api(storage, 'GET', '/api/config')).body.current.revision).toBe(1);
+  });
+
+  it('keeps one copy of each layout: repeated and alternating writes push nothing out of the history (RC4)', async () => {
+    const storage = memoryStorage();
+    let now = 10_000;
+    const write = (label: string, editedAt: number, baseRevision: number) => api(storage, 'PUT', '/api/config', { baseRevision, editedAt, client: 'phone', config: layout(label) }, (now += 1));
+    await write('server', 500, 0);
+    await write('only copy', 1, 0);
+    for (let round = 0; round < 60; round += 1) {
+      await write(`lost-${round % 2}`, 2, 0);
+    }
+    for (let round = 0; round < 60; round += 1) {
+      await write(`turn-${round % 2}`, 1_000 + round, 1 + round);
+    }
+    const { history } = (await api(storage, 'GET', '/api/history')).body;
+    const kept = await Promise.all(history.map(async (entry: { id: string }) => (await api(storage, 'GET', `/api/history/${entry.id}`)).body.kept));
+    const labels = kept.map(version => [version.reason, version.config.appData[LAUNCHER_ORIGIN]['pane:home'].items[0].id]);
+    expect(labels.sort()).toEqual([
+      ['conflict-lost', 'lost-0'],
+      ['conflict-lost', 'lost-1'],
+      ['conflict-lost', 'only copy'],
+      ['replaced', 'server'],
+      ['replaced', 'turn-0'],
+      ['replaced', 'turn-1'],
+    ]);
   });
 
   it('stores the installed apps and reports when the phone was last seen', async () => {
@@ -320,6 +359,21 @@ describe('Worker routes', () => {
     const script = new Request(`https://florb-sync.example.com/phone?state=${state}`, { headers: { 'cf-access-jwt-assertion': token, 'sec-fetch-dest': 'empty' } });
     expect((await worker.fetch(script, env())).status).toBe(400);
     expect((await get(`/phone?state=${state}`, null)).status).toBe(401);
+  });
+
+  it('refuses a socket, a write and a page of another site, and takes the phone, the editor and the CLI (RC26)', async () => {
+    const token = await accessToken();
+    const send = async (path: string, method: string, origin: string | null) =>
+      (await worker.fetch(new Request(`https://florb-sync.example.com${path}`, { method, headers: { 'cf-access-jwt-assertion': token, ...(origin === null ? {} : { origin }) } }), env())).status;
+    const writes = ['config', 'apps', 'widgets', 'diagnostics'].map(name => [`/api/${name}`, 'PUT']);
+    for (const [path, method] of [['/api/live?client=editor', 'GET'], ...writes]) {
+      for (const origin of ['https://evil.example', 'https://florb.example.com', 'http://florb-sync.example.com', 'null']) {
+        expect([path, origin, await send(path, method, origin)]).toEqual([path, origin, 403]);
+      }
+      expect(await send(path, method, 'https://florb-sync.example.com')).toBe(200);
+      expect(await send(path, method, null)).toBe(200);
+    }
+    expect((await get('/editor/', token)).headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
   });
 
   it('sends /editor to /editor/ and keeps other paths away from the assets', async () => {

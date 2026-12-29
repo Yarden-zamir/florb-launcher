@@ -165,7 +165,8 @@ export function entryOfItem(item: GridItem): DockEntry {
   if (!isIconTile(item.tile)) {
     throw new TypeError(`A ${item.tile.kind} cannot go into a folder or the dock`);
   }
-  return { id: item.id, tile: item.tile, ...(item.gestures === undefined ? {} : { gestures: item.gestures }), ...(item.iconScale === undefined ? {} : { iconScale: item.iconScale }) };
+  const placeFields = ['col', 'row', 'w', 'h'];
+  return { ...(Object.fromEntries(Object.entries(item).filter(([field]) => !placeFields.includes(field))) as DockEntry), tile: item.tile };
 }
 
 /** An entry of a folder or the dock as a grid item of one cell at a cell. */
@@ -264,6 +265,7 @@ export function tileApps(tile: Tile): ReadonlyArray<string> {
     case 'widget':
     case 'portal':
     case 'glance':
+    case 'unknown':
       return [];
   }
 }

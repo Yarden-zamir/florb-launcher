@@ -15,9 +15,13 @@ const mockPhone = {
   json: '',
   generation: 1,
   isHome: false,
+  /** The reason of the last write. */
+  replaces: '',
   appsFail: false,
   shown: [] as string[],
   picked: [] as string[],
+  /** What Android's document picker answers. */
+  pickFile: async () => '',
 };
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
@@ -46,15 +50,17 @@ jest.mock('../specs/NativeFlorb', () => ({
   __esModule: true,
   default: {
     readConfig: () => ({ generation: mockPhone.generation, json: mockPhone.json }),
-    setConfig: async (json: string, base: number) => {
+    setConfig: async (json: string, base: number, replaces: string) => {
       if (base !== mockPhone.generation) {
         return JSON.stringify({ outcome: 'changed', generation: mockPhone.generation });
       }
       mockPhone.json = json;
+      mockPhone.replaces = replaces;
       mockPhone.generation += 1;
       return JSON.stringify({ outcome: 'stored', generation: mockPhone.generation });
     },
     listLayoutCopies: async () => '[]',
+    pickLayoutFile: () => mockPhone.pickFile(),
     getFocus: () => JSON.stringify({ mode: null, allowAppsUntil: null, byHand: false, missing: [] }),
     setLauncherApps: () => {},
     showPage: (x: number, y: number) => mockPhone.shown.push(`${x},${y}`),
@@ -99,7 +105,7 @@ async function open(config: Config | string) {
   mockPhone.generation += 1;
   // The event of a native write, so the store of the module reads this layout.
   await act(async () => {
-    DeviceEventEmitter.emit('florbConfigChanged');
+    DeviceEventEmitter.emit('florbConfigChanged', { local: true });
     screen = create(<FlorbSettings />);
   });
   await settle();
@@ -113,12 +119,24 @@ afterEach(async () => {
   await act(async () => screen.unmount());
   jest.restoreAllMocks();
 });
-beforeAll(() => {
+beforeAll(async () => {
+  // The first load fails, for the first test. After a good one, a failed load keeps the list.
+  mockPhone.appsFail = true;
   // Not an import: the module reads the phone when it loads, and imports run before the mocks have their data.
   FlorbSettings = (require('../src/roots') as typeof import('../src/roots')).FlorbSettings;
+  await settle();
 });
 
 const seed = seedConfig(mockApps);
+
+it('says that the apps did not load at the first start, and makes the starting layout after Try again', async () => {
+  await open('');
+  expect(allText()).toContain('no apps today');
+  expect(mockPhone.json).toBe('');
+  await tap('Try again');
+  expect(labels()).toContain('Home');
+  expect(allText()).toContain('The map of your panes');
+});
 
 describe('backup and restore (R14)', () => {
   it('refuses a broken backup with the reason, and changes nothing', async () => {
@@ -129,12 +147,40 @@ describe('backup and restore (R14)', () => {
       [JSON.stringify({ ...seed, appData: { 'https://appassets.androidplatform.net': { 'pane:home': { items: 7 } } } }), 'grids in it cannot be read'],
     ]) {
       await type('Backup text', text);
-      await tap('Restore this backup');
+      await tap('Restore the pasted backup');
       expect(allText()).toContain(reason);
       expect(layout()).toEqual(seed);
     }
   });
 
+});
+
+describe('restore from a file (R14)', () => {
+  it('replaces the layout with the one of the file', async () => {
+    await open(seed);
+    mockPhone.pickFile = async () => JSON.stringify({ ...seed, panes: seed.panes.slice(0, 1) });
+    await tap('Restore from a file…');
+    expect(labels()).toEqual(['Home']);
+    expect(mockPhone.replaces).toBe('restore');
+    expect(allText()).toContain('The layout from before is under Earlier layouts');
+  });
+
+  it('changes nothing for a wrong file or no file, and says why', async () => {
+    await open(seed);
+    for (const [pickFile, reason] of [
+      [async () => '<html>', 'not valid JSON'],
+      [() => Promise.reject(new Error('The file is not text')), 'Not restored: The file is not text'],
+    ] as const) {
+      mockPhone.pickFile = pickFile;
+      await tap('Restore from a file…');
+      expect(allText()).toContain(reason);
+    }
+    await tap('Close the message');
+    mockPhone.pickFile = async () => '';
+    await tap('Restore from a file…');
+    expect(allText()).not.toContain('Not restored');
+    expect(layout()).toEqual(seed);
+  });
 });
 
 describe('remote control', () => {
@@ -211,19 +257,6 @@ describe('panes', () => {
 });
 
 describe('first start', () => {
-  it('says that the apps did not load, and makes the starting layout after Try again', async () => {
-    const { refreshApps } = require('../src/store') as typeof import('../src/store');
-    mockPhone.appsFail = true;
-    await act(async () => refreshApps());
-    await open('');
-    expect(allText()).toContain('no apps today');
-    expect(mockPhone.json).toBe('');
-    mockPhone.appsFail = false;
-    await tap('Try again');
-    expect(labels()).toContain('Home');
-    expect(allText()).toContain('The map of your panes');
-  });
-
   it('sees that Florb became the Home app when the settings are in front again', async () => {
     const listeners: ((state: string) => void)[] = [];
     jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {

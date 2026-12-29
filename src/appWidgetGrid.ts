@@ -135,7 +135,7 @@ function parseItem(value: unknown, grid: GridSize, what: string, fail: Fail): Ap
 /** Reads `appWidgets` of a pane. Boxes stay inside the grid, never overlap, and have different ids. */
 export function parseAppWidgetGrid(value: unknown, what: string, fail: Fail): AppWidgetGrid {
   if (!isObject(value)) {
-    fail(`${what} is not an object: run bin/florb-remote.mjs convert-widget-grid for a layout of Florb 2.9 or earlier`);
+    fail(`${what} is not a cell grid (a layout of Florb 2.9 or earlier)`);
   }
   const columns = intIn(value.columns, APP_WIDGET_GRID_LIMITS.columns, `${what}.columns`, fail);
   const rows = intIn(value.rows, APP_WIDGET_GRID_LIMITS.rows, `${what}.rows`, fail);

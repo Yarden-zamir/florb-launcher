@@ -9,18 +9,19 @@ import { writeConfig, type AppsState } from '../store';
 import { messageOf } from '../util';
 import { Button, Input, Row, RowAction, Section, type Notify } from './controls';
 
-/** A copy of LayoutCopies.kt (README R89). */
+/** A copy of LayoutCopies.kt (README R92). */
 type Copy = { readonly id: string; readonly at: number; readonly reason: keyof typeof REASONS };
 
 const REASONS = {
   update: 'Before Florb was updated',
-  server: 'Before a layout from the sync server',
+  server: 'Before an update from the sync server',
+  conflict: 'Before the sync server replaced your edits',
   restore: 'Before a restore or a reset',
   gone: 'Before tiles of uninstalled apps left',
 };
 const SHOWN = 5;
 
-/** Checks a pasted backup, also the grids in it. Throws `InvalidConfigError` with the reason. */
+/** Checks a backup, also the grids in it. Throws `InvalidConfigError` with the reason. */
 function parseBackup(text: string): Config {
   const config = parseConfig(text);
   const data = config.appData[LAUNCHER_ORIGIN] ?? {};
@@ -33,11 +34,17 @@ function parseBackup(text: string): Config {
   return config;
 }
 
+/** The backup in the file that the person picks, or null when they pick none. */
+async function readFile(): Promise<Config | null> {
+  const text = await Florb.pickLayoutFile();
+  return text === '' ? null : parseBackup(text);
+}
+
 /**
- * Settings > Backup (README R14, R89). It also works while the phone cannot read the stored layout. `generation`: each
+ * Settings > Backup (README R14, R92). It also works while the phone cannot read the stored layout. `generation`: each
  * change of the layout can come with a new copy.
  */
-export function BackupSection({ generation, apps, notify, onShare }: { generation: number; apps: AppsState; notify: Notify; onShare: (text: string) => void }) {
+export function BackupSection({ generation, apps, notify }: { generation: number; apps: AppsState; notify: Notify }) {
   const [text, setText] = useState('');
   const [copies, setCopies] = useState<ReadonlyArray<Copy>>([]);
   const [all, setAll] = useState(false);
@@ -48,10 +55,19 @@ export function BackupSection({ generation, apps, notify, onShare }: { generatio
       .catch(problem => notify(`The earlier layouts did not load: ${messageOf(problem)}`));
   }, [generation, notify]);
 
-  /** Replaces the layout; the phone first copies the one of now. Answers whether it did. */
-  const replace = async (read: () => Config | Promise<Config>, done: string): Promise<boolean> => {
+  /** As a file: Android refuses a large layout as text. '' is the layout of now. */
+  const share = (id: string) => Florb.shareLayout(id).catch(problem => notify(`Not shared: ${messageOf(problem)}`));
+
+  /**
+   * Replaces the layout; the phone first copies the one of now. Null from `read`: the person changed their mind. Answers
+   * whether it did.
+   */
+  const replace = async (read: () => Config | null | Promise<Config | null>, done: string): Promise<boolean> => {
     try {
       const next = await read();
+      if (next === null) {
+        return false;
+      }
       const stored = await writeConfig(() => next, 'restore');
       if (stored) {
         notify(`${done} The layout from before is under Earlier layouts.`);
@@ -66,11 +82,12 @@ export function BackupSection({ generation, apps, notify, onShare }: { generatio
   return (
     <Section
       title="Backup"
-      hint="The backup is your whole layout as text: panes, grids, folders and settings. This phone keeps an earlier layout each time that an update, the sync server, a restore, a reset or the removal of uninstalled apps changes it."
+      hint="The backup is a file with your whole layout: panes, grids, folders and settings. This phone keeps an earlier layout each time that an update, the sync server, a restore, a reset or the removal of uninstalled apps changes it."
     >
-      <Button label="Share backup" onPress={() => onShare(Florb.readConfig().json)} />
-      <Input multiline placeholder="Paste a backup here" accessibilityLabel="Backup text" value={text} onChangeText={setText} />
-      <Button label="Restore this backup" disabled={text.trim() === ''} onPress={async () => (await replace(() => parseBackup(text), 'Backup restored.')) && setText('')} />
+      <Button label="Share backup" onPress={() => share('')} />
+      <Button label="Restore from a file…" onPress={() => replace(readFile, 'Backup restored.')} />
+      <Input multiline placeholder="Or paste a backup here" accessibilityLabel="Backup text" value={text} onChangeText={setText} />
+      <Button label="Restore the pasted backup" disabled={text.trim() === ''} onPress={async () => (await replace(() => parseBackup(text), 'Backup restored.')) && setText('')} />
       <Button
         label="Reset to the starting layout"
         danger
@@ -87,7 +104,7 @@ export function BackupSection({ generation, apps, notify, onShare }: { generatio
         const date = new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
         return (
           <Row key={id} label={date} detail={REASONS[reason]}>
-            <RowAction label="Share" name={`Share the layout of ${date}`} onPress={() => Florb.readLayoutCopy(id).then(onShare, problem => notify(`Not shared: ${messageOf(problem)}`))} />
+            <RowAction label="Share" name={`Share the layout of ${date}`} onPress={() => share(id)} />
             <RowAction label="Restore" name={`Restore the layout of ${date}`} onPress={() => replace(async () => parseConfig(await Florb.readLayoutCopy(id)), 'Earlier layout restored.')} />
           </Row>
         );

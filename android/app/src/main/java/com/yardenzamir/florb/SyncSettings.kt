@@ -8,9 +8,9 @@ import java.io.IOException
  * The settings of the remote control, as the JSON text of `src/remote/runtime.ts`: the switch, the server and what is in
  * sync.
  *
- * Up to 4.4 they were in the database of the package async-storage. [read] takes them from there until the first
+ * Up to 4.5 they were in the database of the package async-storage. [read] takes them from there until the first
  * [write]. An error there is an error here, never "no settings": those would turn the remote control off. Remove
- * [readOld] when the phone has run a version after 4.4.
+ * [readOld] when the phone has run a version after 4.5.
  */
 object SyncSettings {
   private const val PREFS = "florb-sync"

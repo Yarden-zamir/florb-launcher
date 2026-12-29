@@ -13,14 +13,14 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.SQLiteMode
 
-/** The remote control stays on, and keeps what is in sync, through the update from 4.4 (async-storage) to SyncSettings.kt. */
+/** The remote control stays on, and keeps what is in sync, through the update from 4.5 (async-storage) to SyncSettings.kt. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 class SyncSettingsTest {
   private val context: Context = RuntimeEnvironment.getApplication()
   private val file = context.getDatabasePath("AsyncStorage")
-  private val saved = """{"syncedRevision":412,"dirty":true,"editedAt":1797000000000,"enabled":true,"server":"https://sync.example","diagnosticsSeq":9}"""
+  private val saved = """{"syncedRevision":412,"syncedKey":"1x2y3z","dirty":true,"editedAt":1797000000000,"enabled":true,"server":"https://sync.example","diagnosticsSeq":9}"""
 
   /** The database as async-storage 3.1.1 makes it with Room: this table, version 2 and a write-ahead log. */
   private fun oldDatabase(): SQLiteDatabase {
@@ -33,7 +33,7 @@ class SyncSettingsTest {
   }
 
   @Test
-  fun `takes the settings of 4,4 until the first save, also from the write-ahead log`() {
+  fun `takes the settings of 4,5 until the first save, also from the write-ahead log`() {
     // Open during the read: the row is only in the log, as after the end of a process.
     oldDatabase().use { old ->
       old.execSQL("INSERT INTO Storage VALUES ('other', 'x'), ('florb.remote.v1', ?)", arrayOf(saved))
@@ -46,7 +46,7 @@ class SyncSettingsTest {
   }
 
   @Test
-  fun `has no settings on a new install, or when 4,4 saved none`() {
+  fun `has no settings on a new install, or when 4,5 saved none`() {
     assertEquals("", SyncSettings.read(context))
     oldDatabase().close()
     assertEquals("", SyncSettings.read(context))

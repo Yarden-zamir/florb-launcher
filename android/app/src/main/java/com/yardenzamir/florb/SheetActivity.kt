@@ -26,7 +26,7 @@ import org.json.JSONObject
  * The page gets the launcher bridge like a bundled pane, but this activity answers only the requests of the sheet
  * ([BridgeMessages.sheetOnly]) and a few harmless ones; it refuses every other request.
  */
-class SheetActivity : AppCompatActivity(), LauncherHost {
+class SheetActivity : AppCompatActivity(), LauncherHost, PaneView.Owner {
   enum class Mode(val json: String) {
     ADD_SITE("add"),
     ACTIONS("actions"),
@@ -53,7 +53,7 @@ class SheetActivity : AppCompatActivity(), LauncherHost {
     val address = "${Pane.LAUNCHER_ORIGIN}/launcher/sheet.html#mode=${mode.json}" + (url?.let { "&url=" + Uri.encode(it) } ?: "")
     val pane = Pane(PANE_ID, getString(R.string.app_name), address, setOf(Pane.LAUNCHER_HOST), emptySet(), launcher = true)
     val root = FrameLayout(this)
-    val view = PaneView(this, pane, this, { _, _ -> }, { _, _ -> }, { _, _ -> }, {}, { finish() })
+    val view = PaneView(this, pane, this, this)
     page = view
     root.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
     if (mode == Mode.ADD_SITE) {
@@ -93,6 +93,8 @@ class SheetActivity : AppCompatActivity(), LauncherHost {
     super.onDestroy()
   }
 
+  override fun onRendererGone(view: PaneView, crashed: Boolean) = finish()
+
   private fun finishSheet() {
     finish()
     @Suppress("DEPRECATION") overridePendingTransition(0, 0)
@@ -120,7 +122,7 @@ class SheetActivity : AppCompatActivity(), LauncherHost {
       .put("offMap", JSONArray(config.offMap.map(::paneRef)))
       .put("apps", LauncherAppList.apps)
       .put("data", config.appData[Pane.LAUNCHER_ORIGIN] ?: JSONObject())
-      .put("insets", page?.insets ?: JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0).put("dots", 0))
+      .put("insets", page?.insets ?: PaneView.NO_INSETS)
       .put("visible", true)
       .put("theme", WallpaperTheme.read(this))
       .put("recents", RecentApps.NO_ACCESS)

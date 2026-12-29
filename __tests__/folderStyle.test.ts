@@ -21,12 +21,12 @@ describe('folder styles (README R85)', () => {
     expect(styleOf(grid, folder).preview).toBe(2);
   });
 
-  it('stores a style on both folder kinds and in the grid settings, and refuses what it does not know', () => {
+  it('stores a style on both folder kinds and in the grid settings, and refuses a broken one', () => {
     const stored = gridWith({ tile: { ...folder, cover: true, style: { box: '#ffffff00', hideName: true, blur: 8 } } }, { dynamicStyle: { columns: 4 } });
     expect(stored.panes.home.items[0].tile).toMatchObject({ cover: true, style: { box: '#ffffff00', hideName: true, blur: 8 } });
     expect(stored.grid.dynamicStyle).toEqual({ columns: 4 });
     expect(gridWith({ w: 2, tile: { ...dynamic, style: { preview: 3 } } }).panes.home.items[0].tile).toMatchObject({ kind: 'dynamic', style: { preview: 3 } });
-    for (const bad of [{ colour: '#fff' }, { box: 'red' }, { preview: 4 }, { columns: 5 }, { blur: 30 }, { corner: 'star' }]) {
+    for (const bad of [{ box: 'red' }, { preview: 4 }, { columns: 5 }, { blur: 30 }, { corner: 'star' }]) {
       expect(() => gridWith({ tile: { ...folder, style: bad } })).toThrow(InvalidDataError);
     }
     expect(() => gridWith({ tile: { ...folder, cover: false } })).toThrow('cover is not true');

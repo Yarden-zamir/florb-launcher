@@ -1,13 +1,13 @@
-/** README R14, R67, R89 on the settings screen: every way out of a layout works, also of one that the phone cannot read. */
+/** README R14, R67, R92 on the settings screen: every way out of a layout works, also of one that the phone cannot read. */
 import React from 'react';
-import { Alert, DeviceEventEmitter, Share } from 'react-native';
+import { Alert, DeviceEventEmitter } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { validateConfig } from '../src/config';
 import { seedConfig } from '../src/seed';
 
 const mockApps = [{ label: 'Chrome', packageName: 'pkg.chrome', icon: '' }];
 /** The native side in memory. It refuses a replacement when `copyFails`, like LayoutOwner. */
-const mockPhone = { json: '', generation: 1, copies: [] as { id: string; at: number; reason: string; version: number; json: string }[], copyFails: false, signIns: 0 };
+const mockPhone = { json: '', generation: 1, copies: [] as { id: string; at: number; reason: string; version: number; json: string }[], copyFails: false, signIns: 0, shared: [] as string[], shareFails: false };
 
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('../src/remote/runtime', () => ({
@@ -38,6 +38,12 @@ jest.mock('../specs/NativeFlorb', () => ({
     },
     listLayoutCopies: async () => JSON.stringify(mockPhone.copies),
     readLayoutCopy: async (id: string) => mockPhone.copies.find(copy => copy.id === id)?.json,
+    shareLayout: async (id: string) => {
+      if (mockPhone.shareFails) {
+        throw new Error('no app takes the file');
+      }
+      mockPhone.shared.push(id === '' ? mockPhone.json : mockPhone.copies.find(copy => copy.id === id)?.json ?? 'missing');
+    },
     getFocus: () => JSON.stringify({ mode: null, allowAppsUntil: null, byHand: false, missing: [] }),
     setLauncherApps: () => {},
     missingPackages: async () => '[]',
@@ -50,7 +56,7 @@ const mockBundle = JSON.stringify({ active: null, serving: 'apk', pending: false
 
 // After the mocks: these modules read the layout when they load.
 const { FlorbSettings } = require('../src/roots') as typeof import('../src/roots');
-const { applyRemoteConfig, updateConfig } = require('../src/store') as typeof import('../src/store');
+const { applyRemoteConfig, onLocalConfigChange, updateConfig } = require('../src/store') as typeof import('../src/store');
 
 const BROKEN = '{"version":1, "id":9007199254740993}';
 const settle = () => act(async () => new Promise<void>(done => setTimeout(done, 0)));
@@ -68,9 +74,9 @@ async function tap(name: string | RegExp) {
 }
 
 async function open(json: string) {
-  Object.assign(mockPhone, { json, generation: mockPhone.generation + 1, copies: [], copyFails: false, signIns: 0 });
+  Object.assign(mockPhone, { json, generation: mockPhone.generation + 1, copies: [], copyFails: false, signIns: 0, shared: [], shareFails: false });
   await act(async () => {
-    DeviceEventEmitter.emit('florbConfigChanged');
+    DeviceEventEmitter.emit('florbConfigChanged', { local: true });
     screen = create(<FlorbSettings />);
   });
   await settle();
@@ -80,7 +86,6 @@ const seed = validateConfig(seedConfig(mockApps));
 
 beforeEach(() => {
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
 });
 afterEach(async () => {
   await act(async () => screen.unmount());
@@ -91,7 +96,11 @@ it('a layout that the phone cannot read: share its exact text, sign in, reset, a
   await open(BROKEN);
   expect(textOf(screen.root)).toContain('Florb cannot read the launcher layout');
   await tap('Share backup');
-  expect(Share.share).toHaveBeenLastCalledWith({ message: BROKEN });
+  expect(mockPhone.shared).toEqual([BROKEN]);
+  mockPhone.shareFails = true;
+  await tap('Share backup');
+  expect(textOf(screen.root)).toContain('Not shared: no app takes the file');
+  mockPhone.shareFails = false;
   await tap('Sign in');
   expect(mockPhone.signIns).toBe(1);
 
@@ -100,7 +109,7 @@ it('a layout that the phone cannot read: share its exact text, sign in, reset, a
   expect(mockPhone.copies).toMatchObject([{ reason: 'restore', json: BROKEN }]);
   // The normal settings show now, with the broken text under Earlier layouts.
   await tap(/^Share the layout of /);
-  expect(Share.share).toHaveBeenLastCalledWith({ message: BROKEN });
+  expect(mockPhone.shared).toEqual([BROKEN, BROKEN]);
   const now = mockPhone.json;
   await tap(/^Restore the layout of /);
   expect(textOf(screen.root)).toContain('Not restored');
@@ -111,10 +120,11 @@ it('restores an earlier layout, and keeps the layout of now first', async () => 
   await open(JSON.stringify(seed));
   const online = { ...seed, settings: { ...seed.settings, hiddenApps: ['online'] } };
   await act(async () => {
-    expect(await applyRemoteConfig(online, mockPhone.generation)).toBe('stored');
+    expect(await applyRemoteConfig(online, mockPhone.generation, false)).toBe('stored');
   });
   await settle();
   expect(mockPhone.copies).toMatchObject([{ reason: 'server', json: JSON.stringify(seed) }]);
+  expect(textOf(screen.root)).toContain('Before an update from the sync server');
   await tap(/^Restore the layout of /);
   expect(JSON.parse(mockPhone.json)).toEqual(seed);
   expect(mockPhone.copies.map(copy => [copy.reason, copy.json])).toEqual([['restore', JSON.stringify(online)], ['server', JSON.stringify(seed)]]);
@@ -126,9 +136,19 @@ it('says why nothing changed when the phone cannot keep the copy; an edit makes 
   await tap('Reset to the starting layout');
   expect(Alert.alert).toHaveBeenCalledWith('The layout did not change', expect.stringContaining('could not be copied'));
   expect(mockPhone.json).toBe(JSON.stringify(seed));
-  await expect(applyRemoteConfig({ ...seed, panes: [...seed.panes].reverse() }, mockPhone.generation)).rejects.toThrow('could not be copied');
+  await expect(applyRemoteConfig({ ...seed, panes: [...seed.panes].reverse() }, mockPhone.generation, true)).rejects.toThrow('could not be copied');
   await act(async () => {
     expect(await updateConfig(config => ({ ...config, settings: { ...config.settings, hiddenApps: ['x'] } }))).toBe(true);
   });
   expect(mockPhone.copies).toEqual([]);
+});
+
+it('sends a native change to the sync, not the way back after a write that the disk did not take (R92)', () => {
+  const changed = jest.fn();
+  const stop = onLocalConfigChange(changed);
+  DeviceEventEmitter.emit('florbConfigChanged', { local: false });
+  expect(changed).not.toHaveBeenCalled();
+  DeviceEventEmitter.emit('florbConfigChanged', { local: true });
+  expect(changed).toHaveBeenCalledTimes(1);
+  stop();
 });

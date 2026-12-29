@@ -96,7 +96,7 @@ export function addToHistory<T extends { readonly reason: KeptReason }>(history:
 
 /**
  * Compares two configurations by content. `validateConfig` output has a fixed key order, so JSON text compares.
- * `stored` can come from older rules (a version 1 layout before `convert-v1`): then it is never the same as `incoming`.
+ * `stored` can come from older rules: then it is never the same as `incoming`.
  */
 export function sameConfig(stored: Config, incoming: Config): boolean {
   let checked: Config;
