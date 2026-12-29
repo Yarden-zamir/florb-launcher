@@ -39,6 +39,15 @@ class PagerGesturesTest {
   }
 
   @Test
+  fun `the wallpaper follows the pages from the first to the last one`() {
+    assertEquals(0f, PagerGestures.wallpaperOffset(0, 3, 1000), 0f)
+    assertEquals(0.5f, PagerGestures.wallpaperOffset(1000, 3, 1000), 0f)
+    assertEquals(1f, PagerGestures.wallpaperOffset(2000, 3, 1000), 0f)
+    assertEquals(0.5f, PagerGestures.wallpaperOffset(0, 1, 1000), 0f)
+    assertEquals(0.5f, PagerGestures.wallpaperOffset(0, 3, 0), 0f)
+  }
+
+  @Test
   fun `finds the cells on screen while settled and during a drag`() {
     val cells = listOf(0 to 0, -1 to 0, 1 to 0, 0 to -1)
     // minX = -1, maxY = 0: Home sits at (1000, 0) on a 1000 x 2000 pager.

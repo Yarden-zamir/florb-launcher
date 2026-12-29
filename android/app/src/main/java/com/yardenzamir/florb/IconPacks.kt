@@ -244,7 +244,7 @@ object IconPacks {
       fun icon(): Drawable = res.getDrawable(id, null).mutate()
       fun handList(icon: Drawable): LayerDrawable? =
         icon as? LayerDrawable
-          ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) (icon as? AdaptiveIconDrawable)?.foreground as? LayerDrawable else null
+          ?: (icon as? AdaptiveIconDrawable)?.foreground as? LayerDrawable
       val probe = handList(icon()) ?: return null
       val hands = listOf(clock.hourLayer, clock.minuteLayer, clock.secondLayer).filter { it in 0 until probe.numberOfLayers }
       fun rotation(index: Int): RotateDrawable? =

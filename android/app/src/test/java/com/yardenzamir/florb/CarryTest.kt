@@ -10,7 +10,7 @@ class CarryTest {
   private val sent = mutableListOf<JSONObject>()
   /** Home's page sits [offset] window pixels to the right, at density 2. */
   private var offset = 0f
-  private val carry = Carry("home", "com.example", { x, y -> ((x - offset) / 2.0) to (y / 2.0) }) { sent.add(it) }
+  private val carry = Carry("com.example", { x, y -> ((x - offset) / 2.0) to (y / 2.0) }) { sent.add(it) }
 
   private fun phases() = sent.map { it.getString("phase") }
 

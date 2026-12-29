@@ -32,9 +32,9 @@ data class AppWidgetPane(override val id: String, override val label: String, va
  * A pane that the phone cannot read (README R67): it shows [problem] in plain words and a button to Launcher
  * settings ([PaneProblemView]), never an empty screen. An Android widget pane that the phone cannot read is one, so
  * the rest of the layout still shows; a layout that the phone cannot read at all shows one as Home. [kind] is the
- * kind that the pane has in the layout.
+ * kind that the pane has in the layout. With [retry], a button opens the pane again (README R79).
  */
-data class ProblemPane(override val id: String, override val label: String, override val kind: String, val problem: String) : MapPane {
+data class ProblemPane(override val id: String, override val label: String, override val kind: String, val problem: String, val retry: Boolean = false) : MapPane {
   override val launcher: Boolean
     get() = false
 

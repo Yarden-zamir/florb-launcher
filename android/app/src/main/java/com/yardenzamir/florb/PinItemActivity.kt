@@ -3,10 +3,8 @@ package com.yardenzamir.florb
 import android.app.Activity
 import android.content.pm.LauncherApps
 import android.content.pm.LauncherApps.PinItemRequest
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
-import androidx.annotation.RequiresApi
 import com.yardenzamir.florb.apps.AppPlatform
 import com.yardenzamir.florb.apps.ShortcutPin
 import java.util.UUID
@@ -23,7 +21,7 @@ import org.json.JSONException
 class PinItemActivity : Activity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Guard.run("pinned item") {
+    Guard.run("pinned item") {
       val request = getSystemService(LauncherApps::class.java).getPinItemRequest(intent)
       if (request != null && request.isValid) {
         when (request.requestType) {
@@ -38,7 +36,6 @@ class PinItemActivity : Activity() {
   private fun say(text: String) = Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).show()
 
   /** Accepts the shortcut only when it has a place, and stores the tile only when Android pinned the shortcut. */
-  @RequiresApi(Build.VERSION_CODES.O)
   private fun addShortcut(request: PinItemRequest) {
     val shortcut = request.shortcutInfo ?: return
     // Android's own launcher keeps private apps off the Home screen too (README R90).

@@ -158,7 +158,7 @@ class AppPlatform private constructor(private val context: Context) {
             suspended = info.flags and ApplicationInfo.FLAG_SUSPENDED != 0,
             installed = activity.firstInstallTime,
             updated = updated[packageName].takeIf { profile.kind == Profile.Kind.OWN } ?: activity.firstInstallTime,
-            category = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) info.category else ApplicationInfo.CATEGORY_UNDEFINED,
+            category = info.category,
           )
         }
       }
@@ -191,7 +191,7 @@ class AppPlatform private constructor(private val context: Context) {
 
   /** The profiles by the serial number of [AppKey]: Florb's own is [AppKey.OWN] on every phone. */
   private fun handles(): Map<Long, UserHandle> {
-    val all = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) launcherApps.profiles else users.userProfiles
+    val all = launcherApps.profiles
     return all.sortedBy { it != OWN_USER }.associateBy(::serial)
   }
 
@@ -246,7 +246,7 @@ class AppPlatform private constructor(private val context: Context) {
    */
   fun pause(serial: Long, paused: Boolean): Boolean {
     val profile = profiles.firstOrNull { it.serial == serial && it.offered } ?: throw IllegalArgumentException("There is no such profile")
-    check(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { "It needs Android 9" }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) throw IllegalStateException("It needs Android 9")
     return users.requestQuietModeEnabled(paused, checkNotNull(user(profile.serial)))
   }
 
@@ -351,8 +351,7 @@ class AppPlatform private constructor(private val context: Context) {
       val info =
         try {
           if (app.profile == AppKey.OWN) ownInfo(app.packageName)
-          else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) launcherApps.getApplicationInfo(app.packageName, FLAGS, user)
-          else return Uninstalls.Presence.UNKNOWN
+          else launcherApps.getApplicationInfo(app.packageName, FLAGS, user)
         } catch (_: PackageManager.NameNotFoundException) {
           return Uninstalls.Presence.ABSENT
         }

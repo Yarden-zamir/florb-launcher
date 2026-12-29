@@ -5,6 +5,7 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import android.view.Choreographer
 import androidx.annotation.RequiresApi
 import org.json.JSONArray
 import org.json.JSONObject
@@ -52,6 +53,8 @@ object Diagnostics {
   const val SLOW_FRAME_MS = 200L
   /** UI-thread work of at least this long counts as slow work ([noteWork]). */
   const val SLOW_WORK_MS = 16L
+  /** How long [watchFrames] watches: the slide of a page takes at most 380 ms. */
+  private const val WATCH_MS = 1000L
   private const val TAG = "Florb"
   private const val FILE = "diagnostics.jsonl"
   private const val WORK_KEPT = 20
@@ -119,6 +122,32 @@ object Diagnostics {
   /** The work of [noteWork] since [since] (ms since 1970). */
   @Synchronized
   fun workSince(since: Long): List<String> = work.filter { it.first >= since }.map { it.second }
+
+  /**
+   * Watches the frames of [what] for [WATCH_MS] and records the longest one when it is longer than [SLOW_FRAME_MS], with
+   * the slow UI-thread work of that time. Call it on the UI thread.
+   */
+  fun watchFrames(what: String) {
+    val started = System.currentTimeMillis()
+    val choreographer = Choreographer.getInstance()
+    var last = 0L
+    var longest = 0L
+    choreographer.postFrameCallback(
+      object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+          val now = frameTimeNanos / 1_000_000
+          if (last != 0L) longest = maxOf(longest, now - last)
+          last = now
+          if (System.currentTimeMillis() - started < WATCH_MS) {
+            choreographer.postFrameCallback(this)
+          } else if (longest > SLOW_FRAME_MS) {
+            val work = workSince(started - WATCH_MS).joinToString(", ").ifEmpty { "none noted" }
+            record(Tag.SLOW, "$what: a frame of $longest ms; slow UI-thread work: $work")
+          }
+        }
+      }
+    )
+  }
 
   /**
    * Records how earlier processes of Florb ended, once each (Android 11 and later): a crash, an ANR, low memory, a kill
