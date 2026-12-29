@@ -1600,6 +1600,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun onResume() {
     super.onResume()
+    AppPlatform.get(this).shown()
     Guard.run("resume") { resumed() }
   }
 

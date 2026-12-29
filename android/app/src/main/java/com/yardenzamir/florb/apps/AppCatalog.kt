@@ -89,6 +89,13 @@ object AppCatalog {
   /** The apps that Florb may write to a file or to the layout, or give to JavaScript. */
   fun storable(apps: List<App>): List<App> = apps.filterNot { it.private }
 
+  /**
+   * The file to show for [app] out of [files]: its own, else one of another version of the same app and screen, or null.
+   * A key never holds a "-", so the name up to the last one is the key.
+   */
+  fun iconFor(app: App, files: Set<String>): String? =
+    app.iconFile.takeIf { it in files } ?: files.firstOrNull { it.endsWith(".png") && it.substringBeforeLast('-') == app.key.toString() }
+
   /** The key of each screen (package and class) of one profile, or null for a screen that is in the list twice. */
   fun keys(profile: Long, screens: List<Pair<String, String>>): List<AppKey?> {
     val main = HashMap<String, String>()
@@ -117,8 +124,23 @@ object AppCatalog {
     )
   }
 
-  private fun hash(text: String): String =
+  fun hash(text: String): String =
     MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+}
+
+/** The icons of the unlocked private space, in memory. One that was still being drawn when the space locked does not come in. */
+class PrivateIcons {
+  private var wanted: Set<String> = emptySet()
+  private val icons = HashMap<String, ByteArray>()
+
+  @Synchronized fun keep(names: Set<String>) {
+    wanted = names
+    icons.keys.retainAll(names)
+  }
+
+  @Synchronized fun put(name: String, png: ByteArray): Boolean = (name in wanted).also { if (it) icons[name] = png }
+
+  @Synchronized fun get(name: String): ByteArray? = icons[name]
 }
 
 /**

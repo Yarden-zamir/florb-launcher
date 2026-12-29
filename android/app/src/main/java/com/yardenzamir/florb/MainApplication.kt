@@ -29,7 +29,7 @@ class MainApplication : Application(), ReactApplication {
       LauncherAppList.restore(this)
       val apps = AppPlatform.get(this)
       val main = android.os.Handler(mainLooper)
-      apps.listen { if (ProfileApps.update(apps.profiles, apps.apps.orEmpty())) main.post(Guard.runnable("profiles") { MainActivity.current?.profilesChanged() }) }
+      apps.listen { if (ProfileApps.update(this, apps.profiles, apps.apps.orEmpty()) { app -> apps.privateIcon(app.iconFile) != null }) main.post(Guard.runnable("profiles") { MainActivity.current?.profilesChanged() }) }
     }
     // Safe mode shows the APK's pages only (README R80).
     if (!SafeMode.active) LauncherBundles.load(this)

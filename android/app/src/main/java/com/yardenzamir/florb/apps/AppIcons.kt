@@ -14,23 +14,28 @@ import android.util.Log
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The apps' own icons as PNG files in `filesDir/app-icons`. A file is written once, whole, and never changes: another
  * version of an app, a paused app or another icon shape of the phone gives another file name ([AppCatalog]).
  */
-class AppIcons(private val context: Context) {
+class AppIcons(context: Context) {
   private val dir = directory(context)
   private val stale = StaleFiles(GRACE_MS)
-  private val apkTimes = HashMap<String, Long>()
-  private val labels = HashMap<String, String>()
 
-  fun file(name: String) = File(dir, name)
+  private fun file(name: String) = File(dir, name)
+
+  /** The names of the files in [dir], kept in step by the painter thread. */
+  private val files: MutableSet<String> = ConcurrentHashMap.newKeySet<String>().apply { addAll(dir.list().orEmpty()) }
+
+  /** The icon of [app] now, else an earlier one of the same app, so an update never shows a letter for a moment. */
+  fun fileOf(app: App): File? = AppCatalog.iconFor(app, files)?.let(::file)
 
   /** Changes with the app's version. Android puts each version in a new folder, but not the apps of the system image. */
   fun stamp(activity: LauncherActivityInfo): String {
     val apk = activity.applicationInfo.sourceDir ?: "archived"
-    return "$apk|${apkTimes.getOrPut(apk) { File(apk).lastModified() }}|${Build.FINGERPRINT}"
+    return "$apk|${File(apk).lastModified()}|${Build.FINGERPRINT}"
   }
 
   /** What every icon depends on: the drawing rule and the icon shape that the person picked. */
@@ -39,24 +44,21 @@ class AppIcons(private val context: Context) {
     return "$DRAWING|${if (mask == 0) "" else Resources.getSystem().getString(mask)}"
   }
 
-  /** The app's name in the language of the phone. Android opens the app's resources for it, so each one is read once. */
-  fun label(activity: LauncherActivityInfo, stamp: String): String {
-    val language = context.resources.configuration.locales.toLanguageTags()
-    return labels.getOrPut("$language|$stamp|${activity.componentName.className}") { activity.label?.toString().orEmpty() }
-  }
-
   /** The icons of the unlocked private space by file name. Only in memory: a file would tell of the app while it is locked. */
-  @Volatile private var privateIcons: Map<String, ByteArray> = emptyMap()
+  private val privateIcons = PrivateIcons()
 
-  fun privateIcon(name: String): ByteArray? = privateIcons[name]
+  fun privateIcon(name: String): ByteArray? = privateIcons.get(name)
 
-  /** Draws the icons of [apps] that are not there yet. An icon that does not draw is missing: the page shows a letter. */
-  fun draw(apps: List<Pair<App, LauncherActivityInfo>>) {
-    val (secret, others) = apps.partition { (app, _) -> app.private }
-    val drawn = HashMap<String, ByteArray>()
-    for ((app, activity) in secret) (privateIcons[app.iconFile] ?: png(app, activity))?.let { drawn[app.iconFile] = it }
-    privateIcons = drawn
-    for ((app, activity) in others) if (!file(app.iconFile).isFile) png(app, activity)?.let { write(file(app.iconFile), it) }
+  /** [apps] is the list now. The icons of private apps that are not in it go at once. */
+  fun show(apps: List<App>) = privateIcons.keep(apps.filter { it.private }.map { it.iconFile }.toSet())
+
+  /** Draws the icon of [app] when it is not there yet, and answers whether it did. Without one, the page shows a letter. */
+  fun draw(app: App, activity: LauncherActivityInfo): Boolean {
+    if (app.private) return privateIcons.get(app.iconFile) == null && png(app, activity)?.let { privateIcons.put(app.iconFile, it) } == true
+    if (app.iconFile in files) return false
+    val drawn = png(app, activity)?.let { write(file(app.iconFile), it) } == true
+    if (drawn) files.add(app.iconFile)
+    return drawn
   }
 
   private fun png(app: App, activity: LauncherActivityInfo): ByteArray? =
@@ -82,22 +84,25 @@ class AppIcons(private val context: Context) {
   }
 
   /** A file that cannot be written (a full disk) costs only that icon. */
-  private fun write(file: File, bytes: ByteArray) {
+  private fun write(file: File, bytes: ByteArray): Boolean {
     val temp = File(dir, "${file.name}.tmp")
     try {
       dir.mkdirs()
       temp.writeBytes(bytes)
       if (!temp.renameTo(file)) throw IOException("Cannot name it")
+      return true
     } catch (error: IOException) {
       temp.delete()
       Log.w(TAG, "Cannot write ${file.name}", error)
+      return false
     }
   }
 
   /** Deletes the files that [apps] did not use for a while. */
   fun sweep(apps: List<App>, now: Long) {
-    apkTimes.clear()
-    stale.sweep(dir.list()?.toSet().orEmpty(), AppCatalog.storable(apps).map { it.iconFile }.toSet(), now).forEach { file(it).delete() }
+    val old = stale.sweep(files.toSet(), AppCatalog.storable(apps).map { it.iconFile }.toSet(), now)
+    files.removeAll(old)
+    old.forEach { file(it).delete() }
   }
 
   companion object {
