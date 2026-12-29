@@ -251,12 +251,12 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
   // --- Signed bundles of the launcher pages (LauncherBundles.kt, README R39) ---------------------------------------
 
   override fun installLauncherBundle(address: String, text: String, promise: Promise) =
-    offThread(promise) {
+    offThread(promise, bundleChanges) {
       LauncherBundles.install(reactApplicationContext, address, text).toString().also { swapWhenHidden() }
     }
 
   override fun clearLauncherBundle(promise: Promise) =
-    offThread(promise) { LauncherBundles.clear(reactApplicationContext).toString().also { swapWhenHidden() } }
+    offThread(promise, bundleChanges) { LauncherBundles.clear(reactApplicationContext).toString().also { swapWhenHidden() } }
 
   override fun launcherBundleStatus(promise: Promise) = offThread(promise) { LauncherBundles.status(reactApplicationContext).toString() }
 
@@ -269,6 +269,8 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     private val layoutWrites = Executors.newSingleThreadExecutor()
     /** In order, so an older text never replaces a newer one. */
     private val syncWrites = Executors.newSingleThreadExecutor()
+    /** Installs and clears of the launcher pages, in the order of the calls. */
+    private val bundleChanges = Executors.newSingleThreadExecutor()
     /** Clear of the request codes of the Android widgets (AppWidgets.kt). */
     private const val HOME_REQUEST = 7301
     private const val FILE_REQUEST = 7302

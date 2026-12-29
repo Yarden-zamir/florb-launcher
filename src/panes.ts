@@ -16,6 +16,24 @@ export function putPane(config: Config, pane: PaneSpec): Config {
   return { ...config, panes: exists ? config.panes.map(candidate => (candidate.id === pane.id ? pane : candidate)) : [...config.panes, pane] };
 }
 
+/**
+ * The edit of a pane on top of the stored pane: only the fields that differ from `opened`, the pane as the editor opened
+ * it. So a change that came while the editor was open stays (the sync, a host that the pane allowed).
+ */
+export function withPaneEdit(stored: PaneSpec, opened: PaneSpec, edited: PaneSpec): PaneSpec {
+  const next: Record<string, unknown> = { ...stored };
+  const before = opened as unknown as Record<string, unknown>;
+  const after = edited as unknown as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (after[key] === undefined) {
+      delete next[key];
+    } else if (JSON.stringify(after[key]) !== JSON.stringify(before[key])) {
+      next[key] = after[key];
+    }
+  }
+  return next as unknown as PaneSpec;
+}
+
 /** The layout without a pane and without its tiles, so no data stays behind without a pane. */
 export function removePane(config: Config, id: string): Config {
   const appData = withLauncherData(config, data => dataKeys(id).forEach(key => delete data[key]));

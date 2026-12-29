@@ -3,7 +3,7 @@ import { Alert, Keyboard, Pressable, ScrollView, Share, StyleSheet, Text, View }
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Florb from '../../specs/NativeFlorb';
 import { PAGE_DOTS_HOLD_MS, isAndroidWidgetPane, type Config, type PaneSpec } from '../config';
-import { putPane, putPaneBack, removePane } from '../panes';
+import { putPane, putPaneBack, removePane, withPaneEdit } from '../panes';
 import { refreshApps, updateConfig, updateSettings, useApps, type AppsState, type ConfigState } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
 import { messageOf } from '../util';
@@ -17,7 +17,8 @@ import { PaneEditor } from './PaneEditor';
 import { PanesSection, describe } from './PanesSection';
 import { RemoteSection } from './RemoteSection';
 
-type Editing = { readonly pane: PaneSpec; readonly isNew: boolean; readonly changed: boolean };
+/** `opened`: the pane as the editor opened it. */
+type Editing = { readonly opened: PaneSpec; readonly pane: PaneSpec; readonly isNew: boolean; readonly changed: boolean };
 
 /** The launcher settings. Every change saves at once, and the launcher panes follow it live. */
 export function SettingsScreen({ state }: { state: ConfigState }) {
@@ -104,7 +105,10 @@ export function SettingsScreen({ state }: { state: ConfigState }) {
           onCancel={closeEditor}
           onRemove={() => askToRemove(editing.pane)}
           onSave={async pane => {
-            const stored = await updateConfig(current => putPane(current, pane));
+            const stored = await updateConfig(current => {
+              const now = current.panes.find(each => each.id === pane.id);
+              return putPane(current, now === undefined ? pane : withPaneEdit(now, editing.opened, pane));
+            });
             if (stored) {
               setEditing(null);
               if (pane.at !== null) {
@@ -141,7 +145,7 @@ export function SettingsScreen({ state }: { state: ConfigState }) {
               onRemove={askToRemove}
               onEdit={(pane, isNew) => {
                 setNotice(null);
-                setEditing({ pane, isNew, changed: false });
+                setEditing({ opened: pane, pane, isNew, changed: false });
               }}
             />
             <LayoutSettings config={state.config} apps={apps} notify={notify} share={share} />

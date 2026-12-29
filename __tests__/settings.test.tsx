@@ -15,6 +15,9 @@ const mockPhone = {
   json: '',
   generation: 1,
   isHome: false,
+  /** The stored server of the remote control, and each server that the settings set. */
+  server: 'https://a.example',
+  servers: [] as string[],
   /** The reason of the last write. */
   replaces: '',
   appsFail: false,
@@ -27,8 +30,12 @@ const mockPhone = {
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('../src/remote/runtime', () => ({
   startRemote: () => {},
-  useRemote: () => ({ settings: { enabled: true, server: 'https://a.example', diagnostics: true }, status: { kind: 'off' }, live: false }),
-  setRemoteServer: () => false,
+  useRemote: () => ({ settings: { enabled: true, server: mockPhone.server, diagnostics: true }, status: { kind: 'off' }, live: false }),
+  setRemoteServer: (server: string) => {
+    mockPhone.servers.push(server);
+    mockPhone.server = server;
+    return true;
+  },
 }));
 
 jest.mock('../src/launcher', () => ({
@@ -65,7 +72,7 @@ jest.mock('../specs/NativeFlorb', () => ({
     setLauncherApps: () => {},
     showPage: (x: number, y: number) => mockPhone.shown.push(`${x},${y}`),
     pickElements: (id: string) => mockPhone.picked.push(id),
-    missingPackages: async () => '[]',
+    uninstalledApps: async () => '[]',
     listIconPacks: async () => '[]',
     clearLauncherBundle: async () => mockBundle,
     launcherBundleStatus: async () => mockBundle,
@@ -112,7 +119,7 @@ async function open(config: Config | string) {
 }
 
 beforeEach(() => {
-  Object.assign(mockPhone, { isHome: false, appsFail: false, shown: [], picked: [] });
+  Object.assign(mockPhone, { server: 'https://a.example', servers: [], isHome: false, appsFail: false, shown: [], picked: [] });
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(async () => {
@@ -184,6 +191,24 @@ describe('restore from a file (R14)', () => {
 });
 
 describe('remote control', () => {
+  it('never saves the address of the first render over the stored one that loads later', async () => {
+    mockPhone.server = 'https://default.example';
+    await open(seed);
+    mockPhone.server = 'https://own.example';
+    await act(async () => screen.update(<FlorbSettings iconFor="" />));
+    await type('Server address', '', 'onEndEditing');
+    expect(mockPhone.servers).toEqual([]);
+    const field = screen.root.findAll(node => node.props.accessibilityLabel === 'Server address')[0];
+    expect(field.props.value).toBe('https://own.example');
+    // The same server in other words resets nothing; another one is set once.
+    await type('Server address', 'https://OWN.example/');
+    await type('Server address', '', 'onEndEditing');
+    expect(mockPhone.servers).toEqual([]);
+    await type('Server address', 'https://Other.example');
+    await type('Server address', '', 'onEndEditing');
+    expect(mockPhone.servers).toEqual(['https://other.example']);
+  });
+
   it('says that a wrong server address is not saved', async () => {
     await open(seed);
     await type('Server address', 'ftp://x');
@@ -243,6 +268,18 @@ describe('panes', () => {
     await tap('Save');
     expect(labels()).toContain('Reading');
     expect(mockPhone.shown).toEqual(['-3,0']);
+  });
+
+  it('saves only what the person changed, so a change from the sync meanwhile stays', async () => {
+    await open(seed);
+    await tap('Riffle at -3, 0');
+    await tap('Edit pane…');
+    await type('Name', 'Reading');
+    const synced = seed.panes.map(pane => (pane.id === 'riffle' ? { ...pane, at: { x: -4, y: 0 }, desktopMode: true } : pane));
+    mockPhone.json = JSON.stringify({ ...seed, panes: synced });
+    mockPhone.generation += 1;
+    await tap('Save');
+    expect(layout().panes.find(pane => pane.id === 'riffle')).toMatchObject({ label: 'Reading', at: { x: -4, y: 0 }, desktopMode: true });
   });
 
   it('checks a draft and completes the hosts of its address', () => {

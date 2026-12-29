@@ -35,5 +35,5 @@ export function withPortalOnHome(config: Config, paneId: string): PortalResult {
   if (items === null) {
     return { kind: 'problem', message: 'Home has no free cell. Make room first.' };
   }
-  return { kind: 'ok', config: { ...config, appData: { ...config.appData, [LAUNCHER_ORIGIN]: { ...stored, [KEYS.pane(home.id)]: toJson({ items }) } } } };
+  return { kind: 'ok', config: { ...config, appData: { ...config.appData, [LAUNCHER_ORIGIN]: { ...stored, [KEYS.pane(home.id)]: toJson({ ...data.panes[home.id], items }) } } } };
 }
