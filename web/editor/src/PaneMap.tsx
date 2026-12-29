@@ -3,7 +3,7 @@
  * in the target cell takes its old place. Drag a pane to Off the map to take it off, or an off-map pane to a cell. An
  * arrow key moves the focused pane by one cell.
  */
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   isAndroidWidgetPane,
   isHomePane,
@@ -66,6 +66,15 @@ export function PaneMap({ config, selectedId, onSelect, edit, notify }: { config
     }
   }, [selectedId, columns.length]);
 
+  /** The pane that an arrow key moved: its button is a new one in the new cell, and takes the focus again. */
+  const movedByKey = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (movedByKey.current !== null) {
+      scroller.current?.querySelector<HTMLElement>(`[data-pane="${CSS.escape(movedByKey.current)}"]`)?.focus();
+      movedByKey.current = null;
+    }
+  }, [config]);
+
   const add = (pane: PaneSpec) => {
     edit(current => putPane(current, pane));
     onSelect(pane.id);
@@ -102,6 +111,7 @@ export function PaneMap({ config, selectedId, onSelect, edit, notify }: { config
       type="button"
       class={`map-cell pane ${paneKind(pane)}${isHomePane(pane) ? ' home' : ''}${pane.id === selectedId ? ' selected' : ''}${dragged === pane.id ? ' dragging' : ''}${over === key ? ' over' : ''}`}
       aria-pressed={pane.id === selectedId}
+      data-pane={pane.id}
       data-tip={tip}
       draggable
       onClick={() => onSelect(pane.id)}
@@ -117,6 +127,7 @@ export function PaneMap({ config, selectedId, onSelect, edit, notify }: { config
         const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
         if (by !== undefined && pane.at !== null) {
           event.preventDefault();
+          movedByKey.current = pane.id;
           move(pane, { x: pane.at.x + by[0], y: pane.at.y + by[1] });
         }
       }}
@@ -183,7 +194,7 @@ function AddCell({ at, place, over, add, drop }: { at: MapCell | null; place: st
         +
       </button>
       {menu !== null && (
-        <div class="menu" role="menu" popover="auto" ref={showPopover} style={menu} onToggle={event => (event as ToggleEvent).newState === 'closed' && setMenu(null)}>
+        <div class="menu" role="menu" popover="auto" ref={showPopover} style={menu} onToggle={event => event.newState === 'closed' && setMenu(null)}>
           {NEW_PANES.map(([text, make], index) => (
             <button
               key={text}

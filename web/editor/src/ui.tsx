@@ -180,7 +180,7 @@ export function keys(label: string, open: () => void, move?: (dx: number, dy: nu
 export function followPointer(event: PointerEvent, move: (event: PointerEvent) => void, end: (lifted: boolean) => void): void {
   event.stopPropagation();
   event.preventDefault();
-  // The press keeps no focus of its own: a text field that has it commits its text first.
+  // A text field with the focus commits its text first, so read the layout after this call, not before.
   (document.activeElement as HTMLElement | null)?.blur();
   const stop = new AbortController();
   const done = (lifted: boolean) => () => {

@@ -3,37 +3,16 @@
  * another way. The phone keeps which mode is on; the editor changes only the modes (launcher data key `focus`).
  */
 import { useState } from 'preact/hooks';
-import {
-  isOnMap,
-  isIconPackId,
-  launcherPaneKind,
-  type Config,
-  type IconPackId,
-  type MapCell,
-} from '../../../src/config';
-import {
-  FOCUS_LIMITS,
-  focusOf,
-  newMode,
-  parseFocus,
-  toFocusJson,
-  type FocusData,
-  type FocusMode,
-  type GridChanges,
-} from '../../launcher/src/focus';
-import {
-  InvalidDataError,
-  KEYS,
-  type DockEntry,
-  type IconTile,
-  type LauncherData,
-  type Tile,
-} from '../../launcher/src/model';
-import { LAUNCHER_ORIGIN, type AppEntry } from '../../launcher/src/protocol';
+import { isIconPackId, launcherPaneKind, type Config, type IconPackId, type MapCell } from '../../../src/config';
+import { FOCUS_LIMITS, focusOf, newMode, parseFocus, toFocusJson, type FocusData, type FocusMode, type GridChanges } from '../../launcher/src/focus';
+import { moveInList } from '../../launcher/src/grid';
+import { InvalidDataError, KEYS, type DockEntry, type IconTile, type LauncherData } from '../../launcher/src/model';
+import { LAUNCHER_ORIGIN } from '../../launcher/src/protocol';
 import { AutomationFields } from './AutomationFields';
+import { candidateCells, setLauncherKeys, type Edit } from './layout';
+import { appLabel, appOptions, paneLabel, tileName, type Apps } from './names';
+import { Button, Field, SectionLabel, Segmented, Select } from './ui';
 import { WhenFields } from './WhenFields';
-import { setLauncherKeys, type Edit } from './layout';
-import { Button, Field, SectionLabel, Segmented } from './ui';
 
 /** The modes of `config`, or why they do not read. */
 export function readFocus(config: Config): FocusData | string {
@@ -49,23 +28,6 @@ export function readFocus(config: Config): FocusData | string {
 
 const cellKey = (cell: MapCell) => `${cell.x},${cell.y}`;
 
-/** The cells that a pane can take in a mode: every cell of the map, and the cells next to them. */
-function candidateCells(config: Config): MapCell[] {
-  const cells = new Map<string, MapCell>();
-  for (const pane of config.panes.filter(isOnMap)) {
-    for (const cell of [
-      pane.at,
-      { x: pane.at.x + 1, y: pane.at.y },
-      { x: pane.at.x - 1, y: pane.at.y },
-      { x: pane.at.x, y: pane.at.y + 1 },
-      { x: pane.at.x, y: pane.at.y - 1 },
-    ]) {
-      cells.set(cellKey(cell), cell);
-    }
-  }
-  return [...cells.values()].sort((a, b) => b.y - a.y || a.x - b.x);
-}
-
 /** `mode` without the key `key`: the mode then follows the layout there. */
 function without<K extends 'dock' | 'iconPack' | 'colors' | 'pageDots' | 'when'>(
   mode: FocusMode,
@@ -76,21 +38,7 @@ function without<K extends 'dock' | 'iconPack' | 'colors' | 'pageDots' | 'when'>
   return next;
 }
 
-export function FocusPanel({
-  config,
-  data,
-  apps,
-  installed,
-  edit,
-  notify,
-}: {
-  config: Config;
-  data: LauncherData;
-  apps: ReadonlyMap<string, AppEntry>;
-  installed: ReadonlyArray<string>;
-  edit: Edit;
-  notify: (text: string) => void;
-}) {
+export function FocusPanel({ config, data, apps, installed, edit, notify }: { config: Config; data: LauncherData; apps: Apps; installed: ReadonlyArray<string>; edit: Edit; notify: (text: string) => void }) {
   const focus = readFocus(config);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [newName, setNewName] = useState('');
@@ -108,179 +56,87 @@ export function FocusPanel({
       }
       throw problem;
     }
-    edit(current =>
-      setLauncherKeys(current, {
-        [KEYS.focus]: next.modes.length === 0 && next.automations.length === 0 ? null : toFocusJson(next),
-      }),
-    );
+    edit(current => setLauncherKeys(current, { [KEYS.focus]: next.modes.length === 0 && next.automations.length === 0 ? null : toFocusJson(next) }));
   };
   const save = (modes: ReadonlyArray<FocusMode>) => saveFocus({ ...focus, modes });
-  const selected = focus.modes.find(mode => mode.id === selectedId) ?? null;
-  const change = (next: FocusMode) =>
-    save(focus.modes.map(mode => (mode.id === next.id ? next : mode)));
+  const at = focus.modes.findIndex(mode => mode.id === selectedId);
+  const selected = focus.modes[at];
   const add = () => {
-    if (newName.trim() === '') {
-      return;
-    }
-    const mode = newMode(
-      newName,
-      focus.modes.map(each => each.id),
-    );
+    const mode = newMode(newName, focus.modes.map(each => each.id));
     save([...focus.modes, mode]);
     setSelectedId(mode.id);
     setNewName('');
-  };
-  const move = (step: number) => {
-    if (selected === null) {
-      return;
-    }
-    const at = focus.modes.indexOf(selected);
-    const to = at + step;
-    if (to < 0 || to >= focus.modes.length) {
-      return;
-    }
-    const modes = [...focus.modes];
-    modes.splice(at, 1);
-    modes.splice(to, 0, selected);
-    save(modes);
   };
 
   return (
     <section class="card focus-card">
       <div class="section-label">Focus modes</div>
-      <p class="muted small">
-        A mode changes what shows, never what the layout keeps. Pick one on the
-        phone in the grid menu, or with a Florb action.
-      </p>
-      <div class="focus-chips" role="tablist">
+      <p class="muted small">A mode changes what shows, never what the layout keeps. Pick one on the phone in the grid menu, or with a Florb action.</p>
+      <div class="chips" role="tablist">
         {focus.modes.map(mode => (
-          <button
-            key={mode.id}
-            type="button"
-            role="tab"
-            class="chip"
-            aria-selected={mode.id === selectedId}
-            data-tip={`Edit ${mode.name} (id ${mode.id}).`}
-            onClick={() =>
-              setSelectedId(mode.id === selectedId ? null : mode.id)
-            }
-          >
+          <button key={mode.id} type="button" role="tab" class="chip" aria-selected={mode.id === selectedId} data-tip={`Edit ${mode.name} (id ${mode.id}).`} onClick={() => setSelectedId(mode.id === selectedId ? null : mode.id)}>
             {mode.name}
           </button>
         ))}
       </div>
       {focus.modes.length < FOCUS_LIMITS.modes && (
         <div class="focus-add">
-          <Field
-            label="New mode"
-            tip="The name of the new mode, for example Work or Night."
-            value={newName}
-            placeholder="Work"
-            onCommit={setNewName}
-          />
-          <Button
-            tip="Add a mode with this name. It changes nothing until you set what it shows."
-            disabled={newName.trim() === ''}
-            onClick={add}
-          >
+          <Field label="New mode" tip="The name of the new mode, for example Work or Night." value={newName} placeholder="Work" onCommit={setNewName} />
+          <Button tip="Add a mode with this name. It changes nothing until you set what it shows." disabled={newName.trim() === ''} onClick={add}>
             Add mode
           </Button>
         </div>
       )}
-      {selected !== null && (
-        <ModeForm
-          key={selected.id}
-          mode={selected}
-          first={focus.modes[0] === selected}
-          last={focus.modes[focus.modes.length - 1] === selected}
-          config={config}
-          data={data}
-          apps={apps}
-          installed={installed}
-          onChange={change}
-          onMove={move}
-          onRemove={() => {
-            save(focus.modes.filter(mode => mode !== selected));
-            setSelectedId(null);
-          }}
-        />
+      {selected !== undefined && (
+        <>
+          <ModeForm key={selected.id} mode={selected} config={config} data={data} apps={apps} installed={installed} onChange={next => save(focus.modes.map(mode => (mode.id === next.id ? next : mode)))} />
+          <div class="button-row">
+            <Button tip="Move this mode one place up in the list of chips." disabled={at === 0} onClick={() => save(moveInList(focus.modes, at, at - 1))}>
+              Up
+            </Button>
+            <Button tip="Move this mode one place down in the list of chips." disabled={at === focus.modes.length - 1} onClick={() => save(moveInList(focus.modes, at, at + 1))}>
+              Down
+            </Button>
+            <Button
+              danger
+              tip="Remove this mode. The layout keeps every pane and tile."
+              onClick={() => {
+                save(focus.modes.filter(mode => mode !== selected));
+                setSelectedId(null);
+              }}
+            >
+              Remove mode
+            </Button>
+          </div>
+        </>
       )}
-      <AutomationFields focus={focus} config={config} data={data} apps={{ apps, installed }} onChange={automations => saveFocus({ ...focus, automations })} />
+      <AutomationFields focus={focus} config={config} data={data} apps={apps} installed={installed} onChange={automations => saveFocus({ ...focus, automations })} />
     </section>
   );
 }
 
-function ModeForm({
-  mode,
-  first,
-  last,
-  config,
-  data,
-  apps,
-  installed,
-  onChange,
-  onMove,
-  onRemove,
-}: {
-  mode: FocusMode;
-  first: boolean;
-  last: boolean;
-  config: Config;
-  data: LauncherData;
-  apps: ReadonlyMap<string, AppEntry>;
-  installed: ReadonlyArray<string>;
-  onChange: (mode: FocusMode) => void;
-  onMove: (step: number) => void;
-  onRemove: () => void;
-}) {
-  const labelOf = (packageName: string) =>
-    apps.get(packageName)?.label ?? packageName;
-  const tileName = (tile: Tile): string => {
-    switch (tile.kind) {
-      case 'app':
-        return labelOf(tile.packageName);
-      case 'folder':
-      case 'dynamic':
-        return `Folder ${tile.name}`;
-      case 'widget':
-        return 'Widget';
-      case 'glance':
-        return 'At a Glance';
-      case 'portal':
-        return `Portal of ${
-          config.panes.find(pane => pane.id === tile.paneId)?.label ??
-          tile.paneId
-        }`;
-      case 'shortcut':
-      case 'contact':
-      case 'link':
-        return tile.label;
-    }
-  };
-  const cells = candidateCells(config);
-  const paneAtCell = (cell: MapCell) =>
-    config.panes.find(
-      pane => pane.at !== null && cellKey(pane.at) === cellKey(cell),
-    )?.label;
-  const grids = config.panes.filter(pane => launcherPaneKind(pane) === 'grid');
-  const packs: ReadonlyArray<IconPackId> = [
-    ...new Set<IconPackId>([
-      ...(config.settings.iconPack === null ? [] : [config.settings.iconPack]),
-      ...Object.keys(config.settings.iconPackSources).filter(isIconPackId),
-    ]),
-  ];
+function ModeForm({ mode, config, data, apps, installed, onChange }: { mode: FocusMode; config: Config; data: LauncherData; apps: Apps; installed: ReadonlyArray<string>; onChange: (mode: FocusMode) => void }) {
+  const cells = candidateCells(config).map(cell => {
+    const pane = config.panes.find(candidate => candidate.at !== null && cellKey(candidate.at) === cellKey(cell));
+    return [cellKey(cell), `${cellKey(cell) === '0,0' ? 'Home: ' : ''}${cell.x}, ${cell.y}${pane === undefined ? '' : ` (now ${paneLabel(pane)})`}`] as const;
+  });
+  const { iconPack, iconPackSources } = config.settings;
+  const packs = new Set<IconPackId>([...(iconPack === null ? [] : [iconPack]), ...Object.keys(iconPackSources).filter(isIconPackId)]);
+  const options = appOptions(apps, installed);
+  /** Sets `key`, or takes it out with undefined: the mode then follows the layout there. */
+  const set = <K extends 'dock' | 'iconPack' | 'colors' | 'pageDots' | 'when'>(key: K, value: FocusMode[K] | undefined) => onChange(value === undefined ? without(mode, key) : { ...mode, [key]: value });
+  const setDock = (dock: ReadonlyArray<DockEntry> | undefined) => set('dock', dock);
 
   const setPane = (paneId: string, value: string) => {
     const panes: Record<string, MapCell | null> = { ...mode.panes };
-    if (value === 'layout') {
-      delete panes[paneId];
-    } else if (value === 'off') {
+    delete panes[paneId];
+    if (value === 'off') {
       panes[paneId] = null;
-    } else {
+    } else if (value !== 'layout') {
       const [x, y] = value.split(',').map(Number);
       // A cell that another pane takes in this mode goes to this pane: that pane follows the layout again.
       for (const [other, cell] of Object.entries(panes)) {
-        if (cell !== null && cell.x === x && cell.y === y) {
+        if (cell !== null && cellKey(cell) === value) {
           delete panes[other];
         }
       }
@@ -298,336 +154,138 @@ function ModeForm({
     } else if (value !== 'show') {
       swap[itemId] = { kind: 'app', packageName: value };
     }
-    const next: Record<string, GridChanges> = {
-      ...mode.grids,
-      [paneId]: { hide, swap },
-    };
+    const grids: Record<string, GridChanges> = { ...mode.grids, [paneId]: { hide, swap } };
     if (hide.length === 0 && Object.keys(swap).length === 0) {
-      delete next[paneId];
+      delete grids[paneId];
     }
-    onChange({ ...mode, grids: next });
+    onChange({ ...mode, grids });
   };
   const tileValue = (paneId: string, itemId: string) => {
     const grid = mode.grids[paneId];
     const swap = grid?.swap[itemId];
-    return grid?.hide.includes(itemId) === true
-      ? 'hide'
-      : swap?.kind === 'app'
-      ? swap.packageName
-      : 'show';
+    return grid?.hide.includes(itemId) === true ? 'hide' : swap?.kind === 'app' ? swap.packageName : 'show';
   };
-  const setDock = (dock: ReadonlyArray<DockEntry> | undefined) =>
-    onChange(dock === undefined ? without(mode, 'dock') : { ...mode, dock });
-  const appOptions = installed.map(packageName => (
-    <option key={packageName} value={packageName}>
-      {labelOf(packageName)}
-    </option>
-  ));
 
   return (
     <div class="panel-body focus-mode">
-      <Field
-        label="Name"
-        tip="The name on the mode chip."
-        value={mode.name}
-        onCommit={name =>
-          name.trim() !== '' &&
-          onChange({ ...mode, name: name.slice(0, FOCUS_LIMITS.name) })
-        }
-      />
-      <p
-        class="muted small mono"
-        data-tip="Florb actions name the mode by this id: florb://action/focus?mode=…"
-      >
+      <Field label="Name" tip="The name on the mode chip." value={mode.name} onCommit={name => name.trim() !== '' && onChange({ ...mode, name: name.slice(0, FOCUS_LIMITS.name) })} />
+      <p class="muted small mono" data-tip="Florb actions name the mode by this id: florb://action/focus?mode=…">
         id {mode.id}
       </p>
-      <div class="button-row">
-        <Button
-          tip="Move this mode one place up in the list of chips."
-          disabled={first}
-          onClick={() => onMove(-1)}
-        >
-          Up
-        </Button>
-        <Button
-          tip="Move this mode one place down in the list of chips."
-          disabled={last}
-          onClick={() => onMove(1)}
-        >
-          Down
-        </Button>
-        <Button
-          danger
-          tip="Remove this mode. The layout keeps every pane and tile."
-          onClick={onRemove}
-        >
-          Remove mode
-        </Button>
-      </div>
 
-      <WhenFields rule={mode.when} onChange={when => onChange(when === undefined ? without(mode, 'when') : { ...mode, when })} />
+      <WhenFields rule={mode.when} onChange={when => set('when', when)} />
 
       <SectionLabel>Panes</SectionLabel>
       {config.panes.map(pane => {
         const at = mode.panes[pane.id];
-        const value =
-          at === undefined ? 'layout' : at === null ? 'off' : cellKey(at);
         return (
-          <label
+          <Select
             key={pane.id}
-            class="field-row"
-            data-tip="Where this pane shows in the mode. A cell of another pane takes that pane off the map. 0, 0 is Home."
-          >
-            <span class="field-label">{pane.label}</span>
-            <select
-              value={value}
-              onChange={event => setPane(pane.id, event.currentTarget.value)}
-            >
-              <option value="layout">
-                As in the layout{' '}
-                {pane.at === null
-                  ? '(off the map)'
-                  : `(${pane.at.x}, ${pane.at.y})`}
-              </option>
-              <option value="off">Off the map</option>
-              {cells.map(cell => (
-                <option key={cellKey(cell)} value={cellKey(cell)}>
-                  {cell.x === 0 && cell.y === 0 ? 'Home: ' : ''}
-                  {cell.x}, {cell.y}
-                  {paneAtCell(cell) === undefined
-                    ? ''
-                    : ` (now ${paneAtCell(cell)})`}
-                </option>
-              ))}
-            </select>
-          </label>
+            label={paneLabel(pane)}
+            tip="Where this pane shows in the mode. A cell of another pane takes that pane off the map. 0, 0 is Home."
+            value={at === undefined ? 'layout' : at === null ? 'off' : cellKey(at)}
+            options={[['layout', `As in the layout (${pane.at === null ? 'off the map' : `${pane.at.x}, ${pane.at.y}`})`], ['off', 'Off the map'], ...cells]}
+            onChange={value => setPane(pane.id, value)}
+          />
         );
       })}
 
       <SectionLabel>Tiles</SectionLabel>
-      {grids.map(grid => {
-        const items = data.panes[grid.id]?.items ?? [];
-        return (
-          <div key={grid.id} class="focus-grid" data-pane={grid.id}>
-            <p class="muted small">{grid.label}</p>
-            {items.length === 0 && <p class="muted small">No tiles.</p>}
-            {items.map(item => (
-              <label
-                key={item.id}
-                class="field-row"
-                data-tip="Hide the tile in this mode, or show an app in its place. Only a tile of one cell swaps."
-              >
-                <span class="field-label">{tileName(item.tile)}</span>
-                <select
-                  value={tileValue(grid.id, item.id)}
-                  data-item={item.id}
-                  onChange={event =>
-                    setTile(grid.id, item.id, event.currentTarget.value)
-                  }
+      {config.panes
+        .filter(pane => launcherPaneKind(pane) === 'grid')
+        .map(pane => {
+          const items = data.panes[pane.id]?.items ?? [];
+          return (
+            <div key={pane.id} class="panel-body">
+              <p class="muted small">
+                {paneLabel(pane)}
+                {items.length === 0 && ': no tiles'}
+              </p>
+              {items.map(item => (
+                <Select
+                  key={item.id}
+                  label={tileName(item.tile, apps, config.panes)}
+                  tip="Hide the tile in this mode, or show an app in its place. Only a tile of one cell swaps."
+                  value={tileValue(pane.id, item.id)}
+                  options={[['show', 'Show'], ['hide', 'Hide']]}
+                  onChange={value => setTile(pane.id, item.id, value)}
                 >
-                  <option value="show">Show</option>
-                  <option value="hide">Hide</option>
                   {item.w === 1 && item.h === 1 && (
-                    <optgroup label="Show instead">{appOptions}</optgroup>
+                    <optgroup label="Show instead">
+                      {options.map(([name, text]) => (
+                        <option key={name} value={name}>
+                          {text}
+                        </option>
+                      ))}
+                    </optgroup>
                   )}
-                </select>
-              </label>
-            ))}
-          </div>
-        );
-      })}
+                </Select>
+              ))}
+            </div>
+          );
+        })}
 
       <SectionLabel>Dock</SectionLabel>
       <Segmented
         label="Dock"
         value={mode.dock === undefined ? 'layout' : 'own'}
         options={[
-          {
-            value: 'layout',
-            text: 'As in the layout',
-            tip: 'The dock of the layout.',
-          },
-          {
-            value: 'own',
-            text: 'Own dock',
-            tip: 'A dock of its own in this mode. It starts as a copy of the layout dock.',
-          },
+          { value: 'layout', text: 'As in the layout', tip: 'The dock of the layout.' },
+          { value: 'own', text: 'Own dock', tip: 'A dock of its own in this mode. It starts as a copy of the layout dock.' },
         ]}
-        onChange={value =>
-          setDock(value === 'layout' ? undefined : mode.dock ?? data.dock)
-        }
+        onChange={value => setDock(value === 'layout' ? undefined : mode.dock ?? data.dock)}
       />
       {mode.dock?.map(entry => (
         <div key={entry.id} class="item-head">
-          <span class="field-label">{tileName(entry.tile)}</span>
-          <Button
-            tip="Take this app out of the mode's dock."
-            onClick={() =>
-              setDock(mode.dock?.filter(other => other.id !== entry.id))
-            }
-          >
+          <span class="field-label">{tileName(entry.tile, apps, config.panes)}</span>
+          <Button tip="Take this app out of the mode's dock." onClick={() => setDock(mode.dock?.filter(other => other.id !== entry.id))}>
             Remove
           </Button>
         </div>
       ))}
       {mode.dock !== undefined && (
-        <label class="field-row">
-          <span class="field-label">Add to the dock</span>
-          <select
-            value=""
-            onChange={event =>
-              setDock([
-                ...(mode.dock ?? []),
-                {
-                  id: `dock-${Date.now().toString(36)}`,
-                  tile: { kind: 'app', packageName: event.currentTarget.value },
-                },
-              ])
-            }
-          >
-            <option value="">Pick an app…</option>
-            {appOptions}
-          </select>
-        </label>
+        <Select label="Add to the dock" pick="Pick an app…" options={options} onChange={packageName => setDock([...(mode.dock ?? []), { id: `dock-${Date.now().toString(36)}`, tile: { kind: 'app', packageName } }])} />
       )}
 
       <SectionLabel>Hidden apps</SectionLabel>
-      <p class="muted small">
-        The app list and search do not show these apps in this mode. The app
-        list offers to show them for 5 minutes.
-      </p>
-      <div class="focus-chips">
+      <p class="muted small">The app list and search do not show these apps in this mode. The app list offers to show them for 5 minutes.</p>
+      <div class="chips">
         {mode.hideApps.map(packageName => (
-          <button
-            key={packageName}
-            type="button"
-            class="chip"
-            data-tip="Show this app again in this mode."
-            onClick={() =>
-              onChange({
-                ...mode,
-                hideApps: mode.hideApps.filter(other => other !== packageName),
-              })
-            }
-          >
-            {labelOf(packageName)} ✕
+          <button key={packageName} type="button" class="chip" data-tip="Show this app again in this mode." onClick={() => onChange({ ...mode, hideApps: mode.hideApps.filter(other => other !== packageName) })}>
+            {appLabel(apps, packageName)} ✕
           </button>
         ))}
       </div>
-      <label class="field-row">
-        <span class="field-label">Hide an app</span>
-        <select
-          value=""
-          data-hide-app
-          onChange={event =>
-            onChange({
-              ...mode,
-              hideApps: [...mode.hideApps, event.currentTarget.value],
-            })
-          }
-        >
-          <option value="">Pick an app…</option>
-          {installed
-            .filter(packageName => !mode.hideApps.includes(packageName))
-            .map(packageName => (
-              <option key={packageName} value={packageName}>
-                {labelOf(packageName)}
-              </option>
-            ))}
-        </select>
-      </label>
+      <Select label="Hide an app" pick="Pick an app…" options={options.filter(([name]) => !mode.hideApps.includes(name))} onChange={packageName => onChange({ ...mode, hideApps: [...mode.hideApps, packageName] })} />
 
       <SectionLabel>Look</SectionLabel>
-      <label class="field-row" data-tip="The icon pack in this mode.">
-        <span class="field-label">Icon pack</span>
-        <select
-          value={
-            mode.iconPack === undefined
-              ? 'layout'
-              : mode.iconPack === null
-              ? 'own'
-              : mode.iconPack
-          }
-          onChange={event => {
-            const value = event.currentTarget.value;
-            const pack = packs.find(each => each === value);
-            onChange(
-              value === 'layout'
-                ? without(mode, 'iconPack')
-                : { ...mode, iconPack: pack ?? null },
-            );
-          }}
-        >
-          <option value="layout">As in the layout</option>
-          <option value="own">The apps' own icons</option>
-          {packs.map(pack => (
-            <option key={pack} value={pack}>
-              {pack}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Select
+        label="Icon pack"
+        tip="The icon pack in this mode."
+        value={mode.iconPack === undefined ? 'layout' : mode.iconPack ?? 'own'}
+        options={[['layout', 'As in the layout'], ['own', "The apps' own icons"], ...[...packs].map(pack => [pack, pack] as const)]}
+        onChange={value => set('iconPack', value === 'layout' ? undefined : [...packs].find(pack => pack === value) ?? null)}
+      />
       <Segmented
         label="Colours"
         value={mode.colors ?? 'layout'}
         options={[
-          {
-            value: 'layout',
-            text: 'As in the layout',
-            tip: 'The colours of the grid settings.',
-          },
-          {
-            value: 'fixed',
-            text: 'Florb',
-            tip: "Florb's own colours in this mode.",
-          },
-          {
-            value: 'wallpaper',
-            text: 'Wallpaper',
-            tip: "The wallpaper's colours in this mode.",
-          },
+          { value: 'layout', text: 'As in the layout', tip: 'The colours of the grid settings.' },
+          { value: 'fixed', text: 'Florb', tip: "Florb's own colours in this mode." },
+          { value: 'wallpaper', text: 'Wallpaper', tip: "The wallpaper's colours in this mode." },
         ]}
-        onChange={value =>
-          onChange(
-            value === 'layout'
-              ? without(mode, 'colors')
-              : { ...mode, colors: value },
-          )
-        }
+        onChange={value => set('colors', value === 'layout' ? undefined : value)}
       />
       <Segmented
         label="Page dots"
-        value={
-          mode.pageDots === undefined
-            ? 'layout'
-            : mode.pageDots.shown
-            ? 'shown'
-            : 'hidden'
-        }
+        value={mode.pageDots === undefined ? 'layout' : mode.pageDots.shown ? 'shown' : 'hidden'}
         options={[
-          {
-            value: 'layout',
-            text: 'As in the layout',
-            tip: 'The page dots of the layout.',
-          },
+          { value: 'layout', text: 'As in the layout', tip: 'The page dots of the layout.' },
           { value: 'shown', text: 'Show', tip: 'Page dots in this mode.' },
           { value: 'hidden', text: 'Hide', tip: 'No page dots in this mode.' },
         ]}
-        onChange={value =>
-          onChange(
-            value === 'layout'
-              ? without(mode, 'pageDots')
-              : {
-                  ...mode,
-                  pageDots: {
-                    ...config.settings.pageDots,
-                    shown: value === 'shown',
-                  },
-                },
-          )
-        }
+        onChange={value => set('pageDots', value === 'layout' ? undefined : { ...config.settings.pageDots, shown: value === 'shown' })}
       />
     </div>
   );
 }
-

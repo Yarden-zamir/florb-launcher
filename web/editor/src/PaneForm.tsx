@@ -17,7 +17,7 @@ function withAddress(pane: SitePaneSpec, url: string): SitePaneSpec {
 
 export function PaneForm({ config, pane, edit, onRemoved }: { config: Config; pane: PaneSpec; edit: Edit; onRemoved: () => void }) {
   const home = isHomePane(pane);
-  const set = (next: PaneSpec) => edit(config => putPane(config, next));
+  const set = (next: PaneSpec) => edit(current => putPane(current, next));
   const [portalProblem, setPortalProblem] = useState<string | null>(null);
   return (
     <div class="panel-body">
@@ -44,8 +44,8 @@ export function PaneForm({ config, pane, edit, onRemoved }: { config: Config; pa
           <Button
             tip="Show this pane on Home in a portal (R68), at the free place nearest to the top left. A pane on the map then leaves its map cell on the phone."
             onClick={() =>
-              edit(config => {
-                const result = withPortalOnHome(config, pane.id);
+              edit(current => {
+                const result = withPortalOnHome(current, pane.id);
                 setPortalProblem(result.kind === 'problem' ? result.message : null);
                 return result.kind === 'ok' ? result.config : null;
               })
@@ -59,7 +59,7 @@ export function PaneForm({ config, pane, edit, onRemoved }: { config: Config; pa
           disabled={home}
           tip={home ? 'Home (0, 0) always needs a pane. Move another pane here first.' : 'Remove this pane from the map. A grid pane also loses its tiles. Undo brings it back.'}
           onClick={() => {
-            edit(config => removePane(config, pane.id));
+            edit(current => removePane(current, pane.id));
             onRemoved();
           }}
         >

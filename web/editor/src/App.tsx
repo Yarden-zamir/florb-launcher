@@ -1,9 +1,8 @@
 /** The layout editor page: the page map, the selected pane, its panels, and the save and sync controls (RC13 to RC17). */
-import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { InvalidConfigError, PAGE_DOTS_HOLD_MS, isAndroidWidgetPane, isHomePane, isWidgetPane, launcherPaneKind, validateConfig, type Config, type PaneSpec, type PageDots } from '../../../src/config';
 import { packagesOn, removeItem, tileApps } from '../../launcher/src/grid';
 import { GRID_LIMITS, KEYS, toJson, type LauncherData } from '../../launcher/src/model';
-import type { AppEntry } from '../../launcher/src/protocol';
 import type { WidgetsUpload } from '../../../src/remote/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
 import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
@@ -14,7 +13,9 @@ import { FocusPanel } from './FocusPanel';
 import { GridSettingsPanel, TilePanel } from './GridPanels';
 import { HistoryPanel } from './HistoryPanel';
 import { packNote, useAppEntries, usePack } from './icons';
-import { launcherData, setGridPane, setLauncherKeys } from './layout';
+import { isStored } from './draftStore';
+import { launcherData, setGridPane, setLauncherKeys, type Edit } from './layout';
+import { paneLabel, type Apps } from './names';
 import { PaneForm } from './PaneForm';
 import { WidgetGridEditor } from './WidgetGridEditor';
 import { PaneMap, paneKind } from './PaneMap';
@@ -32,15 +33,12 @@ function typingIn(target: EventTarget | null): boolean {
 }
 
 export function App() {
-  const { session, status, apps, widgets, saving, notices, checkedAt, live, notify, edit, undo, redo, reload, keep, save } = useSession();
+  const { session, notices, ...api } = useSession();
   return (
     <>
       <TooltipLayer />
       {session.kind === 'ready' ? (
-        <Editor
-          draft={session.draft}
-          {...{ status, apps, widgets, saving, checkedAt, live, notify, edit, undo, redo, reload, keep, save }}
-        />
+        <Editor draft={session.draft} {...api} />
       ) : (
         <main class="center-message">
           <div class="card message">
@@ -48,10 +46,8 @@ export function App() {
             {session.kind === 'loading' && <p>Loading the layout from the sync server…</p>}
             {session.kind === 'signed-out' && (
               <>
-                <p>The Access session ended. Reload the page to sign in again.</p>
-                <Button primary tip="Reload the page. Access asks for the sign-in first." onClick={() => window.location.reload()}>
-                  Sign in again
-                </Button>
+                <p>The sign-in ended.</p>
+                <SignInButton />
               </>
             )}
             {session.kind === 'empty' && <p>The sync server has no layout yet. On the phone, open Settings &gt; Remote control and turn it on. This page checks again every few seconds.</p>}
@@ -70,9 +66,18 @@ export function App() {
   );
 }
 
+/** A reload: Access asks for the sign-in, then sends the browser back here. The draft waits in the browser (RC27). */
+function SignInButton() {
+  return (
+    <Button primary tip="Reload the page. Access asks for the sign-in first. Your edits come back after it." onClick={() => window.location.reload()}>
+      Sign in again
+    </Button>
+  );
+}
+
 type SessionApi = Omit<ReturnType<typeof useSession>, 'session' | 'notices'>;
 
-function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt, live, notify, edit, undo, redo, reload, keep, save }: SessionApi & { draft: Draft }) {
+function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt, live, signedOut, notify, edit, undo, redo, reload, keep, save }: SessionApi & { draft: Draft }) {
   const config = draft.config;
   const home = config.panes.find(isHomePane) ?? config.panes[0];
   const [selectedPaneId, setSelectedPaneId] = useState(home.id);
@@ -83,7 +88,8 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
   const pane: PaneSpec = config.panes.find(candidate => candidate.id === selectedPaneId) ?? home;
   const kind = paneKind(pane);
   const data = launcherData(config);
-  const dirty = draft.editedAt !== null;
+  const { editedAt } = draft;
+  const dirty = editedAt !== null;
 
   const problem = useMemo(() => {
     try {
@@ -122,15 +128,21 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
     }
   }, []);
 
-  useEffect(() => {
+  const saveNow = useRef(save);
+  saveNow.current = problem === null ? save : async () => undefined;
+
+  // The handler of the selection on the screen, also for a key that comes before the next paint.
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const mod = event.metaKey || event.ctrlKey;
       if (mod && event.key.toLowerCase() === 's') {
         event.preventDefault();
-        if (problem === null) {
-          save();
-        }
-      } else if (typingIn(event.target)) {
+        // A field commits its text when it loses the focus. The save then runs after the render with that edit.
+        const field = document.activeElement as HTMLElement | null;
+        field?.blur();
+        field?.focus();
+        window.setTimeout(() => saveNow.current(), 0);
+      } else if (typingIn(event.target) || (event.target instanceof Element && event.target.closest('dialog') !== null)) {
         return;
       } else if (mod && event.key.toLowerCase() === 'z') {
         event.preventDefault();
@@ -138,10 +150,11 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
       } else if (mod && event.key.toLowerCase() === 'y') {
         event.preventDefault();
         redo();
-      } else if ((event.key === 'Delete' || event.key === 'Backspace') && selection?.kind === 'item' && data.kind === 'ok') {
+      } else if ((event.key === 'Delete' || event.key === 'Backspace') && selection !== null && data.kind === 'ok') {
         event.preventDefault();
         const items = data.data.panes[pane.id]?.items ?? [];
-        edit(current => setGridPane(current, pane.id, { items: removeItem(items, selection.id) }));
+        const { dock } = data.data;
+        edit(current => (selection.kind === 'item' ? setGridPane(current, pane.id, { items: removeItem(items, selection.id) }) : setGridPane(current, pane.id, { items }, dock.filter(entry => entry.id !== selection.entryId))));
         setSelection(null);
       } else if (event.key === 'Escape') {
         setSelection(null);
@@ -149,16 +162,17 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [save, undo, redo, edit, selection, data, pane.id, problem]);
+  }, [undo, redo, edit, selection, data, pane.id]);
 
+  // The draft survives a closed page (RC27). Ask only when the browser could not store it, or another tab took its place.
   useEffect(() => {
-    if (!dirty) {
+    if (editedAt === null) {
       return;
     }
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    const warn = (event: BeforeUnloadEvent) => !isStored(editedAt) && event.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  }, [editedAt]);
 
   const now = checkedAt ?? Date.now();
   const phoneSeen = status?.lastSeen.phone ?? null;
@@ -177,10 +191,10 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
   const map = (
     <>
       <section class="card map-card">
-      <div class="section-label">Page map</div>
-      <PaneMap config={config} selectedId={pane.id} onSelect={selectPane} edit={edit} notify={notify} />
-      <p class="muted small">Swipe along a row or a column on the phone. Drag a pane to move it; drop it on a pane to swap the two. Drag a pane to Off the map, or back to a cell.</p>
-      <PageDotsSettings dots={config.settings.pageDots} edit={edit} />
+        <div class="section-label">Page map</div>
+        <PaneMap config={config} selectedId={pane.id} onSelect={selectPane} edit={edit} notify={notify} />
+        <p class="muted small">Swipe along a row or a column on the phone. Drag a pane to move it; drop it on a pane to swap the two. Drag a pane to Off the map, or back to a cell.</p>
+        <PageDotsSettings dots={config.settings.pageDots} edit={edit} />
       </section>
       {data.kind === 'ok' && <FocusPanel config={config} data={data.data} apps={apps} installed={installed} edit={edit} notify={notify} />}
     </>
@@ -201,7 +215,7 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
             {dirty ? 'Unsaved' : 'Saved'}
           </Sticker>
           <span class="muted small" data-tip={live ? 'The server tells this page about each change at once.' : 'The live connection to the server is down. The page tries again, and asks the server for changes on each try.'}>
-            {live ? 'live' : `reconnecting · checked ${ago(checkedAt, Date.now())}`}
+            {signedOut ? 'signed out' : live ? 'live' : `reconnecting · checked ${ago(checkedAt, Date.now())}`}
             {status !== null && ` · ${status.identity}`}
           </span>
         </div>
@@ -218,12 +232,18 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
           <Button tip="Sources, order, rows, contacts, web engine, recent results, apps for actions and swipe actions of search (R64)." onClick={() => setSearchOpen(true)}>
             Search settings
           </Button>
-          <Button primary tip={problem === null ? 'Send the draft to the sync server (Ctrl+S or ⌘S).' : `The layout has a problem: ${problem}`} disabled={!dirty || saving || problem !== null} onClick={save}>
+          <Button primary tip={problem === null ? 'Send the draft to the sync server (Ctrl+S or ⌘S).' : `The layout has a problem: ${problem}`} disabled={!dirty || saving || signedOut || problem !== null} onClick={save}>
             {saving ? 'Saving…' : 'Save'}
           </Button>
         </div>
       </header>
 
+      {signedOut && (
+        <div class="banner warn">
+          <span>The sign-in ended. {dirty ? 'Your edits stay in this browser: sign in, then save.' : 'Sign in to save and to see changes.'}</span>
+          <SignInButton />
+        </div>
+      )}
       {draft.incoming !== null && (
         <div class="banner warn">
           <span>
@@ -252,7 +272,7 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
             <CanvasEditor paneId={pane.id} label={pane.label} data={data.data} apps={apps} installed={installed} panes={config.panes} edit={edit} />
           </div>
         ) : kind === 'grid' && data.kind === 'ok' ? (
-          <GridEditor side={map} panes={config.panes} pageDots={config.settings.pageDots} paneId={pane.id} data={data.data} apps={apps} installed={installed} selection={selection} onSelect={selectTile} edit={edit} />
+          <GridEditor side={map} panes={config.panes} pageDots={config.settings.pageDots} paneId={pane.id} data={data.data} apps={apps} installed={installed} selection={selection} onSelect={selectTile} edit={edit} notify={notify} />
         ) : (
           <div class="pane-view">
             <div class="side-column">{map}</div>
@@ -262,7 +282,7 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
 
         <aside class="card inspector">
           <div class="inspector-head">
-            <h2>{pane.label === '' ? '(no name)' : pane.label}</h2>
+            <h2>{paneLabel(pane)}</h2>
             <div class="seg" role="tablist">
               {tabs.map(entry => (
                 <button key={entry.value} type="button" role="tab" aria-selected={activeTab === entry.value} data-tip={entry.tip} onClick={() => setTab(entry.value)}>
@@ -275,7 +295,7 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
           {activeTab === 'grid' && data.kind === 'ok' && <GridSettingsPanel data={data.data} edit={edit} />}
           {activeTab === 'pane' && (
             <>
-              <PaneForm pane={pane} edit={edit} onRemoved={() => selectPane(home.id)} />
+              <PaneForm config={config} pane={pane} edit={edit} onRemoved={() => selectPane(home.id)} />
               {kind === 'drawer' && data.kind === 'ok' && <DrawerSettings data={data.data} edit={edit} />}
             </>
           )}
@@ -291,7 +311,6 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
         <HistoryPanel
           revision={draft.base.revision}
           onClose={() => setHistoryOpen(false)}
-          onSignedOut={() => window.location.reload()}
           onRestore={(kept, restored) => {
             edit(() => restored);
             setHistoryOpen(false);
@@ -304,7 +323,7 @@ function Editor({ draft, status, apps: installedApps, widgets, saving, checkedAt
 }
 
 /** `settings.pageDots`, as in phone Settings > Page dots (R30). */
-function PageDotsSettings({ dots, edit }: { dots: PageDots; edit: (change: (config: Config) => Config | null) => void }) {
+function PageDotsSettings({ dots, edit }: { dots: PageDots; edit: Edit }) {
   const set = (next: PageDots) => edit(config => ({ ...config, settings: { ...config.settings, pageDots: next } }));
   return (
     <div class="panel-body">
@@ -327,7 +346,7 @@ function PageDotsSettings({ dots, edit }: { dots: PageDots; edit: (change: (conf
   );
 }
 
-function DrawerSettings({ data, edit }: { data: LauncherData; edit: (change: (config: Config) => Config | null) => void }) {
+function DrawerSettings({ data, edit }: { data: LauncherData; edit: Edit }) {
   const [low, high] = GRID_LIMITS.drawerColumns;
   return (
     <div class="panel-body">
@@ -356,10 +375,10 @@ function PaneSummary({
   config: Config;
   pane: PaneSpec;
   data: LauncherData | null;
-  apps: ReadonlyMap<string, AppEntry>;
+  apps: Apps;
   installed: ReadonlyArray<string>;
   widgets: WidgetsUpload | null;
-  edit: (change: (config: Config) => Config | null) => void;
+  edit: Edit;
 }) {
   if (launcherPaneKind(pane) === 'drawer' && data !== null) {
     const shown = installed.filter(name => apps.get(name)?.hidden !== true);
@@ -421,7 +440,7 @@ function PaneSummary({
             Desktop site
           </Sticker>
         )}
-        <span class="muted small">{pane.appHosts.length} hosts load in the pane</span>
+        <span class="muted small">{pane.appHosts.length === 1 ? '1 host loads' : `${pane.appHosts.length} hosts load`} in the pane</span>
       </div>
       <p class="muted small">Sites usually refuse to load inside another page, so the editor shows no preview. Edit the pane on the right.</p>
     </div>

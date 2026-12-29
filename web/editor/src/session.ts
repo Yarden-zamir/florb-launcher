@@ -7,7 +7,7 @@
  * - A save sends the revision that the draft started from and the time of the last edit (RC3).
  * - The browser keeps the unsaved draft (draftStore.ts). When the sign-in ends, the draft stays on the page too (RC27).
  */
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { InvalidConfigError, type Config } from '../../../src/config';
 import { InvalidMessageError, liveAddress, sameConfig, type InstalledApp, type Status, type Stored, type WidgetsUpload } from '../../../src/remote/protocol';
 import { connectLive, type SocketLike } from '../../../src/remote/live';
@@ -186,7 +186,8 @@ export function useSession() {
     };
   }, [check, notify]);
 
-  useEffect(() => {
+  // In the same turn as the edit, not after the next paint: the tab can close in between.
+  useLayoutEffect(() => {
     if (session.kind === 'ready') {
       const { base, config, editedAt } = session.draft;
       storeDraft(editedAt === null ? null : { base, config, editedAt });
@@ -287,5 +288,5 @@ export function useSession() {
     }
   }, [check, fail, notify, updateDraft]);
 
-  return { session, status, apps, widgets, saving, notices, checkedAt, live, signedOut, fail, notify, edit, undo, redo, reload, keep, save };
+  return { session, status, apps, widgets, saving, notices, checkedAt, live, signedOut, notify, edit, undo, redo, reload, keep, save };
 }

@@ -7,7 +7,7 @@
  * The phone's widget report (`GET /api/widgets`) gives the providers with their size rules and the size of the pane,
  * so the cells and the limits here are the phone's. Without a report: a 412 dp wide phone, and any size.
  */
-import { useMemo, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import {
   APP_WIDGET_GRID_LIMITS,
   APP_WIDGETS_LIMIT,
@@ -27,11 +27,11 @@ import {
   type Edges,
   type PaneBackground,
 } from '../../../src/appWidgetGrid';
-import type { AndroidWidgetPaneSpec, Config } from '../../../src/config';
+import type { AndroidWidgetPaneSpec } from '../../../src/config';
 import type { WidgetProvider, WidgetsUpload } from '../../../src/remote/protocol';
-import { fits, type Rect } from '../../launcher/src/grid';
-import { putPane } from './layout';
-import { Button, Segmented, SectionLabel, Stepper } from './ui';
+import { firstFree, fits, type Rect } from '../../launcher/src/grid';
+import { putPane, type Edit } from './layout';
+import { Button, followPointer, keys, Segmented, SectionLabel, Stepper } from './ui';
 
 /** The phone screen in the editor, in CSS pixels, and the pane size in dp that it stands for without a report. */
 const SCREEN = { width: 360, insetTop: 24, insetBottom: 40 } as const;
@@ -57,7 +57,7 @@ const HANDLES: ReadonlyArray<{ readonly name: string; readonly edges: Edges }> =
 /** A move or a resize that runs: the box's place now, and whether it is free. */
 type Gesture = { readonly id: string; readonly rect: Rect; readonly free: boolean };
 
-type Props = { pane: AndroidWidgetPaneSpec; widgets: WidgetsUpload | null; edit: (change: (config: Config) => Config | null) => void };
+type Props = { pane: AndroidWidgetPaneSpec; widgets: WidgetsUpload | null; edit: Edit };
 
 export function WidgetGridEditor({ pane, widgets, edit }: Props) {
   const grid = pane.appWidgets;
@@ -70,7 +70,11 @@ export function WidgetGridEditor({ pane, widgets, edit }: Props) {
   const m = cellMetrics(SCREEN.width, viewport, grid, scale);
   const cells = dpCells(paneDp.width, paneDp.height, grid);
   const contentHeight = Math.max(viewport, m.height(grid.rows));
+  /** The grid of the last render, for a drag that started before it: a field commits its text when a press starts. */
+  const latestGrid = useRef(grid);
+  latestGrid.current = grid;
   const set = (next: AppWidgetGrid) => edit(config => putPane(config, { ...pane, appWidgets: next }));
+  const free = firstFree(grid.items, 1, 1, gridSize(grid));
   const selectedItem = grid.items.find(item => item.id === selected) ?? null;
   const providers = useMemo(() => new Map((widgets?.providers ?? []).map(provider => [provider.provider, provider])), [widgets]);
   const limitsOf = (item: AppWidgetItem) => boxLimits(item, grid, cells, provider => providers.get(provider));
@@ -78,8 +82,6 @@ export function WidgetGridEditor({ pane, widgets, edit }: Props) {
 
   /** Follows the pointer from `event` on: `place` gives the box's place for a pointer moved by dx, dy cells. */
   const track = (event: PointerEvent, item: AppWidgetItem, place: (cols: number, rows: number) => Rect, onClick: () => void) => {
-    event.stopPropagation();
-    event.preventDefault();
     const startX = event.clientX;
     const startY = event.clientY;
     let latest: Gesture | null = null;
@@ -88,25 +90,19 @@ export function WidgetGridEditor({ pane, widgets, edit }: Props) {
       latest = { id: item.id, rect, free: fits(grid.items, rect, gridSize(grid), item.id) };
       setGesture(latest);
     };
-    const end = (commit: boolean) => () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', cancel);
+    followPointer(event, move, lifted => {
       setGesture(null);
       if (latest === null) {
-        onClick();
+        if (lifted) {
+          onClick();
+        }
         return;
       }
-      const next = commit && latest.free ? placeItem(grid, item.id, latest.rect) : null;
+      const next = lifted && latest.free ? placeItem(latestGrid.current, item.id, latest.rect) : null;
       if (next !== null) {
         set(next);
       }
-    };
-    const up = end(true);
-    const cancel = end(false);
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', cancel);
+    });
   };
 
   const pressBox = (item: AppWidgetItem) => (event: PointerEvent) =>
@@ -187,6 +183,12 @@ export function WidgetGridEditor({ pane, widgets, edit }: Props) {
                 style={boxStyle(rect, item.radius ?? grid.radius)}
                 data-tip={item.widgets.join('\n')}
                 onPointerDown={pressBox(item)}
+                {...keys(`${providers.get(first)?.label ?? providerLabel(first)}, column ${item.col + 1}, row ${item.row + 1}`, () => setSelected(item.id), (dx, dy) => {
+                  const next = placeItem(grid, item.id, { ...item, col: item.col + dx, row: item.row + dy });
+                  if (next !== null) {
+                    set(next);
+                  }
+                })}
               >
                 <span class="widget-grid-label">{providers.get(first)?.label ?? providerLabel(first)}</span>
                 {rest.length > 0 && <span class="widget-grid-stack">+{rest.length} in the stack</span>}
@@ -217,7 +219,12 @@ export function WidgetGridEditor({ pane, widgets, edit }: Props) {
       {addAt !== null ? (
         <AddBox widgets={widgets} full={grid.items.length >= APP_WIDGETS_LIMIT} sizeOf={provider => defaultWidgetSpan(provider, cells, grid, grid.padding)} onPick={provider => add(provider, addAt)} onCancel={() => setAddAt(null)} />
       ) : selectedItem === null ? (
-        <p class="muted small">{grid.items.length === 0 ? 'No widgets yet. ' : 'Click a box for its settings. Drag a box to move it; drag a handle of the selected box to resize it. '}Click an empty cell to add a widget box there.</p>
+        <>
+          <p class="muted small">{grid.items.length === 0 ? 'No widgets yet. ' : 'Click a box for its settings. Drag a box to move it; drag a handle of the selected box to resize it. '}Click an empty cell to add a widget box there.</p>
+          <Button tip="Add a widget box at the first free cell." disabled={free === null} onClick={() => setAddAt(free)}>
+            Add widget box
+          </Button>
+        </>
       ) : (
         <BoxFields item={selectedItem} grid={grid} limits={selectedLimits} known={selectedItem.widgets.some(provider => providers.has(provider))} set={set} onRemoved={() => setSelected(null)} />
       )}
