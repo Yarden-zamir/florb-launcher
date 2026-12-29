@@ -204,7 +204,8 @@ class AppPlatform private constructor(private val context: Context) {
           val packageName = activity.componentName.packageName
           val className = activity.componentName.className
           val stamp = icons.stamp(activity)
-          val times = own[packageName].takeIf { profile.kind == Profile.Kind.OWN }
+          // Android answers `firstInstallTime` from Florb's own profile too, with one call per app.
+          val times = own[packageName]
           val installed = times?.firstInstallTime ?: activity.firstInstallTime
           screens.merge(profile.serial to packageName, listOf(activity)) { a, b -> a + b }
           Screen(
