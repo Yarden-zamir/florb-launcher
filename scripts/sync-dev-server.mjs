@@ -23,7 +23,7 @@ const outfile = join(work, 'worker.mjs');
 const entry = join(work, 'entry.ts');
 writeFileSync(
   entry,
-  `export { default, FlorbStore } from ${JSON.stringify(join(root, 'server/worker.ts'))};
+  `export { default, FlorbStore, fromOtherSite } from ${JSON.stringify(join(root, 'server/worker.ts'))};
 export { acceptLive, closeLive } from ${JSON.stringify(join(root, 'server/live.ts'))};
 export { isClientName, LIVE_PATH, LIVE_PING, LIVE_PONG } from ${JSON.stringify(join(root, 'src/remote/protocol.ts'))};`,
 );
@@ -32,7 +32,7 @@ execFileSync(
   ['--yes', 'esbuild@0.28.2', entry, '--bundle', '--format=esm', '--platform=neutral', '--conditions=workerd,worker,browser', `--outfile=${outfile}`, '--log-level=warning'],
   { cwd: work, stdio: 'inherit' },
 );
-const { default: worker, FlorbStore, acceptLive, closeLive, isClientName, LIVE_PATH, LIVE_PING, LIVE_PONG } = await import(pathToFileURL(outfile).href);
+const { default: worker, FlorbStore, fromOtherSite, acceptLive, closeLive, isClientName, LIVE_PATH, LIVE_PING, LIVE_PONG } = await import(pathToFileURL(outfile).href);
 // The Workers runtime has this class; the stand-in answers the ping itself.
 globalThis.WebSocketRequestResponsePair = class {};
 
@@ -115,13 +115,14 @@ const server = createServer(async (req, res) => {
     send(500, { 'content-type': 'text/plain' }, String(error));
   }
 });
-// The live socket. Like Access, only a request with the token gets in; the Durable Object part is server/live.ts.
+// The live socket. Like Access and the Worker, only a request with the token and from no other site gets in; the Durable
+// Object part is server/live.ts.
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url ?? '/', `http://localhost:${port}`);
   const cookie = (req.headers.cookie ?? '').split(';').map(part => part.trim()).find(part => part.startsWith('CF_Authorization='))?.slice('CF_Authorization='.length);
   const client = url.searchParams.get('client') ?? '';
   console.log(`UPGRADE ${url.pathname} ${client}`);
-  if ((req.headers['cf-access-token'] !== TOKEN && !issued.has(cookie)) || url.pathname !== LIVE_PATH || !isClientName(client)) {
+  if ((req.headers['cf-access-token'] !== TOKEN && !issued.has(cookie)) || url.pathname !== LIVE_PATH || !isClientName(client) || fromOtherSite(new Request(url, { headers: req.headers.origin === undefined ? {} : { origin: req.headers.origin } }))) {
     socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
     return;
   }

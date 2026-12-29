@@ -322,6 +322,21 @@ describe('Worker routes', () => {
     expect((await get(`/phone?state=${state}`, null)).status).toBe(401);
   });
 
+  it('refuses a socket, a write and a page of another site, and takes the phone, the editor and the CLI (RC26)', async () => {
+    const token = await accessToken();
+    const send = async (path: string, method: string, origin: string | null) =>
+      (await worker.fetch(new Request(`https://florb-sync.example.com${path}`, { method, headers: { 'cf-access-jwt-assertion': token, ...(origin === null ? {} : { origin }) } }), env())).status;
+    const writes = ['config', 'unreadable', 'apps', 'widgets', 'diagnostics'].map(name => [`/api/${name}`, 'PUT']);
+    for (const [path, method] of [['/api/live?client=editor', 'GET'], ...writes]) {
+      for (const origin of ['https://evil.example', 'https://florb.example.com', 'http://florb-sync.example.com', 'null']) {
+        expect([path, origin, await send(path, method, origin)]).toEqual([path, origin, 403]);
+      }
+      expect(await send(path, method, 'https://florb-sync.example.com')).toBe(200);
+      expect(await send(path, method, null)).toBe(200);
+    }
+    expect((await get('/editor/', token)).headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+  });
+
   it('sends /editor to /editor/ and keeps other paths away from the assets', async () => {
     const token = await accessToken();
     const redirect = await get('/editor', token);
