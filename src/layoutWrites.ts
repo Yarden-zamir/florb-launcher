@@ -9,7 +9,7 @@ import { InvalidConfigError, parseConfig, validateConfig, type Config } from './
 export type ConfigState = (
   | { readonly kind: 'missing' }
   | { readonly kind: 'ready'; readonly config: Config }
-  | { readonly kind: 'broken'; readonly message: string }
+  | { readonly kind: 'broken'; readonly message: string; readonly json: string }
 ) & {
   /** The native generation of this layout. A write from it succeeds only while no other write came after it. */
   readonly generation: number;
@@ -36,7 +36,7 @@ export function readState(native: NativeLayout): ConfigState {
     return { kind: 'ready', config: parseConfig(json), generation };
   } catch (error) {
     if (error instanceof InvalidConfigError) {
-      return { kind: 'broken', message: error.message, generation };
+      return { kind: 'broken', message: error.message, json, generation };
     }
     throw error;
   }
