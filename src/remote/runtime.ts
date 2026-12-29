@@ -12,7 +12,6 @@
  */
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import Florb from '../../specs/NativeFlorb';
 import { applyRemoteConfig, createStore, onLocalConfigChange, readStoredConfig, subscribeApps } from '../store';
 import { liveAddress, parseDiagnostics, parseStored, parseWidgets, type DiagnosticLine, type InstalledApp, type Status, type Stored, type WidgetsReport, type WriteRequest } from './protocol';
@@ -26,7 +25,6 @@ const POLL_MS = 60_000;
 const AFTER_CHANGE_MS = 3_000;
 /** React Native's fetch waits for ever. A call without an end would hold every later sync, so it fails after this time. */
 const CALL_LIMIT_MS = 60_000;
-const STORAGE_KEY = 'florb.remote.v1';
 
 export type RemoteSettings = SyncState & {
   readonly enabled: boolean;
@@ -70,14 +68,14 @@ function update(patch: Partial<RemoteSettings>): void {
     early = { ...early, ...patch };
     return;
   }
-  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(settingsStore.get())).catch(() => undefined);
+  Florb.writeSyncSettings(JSON.stringify(settingsStore.get())).catch(() => undefined);
 }
 
 /** The stored settings. Text that does not read gives the defaults: the next link then asks which layout to use (RC9). */
-function parseSaved(raw: string | null): RemoteSettings {
+function parseSaved(raw: string): RemoteSettings {
   let value: unknown = null;
   try {
-    value = JSON.parse(raw ?? 'null');
+    value = JSON.parse(raw === '' ? 'null' : raw);
   } catch {
     // A broken text would otherwise stop every later sync too.
   }
@@ -372,7 +370,7 @@ function load(): void {
     return;
   }
   loading = true;
-  AsyncStorage.getItem(STORAGE_KEY)
+  Florb.readSyncSettings()
     .then(raw => {
       // A change before the load (a local layout change, R86) goes over the loaded settings; then they are saved.
       settingsStore.set({ ...parseSaved(raw), ...early });

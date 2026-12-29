@@ -11,7 +11,7 @@ import type { Config } from './config';
 import { createStore, subscribeConfig, type ConfigState } from './store';
 
 /** `Florb.getFocus()`. A reply that does not read is a bug of the native side: it throws. */
-export function parseFocusState(json: string): FocusState {
+function parseFocusState(json: string): FocusState {
   const value: unknown = JSON.parse(json);
   if (typeof value === 'object' && value !== null && 'mode' in value && 'allowAppsUntil' in value && 'byHand' in value && 'missing' in value) {
     const { mode, allowAppsUntil, byHand, missing } = value;
@@ -29,7 +29,7 @@ export function parseFocusState(json: string): FocusState {
 }
 
 /** `config` as it shows in the mode of `focus`: the mode's icon pack. Modes that do not read change nothing. */
-export function shownConfig(config: Config, focus: FocusState): Config {
+function shownConfig(config: Config, focus: FocusState): Config {
   let mode;
   try {
     mode = activeMode(focusOf(config.appData[LAUNCHER_ORIGIN] ?? {}), focus);

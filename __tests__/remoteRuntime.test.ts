@@ -30,8 +30,8 @@ const B = 'https://b.example';
 
 /** Everything that the mocks share. Jest allows only names that start with `mock` in a mock factory. */
 const mockEnv = {
-  stored: null as string | null,
-  load: deferred<string | null>(),
+  stored: '',
+  load: deferred<string>(),
   saves: [] as Record<string, unknown>[],
   appState: 'active',
   appListener: null as ((state: string) => void) | null,
@@ -57,16 +57,6 @@ const mockEnv = {
   sockets: { opened: 0, closed: 0 },
 };
 
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  __esModule: true,
-  default: {
-    getItem: () => mockEnv.load.promise,
-    setItem: async (_key: string, value: string) => {
-      mockEnv.saves.push(JSON.parse(value) as Record<string, unknown>);
-    },
-  },
-}));
-
 jest.mock('react-native', () => ({
   AppState: {
     get currentState() {
@@ -81,7 +71,14 @@ jest.mock('react-native', () => ({
 
 jest.mock('../specs/NativeFlorb', () => ({
   __esModule: true,
-  default: { widgetReport: async () => '', readDiagnostics: async () => '[]', openSignIn: () => {} },
+  default: {
+    widgetReport: async () => '', readDiagnostics: async () => '[]',
+    openSignIn: () => {},
+    readSyncSettings: () => mockEnv.load.promise,
+    writeSyncSettings: async (text: string) => {
+      mockEnv.saves.push(JSON.parse(text) as Record<string, unknown>);
+    },
+  },
 }));
 
 jest.mock('../src/store', () => {
@@ -177,7 +174,7 @@ async function settle(): Promise<void> {
 type Runtime = typeof import('../src/remote/runtime');
 
 function start(saved: Record<string, unknown> | null): Runtime {
-  mockEnv.stored = saved === null ? null : JSON.stringify(saved);
+  mockEnv.stored = saved === null ? '' : JSON.stringify(saved);
   let runtime: Runtime | null = null;
   jest.isolateModules(() => {
     runtime = require('../src/remote/runtime') as Runtime;
@@ -200,7 +197,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: 50_000, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
   Object.assign(mockEnv, {
     stored: null,
-    load: deferred<string | null>(),
+    load: deferred<string>(),
     saves: [],
     appState: 'active',
     appListener: null,
@@ -231,7 +228,7 @@ describe('remote control start', () => {
   it('a local change before the settings load never saves the defaults, and goes up after the load (R86 at start)', async () => {
     mockEnv.servers.set(A, stored(5, 'phone'));
     start(linked);
-    // startGoneApps removes a tile of an uninstalled app before AsyncStorage answers.
+    // startGoneApps removes a tile of an uninstalled app before the sync settings load.
     mockEnv.phone = layout('without-gone-app');
     mockEnv.localListener?.();
     await settle();
@@ -282,13 +279,13 @@ describe('sync settings that do not load', () => {
 
   it('a failed read saves nothing, and "Sync now" reads them again', async () => {
     mockEnv.servers.set(A, stored(5, 'phone'));
-    const failing = deferred<string | null>();
+    const failing = deferred<string>();
     mockEnv.load = { ...failing, promise: failing.promise.then(() => Promise.reject(new Error('disk'))) };
     const runtime = start(linked);
-    failing.resolve(null);
+    failing.resolve('');
     await settle();
     expect(mockEnv.saves).toEqual([]);
-    mockEnv.load = deferred<string | null>();
+    mockEnv.load = deferred<string>();
     runtime.syncNow();
     await finishLoad();
     expect(mockEnv.requests).toContain(`GET ${A} /api/config`);

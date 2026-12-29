@@ -91,6 +91,14 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
       LayoutShare.start(reactApplicationContext, if (id.isEmpty()) owner.snapshot().json else owner.copies.read(id))
     }
 
+  override fun pickLayoutFile(promise: Promise) {
+    val activity = reactApplicationContext.currentActivity ?: return promise.reject("florb", "The settings are not open")
+    askActivity(activity, LayoutFile.picker(), FILE_REQUEST, promise) { _, data ->
+      val uri = data?.data
+      if (uri == null) promise.resolve("") else offThread(promise) { LayoutFile.read(reactApplicationContext, uri) }
+    }
+  }
+
   // The void methods run on React Native's module thread and answer nothing: a throw there ends the Home process, so
   // each one is guarded (README R79). JavaScript checks its values first (src/store.ts), so a failure is a Florb bug.
 
@@ -144,16 +152,28 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
       promise.resolve(false)
       return
     }
-    val answer =
+    askActivity(activity, dialog, HOME_REQUEST, promise) { _, _ -> promise.resolve(HomeRole.held(reactApplicationContext)) }
+  }
+
+  /** Starts [intent] for a result, and gives its result code and data to [answer]. Rejects when no app takes it. */
+  private fun askActivity(activity: Activity, intent: Intent, request: Int, promise: Promise, answer: (Int, Intent?) -> Unit) {
+    val listener =
       object : BaseActivityEventListener() {
         override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
-          if (requestCode != HOME_REQUEST) return
+          if (requestCode != request) return
           reactApplicationContext.removeActivityEventListener(this)
-          promise.resolve(HomeRole.held(reactApplicationContext))
+          answer(resultCode, data)
         }
       }
-    reactApplicationContext.addActivityEventListener(answer)
-    onUiThread("requestDefaultHome") { activity.startActivityForResult(dialog, HOME_REQUEST) }
+    reactApplicationContext.addActivityEventListener(listener)
+    UiThreadUtil.runOnUiThread {
+      try {
+        activity.startActivityForResult(intent, request)
+      } catch (error: Exception) {
+        reactApplicationContext.removeActivityEventListener(listener)
+        promise.reject("florb", error.message ?: error.toString(), error)
+      }
+    }
   }
 
   override fun openHomeSettings() = Guard.run("openHomeSettings") { HomeRole.openSettings(reactApplicationContext) }
@@ -178,6 +198,10 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     }
 
   override fun openSignIn(server: String) = onUiThread("openSignIn") { SignInActivity.open(reactApplicationContext, server) }
+
+  override fun readSyncSettings(promise: Promise) = offThread(promise) { SyncSettings.read(reactApplicationContext) }
+
+  override fun writeSyncSettings(json: String, promise: Promise) = offThread(promise, syncWrites) { SyncSettings.write(reactApplicationContext, json) }
 
   private fun onUiThread(label: String, block: () -> Unit) {
     UiThreadUtil.runOnUiThread(Guard.runnable(label, block))
@@ -243,8 +267,11 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     private val executor = Executors.newFixedThreadPool(3)
     /** The writes of the layout, in order. They never wait for a pack that renders. */
     private val layoutWrites = Executors.newSingleThreadExecutor()
+    /** In order, so an older text never replaces a newer one. */
+    private val syncWrites = Executors.newSingleThreadExecutor()
     /** Clear of the request codes of the Android widgets (AppWidgets.kt). */
     private const val HOME_REQUEST = 7301
+    private const val FILE_REQUEST = 7302
   }
 }
 

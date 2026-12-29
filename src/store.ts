@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { Alert, DeviceEventEmitter } from 'react-native';
 import Florb from '../specs/NativeFlorb';
 import type { LauncherApp } from './apps';
-import type { Config } from './config';
+import type { Config, Settings } from './config';
 import { loadApps, watchAppChanges } from './launcher';
 import { changeLayout, readState, writeIfSame, type ConfigState, type Replaces } from './layoutWrites';
 
@@ -108,6 +108,11 @@ export async function writeConfig(change: (state: ConfigState) => Config | null,
 /** Changes the stored configuration (see `writeConfig`). Nothing happens while there is none that can be read. */
 export function updateConfig(change: (config: Config) => Config): Promise<boolean> {
   return writeConfig(state => (state.kind === 'ready' ? change(state.config) : null));
+}
+
+/** Changes some of the settings (see `writeConfig`). `change` gets the stored settings, never an older copy of a screen. */
+export function updateSettings(change: (settings: Settings) => Partial<Settings>): Promise<boolean> {
+  return updateConfig(config => ({ ...config, settings: { ...config.settings, ...change(config.settings) } }));
 }
 
 /**

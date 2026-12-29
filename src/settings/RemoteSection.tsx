@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { StyleSheet, Text, TextInput } from 'react-native';
+import { StyleSheet, Text } from 'react-native';
 import { chooseLayout, setDiagnosticsEnabled, setRemoteEnabled, setRemoteServer, signIn, signOut, syncNow, useRemote, type RemoteStatus } from '../remote/runtime';
-import { Button, Row, Section, Toggle, palette } from './controls';
+import { Button, Input, Section, Toggle, palette } from './controls';
 
 function describeStatus(status: RemoteStatus): string {
   switch (status.kind) {
@@ -33,25 +33,27 @@ export function RemoteSection() {
       <Toggle label="Remote control" detail={`${describeStatus(status)}${live ? ' Live: changes show at once.' : ''}`} value={settings.enabled} onChange={setRemoteEnabled} />
       {settings.enabled && (
         <>
-          <Row label="Server">
-            <TextInput
-              style={[styles.server, serverError && styles.serverError]}
-              value={server}
-              onChangeText={text => {
-                setServer(text);
-                setServerError(false);
-              }}
-              onEndEditing={() => {
-                if (server !== settings.server) {
-                  setServerError(!setRemoteServer(server));
-                }
-              }}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-            />
-          </Row>
-          {serverError && <Text style={styles.errorText}>Use an https address.</Text>}
+          <Text style={styles.label}>Server</Text>
+          <Input
+            style={serverError && styles.serverError}
+            accessibilityLabel="Server address"
+            value={server}
+            onChangeText={text => {
+              setServer(text);
+              setServerError(false);
+            }}
+            onEndEditing={() => {
+              if (server !== settings.server) {
+                setServerError(!setRemoteServer(server));
+              }
+            }}
+            keyboardType="url"
+          />
+          {serverError && (
+            <Text style={styles.errorText} accessibilityLiveRegion="polite">
+              Not saved: use an https address.
+            </Text>
+          )}
           <Toggle
             label="Send diagnostics to my sync server"
             detail="Short lines about icons that did not draw, failed requests, slow page switches and how Florb stopped. No contacts, notifications, searches or addresses."
@@ -74,7 +76,7 @@ export function RemoteSection() {
 }
 
 const styles = StyleSheet.create({
-  server: { flex: 2, fontSize: 14, color: palette.text, backgroundColor: palette.field, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6 },
+  label: { fontSize: 16, color: palette.text, marginTop: 12, marginHorizontal: 16 },
   serverError: { borderWidth: 1, borderColor: palette.danger },
-  errorText: { color: palette.danger, fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 },
+  errorText: { color: palette.danger, fontSize: 13, paddingHorizontal: 16, paddingBottom: 6 },
 });

@@ -130,6 +130,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a stub in JVM tests; LauncherBridgeTest.kt needs the real one.
     testImplementation("org.json:json:20260814")
+    // Android's real SQLite and preferences, for the move of the sync settings (SyncSettingsTest.kt). Goes with that move.
+    testImplementation("org.robolectric:robolectric:4.18.1")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")

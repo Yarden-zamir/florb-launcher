@@ -1,164 +1,150 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert } from 'react-native';
 import Florb from '../../specs/NativeFlorb';
-import type { LauncherApp } from '../apps';
-import { httpsHost, type FlorbPackId, type Settings } from '../config';
-import { InvalidIconPackError, parseIconPack } from '../iconPack';
-import { listIconPacks, reloadIcons, useIcons, type PackInfo } from '../icons';
-import { updateConfig } from '../store';
-import { Button, Row, Section, palette } from './controls';
+import { httpsHost, type FlorbPackId, type IconPackId, type Settings } from '../config';
+import { downloadText } from '../download';
+import { InvalidIconPackError, PACK_LIMITS, parseIconPack } from '../iconPack';
+import { listIconPacks, reloadIcons, useIcons, type IconsState, type PackInfo } from '../icons';
+import { updateSettings } from '../store';
+import { messageOf } from '../util';
+import { Button, Input, Row, RowAction, Section, type Notify } from './controls';
 
-function setIconSettings(change: Partial<Pick<Settings, 'iconPack' | 'iconOverrides' | 'iconPackSources'>>): void {
-  updateConfig(current => ({ ...current, settings: { ...current.settings, ...change } }));
+const isFlorbPack = (id: IconPackId): id is FlorbPackId => id.startsWith('florb:');
+const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/** `record` without the entries that `drop` picks. */
+function without<T>(record: Readonly<Record<string, T>>, drop: (key: string, value: T) => boolean): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).filter(([key, value]) => !drop(key, value)));
 }
 
-/** Pack JSON from pasted text, or from the https address in it. */
-async function packText(input: string): Promise<string> {
-  const trimmed = input.trim();
-  if (httpsHost(trimmed) === null) {
-    return trimmed;
+/** Imports pack JSON, or the pack at an https address. Answers what it imported, in words. */
+async function importPack(input: string): Promise<string> {
+  if (input === '') {
+    throw new InvalidIconPackError('paste the JSON of a pack or its https address first');
   }
-  const response = await fetch(trimmed);
-  if (!response.ok) {
-    throw new InvalidIconPackError(`The address answered ${response.status}`);
+  const address = httpsHost(input) === null ? null : input;
+  const json = address === null ? input : await downloadText(address, PACK_LIMITS.json, 'application/json');
+  const pack = parseIconPack(json);
+  await Florb.saveIconPack(json);
+  const id: FlorbPackId = `florb:${pack.id}`;
+  await updateSettings(({ iconPackSources }) => {
+    // A pack from an address keeps its address, so the sync server and a restore can download it again.
+    const others = without(iconPackSources, key => key === id);
+    return { iconPack: id, iconPackSources: address === null ? others : { ...others, [id]: address } };
+  });
+  reloadIcons();
+  return `Imported "${pack.name}" ${pack.version}: ${plural(Object.keys(pack.icons).length, 'app icon')}.`;
+}
+
+function describeIcons(wanted: IconPackId | null, icons: IconsState, appCount: number): string {
+  if (wanted === null) {
+    return 'Apps show their own icons.';
   }
-  return response.text();
+  if (icons.loading) {
+    return 'Drawing icons…';
+  }
+  if (icons.error !== null) {
+    return `The pack did not load: ${icons.error}`;
+  }
+  if (icons.pack === null || icons.pack.id !== wanted) {
+    return 'Not in use now, for example because a focus mode has its own icon pack.';
+  }
+  const fallbacks = Object.keys(icons.pack.fallback).length;
+  return `${Object.keys(icons.pack.icons).length} of ${plural(appCount, 'app')} have an icon in this pack${fallbacks > 0 ? `, ${fallbacks} use its fallback` : ''}.`;
 }
 
 /** Settings > Icons: pick, import and remove icon packs. */
-export function IconSettings({ settings, apps }: { settings: Settings; apps: ReadonlyArray<LauncherApp> }) {
+export function IconSettings({ settings, appCount, notify }: { settings: Settings; appCount: number; notify: Notify }) {
   const icons = useIcons();
-  const [packs, setPacks] = useState<PackInfo[] | null>(null);
+  const [packs, setPacks] = useState<PackInfo[] | string | null>(null);
   const [input, setInput] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const { iconPack, iconOverrides, iconPackSources } = settings;
 
   const refresh = useCallback(() => {
-    listIconPacks()
-      .then(setPacks)
-      .catch(error => setMessage(`Icon packs not listed: ${error instanceof Error ? error.message : String(error)}`));
+    listIconPacks().then(setPacks, problem => setPacks(messageOf(problem)));
   }, []);
-  useEffect(refresh, [refresh]);
+  // Again when the addresses change or new icons are drawn: a pack from the sync server came or went.
+  const sources = JSON.stringify(iconPackSources);
+  useEffect(refresh, [refresh, sources, icons.pack]);
 
-  const importPack = async () => {
-    setMessage('Importing…');
+  const runImport = async () => {
+    setImporting(true);
     try {
-      const json = await packText(input);
-      const pack = parseIconPack(json);
-      await Florb.saveIconPack(json);
-      const id: FlorbPackId = `florb:${pack.id}`;
-      // A pack from an address keeps its address, so the sync server and a restore can download it again.
-      const otherSources = Object.fromEntries(Object.entries(settings.iconPackSources).filter(([key]) => key !== id));
-      const address = input.trim();
-      setIconSettings({
-        iconPack: id,
-        iconPackSources: httpsHost(address) === null ? otherSources : { ...otherSources, [id]: address },
-      });
-      reloadIcons();
+      notify(await importPack(input.trim()));
       setInput('');
-      setMessage(`Imported "${pack.name}" ${pack.version}: ${Object.keys(pack.icons).length} app icons.`);
       refresh();
-    } catch (error) {
-      setMessage(`Not imported: ${error instanceof Error ? error.message : String(error)}`);
+    } catch (problem) {
+      notify(`Not imported: ${messageOf(problem)}`);
+    } finally {
+      setImporting(false);
     }
   };
 
   const removePack = async (pack: PackInfo) => {
     try {
       await Florb.removeIconPack(pack.id);
-      const iconOverrides = Object.fromEntries(
-        Object.entries(settings.iconOverrides).filter(([, override]) => override.kind !== 'pack' || override.pack !== pack.id),
-      );
-      const iconPackSources = Object.fromEntries(Object.entries(settings.iconPackSources).filter(([id]) => id !== pack.id));
-      setIconSettings({ iconPack: settings.iconPack === pack.id ? null : settings.iconPack, iconOverrides, iconPackSources });
+      await updateSettings(current => ({
+        iconPack: current.iconPack === pack.id ? null : current.iconPack,
+        iconOverrides: without(current.iconOverrides, (_app, override) => override.kind === 'pack' && override.pack === pack.id),
+        iconPackSources: without(current.iconPackSources, id => id === pack.id),
+      }));
       refresh();
-    } catch (error) {
-      setMessage(`Not removed: ${error instanceof Error ? error.message : String(error)}`);
+      notify(`Removed "${pack.name}".`);
+    } catch (problem) {
+      notify(`Not removed: ${messageOf(problem)}`);
     }
   };
 
-  const active = packs?.find(pack => pack.id === settings.iconPack);
-  const packCount = icons.pack ? Object.keys(icons.pack.icons).length : 0;
-  const fallbackCount = icons.pack ? Object.keys(icons.pack.fallback).length : 0;
-  const overrideCount = Object.keys(settings.iconOverrides).length;
-  const status =
-    settings.iconPack === null
-      ? 'Apps show their own icons.'
-      : icons.loading
-        ? 'Drawing icons…'
-        : icons.error !== null
-          ? `The pack did not load: ${icons.error}`
-          : `${packCount} of ${apps.length} apps have an icon in this pack${fallbackCount > 0 ? `, ${fallbackCount} use its fallback` : ''}.`;
+  // The phone deletes the pack file, so there is no Undo: ask first, and say how to get the pack back.
+  const askToRemove = (pack: PackInfo & { id: FlorbPackId }) => {
+    const address = iconPackSources[pack.id];
+    Alert.alert(`Remove "${pack.name}"?`, `The icons that you picked from it go too. ${address === undefined ? 'You pasted this pack, so you need its JSON to import it again.' : `Import it again from ${address}`}`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => removePack(pack) },
+    ]);
+  };
 
+  const list = Array.isArray(packs) ? packs : [];
+  const pickedCount = Object.keys(iconOverrides).length;
   return (
     <Section
       title="Icons"
       hint="Long-press an app and pick Change icon to choose one icon. Get icon pack apps from a store, or import a Florb icon pack: paste its JSON or its https address."
     >
-      <Row label={active?.name ?? (settings.iconPack === null ? 'No icon pack' : settings.iconPack)} detail={status} />
+      <Row label={iconPack === null ? 'No icon pack' : (list.find(pack => pack.id === iconPack)?.name ?? iconPack)} detail={describeIcons(iconPack, icons, appCount)} />
       {icons.sourceError !== null && <Row label="A pack did not download" detail={icons.sourceError} />}
-      <PackRow name="App icons" detail="No icon pack" selected={settings.iconPack === null} onPress={() => setIconSettings({ iconPack: null })} />
+      <Row role="radio" label="App icons" detail="No icon pack" checked={iconPack === null} onPress={() => updateSettings(() => ({ iconPack: null }))} />
       {packs === null && <Row label="Looking for icon packs…" />}
-      {packs?.map(pack => (
-        <PackRow
-          key={pack.id}
-          name={pack.name}
-          detail={`${pack.id.startsWith('florb:') ? 'Florb pack' : 'Icon pack app'}${pack.version === '' ? '' : ` · ${pack.version}`}`}
-          selected={settings.iconPack === pack.id}
-          onPress={() => setIconSettings({ iconPack: pack.id })}
-          onRemove={pack.id.startsWith('florb:') ? () => removePack(pack) : undefined}
+      {typeof packs === 'string' && <Row label="Icon packs not listed" detail={packs} />}
+      {list.map(pack => {
+        const { id } = pack;
+        const kind = isFlorbPack(id) ? 'Florb pack' : 'Icon pack app';
+        return (
+          <Row
+            key={id}
+            role="radio"
+            label={pack.name}
+            detail={pack.version === '' ? kind : `${kind} · ${pack.version}`}
+            checked={iconPack === id}
+            onPress={() => updateSettings(() => ({ iconPack: id }))}
+          >
+            {isFlorbPack(id) && <RowAction label="Remove" name={`Remove ${pack.name}`} danger onPress={() => askToRemove({ ...pack, id })} />}
+          </Row>
+        );
+      })}
+      {pickedCount > 0 && (
+        <Button
+          label={`Reset ${plural(pickedCount, 'picked icon')}`}
+          onPress={async () => {
+            if (await updateSettings(() => ({ iconOverrides: {} }))) {
+              notify(`Reset ${plural(pickedCount, 'picked icon')}.`, () => updateSettings(current => ({ iconOverrides: { ...iconOverrides, ...current.iconOverrides } })));
+            }
+          }}
         />
-      ))}
-      {overrideCount > 0 && (
-        <Button label={`Reset ${overrideCount} picked icon${overrideCount === 1 ? '' : 's'}`} onPress={() => setIconSettings({ iconOverrides: {} })} />
       )}
-      <TextInput
-        style={styles.input}
-        multiline
-        placeholder="Florb icon pack JSON or https address"
-        value={input}
-        onChangeText={setInput}
-        autoCorrect={false}
-        autoCapitalize="none"
-      />
-      <Button label="Import icon pack" onPress={() => importPack()} />
-      {message !== null && (
-        <Text style={styles.message} onPress={() => setMessage(null)}>
-          {message}
-        </Text>
-      )}
+      <Input multiline placeholder="Florb icon pack JSON or https address" accessibilityLabel="Florb icon pack JSON or https address" value={input} onChangeText={setInput} />
+      <Button label={importing ? 'Importing…' : 'Import icon pack'} disabled={importing} onPress={runImport} />
     </Section>
   );
 }
-
-function PackRow({
-  name,
-  detail,
-  selected,
-  onPress,
-  onRemove,
-}: {
-  name: string;
-  detail: string;
-  selected: boolean;
-  onPress: () => void;
-  onRemove?: () => void;
-}) {
-  return (
-    <Row label={`${selected ? '● ' : '○ '}${name}`} detail={detail} onPress={onPress}>
-      {onRemove !== undefined && (
-        <View style={styles.remove}>
-          <Text style={styles.removeText} onPress={onRemove}>
-            Remove
-          </Text>
-        </View>
-      )}
-    </Row>
-  );
-}
-
-const styles = StyleSheet.create({
-  input: { minHeight: 64, marginHorizontal: 16, marginTop: 10, backgroundColor: palette.field, borderRadius: 10, padding: 10, fontSize: 13, textAlignVertical: 'top' },
-  message: { color: palette.accent, fontSize: 14, paddingHorizontal: 16, paddingVertical: 10 },
-  remove: { paddingHorizontal: 10, paddingVertical: 6 },
-  removeText: { color: palette.danger, fontSize: 14 },
-});

@@ -21,7 +21,7 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 ## Requirements
 
 - RC1. The server stores the configuration with a revision number. Each accepted write adds 1.
-- RC2. Every configuration passes `validateConfig` (`src/config.ts`) on the server before it is stored, and again on the phone before it is applied. The native side parses it a third time before it stores it (`LayoutStore.kt`, README R88). A bad configuration never replaces a good one.
+- RC2. Every configuration passes `validateConfig` (`src/config.ts`) on the server before it is stored, and again on the phone before it is applied. The native side parses it a third time before it stores it (`LayoutStore.kt`, README R88). A bad configuration never replaces a good one. Fields that the reader does not know stay in the configuration (`unknownFields`), so an older phone does not remove what a newer server or editor wrote. The exceptions are `at` of a pane and the values that a launcher page rewrites in `appData`.
 - RC3. Conflict rule (`decideWrite`): a write names the revision that it started from and the time of the edit.
   1. A write from the current revision is accepted.
   2. A write with the same configuration as the stored one changes nothing.

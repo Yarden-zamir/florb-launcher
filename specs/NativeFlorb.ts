@@ -27,6 +27,8 @@ export interface Spec extends TurboModule {
   readLayoutCopy(id: string): Promise<string>;
   /** Opens Android's share sheet with the exact text of a copy, or of the layout of now for '', as a .json file. */
   shareLayout(id: string): Promise<void>;
+  /** Opens Android's document picker and answers the text of the file (LayoutFile.kt), or '' when the person picks none. */
+  pickLayoutFile(): Promise<string>;
   /** The focus mode that shows now: JSON `FocusState` of web/launcher/src/protocol.ts (Focus.kt). */
   getFocus(): string;
   /**
@@ -47,6 +49,9 @@ export interface Spec extends TurboModule {
   openFlorbActions(): void;
   /** Remote control: opens the sign-in of the sync server `server` in the browser (SignInActivity.kt). */
   openSignIn(server: string): void;
+  /** The settings of the remote control as JSON (src/remote/runtime.ts), '' before the first save (SyncSettings.kt). */
+  readSyncSettings(): Promise<string>;
+  writeSyncSettings(json: string): Promise<void>;
 
   // --- Apps (the Kotlin package florb/apps) ---
   /**

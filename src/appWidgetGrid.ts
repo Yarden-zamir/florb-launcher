@@ -5,6 +5,7 @@
  */
 import { firstFree, fits, type GridSize, type Rect } from '../web/launcher/src/grid';
 import { isPaneColor, type PaneColor } from './color';
+import { isObject, unknownFields } from './util';
 
 /** Boxes in one pane. The same as `AppWidgetGrid.ITEMS_LIMIT` in AppWidgetGrid.kt. */
 export const APP_WIDGETS_LIMIT = 20;
@@ -33,7 +34,6 @@ export type AppWidgetItem = Rect & {
   /** The corner radius that clips this box, in dp. Missing: the pane's `radius`. */
   readonly radius?: number;
 };
-
 
 /**
  * The background of the whole pane (README R73). `card`: the colour of the launcher's cards and menus (`--card`, a
@@ -85,10 +85,6 @@ export function providerLabel(provider: string): string {
 
 type Fail = (message: string) => never;
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function intIn(value: unknown, [low, high]: readonly [number, number], what: string, fail: Fail): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < low || value > high) {
     fail(`${what} is not a whole number from ${low} to ${high}`);
@@ -102,10 +98,6 @@ const ITEM_KEYS = ['id', 'col', 'row', 'w', 'h', 'widgets', 'padding', 'radius']
 function parseItem(value: unknown, grid: GridSize, what: string, fail: Fail): AppWidgetItem {
   if (!isObject(value)) {
     fail(`${what} is not an object`);
-  }
-  const extra = Object.keys(value).find(key => !ITEM_KEYS.includes(key));
-  if (extra !== undefined) {
-    fail(`${what} has no ${extra}`);
   }
   const { id } = value;
   if (typeof id !== 'string' || id.length < APP_WIDGET_GRID_LIMITS.id[0] || id.length > APP_WIDGET_GRID_LIMITS.id[1]) {
@@ -136,6 +128,7 @@ function parseItem(value: unknown, grid: GridSize, what: string, fail: Fail): Ap
     widgets: widgets as string[],
     ...(value.padding === undefined ? {} : { padding: value.padding }),
     ...(value.radius === undefined ? {} : { radius: intIn(value.radius, APP_WIDGET_GRID_LIMITS.radius, `${what}.radius`, fail) }),
+    ...unknownFields(value, ITEM_KEYS),
   };
 }
 
@@ -143,10 +136,6 @@ function parseItem(value: unknown, grid: GridSize, what: string, fail: Fail): Ap
 export function parseAppWidgetGrid(value: unknown, what: string, fail: Fail): AppWidgetGrid {
   if (!isObject(value)) {
     fail(`${what} is not a cell grid (a layout of Florb 2.9 or earlier)`);
-  }
-  const extra = Object.keys(value).find(key => !GRID_KEYS.includes(key));
-  if (extra !== undefined) {
-    fail(`${what} has no ${extra}`);
   }
   const columns = intIn(value.columns, APP_WIDGET_GRID_LIMITS.columns, `${what}.columns`, fail);
   const rows = intIn(value.rows, APP_WIDGET_GRID_LIMITS.rows, `${what}.rows`, fail);
@@ -176,7 +165,7 @@ export function parseAppWidgetGrid(value: unknown, what: string, fail: Fail): Ap
     }
     items.push(item);
   });
-  return { columns, rows, screenRows, gap, margin, padding: value.padding, radius, ...(background === undefined ? {} : { background: background as PaneBackground }), items };
+  return { columns, rows, screenRows, gap, margin, padding: value.padding, radius, ...(background === undefined ? {} : { background: background as PaneBackground }), items, ...unknownFields(value, GRID_KEYS) };
 }
 
 /** The grid with the box `id` at `rect`, or null when that place leaves the grid or covers another box. */

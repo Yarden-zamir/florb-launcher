@@ -3,12 +3,18 @@
  * panes. It is the one source of truth; the native side reads the panes and the stored data from it (LauncherConfig.kt). It is
  * stored as JSON through `Florb.setConfig`, and the sync server keeps the same document (docs/remote.md).
  *
- * A pane fills one cell of the page map: a website, a widget, an Android widget pane, the bundled app grid or the bundled app list. The app grids and the app list are the bundled launcher web app (web/launcher), on
- * `LAUNCHER_ORIGIN`. A pane with `launcher: true` gets the launcher bridge (web/launcher/src/protocol.ts).
+ * A pane fills one cell of the page map: a website, a widget, an Android widget pane, or a page of the bundled launcher
+ * web app (web/launcher) on `LAUNCHER_ORIGIN`. A pane with `launcher: true` gets the launcher bridge
+ * (web/launcher/src/protocol.ts).
+ *
+ * A newer layout can reach an older phone. Fields that this version does not know stay in the layout (`unknownFields`), so
+ * the phone's next write does not remove them. A known field with a value that this version cannot read refuses the whole
+ * layout, and the stored one stays.
  */
 import { CANVAS_URL, DATA_LIMITS, DRAWER_URL, GRID_URL, LAUNCHER_ORIGIN, SEARCH_URL, isDataKey, type Json } from '../web/launcher/src/protocol';
 import { WIDGET_DOMAIN, parseWidget, type Widget } from '../web/launcher/src/widget';
 import { DEFAULT_APP_WIDGET_GRID, parseAppWidgetGrid, type AppWidgetGrid } from './appWidgetGrid';
+import { isObject, unknownFields } from './util';
 
 /** A position on the page map. Home is 0, 0; x grows to the right, y grows up. */
 export type MapCell = { readonly x: number; readonly y: number };
@@ -168,7 +174,7 @@ export type Config = {
 };
 
 /** Origins with stored data. The limit only stops a broken writer from filling the storage. */
-export const APP_DATA_ORIGINS_LIMIT = 20;
+const APP_DATA_ORIGINS_LIMIT = 20;
 
 export const DEFAULT_SETTINGS: Settings = {
   hiddenApps: [],
@@ -183,10 +189,6 @@ export class InvalidConfigError extends Error {}
 
 function fail(message: string): never {
   throw new InvalidConfigError(message);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function int(value: unknown, what: string): number {
@@ -239,39 +241,34 @@ function parseAt(value: unknown, what: string): MapCell | null {
   return { x: int(value.x, `${what}.x`), y: int(value.y, `${what}.y`) };
 }
 
+const SITE_FIELDS = ['url', 'appHosts', 'signInHosts', 'desktopMode', 'hiddenElements', 'launcher', 'css', 'script'];
+const PANE_FIELDS = ['id', 'at', 'label', 'widget', 'appWidgets', ...SITE_FIELDS];
+
 function parsePane(value: unknown, what: string): PaneSpec {
   if (!isObject(value) || !Object.hasOwn(value, 'at')) {
     fail(`${what} is not a pane`);
   }
-  if (value.widget !== undefined) {
-    const extra = Object.keys(value).find(key => !['id', 'at', 'label', 'widget'].includes(key));
-    if (extra !== undefined) {
-      fail(`${what} is a widget pane, so it has no ${extra}`);
+  const base = { id: str(value.id, `${what}.id`), at: parseAt(value.at, `${what}.at`), label: str(value.label, `${what}.label`) };
+  const extra = unknownFields(value, PANE_FIELDS);
+  /** A pane has one kind: a widget pane has no field of the other kinds. */
+  const only = (kind: string, name: string) => {
+    const other = ['widget', 'appWidgets', ...SITE_FIELDS].find(field => field !== kind && value[field] !== undefined);
+    if (other !== undefined) {
+      fail(`${what} is ${name}, so it has no ${other}`);
     }
-    return {
-      id: str(value.id, `${what}.id`),
-      at: parseAt(value.at, `${what}.at`),
-      label: str(value.label, `${what}.label`),
-      widget: parseWidget(value.widget, `${what}.widget`, fail),
-    };
+  };
+  if (value.widget !== undefined) {
+    only('widget', 'a widget pane');
+    const widget = { ...parseWidget(value.widget, `${what}.widget`, fail), ...unknownFields(value.widget, ['html', 'hosts']) };
+    return { ...base, widget, ...extra };
   }
   if (value.appWidgets !== undefined) {
-    const extra = Object.keys(value).find(key => !['id', 'at', 'label', 'appWidgets'].includes(key));
-    if (extra !== undefined) {
-      fail(`${what} is an Android widget pane, so it has no ${extra}`);
-    }
-    return {
-      id: str(value.id, `${what}.id`),
-      at: parseAt(value.at, `${what}.at`),
-      label: str(value.label, `${what}.label`),
-      appWidgets: parseAppWidgetGrid(value.appWidgets, `${what}.appWidgets`, fail),
-    };
+    only('appWidgets', 'an Android widget pane');
+    return { ...base, appWidgets: parseAppWidgetGrid(value.appWidgets, `${what}.appWidgets`, fail), ...extra };
   }
   const pane: SitePaneSpec = withCode(
     {
-      id: str(value.id, `${what}.id`),
-      at: parseAt(value.at, `${what}.at`),
-      label: str(value.label, `${what}.label`),
+      ...base,
       url: str(value.url, `${what}.url`),
       appHosts: strings(value.appHosts, `${what}.appHosts`),
       signInHosts: strings(value.signInHosts, `${what}.signInHosts`),
@@ -292,7 +289,7 @@ function parsePane(value: unknown, what: string): PaneSpec {
   if (httpsOrigin(pane.url) === LAUNCHER_ORIGIN && !pane.launcher) {
     fail(`${what} is a bundled launcher pane, so launcher must be true`);
   }
-  return pane;
+  return { ...pane, ...extra };
 }
 
 function parseSettings(value: unknown): Settings {
@@ -311,6 +308,7 @@ function parseSettings(value: unknown): Settings {
     ...parseIconSettings(value),
     pageDots: value.pageDots === undefined ? DEFAULT_PAGE_DOTS : parsePageDots(value.pageDots),
     ...(value.launcherBundle === undefined ? {} : { launcherBundle: httpsAddress(value.launcherBundle, 'settings.launcherBundle') }),
+    ...unknownFields(value, [...Object.keys(DEFAULT_SETTINGS), 'launcherBundle']),
   };
 }
 
@@ -330,12 +328,7 @@ function parsePageDots(value: unknown): PageDots {
   if (holdMs < PAGE_DOTS_HOLD_MS[0] || holdMs > PAGE_DOTS_HOLD_MS[1]) {
     fail(`settings.pageDots.holdMs must be between ${PAGE_DOTS_HOLD_MS[0]} and ${PAGE_DOTS_HOLD_MS[1]}`);
   }
-  return { shown: bool(value.shown, 'settings.pageDots.shown'), holdMs };
-}
-
-/** The JSON text length of the data of one origin, the measure of `DATA_LIMITS`. */
-export function appDataSize(data: Readonly<Record<string, Json>>): number {
-  return JSON.stringify(data).length;
+  return { shown: bool(value.shown, 'settings.pageDots.shown'), holdMs, ...unknownFields(value, ['shown', 'holdMs']) };
 }
 
 function parseAppData(value: unknown): AppData {
@@ -364,7 +357,7 @@ function parseAppData(value: unknown): AppData {
       fail(`${what} has a key that is empty or longer than ${DATA_LIMITS.key} characters`);
     }
     const checked = data as Record<string, Json>;
-    if (appDataSize(checked) > DATA_LIMITS.stored) {
+    if (JSON.stringify(checked).length > DATA_LIMITS.stored) {
       fail(`${what} is larger than ${DATA_LIMITS.stored} characters`);
     }
     result[origin] = checked;
@@ -400,11 +393,12 @@ function parseIconOverride(value: unknown, what: string): IconOverride {
   if (!isObject(value)) {
     fail(`${what} is not an object`);
   }
+  const extra = unknownFields(value, ['kind', 'pack', 'icon']);
   if (value.kind === 'original') {
-    return { kind: 'original' };
+    return { kind: 'original', ...extra };
   }
   if (value.kind === 'pack') {
-    return { kind: 'pack', pack: iconPackId(value.pack, `${what}.pack`), icon: str(value.icon, `${what}.icon`) };
+    return { kind: 'pack', pack: iconPackId(value.pack, `${what}.pack`), icon: str(value.icon, `${what}.icon`), ...extra };
   }
   fail(`${what}.kind is unknown`);
 }
@@ -419,11 +413,7 @@ function parsePackSources(value: unknown): Record<FlorbPackId, string> {
     if (!id.startsWith('florb:') || !isIconPackId(id)) {
       fail(`${what}: only Florb packs have an address`);
     }
-    const address = str(url, what);
-    if (httpsHost(address) === null) {
-      fail(`${what} must be an https address`);
-    }
-    sources[id as FlorbPackId] = address;
+    sources[id as FlorbPackId] = httpsAddress(url, what);
   }
   return sources;
 }
@@ -459,35 +449,37 @@ export function validateConfig(value: unknown): Config {
   }
   const panes = value.panes.map((pane, index) => parsePane(pane, `panes[${index}]`));
   const onMap = panes.filter(isOnMap);
-  const positions = new Set(onMap.map(pane => `${pane.at.x},${pane.at.y}`));
-  if (positions.size !== onMap.length) {
+  if (new Set(onMap.map(pane => cellKey(pane.at))).size !== onMap.length) {
     fail('Two panes share a map position');
   }
   if (new Set(panes.map(pane => pane.id)).size !== panes.length) {
     fail('Two panes share an id');
   }
-  const home = onMap.find(pane => pane.at.x === 0 && pane.at.y === 0);
-  if (home === undefined) {
+  if (!onMap.some(isHomePane)) {
     fail('The configuration has no Home pane at 0, 0');
   }
-  return { version: CONFIG_VERSION, panes, settings: parseSettings(value.settings), appData: parseAppData(value.appData) };
+  return {
+    version: CONFIG_VERSION,
+    panes,
+    settings: parseSettings(value.settings),
+    appData: parseAppData(value.appData),
+    ...unknownFields(value, ['version', 'panes', 'settings', 'appData']),
+  };
 }
 
-/** Lower-case host of an https address, or null. Plain string parsing: React Native's `URL` is a loose polyfill. */
-export function httpsHost(url: string): string | null {
+/** `host:port` of an https address, or null. Plain string parsing: React Native's `URL` is a loose polyfill. */
+function httpsAuthority(url: string): string | null {
   const trimmed = url.trim();
   if (!trimmed.toLowerCase().startsWith('https://')) {
     return null;
   }
-  let authority = trimmed.slice('https://'.length);
-  for (const end of ['/', '?', '#', '\\']) {
-    const at = authority.indexOf(end);
-    if (at !== -1) {
-      authority = authority.slice(0, at);
-    }
-  }
-  const host = authority.slice(authority.lastIndexOf('@') + 1).split(':')[0];
-  return host === '' ? null : host.toLowerCase();
+  const authority = ['/', '?', '#', '\\'].reduce((rest, end) => rest.split(end)[0], trimmed.slice('https://'.length));
+  return authority.slice(authority.lastIndexOf('@') + 1);
+}
+
+/** Lower-case host of an https address, or null. */
+export function httpsHost(url: string): string | null {
+  return httpsAuthority(url)?.split(':')[0].toLowerCase() || null;
 }
 
 /**
@@ -499,17 +491,8 @@ export function httpsOrigin(url: string): string | null {
   if (host === null) {
     return null;
   }
-  let authority = url.trim().slice('https://'.length);
-  for (const end of ['/', '?', '#', '\\']) {
-    const at = authority.indexOf(end);
-    if (at !== -1) {
-      authority = authority.slice(0, at);
-    }
-  }
-  const hostPort = authority.slice(authority.lastIndexOf('@') + 1);
-  const colon = hostPort.indexOf(':');
-  const port = colon === -1 ? '' : hostPort.slice(colon + 1);
-  if (port !== '' && ![...port].every(char => char >= '0' && char <= '9')) {
+  const port = (httpsAuthority(url) ?? '').split(':').slice(1).join(':');
+  if (![...port].every(char => char >= '0' && char <= '9')) {
     return null;
   }
   return port === '' || port === '443' ? `https://${host}` : `https://${host}:${port}`;
@@ -556,27 +539,21 @@ export function defaultAppHosts(host: string): string[] {
   return [...new Set([host, bare, domain, `*.${domain}`])];
 }
 
+/** A website pane without a name and an address, for the pane editor to fill in. */
+export function blankSitePane(at: MapCell | null, id: string): SitePaneSpec {
+  return { id, at, label: '', url: 'https://', appHosts: [], signInHosts: [...COMMON_SIGN_IN_HOSTS], desktopMode: false, hiddenElements: [], launcher: false };
+}
+
 /** A new website pane for `url`. Its whole domain loads in the pane. Null when `url` is not https. */
 export function newSitePane(url: string, at: MapCell | null, id: string): SitePaneSpec | null {
   const host = httpsHost(url);
   if (host === null) {
     return null;
   }
-  const name = siteDomain(host).split('.')[0];
-  return {
-    id,
-    at,
-    label: asLabel(name),
-    url: url.trim(),
-    appHosts: defaultAppHosts(host),
-    signInHosts: [...COMMON_SIGN_IN_HOSTS],
-    desktopMode: false,
-    hiddenElements: [],
-    launcher: false,
-  };
+  return { ...blankSitePane(at, id), label: asLabel(siteDomain(host).split('.')[0]), url: url.trim(), appHosts: defaultAppHosts(host) };
 }
 
-export type LauncherPaneKind = 'grid' | 'drawer' | 'search' | 'canvas';
+type LauncherPaneKind = 'grid' | 'drawer' | 'search' | 'canvas';
 
 const LAUNCHER_PANES: Readonly<Record<LauncherPaneKind, { readonly label: string; readonly url: string }>> = {
   grid: { label: 'Apps', url: GRID_URL },
@@ -587,17 +564,7 @@ const LAUNCHER_PANES: Readonly<Record<LauncherPaneKind, { readonly label: string
 
 /** A pane of the bundled launcher web app: an app grid, the app list, search or a canvas (README R75). */
 export function launcherPane(kind: LauncherPaneKind, at: MapCell | null, id: string): SitePaneSpec {
-  return {
-    id,
-    at,
-    label: LAUNCHER_PANES[kind].label,
-    url: LAUNCHER_PANES[kind].url,
-    appHosts: [LAUNCHER_ORIGIN.slice('https://'.length)],
-    signInHosts: [],
-    desktopMode: false,
-    hiddenElements: [],
-    launcher: true,
-  };
+  return { ...blankSitePane(at, id), ...LAUNCHER_PANES[kind], appHosts: [LAUNCHER_ORIGIN.slice('https://'.length)], signInHosts: [], launcher: true };
 }
 
 /** Which bundled launcher pane this is, or null for any other website. */
@@ -610,22 +577,28 @@ export function launcherPaneKind(pane: PaneSpec): LauncherPaneKind | null {
   return kinds.find(kind => LAUNCHER_PANES[kind].url === address) ?? null;
 }
 
+const cellKey = (cell: MapCell) => `${cell.x},${cell.y}`;
+
+/** The four cells that a swipe leads to. */
+export function neighbours({ x, y }: MapCell): MapCell[] {
+  return [{ x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 }];
+}
+
 /**
  * Panes that a swipe can reach from Home, along rows and columns. A pane outside this set shows only through
  * `Florb.showPage`, and no swipe leaves it.
  */
 export function reachablePanes(config: Config): Set<string> {
-  const byCell = new Map(mapPanes(config).map(pane => [`${pane.at.x},${pane.at.y}`, pane]));
+  const byCell = new Map(mapPanes(config).map(pane => [cellKey(pane.at), pane]));
   const seen = new Set<string>();
   const queue: MapCell[] = [{ x: 0, y: 0 }];
-  while (queue.length > 0) {
-    const cell = queue.shift() as MapCell;
-    const pane = byCell.get(`${cell.x},${cell.y}`);
-    if (pane === undefined || seen.has(pane.id)) {
-      continue;
+  // The queue grows while the loop runs.
+  for (const cell of queue) {
+    const pane = byCell.get(cellKey(cell));
+    if (pane !== undefined && !seen.has(pane.id)) {
+      seen.add(pane.id);
+      queue.push(...neighbours(cell));
     }
-    seen.add(pane.id);
-    queue.push({ x: cell.x + 1, y: cell.y }, { x: cell.x - 1, y: cell.y }, { x: cell.x, y: cell.y + 1 }, { x: cell.x, y: cell.y - 1 });
   }
   return seen;
 }

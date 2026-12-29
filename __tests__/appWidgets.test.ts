@@ -56,7 +56,6 @@ describe('Android widget panes (README R44, R59)', () => {
   it('refuses bad fields, too many boxes and stacks, and the old column', () => {
     expect(() => parsed(grid([], { screenRows: 7 }))).toThrow('screenRows');
     expect(() => parsed(grid([], { columns: 13 }))).toThrow('columns');
-    expect(() => parsed({ ...grid([]), extra: 1 })).toThrow('has no extra');
     expect(() => parsed(grid([box('a', 0, 0, 1, 1, ['com.example'])]))).toThrow('widgets[0]');
     expect(() => parsed(grid([box('a', 0, 0, 1, 1, [])]))).toThrow('items[0].widgets');
     expect(() => parsed(grid([box('a', 0, 0, 1, 1, Array.from({ length: 7 }, () => clock))]))).toThrow('items[0].widgets');
