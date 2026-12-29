@@ -91,7 +91,7 @@ describe('layout writes', () => {
     expect(tileOf(p.stored())).toBe('a');
   });
 
-  it('tells the native side when a write replaces the layout, so it copies the old one (README R89)', async () => {
+  it('tells the native side when a write replaces the layout, so it copies the old one (README R91)', async () => {
     const p = phone(layout('a'));
     await changeLayout(p.native, () => layout('edited'));
     expect(p.state.replaced).toBe('');
