@@ -5,9 +5,9 @@
  * When: after each load of the app list (an install, a removal or an update, and the first load after a start) and
  * after each change of the layout. So an app that left while Florb did not run goes at the next start.
  *
- * What is gone: the app of a tile that is not in a loaded app list with apps in it, and that Android does not know at
- * all (`missingPackages`: not as a disabled or an archived app either). So an update, a focus mode, a list that loads or failed, and an
- * empty list remove nothing.
+ * What is gone: the app of a tile that is not in a loaded app list with apps in it, and that the person uninstalled
+ * (`uninstalledApps`; android/…/florb/apps/Uninstalls.kt has the rules, where every doubt is a no). So an update, a
+ * focus mode, a locked profile, a list that loads or failed, and an empty list remove nothing.
  *
  * How: one write of the keys that change, on the phone's UI thread, only when each key still holds the value that the
  * change started from (`changeLauncherData`). When a page wrote one of the keys in between, the page's write stays and
@@ -22,7 +22,7 @@ import type { AppsState } from './store';
 export type WriteResult = 'stored' | 'changed' | 'none';
 
 export type GoneNative = {
-  /** The names of `names` that Android does not know for this user. */
+  /** The names of `names` whose app the person uninstalled. */
   readonly missing: (names: ReadonlyArray<string>) => Promise<ReadonlyArray<string>>;
   /** The stored launcher data now, or null when there is no layout yet. */
   readonly read: () => Readonly<Record<string, Json>> | null;

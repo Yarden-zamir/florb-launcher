@@ -14,6 +14,7 @@ import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Florb from '../../specs/NativeFlorb';
+import { shareableApps } from '../apps';
 import { applyRemoteConfig, createStore, onLocalConfigChange, readStoredConfig, subscribeApps } from '../store';
 import { liveAddress, parseDiagnostics, parseStored, parseWidgets, type DiagnosticLine, type InstalledApp, type Status, type Stored, type WidgetsReport, type WriteRequest } from './protocol';
 import { connectLive, type LiveConnection, type SocketLike } from './live';
@@ -361,7 +362,7 @@ export function startRemote(): void {
   });
   subscribeApps(state => {
     if (state.kind === 'ready') {
-      apps = state.apps;
+      apps = shareableApps(state.apps);
     }
   });
   AppState.addEventListener('change', next => {

@@ -9,9 +9,11 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
+import android.os.UserHandle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
+import com.yardenzamir.florb.apps.AppPlatform
 import java.lang.ref.WeakReference
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,7 +59,7 @@ class FlorbNotifications : NotificationListenerService() {
         // The person turned off the access between two callbacks.
         emptyList()
       }
-    Notifications.replace(list.filterNot(::filteredOut).map(Notifications::entryOf))
+    Notifications.replace(list.filterNot(::filteredOut).map { Notifications.entryOf(it, AppPlatform.get(this)::keyOf) })
   }
 
   private fun filteredOut(sbn: StatusBarNotification): Boolean {
@@ -152,11 +154,12 @@ object Notifications {
     return true
   }
 
-  fun entryOf(sbn: StatusBarNotification): Entry {
+  /** [keyOf]: the app's key in the profile that posted it (apps/AppKey.kt), so a work app's dot is on the work app. */
+  fun entryOf(sbn: StatusBarNotification, keyOf: (String, UserHandle) -> String): Entry {
     val notification = sbn.notification
     return Entry(
       key = sbn.key,
-      packageName = sbn.packageName,
+      packageName = keyOf(sbn.packageName, sbn.user),
       title = title(notification.extras).take(TEXT_LIMIT),
       text = text(notification.extras).take(TEXT_LIMIT),
       time = sbn.postTime,

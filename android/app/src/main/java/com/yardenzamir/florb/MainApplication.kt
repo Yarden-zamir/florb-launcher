@@ -23,6 +23,8 @@ class MainApplication : Application(), ReactApplication {
     super.onCreate()
     Diagnostics.start(this)
     SafeMode.start(this)
+    // The last app list for the first paint; it also starts the read of the new one.
+    Guard.run("last app list") { LauncherAppList.restore(this) }
     // Safe mode shows the APK's pages only (README R80).
     if (!SafeMode.active) LauncherBundles.load(this)
     // A start that runs this long without a crash is a good start: earlier crashes no longer count.

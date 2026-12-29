@@ -1,10 +1,13 @@
 package com.yardenzamir.florb
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -12,6 +15,8 @@ import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
+import com.yardenzamir.florb.apps.AppPlatform
+import com.yardenzamir.florb.apps.HomeRole
 import com.yardenzamir.florb.specs.NativeFlorbSpec
 import org.json.JSONArray
 import org.json.JSONObject
@@ -74,11 +79,62 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
       onUiThread("appsChanged") { launcher?.appsChanged() }
     }
 
-  override fun missingPackages(names: String, promise: Promise) =
-    offThread(promise) {
-      val list = JSONArray(names)
-      JSONArray(GoneApps.missing(reactApplicationContext.packageManager, (0 until list.length()).map { list.getString(it) })).toString()
+  // --- Apps (the package apps) -------------------------------------------------------------------------------------
+
+  private val apps: AppPlatform by lazy {
+    AppPlatform.get(context).also { it.onChange = { reactApplicationContext.emitDeviceEvent("florbAppsChanged") } }
+  }
+
+  override fun installedApps(promise: Promise) =
+    apps.read { result ->
+      promise.settle(
+        result.map { list ->
+          JSONArray(
+              list.map { app ->
+                val icon = apps.iconFile(app)
+                JSONObject()
+                  .put("packageName", app.key.toString())
+                  .put("label", app.label)
+                  .put("icon", if (icon.isFile) Uri.fromFile(icon).toString() else "")
+                  .put("updated", app.updated)
+                  .put("private", app.private)
+              }
+            )
+            .toString()
+        }
+      )
     }
+
+  override fun uninstalledApps(names: String, promise: Promise) {
+    val list = JSONArray(names)
+    apps.uninstalled((0 until list.length()).map { list.getString(it) }) { gone -> promise.settle(gone.map { JSONArray(it).toString() }) }
+  }
+
+  private fun Promise.settle(result: Result<Any?>) = result.fold(::resolve) { reject("florb", it.message ?: it.toString(), it) }
+
+  override fun isDefaultHome(promise: Promise) = offThread(promise) { HomeRole.held(reactApplicationContext) }
+
+  override fun requestDefaultHome(promise: Promise) {
+    val activity = reactApplicationContext.currentActivity
+    val dialog = HomeRole.request(reactApplicationContext)
+    if (activity == null || dialog == null) {
+      openHomeSettings()
+      promise.resolve(false)
+      return
+    }
+    val answer =
+      object : BaseActivityEventListener() {
+        override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+          if (requestCode != HOME_REQUEST) return
+          reactApplicationContext.removeActivityEventListener(this)
+          promise.resolve(HomeRole.held(reactApplicationContext))
+        }
+      }
+    reactApplicationContext.addActivityEventListener(answer)
+    onUiThread("requestDefaultHome") { activity.startActivityForResult(dialog, HOME_REQUEST) }
+  }
+
+  override fun openHomeSettings() = Guard.run("openHomeSettings") { HomeRole.openSettings(reactApplicationContext) }
 
   override fun changeLauncherData(json: String, promise: Promise) {
     // The UI thread: the pages write their keys there, so no page write comes between the check and the write.
@@ -169,6 +225,8 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
 
   companion object {
     const val NAME = "Florb"
+    /** Clear of the request codes of the Android widgets (AppWidgets.kt). */
+    private const val HOME_REQUEST = 7301
     private val executor = java.util.concurrent.Executors.newFixedThreadPool(3)
   }
 }

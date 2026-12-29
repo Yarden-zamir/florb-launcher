@@ -8,12 +8,13 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
-import android.os.Build
-import android.os.Process
 import android.provider.ContactsContract
 import android.webkit.WebResourceResponse
 import java.net.URI
 import androidx.webkit.WebViewAssetLoader
+import com.yardenzamir.florb.apps.AppActions
+import com.yardenzamir.florb.apps.AppIcons
+import com.yardenzamir.florb.apps.AppPlatform
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -24,7 +25,7 @@ import org.json.JSONObject
  * What launcher panes load from the launcher itself, on [Pane.LAUNCHER_ORIGIN] (WebViewAssetLoader):
  * - `/launcher/…`: the bundled web app, from a signed bundle ([LauncherBundles.serving], README R39), else from the
  *   APK assets `launcher/` (web/launcher, built by Gradle);
- * - `/icons/app/…`: the apps' own icons, rendered by react-native-launcher-kit to `cacheDir/icons`;
+ * - `/icons/app/…`: the apps' own icons, drawn by apps/AppIcons.kt to `filesDir/app-icons`;
  * - `/icons/pack/…`: icon pack icons, rendered by [IconPacks] to `filesDir/icon-cache`.
  * Nothing else of the app's files: no other path of `filesDir` or `cacheDir` has a handler.
  */
@@ -32,7 +33,7 @@ object LauncherAssets {
   const val APP_ICONS = "/icons/app/"
   const val PACK_ICONS = "/icons/pack/"
 
-  fun appIconDir(context: Context) = File(context.cacheDir, "icons")
+  fun appIconDir(context: Context) = AppIcons.directory(context)
 
   @Volatile private var bundleHandler: Pair<File, WebViewAssetLoader.InternalStoragePathHandler>? = null
 
@@ -58,8 +59,8 @@ object LauncherAssets {
 
   /**
    * The address of an icon file for a launcher pane, or '' when the file is not in one of the two icon folders.
-   * [file] is a `file://` address as JavaScript has it (src/launcherApps.ts); a query (`?load=3`) stays, so a new
-   * render of the same file loads again.
+   * [file] is a `file://` address as JavaScript has it (src/launcherApps.ts). A file never changes, so neither does the
+   * image at its address.
    */
   fun iconAddress(file: String, appIcons: String, packIcons: String): String {
     val uri =
@@ -77,10 +78,7 @@ object LauncherAssets {
         path.startsWith("$packIcons/") -> PACK_ICONS to path.removePrefix("$packIcons/")
         else -> return ""
       }
-    // Only the cache tag of src/store.ts (`load=3`) stays as the query.
-    val query = uri.rawQuery?.takeIf { tag -> tag.all { it.isLetterOrDigit() || it == '=' || it == '&' } }
-    val address = URI(null, null, "$prefix$rest", null).rawPath
-    return "${Pane.LAUNCHER_ORIGIN}$address${if (query == null) "" else "?$query"}"
+    return Pane.LAUNCHER_ORIGIN + URI(null, null, "$prefix$rest", null).rawPath
   }
 }
 
@@ -94,7 +92,7 @@ object LauncherAppList {
 
   /**
    * `[{packageName, label, icon, ownIcon, hidden, live?, category?, installed?, updated?}]` with icon addresses on the
-   * launcher origin. The category and the install times come from [PackageManager] here (README R70).
+   * launcher origin. The category and the install times come from [AppPlatform] here (README R70).
    */
   @Volatile var apps = JSONArray()
     private set
@@ -104,12 +102,16 @@ object LauncherAppList {
 
   /**
    * The list of the last run, so the launcher panes have the apps in their first paint after a cold start. JavaScript
-   * sends the new list a moment later.
+   * sends the new list a moment later. Starts the [AppPlatform], so the new list is on its way before JavaScript asks.
    */
   fun restore(context: Context) {
-    if (apps.length() > 0) return
-    val json = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) ?: return
-    val list = JSONArray(json)
+    if (apps.length() == 0) {
+      context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)?.let { show(JSONArray(it)) }
+    }
+    AppPlatform.get(context, packages)
+  }
+
+  private fun show(list: JSONArray) {
     apps = list
     packages = (0 until list.length()).map { list.getJSONObject(it).getString("packageName") }.toSet()
   }
@@ -132,27 +134,23 @@ object LauncherAppList {
   fun categoryName(category: Int): String? = CATEGORIES[category]
 
   /**
-   * Checks and stores the list from JavaScript. Throws [IllegalArgumentException] for a list of another shape.
-   *
-   * Known limit: JavaScript sends the list only when a name or an icon changes, so `updated` of an app that updates
-   * without such a change stays old until the next list. Revisit if "New apps" misses updates: read the times again on
-   * a package change.
+   * Checks and stores the list from JavaScript. Throws [IllegalArgumentException] for a list of another shape. The stored
+   * list has no apps of the private space: after a restart, they show only when the space is unlocked.
    */
   fun update(context: Context, json: String) {
     val list = JSONArray(json)
-    // One call for every app: the category (Android 8 and later) and the install times.
-    val packageInfo = context.packageManager.getInstalledPackages(0).associateBy { it.packageName }
-    // The same paths as the file addresses: launcher-kit and IconPacks write them from cacheDir and filesDir as they are.
+    val platform = AppPlatform.get(context)
+    // The same paths as the file addresses: AppIcons and IconPacks write them from filesDir as it is.
     val appIcons = LauncherAssets.appIconDir(context).absolutePath
     val packIcons = LauncherAssets.packIconDir(context).absolutePath
     val next = JSONArray()
-    val names = LinkedHashSet<String>()
+    val stored = JSONArray()
     for (index in 0 until list.length()) {
       val app = list.getJSONObject(index)
       val packageName = app.getString("packageName")
       require(BridgeMessages.isPackageName(packageName)) { "apps[$index].packageName is not a package name" }
-      names.add(packageName)
-      next.put(
+      val known = platform.app(packageName)
+      val entry =
         JSONObject()
           .put("packageName", packageName)
           .put("label", app.getString("label"))
@@ -161,17 +159,16 @@ object LauncherAppList {
           .put("hidden", app.getBoolean("hidden"))
           .also { entry ->
             app.optJSONObject("live")?.let { live -> liveAddresses(live) { LauncherAssets.iconAddress(it, appIcons, packIcons) } }?.let { entry.put("live", it) }
-            packageInfo[packageName]?.let { info ->
-              entry.put("installed", info.firstInstallTime).put("updated", info.lastUpdateTime)
-              val category = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) info.applicationInfo?.category?.let(::categoryName) else null
-              category?.let { entry.put("category", it) }
+            known?.let { info ->
+              entry.put("installed", info.installed).put("updated", info.updated)
+              categoryName(info.category)?.let { entry.put("category", it) }
             }
           }
-      )
+      next.put(entry)
+      if (known?.private != true) stored.put(entry)
     }
-    apps = next
-    packages = names
-    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, next.toString()).apply()
+    show(next)
+    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, stored.toString()).apply()
   }
 
   /**
@@ -255,18 +252,9 @@ object PrivateImages {
   private fun shortcutIcon(context: Context, image: Image.ShortcutIcon): ByteArray? {
     val apps = context.getSystemService(LauncherApps::class.java)
     try {
-      if (image.packageName !in LauncherAppList.packages || !apps.hasShortcutHostPermission()) return null
-      val query =
-        LauncherApps.ShortcutQuery()
-          .setPackage(image.packageName)
-          .setShortcutIds(listOf(image.shortcutId))
-          .setQueryFlags(
-            LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
-              LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
-              LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
-          )
-      val shortcut = apps.getShortcuts(query, Process.myUserHandle())?.firstOrNull() ?: return null
-      val drawable = apps.getShortcutIconDrawable(shortcut, context.resources.displayMetrics.densityDpi) ?: return null
+      if (image.packageName !in LauncherAppList.packages) return null
+      val shortcut = AppActions.shortcuts(context, image.packageName, image.shortcutId).firstOrNull() ?: return null
+      val drawable = apps.getShortcutBadgedIconDrawable(shortcut, context.resources.displayMetrics.densityDpi) ?: return null
       val bitmap = Bitmap.createBitmap(SHORTCUT_PX, SHORTCUT_PX, Bitmap.Config.ARGB_8888)
       drawable.setBounds(0, 0, SHORTCUT_PX, SHORTCUT_PX)
       drawable.draw(Canvas(bitmap))

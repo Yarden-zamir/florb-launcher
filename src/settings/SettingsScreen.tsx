@@ -45,6 +45,7 @@ import { EXAMPLE_WIDGET } from '../../web/launcher/src/widget';
 import { RemoteSection } from './RemoteSection';
 import { BundleSection } from './BundleSection';
 import { IconSettings } from './IconSettings';
+import { shareableApps } from '../apps';
 import { appList } from '../iconPack';
 
 type Editing = { pane: PaneSpec; isNew: boolean } | null;
@@ -560,7 +561,7 @@ export function SettingsScreen({ config }: { config: Config }) {
         <IconSettings settings={settings} apps={apps} />
 
         <Section title="Apps" hint="Hide an app from the app list, or give it another name. Searching still finds hidden apps. Share app list sends the name and package name of every app, for example to make an icon pack.">
-          <Button label="Share app list" onPress={() => Share.share({ message: JSON.stringify(appList(apps), null, 2) }).catch(() => undefined)} />
+          <Button label="Share app list" onPress={() => Share.share({ message: JSON.stringify(appList(shareableApps(apps)), null, 2) }).catch(() => undefined)} />
           <TextInput style={styles.filter} placeholder="Find an app" value={appFilter} onChangeText={setAppFilter} autoCorrect={false} />
           {filteredApps.slice(0, appFilter.trim() === '' ? 12 : 60).map(app => (
             <AppRow

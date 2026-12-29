@@ -34,7 +34,7 @@ export function startGoneApps(): void {
   }
   started = true;
   const check = createGoneApps({
-    missing: async names => parseNames(await Florb.missingPackages(JSON.stringify(names))),
+    missing: async names => parseNames(await Florb.uninstalledApps(JSON.stringify(names))),
     read: readLauncherData,
     write: async change => parseWriteResult(await Florb.changeLauncherData(JSON.stringify(change))),
   });
