@@ -184,11 +184,11 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
     }
     val start = SystemClock.uptimeMillis()
     val layout = LayoutStore.owner(webView.context)
-    val generation = layout.generation
+    val before = layout.committed
     val answer = answer(request)
     Diagnostics.noteWork("${request::class.simpleName} of pane ${pane.id}", SystemClock.uptimeMillis() - start)
-    val written = layout.generation
-    if (written != generation) {
+    val written = layout.committed
+    if (written != before) {
       // The page hears that its change is stored once the change is on the disk (README R88).
       layoutFlushes.execute(
         Guard.runnable("flush of ${request::class.simpleName} of pane ${pane.id}") {

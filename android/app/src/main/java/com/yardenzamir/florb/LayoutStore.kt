@@ -62,6 +62,13 @@ class LayoutOwner(
   var generation = 1L
     private set
 
+  /**
+   * The generation of the last [commit]: what its writer gives to [flush]. Not [generation], which another thread raises
+   * when it goes back, also while the commit still shows the layout. Only the UI thread reads and changes it.
+   */
+  var committed = generation
+    private set
+
   /** The newest generation that is on the disk, and its text. */
   private var saved = Snapshot(generation, storage.read())
   /** The generations of writes that never reached the disk. */
@@ -162,6 +169,7 @@ class LayoutOwner(
         }
         storage.write(after)
         generation += 1
+        committed = generation
         Outcome.Stored(parsed, generation, before, after)
       }
     // Outside the lock, so a reader on another thread never waits for the views. Still on the UI thread, so the views
