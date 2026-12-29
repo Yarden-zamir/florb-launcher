@@ -10,7 +10,6 @@ const REASON: Record<KeptReason, { text: string; tone: StickerTone; tip: string 
   replaced: { text: 'Replaced', tone: 'ok', tip: 'A normal save replaced this version.' },
   'conflict-replaced': { text: 'Conflict: replaced', tone: 'warn', tip: 'A newer edit from an older revision replaced this version.' },
   'conflict-lost': { text: 'Conflict: lost', tone: 'other', tip: 'This edit came from an older revision and was older than the stored version, so the server did not apply it.' },
-  unreadable: { text: 'Unreadable', tone: 'other', tip: 'The phone could not read this layout of its own, and took the server version. The editor cannot open it; bin/florb-remote.mjs kept prints it.' },
 };
 
 type HistoryState =

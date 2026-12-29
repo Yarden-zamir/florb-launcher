@@ -3,8 +3,13 @@ package com.yardenzamir.florb
 import android.content.Context
 import android.os.Looper
 import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import com.facebook.react.ReactApplication
 import com.facebook.react.bridge.Arguments
+import java.io.File
+import java.io.IOException
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -17,14 +22,30 @@ import org.json.JSONObject
  * generation that it read, and the owner refuses the write with [Outcome.Changed] when another write came between, so
  * the writer changes the new layout again. Native writers read and write in one step on the UI thread, where the pages
  * write their keys, so they never start from an old layout.
+ *
+ * A write that replaces the layout, not an edit of it, first puts the exact old text into [copies] (README R89). Without
+ * that copy nothing is written. The first start of a new app version makes its copy here, before anything can write.
  */
-class LayoutOwner(private val storage: Storage, private val effects: Effects, private val onOwnerThread: () -> Boolean = { true }) {
+class LayoutOwner(private val storage: Storage, private val effects: Effects, private val copies: LayoutCopies, private val onOwnerThread: () -> Boolean = { true }) {
 
   /** Where the layout JSON lives: the shared preferences on the phone, memory in tests. */
   interface Storage {
     fun read(): String
 
+    /** Readers see [json] at once. It is on the disk after [flush]. */
     fun write(json: String)
+
+    /** Waits until every write is on the disk. False when it is not. Never on the UI thread. */
+    fun flush(): Boolean
+  }
+
+  init {
+    try {
+      copies.start(storage.read())
+    } catch (error: IOException) {
+      // Each replacement still makes its own copy or stops. The next start tries this one again.
+      effects.copyFailed(error)
+    }
   }
 
   /** What follows a stored change, on the thread of the change and in the order of the changes. */
@@ -34,6 +55,9 @@ class LayoutOwner(private val storage: Storage, private val effects: Effects, pr
 
     /** JavaScript hears of a change that it did not make itself (`florbConfigChanged`), so the sync sends it (RC5). */
     fun notifyJs()
+
+    /** The copy of the first start of an app version failed. */
+    fun copyFailed(error: IOException)
   }
 
   /** What a change touched. */
@@ -77,8 +101,10 @@ class LayoutOwner(private val storage: Storage, private val effects: Effects, pr
    * The one write path. [next] gets the stored JSON and answers the JSON to store, or null for nothing to write. With
    * [base], the write happens only when the stored layout is still that generation. [accept] may refuse the parsed
    * result with an [IllegalArgumentException]. [notify] is false only for a write of JavaScript, which hears its outcome.
+   * [replaces] names why the whole layout goes: the old one is copied first. The writer tells its caller of the success
+   * after [flush].
    */
-  fun commit(how: How, base: Long? = null, notify: Boolean = true, accept: (LauncherConfig) -> Unit = {}, next: (String) -> String?): Outcome {
+  fun commit(how: How, base: Long? = null, notify: Boolean = true, replaces: LayoutCopies.Reason? = null, accept: (LauncherConfig) -> Unit = {}, next: (String) -> String?): Outcome {
     check(onOwnerThread()) { "The stored layout changes only on the UI thread" }
     val outcome =
       synchronized(lock) {
@@ -96,6 +122,13 @@ class LayoutOwner(private val storage: Storage, private val effects: Effects, pr
           } catch (error: IllegalArgumentException) {
             return Outcome.Refused(error.message ?: "The layout is not valid")
           }
+        if (replaces != null && before != after) {
+          try {
+            copies.keep(before, replaces)
+          } catch (error: IOException) {
+            return Outcome.Refused("The layout of now could not be copied, so it did not change: ${error.message}")
+          }
+        }
         storage.write(after)
         generation += 1
         Outcome.Stored(parsed, generation, before, after)
@@ -107,11 +140,25 @@ class LayoutOwner(private val storage: Storage, private val effects: Effects, pr
     return outcome
   }
 
+  /** Copies the stored layout before a [commit] with [replaces], off the UI thread: the commit then finds the copy. */
+  fun prepareCopy(replaces: LayoutCopies.Reason) {
+    try {
+      copies.keep(snapshot().json, replaces)
+    } catch (_: IOException) {
+      // The commit tries again and refuses with the reason.
+    }
+  }
+
+  /** Waits until every write is on the disk. Throws [IOException] when it is not. Never on the UI thread. */
+  fun flush() {
+    if (!storage.flush()) throw IOException("The phone could not store the layout on its disk")
+  }
+
   /** Changes the stored layout as a JSON object. [NoLayout][Outcome.NoLayout] when none is stored. [edit] returns false for nothing to write. */
-  fun edit(how: How = How.Layout, accept: (LauncherConfig) -> Unit = {}, edit: (JSONObject) -> Boolean): Outcome {
+  fun edit(how: How = How.Layout, replaces: LayoutCopies.Reason? = null, accept: (LauncherConfig) -> Unit = {}, edit: (JSONObject) -> Boolean): Outcome {
     var missing = false
     val outcome =
-      commit(how, accept = accept) { before ->
+      commit(how, replaces = replaces, accept = accept) { before ->
         if (before.isEmpty()) {
           missing = true
           null
@@ -145,6 +192,28 @@ object LayoutStore {
 
   @Volatile private var owner: LayoutOwner? = null
 
+  /** The earlier layouts of this phone (README R89). */
+  @Volatile private var copies: LayoutCopies? = null
+
+  fun copies(context: Context): LayoutCopies =
+    copies
+      ?: synchronized(this) {
+        copies ?: LayoutCopies(File(context.applicationContext.filesDir, "layouts"), BuildConfig.VERSION_CODE, syncDir = ::syncDir).also { copies = it }
+      }
+
+  private fun syncDir(dir: File) {
+    try {
+      val folder = Os.open(dir.path, OsConstants.O_RDONLY, 0)
+      try {
+        Os.fsync(folder)
+      } finally {
+        Os.close(folder)
+      }
+    } catch (error: ErrnoException) {
+      throw IOException("The folder of the earlier layouts did not reach the disk", error)
+    }
+  }
+
   fun owner(context: Context): LayoutOwner =
     owner
       ?: synchronized(this) {
@@ -157,6 +226,9 @@ object LayoutStore {
                   override fun read(): String = prefs.getString(KEY, "") ?: ""
 
                   override fun write(json: String) = prefs.edit().putString(KEY, json).apply()
+
+                  // Android: a commit waits for every earlier apply, and writes again what did not reach the disk.
+                  override fun flush(): Boolean = prefs.edit().commit()
                 },
                 object : LayoutOwner.Effects {
                   override fun apply(stored: LauncherConfig, how: LayoutOwner.How) {
@@ -166,7 +238,10 @@ object LayoutStore {
                   override fun notifyJs() {
                     (app as ReactApplication).reactHost?.currentReactContext?.emitDeviceEvent("florbConfigChanged", Arguments.createMap())
                   }
+
+                  override fun copyFailed(error: IOException) = Diagnostics.record(Diagnostics.Tag.PANE, "The copy of the layout at the first start of this version failed: ${error.javaClass.simpleName}")
                 },
+                copies(app),
                 onOwnerThread = { Looper.getMainLooper().isCurrentThread },
               )
               .also { owner = it }
@@ -200,12 +275,12 @@ object LayoutStore {
   /**
    * Writes keys of the launcher data (README R86, `changeLauncherData` of specs/NativeFlorb.ts): `{before, after}`, each
    * by key. Writes only when each key of `before` still holds that value. Answers `stored`, `changed` (nothing written)
-   * or `none` (no layout yet). It keeps [undo].
+   * or `none` (no layout yet). It keeps [undo]. The layout with those tiles is copied first (README R89).
    */
   fun changeLauncherData(context: Context, change: JSONObject): String =
     when (
       val outcome =
-        owner(context).edit { root ->
+        owner(context).edit(replaces = LayoutCopies.Reason.GONE) { root ->
           val all = root.getJSONObject("appData")
           val next = GoneApps.applyIfSame(all.optJSONObject(Pane.LAUNCHER_ORIGIN), change.getJSONObject("before"), change.getJSONObject("after"))
           next?.let { all.put(Pane.LAUNCHER_ORIGIN, it) } != null

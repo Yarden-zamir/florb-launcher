@@ -18,19 +18,19 @@ export type Stored = {
   readonly by: string;
 };
 
+export const KEPT_REASONS = ['replaced', 'conflict-replaced', 'conflict-lost'] as const;
 /**
  * - `replaced`: a normal write replaced this version.
  * - `conflict-replaced`: a newer edit from a writer with an old revision replaced this version.
  * - `conflict-lost`: this write came from an old revision and was older than the stored version, so the server did not
  *   apply it.
- * - `unreadable`: a phone could not read its own layout and took the server's (RC12). `config` is what the phone had.
  */
-export type KeptReason = 'replaced' | 'conflict-replaced' | 'conflict-lost' | 'unreadable';
+export type KeptReason = (typeof KEPT_REASONS)[number];
 
 /** A version that is not current any more (`addToHistory`). */
 export type Kept = Stored & { readonly id: string; readonly keptAt: number; readonly reason: KeptReason };
 
-/** Kept versions of normal writes, and as many of the other reasons. */
+/** Kept versions of normal writes, and as many of conflicts. */
 export const HISTORY_LIMIT = 50;
 
 export type WriteRequest = {
@@ -96,7 +96,7 @@ export function addToHistory<T extends { readonly reason: KeptReason }>(history:
 
 /**
  * Compares two configurations by content. `validateConfig` output has a fixed key order, so JSON text compares.
- * `stored` can come from older rules: then it is never the same as `incoming`.
+ * `stored` can come from older rules (a version 1 layout before `convert-v1`): then it is never the same as `incoming`.
  */
 export function sameConfig(stored: Config, incoming: Config): boolean {
   let checked: Config;

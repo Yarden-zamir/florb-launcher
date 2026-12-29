@@ -4,7 +4,7 @@
  */
 import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from '../src/config';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
-import { decideWrite, type Kept, type Stored } from '../src/remote/protocol';
+import { decideWrite, type Stored } from '../src/remote/protocol';
 import { layoutKey } from '../src/remote/sync';
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void };
@@ -39,12 +39,15 @@ const mockEnv = {
   phone: layout('phone'),
   applied: [] as Config[],
   servers: new Map<string, Stored | null>(),
-  history: [] as Kept[],
   /** Requests as `METHOD origin path`. */
   requests: [] as string[],
   /** A request that waits until the test lets it answer. */
   hold: null as null | { match: string; gate: Deferred<void> },
   signedOut: false,
+  /** The server takes the request, and its answer never comes. */
+  dropAnswers: false,
+  /** The live socket is open and in step. */
+  connected: false,
   sockets: { opened: 0, closed: 0 },
 };
 
@@ -107,7 +110,7 @@ jest.mock('../src/remote/live', () => ({
   connectLive: () => {
     mockEnv.sockets.opened += 1;
     return {
-      connected: () => false,
+      connected: () => mockEnv.connected,
       close: () => {
         mockEnv.sockets.closed += 1;
       },
@@ -141,11 +144,10 @@ async function serve(url: string, init: { method?: string; body?: string }) {
     if (outcome.kind === 'accepted') {
       mockEnv.servers.set(origin, outcome.current);
     }
-    const kept = outcome.kind === 'unchanged' ? null : outcome.kept;
-    if (kept !== null) {
-      mockEnv.history.push(kept);
+    if (mockEnv.dropAnswers) {
+      throw new Error('Network request failed');
     }
-    return json(outcome.kind === 'rejected' ? 409 : 200, { outcome: outcome.kind, current: outcome.current, keptId: kept?.id ?? null });
+    return json(outcome.kind === 'rejected' ? 409 : 200, { outcome: outcome.kind, current: outcome.current });
   }
   return json(200, {});
 }
@@ -191,10 +193,11 @@ beforeEach(() => {
     phone: layout('phone'),
     applied: [],
     servers: new Map(),
-    history: [],
     requests: [],
     hold: null,
     signedOut: false,
+    dropAnswers: false,
+    connected: false,
     sockets: { opened: 0, closed: 0 },
   });
   (globalThis as { fetch: unknown }).fetch = serve;
@@ -236,8 +239,8 @@ describe('remote control start', () => {
   });
 });
 
-describe('settings changed before the stored ones load', () => {
-  it('keeps the rest of the stored settings: Remote control stays on, from the stored revision', async () => {
+describe('sync settings that do not load', () => {
+  it('a change before the load keeps the rest: Remote control stays on, from the stored revision', async () => {
     mockEnv.servers.set(A, stored(5, 'phone'));
     const runtime = start(linked);
     runtime.setDiagnosticsEnabled(false);
@@ -245,6 +248,57 @@ describe('settings changed before the stored ones load', () => {
     expect(mockEnv.saves).toEqual([]);
     await finishLoad();
     expect(mockEnv.saves.every(save => save.enabled === true && save.server === A && save.syncedRevision === 5 && save.diagnostics === false)).toBe(true);
+  });
+
+  it('a broken text gives the defaults, and a sync works again after the person turns it on', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    const runtime = start(null);
+    mockEnv.stored = '{';
+    await finishLoad();
+    expect(mockEnv.requests).toEqual([]);
+    runtime.setRemoteServer(A);
+    runtime.setRemoteEnabled(true);
+    await settle();
+    expect(mockEnv.saves[mockEnv.saves.length - 1]).toMatchObject({ enabled: true, server: A, syncedRevision: 5 });
+  });
+
+  it('a failed read saves nothing, and "Sync now" reads them again', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    const failing = deferred<string | null>();
+    mockEnv.load = { ...failing, promise: failing.promise.then(() => Promise.reject(new Error('disk'))) };
+    const runtime = start(linked);
+    failing.resolve(null);
+    await settle();
+    expect(mockEnv.saves).toEqual([]);
+    mockEnv.load = deferred<string | null>();
+    runtime.syncNow();
+    await finishLoad();
+    expect(mockEnv.requests).toContain(`GET ${A} /api/config`);
+    expect(mockEnv.saves.every(save => save.enabled === true && save.server === A)).toBe(true);
+  });
+});
+
+describe('a lost answer', () => {
+  it('the poll tries again, also while the live socket is healthy', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    start(linked);
+    await finishLoad();
+    mockEnv.connected = true;
+    mockEnv.phone = layout('moved');
+    mockEnv.dropAnswers = true;
+    mockEnv.localListener?.();
+    jest.advanceTimersByTime(3_000);
+    await settle();
+    expect(mockEnv.saves[mockEnv.saves.length - 1]).toMatchObject({ syncedRevision: 5, dirty: true });
+    mockEnv.dropAnswers = false;
+    jest.advanceTimersByTime(60_000);
+    await settle();
+    expect(mockEnv.saves[mockEnv.saves.length - 1]).toMatchObject({ syncedRevision: 6, dirty: false });
+    // In step again: the healthy socket needs no poll.
+    const { length } = mockEnv.requests;
+    jest.advanceTimersByTime(600_000);
+    await settle();
+    expect(mockEnv.requests).toHaveLength(length);
   });
 });
 
@@ -330,36 +384,5 @@ describe('paused sync', () => {
     await settle();
     expect(mockEnv.servers.get(A)).toMatchObject({ revision: 5, config: layout('phone') });
     expect(mockEnv.sockets.opened).toBe(2);
-  });
-
-  it('first link, "Use the online layout": the server has the phone layout before the phone stores the online one', async () => {
-    mockEnv.servers.set(A, stored(4, 'online'));
-    // The state that the start race of Florb 4.2 and earlier left behind, after the person turned Remote control on.
-    const runtime = start({ enabled: true, server: A, syncedRevision: 0, dirty: false, editedAt: 0 });
-    await finishLoad();
-    // The layout changed while the choice was open.
-    mockEnv.phone = layout('moved');
-    const gate = deferred<void>();
-    mockEnv.hold = { match: `PUT ${A} /api/config`, gate };
-    const chosen = runtime.chooseLayout('online');
-    await settle();
-    expect(mockEnv.applied).toEqual([]);
-    gate.resolve();
-    await chosen;
-    await settle();
-    expect(mockEnv.applied).toEqual([layout('online')]);
-    expect(mockEnv.history).toMatchObject([{ reason: 'conflict-lost', config: layout('moved') }]);
-    expect(mockEnv.servers.get(A)).toMatchObject({ revision: 4, config: layout('online') });
-  });
-
-  it('first link, "Use the online layout" without a sign-in: replaces nothing, and asks again later', async () => {
-    mockEnv.servers.set(A, stored(4, 'online'));
-    const runtime = start({ ...linked, syncedRevision: 0 });
-    await finishLoad();
-    mockEnv.signedOut = true;
-    await runtime.chooseLayout('online');
-    expect(mockEnv.applied).toEqual([]);
-    expect(mockEnv.phone).toEqual(layout('phone'));
-    expect(mockEnv.saves[mockEnv.saves.length - 1]).toMatchObject({ syncedRevision: 0 });
   });
 });
