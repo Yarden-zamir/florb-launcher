@@ -76,7 +76,7 @@ function overflowId(items: ReadonlyArray<GridItem>): string {
 
 /** The tiles of one cell that homeless items give to Overflow: a folder gives its tiles; a widget or the recent apps none. */
 function entriesOf(homeless: ReadonlyArray<GridItem>): DockEntry[] {
-  return homeless.flatMap(item => (item.tile.kind === 'folder' ? item.tile.tiles : isIconTile(item.tile) ? [entryOfItem(item)] : []));
+  return homeless.flatMap(item => (item.tile.kind === 'folder' ? item.tile.tiles : isIconTile(item.tile) && item.tile.kind !== 'unknown' ? [entryOfItem(item)] : []));
 }
 
 /** The items of one grid at a new size (rules 1 to 4). `extra` also goes into Overflow: the dock tiles that left. */
@@ -170,7 +170,7 @@ export function gridSettingsEntries(data: LauncherData, grid: GridSettings, home
       : { ...before, panes: Object.fromEntries(Object.entries(data.panes).map(([paneId, pane]) => [paneId, pane.items])), dock: data.dock };
   const next = reflow(base, size, dockPane);
   for (const [paneId, items] of Object.entries(next.panes)) {
-    entries[KEYS.pane(paneId)] = toJson({ items });
+    entries[KEYS.pane(paneId)] = toJson({ ...data.panes[paneId], items });
   }
   entries[KEYS.dock] = toJson(next.dock);
   entries[KEYS.reflow] = size.columns === base.columns && size.rows === base.rows ? null : toJson(base);

@@ -1,47 +1,23 @@
 /** The search pane (README R34): the search panel as a whole pane of the map. */
-import { useEffect, useLayoutEffect, useState } from 'preact/hooks';
-import { SWIPE_TRIGGERS } from './actions';
-import { applyTheme } from './applyTheme';
-import { useData } from './data';
-import { runAction } from './runner';
-import { call, onCommand, useLauncher } from './store';
+import { useState } from 'preact/hooks';
+import type { LauncherData } from './model';
+import type { LauncherState } from './protocol';
 import { Notices } from './ui/Notices';
+import { Page, usePageCommands } from './ui/Page';
 import { SearchPanel } from './ui/SearchPanel';
 
 export function SearchApp() {
-  const state = useLauncher();
-  const result = useData(state);
-  const colors = result.kind === 'ok' ? result.colors : 'fixed';
-  // Before the first paint: the page never shows Florb's colours first and the wallpaper's a frame later.
-  useLayoutEffect(() => applyTheme(state.theme, colors), [state.theme, colors]);
-  // A new panel on Home, Back or when the pane leaves the screen: the query is gone.
-  const [round, setRound] = useState(0);
-  // Launcher settings > Search settings: the next panel opens with them.
-  const [settingsAtStart, setSettingsAtStart] = useState(false);
-  const data = result.kind === 'ok' ? result.data : null;
+  return <Page>{(state, { data }) => <Search state={state} data={data} />}</Page>;
+}
 
-  useEffect(
-    () =>
-      onCommand(command => {
-        if (command.type === 'swipe' || command.type === 'run') {
-          // The global gestures of the app grids apply here too, like on the app list.
-          if (data !== null) {
-            runAction(command.type === 'run' ? command.action : data.gestures[SWIPE_TRIGGERS[command.direction]], data, { openSearch: () => setRound(value => value + 1) });
-          }
-          return;
-        }
-        setSettingsAtStart(command.type === 'searchSettings');
-        setRound(value => value + 1);
-      }),
-    [data],
-  );
-
-  if (data === null) {
-    return <div class="message" style={{ padding: `${state.insets.top + 40}px 24px` }}>The launcher data cannot be read: {result.kind === 'broken' ? result.message : ''}.</div>;
-  }
+function Search({ state, data }: { state: LauncherState; data: LauncherData }) {
+  // A new panel on Home, or when the pane leaves the screen: the query is gone. `settings`: it opens with Search settings.
+  const [round, setRound] = useState({ count: 0, settings: false });
+  const restart = (settings = false) => setRound(({ count }) => ({ count: count + 1, settings }));
+  usePageCommands(data, { openSearch: () => restart() }, () => restart(), command => command.type === 'searchSettings' && restart(true));
   return (
     <>
-      <SearchPanel key={round} state={state} data={data} overlay={false} settingsAtStart={settingsAtStart} onDone={() => setRound(value => value + 1)} onQuery={open => call({ type: 'backLayer', open })} />
+      <SearchPanel key={round.count} state={state} data={data} overlay={false} settingsAtStart={round.settings} onDone={() => restart()} />
       <Notices />
     </>
   );

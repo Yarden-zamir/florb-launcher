@@ -10,7 +10,7 @@ import { KEYS, toJson } from '../../launcher/src/model';
 import { PRESETS } from '../../launcher/src/rules/presets';
 import { TAG_LIMITS, cleanTag, sameTag, withAppTags } from '../../launcher/src/rules/tags';
 import { RuleFields } from './RuleFields';
-import type { AnyFolderTile, ContactTile, DockEntry, LinkTile, ShortcutTile } from '../../launcher/src/model';
+import type { AnyFolderTile, DockEntry } from '../../launcher/src/model';
 import { Icon } from '../../launcher/src/ui/Icon';
 import { TileIcon } from '../../launcher/src/ui/TileIcon';
 import type { Selection } from './GridEditor';
@@ -199,7 +199,7 @@ export function TilePanel({
     );
   }
 
-  if (item.tile.kind === 'shortcut' || item.tile.kind === 'contact' || item.tile.kind === 'link') {
+  if (item.tile.kind === 'shortcut' || item.tile.kind === 'contact' || item.tile.kind === 'link' || item.tile.kind === 'unknown') {
     const tile = item.tile;
     return (
       <div class="panel-body">
@@ -532,10 +532,10 @@ export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Ed
   );
 }
 
-const ICON_TILE_NAMES = { shortcut: 'Shortcut', contact: 'Contact', link: 'Link' } as const;
+const ICON_TILE_NAMES = { shortcut: 'Shortcut', contact: 'Contact', link: 'Link', unknown: 'Tile' } as const;
 
 /** What the panel says about a shortcut, contact or link tile (README R47). Add these tiles on the phone, from search. */
-function iconTileDetail(tile: ShortcutTile | ContactTile | LinkTile, apps: ReadonlyMap<string, AppEntry>): string {
+function iconTileDetail(tile: Exclude<IconTile, { kind: 'app' }>, apps: ReadonlyMap<string, AppEntry>): string {
   switch (tile.kind) {
     case 'shortcut':
       return `A shortcut of ${apps.get(tile.packageName)?.label ?? tile.packageName}. The phone shows its own icon.`;
@@ -543,6 +543,8 @@ function iconTileDetail(tile: ShortcutTile | ContactTile | LinkTile, apps: Reado
       return 'A contact. The phone shows the photo; the editor never gets it.';
     case 'link':
       return `Opens ${tile.url} outside the launcher.`;
+    case 'unknown':
+      return 'A newer version of Florb made this tile. It stays in the layout as it is.';
   }
 }
 

@@ -9,7 +9,7 @@
  *
  * Plain TypeScript without DOM types: the tests use it.
  */
-import { isPackageName, type ContactDetailKind, type Json, type SearchHandlerKind } from './protocol';
+import { isPackageName, type ContactDetailKind, type Json, type SearchHandlerKind } from '../protocol';
 
 export const SEARCH_SOURCES = [
   { id: 'contacts', label: 'Contacts and their details' },
@@ -153,6 +153,8 @@ export type SearchSettings = {
   readonly match: 'anywhere' | 'start';
   readonly handlers: Handlers;
   readonly swipes: { readonly [T in SwipeType]: SwipePair };
+  /** Fields that this version does not know: a newer Florb or the layout editor wrote them, and `toStored` keeps them. */
+  readonly unknown: Readonly<Record<string, Json>>;
 };
 
 export const SEARCH_SETTINGS_KEY = 'searchSettings';
@@ -170,10 +172,8 @@ export const DEFAULT_SEARCH_SETTINGS: SearchSettings = {
   match: 'anywhere',
   handlers: { defaults: {}, blocked: {}, hidden: [] },
   swipes: DEFAULT_SWIPES,
+  unknown: {},
 };
-/** The old name of the defaults. */
-export const ALL_SOURCES_ON = DEFAULT_SEARCH_SETTINGS;
-
 // --- Reading ---------------------------------------------------------------------------------------------------------
 
 type JsonObject = { readonly [key: string]: Json };
@@ -313,10 +313,6 @@ export function parseSearchSettings(value: Json | undefined): SearchSettings {
   }
   const object = objectOf(value, '(settings)');
   const known = ['off', 'order', 'max', 'contactDetails', 'contactApps', 'engine', 'recents', 'enterOpensFirst', 'keyboardAtOnce', 'match', 'handlers', 'swipes'];
-  const unknown = Object.keys(object).find(key => !known.includes(key));
-  if (unknown !== undefined) {
-    fail(`${unknown} is not a search setting`);
-  }
   const d = DEFAULT_SEARCH_SETTINGS;
   const order = object.order === undefined ? d.order : listOf(object.order, d.order, 'order');
   if (order.length !== d.order.length) {
@@ -347,6 +343,7 @@ export function parseSearchSettings(value: Json | undefined): SearchSettings {
     match: object.match === undefined ? d.match : oneOf(object.match, ['anywhere', 'start'] as const, 'match'),
     handlers: parseHandlers(object.handlers),
     swipes: parseSwipes(object.swipes),
+    unknown: Object.fromEntries(Object.entries(object).filter(([key]) => !known.includes(key))),
   };
 }
 
@@ -355,7 +352,7 @@ export function parseSearchSettings(value: Json | undefined): SearchSettings {
 /** The settings as stored data: only what differs from the defaults, so a layout stays short. */
 export function toStored(settings: SearchSettings): Json {
   const d = DEFAULT_SEARCH_SETTINGS;
-  const out: { [key: string]: Json } = { off: SOURCE_IDS.filter(id => settings.off.has(id)) };
+  const out: { [key: string]: Json } = { ...settings.unknown, off: SOURCE_IDS.filter(id => settings.off.has(id)) };
   if (settings.order.join() !== d.order.join()) {
     out.order = [...settings.order];
   }

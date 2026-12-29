@@ -42,6 +42,7 @@ export function appOfTile(tile: IconTile): string | null {
       return tile.packageName;
     case 'contact':
     case 'link':
+    case 'unknown':
       return null;
   }
 }
@@ -53,6 +54,7 @@ function keepsTile(tile: Tile | TextTile, keep: Keep): boolean {
     case 'shortcut':
     case 'contact':
     case 'link':
+    case 'unknown':
       return keep(tile);
     case 'folder':
     case 'dynamic':
@@ -129,7 +131,10 @@ const STRIP: { readonly [K in KeyName]: ((value: Json, keep: Keep) => Json) | nu
   gestures: null,
   tags: null,
   dock: (value, keep) => toJson(stripEntries(parseDock(value), keep)),
-  pane: (value, keep) => toJson({ items: stripItems(parseGridPane(value).items, keep) }),
+  pane: (value, keep) => {
+    const pane = parseGridPane(value);
+    return toJson({ ...pane, items: stripItems(pane.items, keep) });
+  },
   canvas: (value, keep) => toJson(stripCanvas(parseCanvas(value), keep)),
   reflow: (value, keep) => toJson(stripReflow(parseReflowBase(value), keep)),
   focus: (value, keep) => toFocusJson(stripFocus(parseFocus(value), keep)),
