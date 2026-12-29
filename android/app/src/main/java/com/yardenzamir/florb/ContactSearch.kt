@@ -11,9 +11,8 @@ import org.json.JSONObject
 import java.util.Collections
 
 /**
- * Contacts in search with their details (README R53). The caller checks the Contacts permission first. Runs on the UI
- * thread: the bridge answers there, and each query reads a local database with an index. Revisit if search stutters
- * with a large address book.
+ * Contacts in search with their details (README R53). The caller checks the Contacts permission first. [search] runs
+ * off the UI thread ([BridgeMessages.Request.PhoneRead]); a tap on one contact reads its rows on it.
  */
 class ContactSearch(private val context: Context) {
   private val resolver = context.contentResolver

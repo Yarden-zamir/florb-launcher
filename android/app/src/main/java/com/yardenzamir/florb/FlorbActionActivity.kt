@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
-import android.widget.Toast
 import java.util.concurrent.Executors
 
 /**
@@ -35,7 +34,7 @@ class FlorbActionActivity : Activity() {
         alias?.action ?: FlorbActions.parse(intent.dataString ?: throw FlorbActions.Refused("The intent has no florb:// address"))
       } catch (error: FlorbActions.Refused) {
         Log.w(TAG, "Refused an action: ${error.message}")
-        Toast.makeText(this, getString(R.string.action_refused, error.message), Toast.LENGTH_LONG).show()
+        toast(R.string.action_refused, error.message)
         return
       }
     run(this, action)
@@ -54,14 +53,14 @@ class FlorbActionActivity : Activity() {
         try {
           context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: ActivityNotFoundException) {
-          Toast.makeText(context, context.getString(R.string.action_nothing_opens), Toast.LENGTH_LONG).show()
+          context.toast(R.string.action_nothing_opens)
         }
       }
       when (action) {
         FlorbAction.Notifications -> expandNotifications(context)
         FlorbAction.Lock ->
           if (!LockService.lock()) {
-            Toast.makeText(context, context.getString(R.string.action_lock_off), Toast.LENGTH_LONG).show()
+            context.toast(R.string.action_lock_off)
             start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
           }
         FlorbAction.Settings -> start(Intent(context, SettingsActivity::class.java))
@@ -100,14 +99,14 @@ class FlorbActionActivity : Activity() {
         try {
           FocusModes.modes(LauncherConfig.load(context))
         } catch (_: FocusModes.Broken) {
-          Toast.makeText(context, context.getString(R.string.action_refused, "the focus modes of the layout do not read"), Toast.LENGTH_LONG).show()
+          context.toast(R.string.action_refused, "the focus modes of the layout do not read")
           return
         }
       val (mode, minutes) =
         when (action) {
           is FlorbAction.Focus -> {
             if (modes.none { it.id == action.mode }) {
-              Toast.makeText(context, context.getString(R.string.action_refused, "the layout has no focus mode ${action.mode}"), Toast.LENGTH_LONG).show()
+              context.toast(R.string.action_refused, "the layout has no focus mode ${action.mode}")
               return
             }
             action.mode to action.minutes
@@ -120,7 +119,7 @@ class FlorbActionActivity : Activity() {
         }
       Focus.choose(context, mode, minutes)
       val name = modes.firstOrNull { it.id == mode }?.name
-      Toast.makeText(context, if (name == null) context.getString(R.string.focus_off) else context.getString(R.string.focus_on, name), Toast.LENGTH_SHORT).show()
+      context.toast(if (name == null) context.getString(R.string.focus_off) else context.getString(R.string.focus_on, name))
     }
 
     private fun launcherApps(context: Context) = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
@@ -129,7 +128,7 @@ class FlorbActionActivity : Activity() {
     private fun openApp(context: Context, packageName: String): Boolean {
       val activity = launcherApps(context).getActivityList(packageName, Process.myUserHandle()).firstOrNull()
       if (activity == null) {
-        Toast.makeText(context, context.getString(R.string.action_no_app, packageName), Toast.LENGTH_LONG).show()
+        context.toast(R.string.action_no_app, packageName)
         return false
       }
       launcherApps(context).startMainActivity(activity.componentName, Process.myUserHandle(), null, null)
@@ -143,7 +142,7 @@ class FlorbActionActivity : Activity() {
     private fun openLastApp(context: Context) {
       val app = context.applicationContext
       if (!RecentApps.hasAccess(app)) {
-        Toast.makeText(app, app.getString(R.string.action_usage_off), Toast.LENGTH_LONG).show()
+        app.toast(R.string.action_usage_off)
         app.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         return
       }
@@ -157,7 +156,7 @@ class FlorbActionActivity : Activity() {
           val target = if (recent.length() > index) recent.getString(index) else null
           android.os.Handler(android.os.Looper.getMainLooper()).post(
             Guard.runnable("last app") {
-              if (target == null) Toast.makeText(app, app.getString(R.string.action_no_last_app), Toast.LENGTH_SHORT).show() else openApp(app, target)
+              if (target == null) app.toast(R.string.action_no_last_app) else openApp(app, target)
             }
           )
         }

@@ -31,6 +31,7 @@
       android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher_round"
       android:allowBackup="false"
+      android:enableOnBackInvokedCallback="true"
       android:theme="@style/AppTheme"
       android:usesCleartextTraffic="${usesCleartextTraffic}"
       android:supportsRtl="true">
@@ -127,7 +128,13 @@
         android:name="com.yardenzamir.florb.action.Settings"
         android:targetActivity=".FlorbActionActivity"
         android:label="@string/action_label_settings"
-        android:exported="true" />
+        android:exported="true">
+        <!-- Android's App info of Florb links here: a way into the settings that needs no launcher page (README R67). -->
+        <intent-filter>
+          <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+          <category android:name="android.intent.category.DEFAULT" />
+        </intent-filter>
+      </activity-alias>
       <activity-alias
         android:name="com.yardenzamir.florb.action.Editor"
         android:targetActivity=".FlorbActionActivity"

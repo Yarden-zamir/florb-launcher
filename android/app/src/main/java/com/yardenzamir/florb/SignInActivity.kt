@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.webkit.CookieManager
-import android.widget.Toast
 
 /**
  * Remote control sign-in (docs/remote.md "Sign-in"). [open] shows the login of the sync server in the person's browser,
@@ -34,7 +33,7 @@ class SignInActivity : Activity() {
         SignInLink.cookie(pending, intent.dataString.orEmpty(), intent.getStringExtra(EXTRA_SESSION), System.currentTimeMillis() / 1000)
       } catch (error: SignInLink.Refused) {
         Log.w(TAG, "Refused a sign-in: ${error.message}")
-        Toast.makeText(app, app.getString(R.string.sign_in_refused, error.message), Toast.LENGTH_LONG).show()
+        app.toast(R.string.sign_in_refused, error.message)
         return
       }
     // One answer for each sign-in.
@@ -46,7 +45,7 @@ class SignInActivity : Activity() {
       Guard.run("sign-in cookie") {
         cookies.flush()
         val text = if (stored) app.getString(R.string.sign_in_done) else app.getString(R.string.sign_in_refused, "Android did not store it")
-        Toast.makeText(app, text, Toast.LENGTH_LONG).show()
+        app.toast(text)
         app.startActivity(
           Intent(app, SettingsActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -70,7 +69,7 @@ class SignInActivity : Activity() {
           Intent(Intent.ACTION_VIEW, Uri.parse(pending.address)).addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
       } catch (_: ActivityNotFoundException) {
-        Toast.makeText(context, context.getString(R.string.action_nothing_opens), Toast.LENGTH_LONG).show()
+        context.toast(R.string.action_nothing_opens)
       }
     }
 

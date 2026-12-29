@@ -16,22 +16,12 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
-import android.text.Editable
-import android.text.TextWatcher
 import android.util.Log
 import android.util.SizeF
 import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
-import android.widget.BaseAdapter
-import android.widget.EditText
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ListView
 import android.widget.PopupMenu
-import android.widget.TextView
-import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -86,6 +76,7 @@ class AppWidgets(
   private data class Pending(val paneId: String, val appWidgetId: Int, val target: Target)
 
   private var pending: Pending? = null
+  private var picker: AlertDialog? = null
 
   init {
     deleteUnknownIds()
@@ -130,7 +121,7 @@ class AppWidgets(
     } catch (error: IllegalArgumentException) {
       // Florb wrote this text, so this is a bug. Say so, and start the pane empty: its widget ids go at the next start.
       Log.e(TAG, "Pane $paneId", error)
-      toast("The Android widgets of this pane could not be read")
+      activity.toast("The Android widgets of this pane could not be read")
       prefs.edit().remove(paneId).apply()
       emptyList()
     }
@@ -354,7 +345,7 @@ class AppWidgets(
   /** A long press on an empty cell: Florb's list of widgets, and the widget goes there. */
   override fun addAt(view: AppWidgetPaneView, col: Int, row: Int) {
     if (view.pane.grid.boxes.size >= AppWidgetGrid.ITEMS_LIMIT) {
-      toast(activity.getString(R.string.app_widgets_full, AppWidgetGrid.ITEMS_LIMIT))
+      activity.toast(R.string.app_widgets_full, AppWidgetGrid.ITEMS_LIMIT)
       return
     }
     showProviderList(view, Target.NewBox(col, row))
@@ -365,7 +356,7 @@ class AppWidgets(
     val provider = view.pane.grid.box(boxId)?.widgets?.getOrNull(card) ?: return
     val info = providerInfo(provider)
     if (info == null) {
-      toast(placeholderText(provider))
+      activity.toast(placeholderText(provider))
       return
     }
     startAdd(view, Target.Card(boxId, card), info)
@@ -382,52 +373,20 @@ class AppWidgets(
     bind(info)
   }
 
-  /** Florb's own list of the widgets on the phone: preview, name, app and size in cells, with a search field. */
   private fun showProviderList(view: AppWidgetPaneView, target: Target) {
-    val all =
-      manager.installedProviders.sortedWith(compareBy({ appLabel(it.provider.packageName).lowercase() }, { it.loadLabel(activity.packageManager).lowercase() }))
-    if (all.isEmpty()) {
-      toast(activity.getString(R.string.app_widgets_none))
-      return
-    }
-    val themed = ContextThemeWrapper(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-    val adapter = ProviderAdapter(view, all)
-    fun dp(value: Int) = (value * density).toInt()
-    val search =
-      EditText(themed).apply {
-        hint = activity.getString(R.string.app_widgets_search)
-        setSingleLine()
-        addTextChangedListener(
-          object : TextWatcher {
-            override fun beforeTextChanged(text: CharSequence?, start: Int, count: Int, after: Int) = Unit
+    val providers = manager.installedProviders
+    if (providers.isEmpty()) activity.toast(R.string.app_widgets_none)
+    else picker = WidgetPicker(activity, providers, ::appLabel, { defaultSpan(view, it).first }) { startAdd(view, target, it) }.show()
+  }
 
-            override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) = Unit
-
-            override fun afterTextChanged(text: Editable?) = adapter.filter(text?.toString().orEmpty())
-          }
-        )
-      }
-    val list = ListView(themed).apply { this.adapter = adapter }
-    val content =
-      LinearLayout(themed).apply {
-        orientation = LinearLayout.VERTICAL
-        setPadding(dp(20), dp(4), dp(20), 0)
-        addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        addView(list, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-      }
-    val dialog =
-      AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-        .setTitle(R.string.app_widgets_pick_title)
-        .setView(content)
-        .setNegativeButton(android.R.string.cancel, null)
-        .create()
-    list.setOnItemClickListener { _, _, position, _ ->
-      dialog.dismiss()
-      startAdd(view, target, adapter.getItem(position))
+  /** The Home button closes the widget list, a widget's menu and a resize. */
+  fun closeAll() {
+    picker?.dismiss()
+    picker = null
+    views.values.forEach {
+      it.closeMenu()
+      it.endEditing()
     }
-    dialog.show()
-    // A list of many widgets takes most of the screen; the dialog would wrap it.
-    dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, (activity.resources.displayMetrics.heightPixels * 0.8f).toInt())
   }
 
   /** Binds the pending id to [info]: at once when Android allows it, else after Android's dialog. */
@@ -510,7 +469,7 @@ class AppWidgets(
         is Target.NewBox -> {
           val (default, limits) = defaultSpan(view, info)
           AppWidgetGrid.placeNew(grid, target.col, target.row, default, limits).also {
-            if (it == null) toast(activity.getString(R.string.app_widgets_no_room, info.loadLabel(activity.packageManager), limits.minW, limits.minH))
+            if (it == null) activity.toast(R.string.app_widgets_no_room, info.loadLabel(activity.packageManager), limits.minW, limits.minH)
           }
         }
         is Target.Stack -> grid.box(target.boxId)?.takeIf { it.widgets.size < AppWidgetGrid.STACK.last }?.span
@@ -638,7 +597,7 @@ class AppWidgets(
         try {
           startSetup(view.pane.id, appWidgetId, info, REQUEST_RECONFIGURE)
         } catch (_: RuntimeException) {
-          toast(activity.getString(R.string.pane_no_handler, info.loadLabel(activity.packageManager)))
+          activity.toast(R.string.pane_no_handler, info.loadLabel(activity.packageManager))
         }
       }
     }
@@ -713,58 +672,6 @@ class AppWidgets(
     } catch (_: PackageManager.NameNotFoundException) {
       packageName
     }
-
-  private fun toast(text: String) = Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
-
-  /** The rows of Florb's widget list; [filter] keeps the widgets whose name or app holds the text. */
-  private inner class ProviderAdapter(private val view: AppWidgetPaneView, private val all: List<AppWidgetProviderInfo>) : BaseAdapter() {
-    private val labels = all.associateWith { it.loadLabel(activity.packageManager).toString() to appLabel(it.provider.packageName) }
-    private var shown = all
-
-    fun filter(text: String) {
-      val query = text.trim().lowercase()
-      shown = if (query.isEmpty()) all else all.filter { info -> labels.getValue(info).let { (label, app) -> query in label.lowercase() || query in app.lowercase() } }
-      notifyDataSetChanged()
-    }
-
-    override fun getCount() = shown.size
-
-    override fun getItem(position: Int): AppWidgetProviderInfo = shown[position]
-
-    override fun getItemId(position: Int) = position.toLong()
-
-    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-      val row = convertView as? LinearLayout ?: newRow(parent.context)
-      val info = shown[position]
-      val dpi = activity.resources.displayMetrics.densityDpi
-      (row.getChildAt(0) as ImageView).setImageDrawable(info.loadPreviewImage(activity, dpi) ?: info.loadIcon(activity, dpi))
-      val texts = row.getChildAt(1) as LinearLayout
-      val (label, app) = labels.getValue(info)
-      val (span) = defaultSpan(view, info)
-      (texts.getChildAt(0) as TextView).text = label
-      (texts.getChildAt(1) as TextView).text = activity.getString(R.string.app_widgets_pick_detail, app, span.first, span.second)
-      return row
-    }
-
-    private fun newRow(context: Context): LinearLayout {
-      fun dp(value: Int) = (value * density).toInt()
-      return LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setPadding(0, dp(10), 0, dp(10))
-        addView(ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }, LinearLayout.LayoutParams(dp(72), dp(56)))
-        addView(
-          LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), 0, 0, 0)
-            addView(TextView(context).apply { textSize = 16f })
-            addView(TextView(context).apply { textSize = 13f; alpha = 0.7f })
-          },
-          LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-        )
-      }
-    }
-  }
 
   private class Host(context: Context, private val onProvidersChange: () -> Unit) : AppWidgetHost(context, HOST_ID) {
     override fun onCreateView(context: Context, appWidgetId: Int, appWidget: AppWidgetProviderInfo?): AppWidgetHostView = FlorbWidgetHostView(context)

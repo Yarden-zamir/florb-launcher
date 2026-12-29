@@ -79,4 +79,9 @@
     <string name="safe_mode_retry">Try normal start</string>
     <string name="sheet_undo_changed">The layout changed since then. Remove it by hand.</string>
     <string name="mini_pane_expand">Full screen</string>
+    <string name="notice_change_home">Change the Home app</string>
+    <string name="ways_out_notice">Florb: where do you want to go? Four quick presses of Home open this card.</string>
+    <string name="pane_problem_retry">Open again</string>
+    <string name="pane_problem_renderer">Android\'s web view crashed 3 times in a minute, so Florb closed the websites to keep Home running.</string>
+    <string name="app_widgets_menu">Widget menu</string>
 </resources>
