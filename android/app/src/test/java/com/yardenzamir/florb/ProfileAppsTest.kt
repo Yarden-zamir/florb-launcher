@@ -2,6 +2,7 @@ package com.yardenzamir.florb
 
 import com.yardenzamir.florb.apps.AppCatalog
 import com.yardenzamir.florb.apps.Profile
+import com.yardenzamir.florb.apps.ProfileKinds
 import com.yardenzamir.florb.apps.Screen
 import org.json.JSONArray
 import org.json.JSONObject
@@ -95,6 +96,27 @@ class ProfileAppsTest {
       assertEquals(emptySet<String>(), ProfileApps.added(null, write, setOf(10L)))
     }
     assertEquals(emptySet<String>(), ProfileApps.added(null, JSONArray(listOf("com.a", "com.secret", "com.mail.10", "12", "1.12 kg", "see p.12", "p.12", "https://a.b/c.12")), space))
+  }
+
+  @Test
+  fun `a profile that Android does not name is private everywhere, until Android names it`() {
+    val kinds = ProfileKinds()
+    for (ask in listOf<() -> Profile.Kind?>({ null }, { throw SecurityException("no") })) {
+      val profile = Profile(12, kinds.of(12, ask), quiet = false, unlocked = true)
+      // The app list, and what goes to JavaScript and to files.
+      val apps = apps(own, profile)
+      assertTrue(apps.single { it.key.profile == 12L }.private)
+      assertFalse(tells(ProfileApps.forJavaScript(apps) { it.iconFile }.toString()))
+      // The check of a page write.
+      assertEquals(setOf("com.secret.12"), ProfileApps.added(null, JSONArray(listOf("com.secret.12")), kinds.privateSerials()))
+    }
+    assertEquals(Profile.Kind.WORK, kinds.of(12) { Profile.Kind.WORK })
+    assertEquals(emptySet<Long>(), kinds.privateSerials())
+    // A name stays, also when Android does not answer later.
+    assertEquals(Profile.Kind.PRIVATE, kinds.of(13) { Profile.Kind.PRIVATE })
+    assertEquals(Profile.Kind.PRIVATE, kinds.of(13) { null })
+    assertEquals(Profile.Kind.WORK, kinds.of(12) { null })
+    assertEquals(setOf(13L), kinds.privateSerials())
   }
 
   @Test

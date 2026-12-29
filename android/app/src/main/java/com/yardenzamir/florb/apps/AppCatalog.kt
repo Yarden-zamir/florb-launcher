@@ -37,6 +37,31 @@ data class Profile(
     get() = kind != Kind.OWN && kind != Kind.UNKNOWN && (ready || !hiddenWhenLocked)
 }
 
+/**
+ * The kind of each profile by serial number, and the only answer to what is private: the app list, the notifications and
+ * the check of page writes all ask here. A profile that Android does not name, or refuses to, is [Profile.Kind.UNKNOWN],
+ * which is private, until Android names it. A named profile never becomes another kind.
+ */
+class ProfileKinds {
+  private val kinds = HashMap<Long, Profile.Kind>()
+
+  /** [ask] gives the kind that Android tells now, or null. */
+  @Synchronized fun of(serial: Long, ask: () -> Profile.Kind?): Profile.Kind {
+    kinds[serial]?.takeIf { it != Profile.Kind.UNKNOWN }?.let { return it }
+    val kind =
+      try {
+        ask()
+      } catch (_: RuntimeException) {
+        null
+      } ?: Profile.Kind.UNKNOWN
+    kinds[serial] = kind
+    return kind
+  }
+
+  /** Every private profile that this process saw, also while it is locked. */
+  @Synchronized fun privateSerials(): Set<Long> = kinds.filterValues { it.private }.keys.toSet()
+}
+
 /** One launcher screen as Android lists it. */
 data class Screen(
   val profile: Long,
