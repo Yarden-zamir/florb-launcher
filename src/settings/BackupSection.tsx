@@ -6,7 +6,7 @@ import { seedConfig } from '../seed';
 import { useApps, useConfigState, writeConfig } from '../store';
 import { Button, HIT_SLOP, Row, Section, palette } from './controls';
 
-/** A copy of LayoutCopies.kt (README R89). */
+/** A copy of LayoutCopies.kt (README R91). */
 type Copy = { readonly id: string; readonly at: number; readonly reason: keyof typeof REASONS; readonly version: number };
 
 const REASONS = {
@@ -20,7 +20,7 @@ const SHOWN = 5;
 
 const messageOf = (problem: unknown) => (problem instanceof Error ? problem.message : String(problem));
 
-/** Settings > Backup (README R14, R89). It also works while the phone cannot read the stored layout. */
+/** Settings > Backup (README R14, R91). It also works while the phone cannot read the stored layout. */
 export function BackupSection() {
   const state = useConfigState();
   const apps = useApps();

@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * Whatever the sync does, no layout gets lost (docs/remote.md RC3, RC4, RC7, RC9; README R89): the sync step of the phone
+ * Whatever the sync does, no layout gets lost (docs/remote.md RC3, RC4, RC7, RC9; README R91): the sync step of the phone
  * (src/remote/sync.ts) against the real server API (server/api.ts), both in memory. The phone here copies a layout before
  * it replaces it, like LayoutOwner (LayoutOwnerTest.kt, LayoutCopiesTest.kt check that part).
  */

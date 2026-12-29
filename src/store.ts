@@ -85,7 +85,7 @@ export function getConfigState(): ConfigState {
 /**
  * Changes the stored layout on the phone: `change` gets the stored layout and answers the new one, or null for no
  * change. When a page wrote in between, `change` runs again on the new layout. Answers false when nothing was stored;
- * a failure shows an alert, and the stored layout stays. `replaces` is for a write that is not an edit (README R89).
+ * a failure shows an alert, and the stored layout stays. `replaces` is for a write that is not an edit (README R91).
  */
 export async function writeConfig(change: (state: ConfigState) => Config | null, replaces: Replaces = ''): Promise<boolean> {
   try {
@@ -109,7 +109,7 @@ export function updateConfig(change: (config: Config) => Config): Promise<boolea
 
 /**
  * Stores a configuration from the sync server when the stored one is still the generation `base`, so a change on the
- * phone in between is never lost (it goes up next, docs/remote.md RC7). The phone keeps a copy of the old one (README R89).
+ * phone in between is never lost (it goes up next, docs/remote.md RC7). The phone keeps a copy of the old one (README R91).
  * `edited`: the server does not have the old one. It is not a local change (RC6). Answers
  * `changed` when a change came first; throws when the launcher refuses it.
  */

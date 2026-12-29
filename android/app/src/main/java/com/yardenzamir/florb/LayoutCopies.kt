@@ -7,7 +7,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Copies of earlier layouts on this phone (README R89): the exact stored text, one file each in [dir], named
+ * Copies of earlier layouts on this phone (README R91): the exact stored text, one file each in [dir], named
  * `<time>-<reason>-<version code>.json`. [LayoutOwner] makes one before it replaces the layout, and stops when that
  * fails. A copy is on the disk before [keep] returns.
  *

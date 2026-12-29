@@ -38,7 +38,7 @@ export type LocalSide = {
    * Stores a configuration from the server when the stored layout is still the generation `base`. Answers `changed`
    * when a local change came first: nothing is stored, and that change goes up next (RC7). Throws when the launcher
    * refuses it; the old one then stays. `edited`: the phone layout has edits that lost, or the server never had it, so
-   * its copy (README R89) has a place apart from those of ordinary updates.
+   * its copy (README R91) has a place apart from those of ordinary updates.
    */
   apply(config: Config, base: number, edited: boolean): Promise<'stored' | 'changed'>;
   /** The current sync state. It changes while a call is open when the user changes the layout. */
@@ -72,7 +72,7 @@ export function layoutKey(config: Config): string {
  *   this, also the first one to an empty server.
  * - Without local changes, a newer server revision replaces the local configuration. A layout that differs from the last
  *   synced one (`syncedKey`) counts as a local change, so it goes up first.
- * - Whatever replaces the layout, the native side first keeps a copy of it on the phone (README R89, LayoutCopies.kt).
+ * - Whatever replaces the layout, the native side first keeps a copy of it on the phone (README R91, LayoutCopies.kt).
  * - A change that the user makes while a call is open stays dirty and goes up on the next step.
  * - Without a local configuration that the phone can read, the server's configuration replaces it.
  * - A server version is stored only when the phone layout is still the one that the step read (README R88), so a
@@ -153,7 +153,7 @@ export function choosePhone(online: Stored, now: number): SyncState {
 
 /**
  * First link, "Use the online layout": stores the online layout. The phone layout stays on the phone as an earlier layout
- * (README R89); nothing goes up, so a lost answer cannot make it the online one. Throws when the launcher refuses it, or when a change
+ * (README R91); nothing goes up, so a lost answer cannot make it the online one. Throws when the launcher refuses it, or when a change
  * on the phone came during the write (the person picks again).
  */
 export async function chooseOnline(local: LocalSide, online: Stored): Promise<SyncState> {
