@@ -66,12 +66,10 @@ class FlorbNotifications : NotificationListenerService() {
 
   private fun filteredOut(sbn: StatusBarNotification): Boolean {
     val notification = sbn.notification
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val ranking = Ranking()
-      if (currentRanking.getRanking(sbn.key, ranking)) {
-        if (!ranking.canShowBadge()) return true
-        if (ranking.channel?.id == NotificationChannel.DEFAULT_CHANNEL_ID && notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return true
-      }
+    val ranking = Ranking()
+    if (currentRanking.getRanking(sbn.key, ranking)) {
+      if (!ranking.canShowBadge()) return true
+      if (ranking.channel?.id == NotificationChannel.DEFAULT_CHANNEL_ID && notification.flags and Notification.FLAG_ONGOING_EVENT != 0) return true
     }
     return Notifications.hidden(notification.flags, Notifications.title(notification.extras), Notifications.text(notification.extras))
   }

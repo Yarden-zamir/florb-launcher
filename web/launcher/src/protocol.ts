@@ -1,5 +1,5 @@
 /**
- * The launcher bridge: the messages between Florb (LauncherBridge.kt) and a pane that acts as a launcher.
+ * The launcher bridge: the messages between Florb (BridgeMessages.kt) and a pane that acts as a launcher.
  * A pane is a web page in one cell of the page map. The bundled grid and app list panes use the bridge, and so does any
  * pane with `launcher: true`. The Kotlin side checks
  * every message again; `__tests__/protocol.test.ts` and `LauncherBridgeTest.kt` check the same examples.
@@ -367,7 +367,7 @@ export function contactPhotoAddress(lookupKey: string): string {
   return `${LAUNCHER_ORIGIN}/private/contact/${encodeURIComponent(lookupKey)}`;
 }
 
-/** The limits of search messages. The same values as `BridgeMessages` in LauncherBridge.kt. */
+/** The limits of search messages. The same values as `BridgeMessages.kt`. */
 export const SEARCH_MESSAGE_LIMITS = {
   query: 500,
   providerName: 40,

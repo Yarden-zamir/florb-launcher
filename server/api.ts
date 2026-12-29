@@ -22,6 +22,7 @@ import {
 } from '../src/remote/protocol';
 import { isIconPackId, type FlorbPackId } from '../src/config';
 import { downloadPack } from '../src/iconPack';
+import { textHash } from '../web/launcher/src/widget';
 import type { Identity } from './access';
 
 /** The part of Durable Object storage that the API uses. A Map-backed fake implements it in the tests. */
@@ -31,8 +32,8 @@ export type Storage = {
   delete(key: string): Promise<boolean>;
 };
 
-/** One line of `GET /api/history`. The full version is at `GET /api/history/<id>`. */
-export type KeptSummary = Omit<Kept, 'config'>;
+/** One line of `GET /api/history`. The full version is at `GET /api/history/<id>`. `key`: a hash of its layout. */
+export type KeptSummary = Omit<Kept, 'config'> & { readonly key?: string };
 
 /** The open live sockets (server/live.ts `liveOf`, docs/remote.md RC22). */
 export type Live = {
@@ -45,8 +46,11 @@ export type Live = {
 /** A call writes "last seen" of its client only when the stored time is older than this (RC25). */
 export const SEEN_WRITE_MS = 60_000;
 
-/** Requests above this size are refused. A layout is a few tens of KB. */
-export const BODY_LIMIT = 512 * 1024;
+/**
+ * Requests above this many bytes are refused. A layout is a few tens of KB, but the data of site panes can be much more
+ * (`DATA_LIMITS`). One value of the storage takes 8 MB, and it can hold a text at two bytes a character.
+ */
+export const BODY_LIMIT = 3 * 1024 * 1024;
 
 const KEYS = { current: 'current', history: 'history', apps: 'apps', widgets: 'widgets', seen: 'seen', diagnostics: 'diagnostics' } as const;
 
@@ -72,12 +76,12 @@ async function readBody(request: Request): Promise<unknown> {
   if (declared > BODY_LIMIT) {
     throw new BodyTooLargeError();
   }
-  const raw = await request.text();
-  if (raw.length > BODY_LIMIT) {
+  const raw = await request.arrayBuffer();
+  if (raw.byteLength > BODY_LIMIT) {
     throw new BodyTooLargeError();
   }
   try {
-    return JSON.parse(raw) as unknown;
+    return JSON.parse(new TextDecoder().decode(raw)) as unknown;
   } catch {
     throw new InvalidMessageError('The body is not valid JSON');
   }
@@ -124,9 +128,17 @@ function summary(kept: Kept): KeptSummary {
   return { id: kept.id, revision: kept.revision, editedAt: kept.editedAt, savedAt: kept.savedAt, by: kept.by, keptAt: kept.keptAt, reason: kept.reason };
 }
 
+/**
+ * Puts a version into the history. It takes the place of an older version with the same layout, so a client that repeats
+ * a write, or two that take turns, never push the other versions out (RC4).
+ */
 async function keep(storage: Storage, kept: Kept): Promise<void> {
   const history = (await storage.get<KeptSummary[]>(KEYS.history)) ?? [];
-  const next = addToHistory(history, summary(kept));
+  const layout = JSON.stringify(kept.config);
+  const key = textHash(layout);
+  const like = history.find(entry => entry.key === key && (entry.reason === 'replaced') === (kept.reason === 'replaced'));
+  const same = like !== undefined && JSON.stringify((await storage.get<Kept>(`kept:${like.id}`))?.config) === layout;
+  const next = addToHistory(same ? history.filter(entry => entry !== like) : history, { ...summary(kept), key });
   const nextIds = new Set(next.map(entry => entry.id));
   await storage.put(`kept:${kept.id}`, kept);
   await storage.put(KEYS.history, next);
@@ -139,13 +151,12 @@ async function writeConfig(storage: Storage, request: Request, context: Context)
   const write = parseWriteRequest(await readBody(request));
   const current = (await storage.get<Stored>(KEYS.current)) ?? null;
   const outcome = decideWrite(current, write, { now: context.now, identity: context.identity.name, keptId: context.newId() });
-  if (outcome.kind === 'accepted') {
-    await storage.put(KEYS.current, outcome.current);
-  }
+  // First the version that leaves, so a failed write never replaces a layout without a copy.
   if (outcome.kind !== 'unchanged' && outcome.kept !== null) {
     await keep(storage, outcome.kept);
   }
   if (outcome.kind === 'accepted') {
+    await storage.put(KEYS.current, outcome.current);
     await publishStatus(storage, context.live);
   }
   return json(

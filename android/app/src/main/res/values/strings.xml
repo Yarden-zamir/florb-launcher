@@ -83,5 +83,11 @@
     <string name="safe_mode_notice">Safe mode: Florb stopped twice right after its start, so it shows only the Home grid, without signed launcher pages, portals, canvas panes or widget panes. The diagnostic log has the details.</string>
     <string name="safe_mode_retry">Try normal start</string>
     <string name="sheet_undo_changed">The layout changed since then. Remove it by hand.</string>
+    <string name="layout_not_saved">Florb could not save the layout, so the last change is gone. Is the storage of the phone full?</string>
     <string name="mini_pane_expand">Full screen</string>
+    <string name="notice_change_home">Change the Home app</string>
+    <string name="ways_out_notice">Florb: where do you want to go? Four quick presses of Home open this card.</string>
+    <string name="pane_problem_retry">Open again</string>
+    <string name="pane_problem_renderer">Android\'s web view crashed 3 times in a minute, so Florb closed the websites to keep Home running.</string>
+    <string name="app_widgets_menu">Widget menu</string>
 </resources>

@@ -80,7 +80,8 @@ enum class MiniSize(val json: String, val width: Int, val height: Int) {
   }
 }
 
-private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+/** The encoder and the decoder take the charset by name: the overloads with a Charset need Android 13. */
+private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
 private fun action(kind: String, vararg query: Pair<String, String>): String =
   "florb://action/$kind" + if (query.isEmpty()) "" else query.joinToString("&", "?") { (key, value) -> "$key=${encode(value)}" }
@@ -198,7 +199,7 @@ object FlorbActions {
       val name = part.substring(0, equals)
       val value =
         try {
-          URLDecoder.decode(part.substring(equals + 1).replace("+", "%2B"), Charsets.UTF_8)
+          URLDecoder.decode(part.substring(equals + 1).replace("+", "%2B"), "UTF-8")
         } catch (_: IllegalArgumentException) {
           throw Refused("$name is not encoded right")
         }

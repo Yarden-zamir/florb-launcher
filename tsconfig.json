@@ -10,6 +10,7 @@
     "server",
     "web",
     "kitshn.recipe.ts",
-    "__tests__/server.test.ts"
+    "__tests__/server.test.ts",
+    "__tests__/layoutSafety.test.ts"
   ]
 }

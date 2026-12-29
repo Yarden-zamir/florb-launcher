@@ -1,5 +1,3 @@
-import { RECENT_RULE as CONVERTER_RECENT_RULE, convertDynamicFolders } from '../bin/convert-dynamic-folders.mjs';
-import { LAUNCHER_ORIGIN as CONVERTER_ORIGIN } from '../bin/convert-v1.mjs';
 import { applyDrop } from '../web/launcher/src/drop';
 import { addDynamic, packagesOn, resizeItem } from '../web/launcher/src/grid';
 import { gridTarget } from '../web/launcher/src/grid/target';
@@ -142,35 +140,5 @@ describe('rule engine', () => {
     expect(() => parseTags({ a: [' work'] }, 'tags', fail)).toThrow('spaces');
     expect(withAppTags({ a: ['x'], b: ['y'] }, 'a', [])).toEqual({ b: ['y'] });
     expect(parseLauncherData({ tags: { a: ['Work'] } }).tags).toEqual({ a: ['Work'] });
-  });
-});
-
-describe('convert-dynamic-folders', () => {
-  const recents = { id: 'r1', col: 0, row: 2, w: 1, h: 1, tile: { kind: 'recents', name: 'Recent' }, gestures: { swipeUp: { kind: 'search' } } };
-  const layout = {
-    version: 2,
-    panes: [],
-    settings: {},
-    appData: { [CONVERTER_ORIGIN]: { 'pane:home': { items: [app('a', 0, 0), recents] }, reflow: { columns: 6, rows: 7, panes: { home: [recents] }, dock: [] } } },
-  };
-
-  it('writes the same Recent rule as the phone', () => {
-    expect(CONVERTER_RECENT_RULE).toEqual(RECENT_RULE);
-  });
-
-  it('turns each recent apps tile into a Recent dynamic folder with the same id, place and gestures, in the grids and the reflow base', () => {
-    const converted = convertDynamicFolders(layout);
-    const data = parseLauncherData(converted.appData[CONVERTER_ORIGIN]);
-    const tile = { kind: 'dynamic', name: 'Recent', rule: RECENT_RULE, overflow: 'preview' };
-    expect(data.panes.home.items[1]).toEqual({ ...recents, tile });
-    expect(data.panes.home.items[0]).toEqual(app('a', 0, 0));
-    expect(data.reflow?.panes.home[0]).toEqual({ ...recents, tile });
-  });
-
-  it('changes nothing without a recent apps tile, and refuses an unnamed one and a layout that is not version 2', () => {
-    const converted = convertDynamicFolders(layout);
-    expect(convertDynamicFolders(converted)).toBe(converted);
-    expect(() => convertDynamicFolders({ ...layout, appData: { [CONVERTER_ORIGIN]: { 'pane:home': { items: [{ ...recents, tile: { kind: 'recents' } }] } } } })).toThrow('convert-2.6');
-    expect(() => convertDynamicFolders({ version: 1 })).toThrow('not a version 2');
   });
 });

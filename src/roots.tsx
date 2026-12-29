@@ -7,7 +7,7 @@ import { startLauncherApps } from './launcherApps';
 import { watchLauncherBundle } from './launcherBundle';
 import { seedConfig } from './seed';
 import { startRemote } from './remote/runtime';
-import { SettingsScreen } from './settings/SettingsScreen';
+import { BrokenLayoutSettings, SettingsScreen } from './settings/SettingsScreen';
 import { appsByPackage, useApps, useConfigState, writeConfig } from './store';
 import { IconPicker } from './ui/IconPicker';
 
@@ -47,7 +47,7 @@ function useConfig(): { config: Config } | { message: string } | null {
     return { config: state.config };
   }
   if (state.kind === 'broken') {
-    return { message: `The launcher layout cannot be read: ${state.message}. Restore a backup or reset the layout in the settings.` };
+    return { message: state.message };
   }
   return null;
 }
@@ -61,7 +61,7 @@ export function FlorbRoot() {
   return null;
 }
 
-/** `iconFor`: a launcher pane asked to change the icon of this app (LauncherBridge.kt `changeIcon`). */
+/** `iconFor`: a launcher pane asked to change the icon of this app (LauncherRequests.kt `ChangeIcon`). */
 export function FlorbSettings({ iconFor }: { iconFor?: string }) {
   const result = useConfig();
   const apps = useApps();
@@ -82,7 +82,7 @@ export function FlorbSettings({ iconFor }: { iconFor?: string }) {
       {result === null ? (
         <Text style={styles.loading}>Loading…</Text>
       ) : 'message' in result ? (
-        <Text style={styles.loading}>{result.message}</Text>
+        <BrokenLayoutSettings message={result.message} />
       ) : (
         <SettingsScreen config={result.config} />
       )}

@@ -1,6 +1,7 @@
 import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, newSitePane, validateConfig, type Config } from '../src/config';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
-import { moveGroup, readSearchSettings, removePane, withSearchSettings } from '../web/editor/src/layout';
+import { moveInList } from '../web/launcher/src/grid';
+import { launcherData, readSearchSettings, removePane, setGridPane, withSearchSettings } from '../web/editor/src/layout';
 import { DEFAULT_SEARCH_SETTINGS, SEARCH_SETTINGS_KEY, toStored, withBlocked, withDefault } from '../web/launcher/src/search/settings';
 
 function layout(): Config {
@@ -17,6 +18,16 @@ function layout(): Config {
 }
 
 describe('editor layout changes', () => {
+  it('new tiles of a grid pane keep the fields of the pane that this version does not know', () => {
+    const base = layout();
+    const config: Config = { ...base, appData: { [LAUNCHER_ORIGIN]: { ...base.appData[LAUNCHER_ORIGIN], 'pane:home': { items: [], background: { newer: true } } } } };
+    const item = { id: 'a', col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app' as const, packageName: 'com.a' } };
+    const next = setGridPane(config, 'home', [item]);
+    expect(next.appData[LAUNCHER_ORIGIN]['pane:home']).toEqual({ items: [item], background: { newer: true } });
+    expect(launcherData(next).kind).toBe('ok');
+    expect(setGridPane(base, 'new', [item]).appData[LAUNCHER_ORIGIN]['pane:new']).toEqual({ items: [item] });
+  });
+
   it('removes the tiles of a removed grid pane, and only those', () => {
     const removed = removePane(layout(), 'second');
     expect(removed.panes.map(pane => pane.id)).toEqual(['home', 'site']);
@@ -27,7 +38,7 @@ describe('editor layout changes', () => {
 
 describe('editor search settings (R76)', () => {
   it('stores only what differs from the defaults, and the phone reads it back the same', () => {
-    const settings = withBlocked(withDefault({ ...DEFAULT_SEARCH_SETTINGS, engine: { kind: 'kagi' }, order: moveGroup(DEFAULT_SEARCH_SETTINGS.order, 'apps', -1) }, 'call', 'com.example.dialer'), 'message', 'com.example.sms');
+    const settings = withBlocked(withDefault({ ...DEFAULT_SEARCH_SETTINGS, engine: { kind: 'kagi' }, order: moveInList(DEFAULT_SEARCH_SETTINGS.order, 2, 1) }, 'call', 'com.example.dialer'), 'message', 'com.example.sms');
     const config = withSearchSettings(layout(), settings);
     expect(config.appData[LAUNCHER_ORIGIN][SEARCH_SETTINGS_KEY]).toEqual({
       off: [],
@@ -50,12 +61,5 @@ describe('editor search settings (R76)', () => {
 
   it('throws instead of writing settings that the phone would refuse', () => {
     expect(() => withSearchSettings(layout(), { ...DEFAULT_SEARCH_SETTINGS, engine: { kind: 'custom', template: 'http://no-https/%s' } })).toThrow(TypeError);
-  });
-
-  it('moves a group one place and keeps the ends', () => {
-    const order = DEFAULT_SEARCH_SETTINGS.order;
-    expect(moveGroup(order, 'typed', -1)).toEqual([...order]);
-    expect(moveGroup(order, 'typed', 1).slice(0, 2)).toEqual(['math', 'typed']);
-    expect(moveGroup(order, 'web', 1)).toEqual([...order]);
   });
 });

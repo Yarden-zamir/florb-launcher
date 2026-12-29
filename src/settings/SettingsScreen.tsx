@@ -16,7 +16,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Florb from '../../specs/NativeFlorb';
 import {
   COMMON_SIGN_IN_HOSTS,
-  InvalidConfigError,
   PAGE_DOTS_HOLD_MS,
   isHomePane,
   launcherPane,
@@ -28,7 +27,6 @@ import {
   newId,
   paneAt,
   reachablePanes,
-  parseConfig,
   type Config,
   type MapCell,
   type PaneSpec,
@@ -36,13 +34,13 @@ import {
 } from '../config';
 import { isDefaultHome, openHomeSettings, requestDefaultHome } from '../launcher';
 import { withPortalOnHome } from '../portals';
-import { seedConfig } from '../seed';
-import { updateConfig, useApps, writeConfig } from '../store';
+import { updateConfig, useApps } from '../store';
 import { Menu, type MenuRequest } from '../ui/Menu';
 import { Button, HIT_SLOP, Row, Section, Stepper, Toggle, palette } from './controls';
 import { PaneEditor } from './PaneEditor';
 import { EXAMPLE_WIDGET } from '../../web/launcher/src/widget';
 import { RemoteSection } from './RemoteSection';
+import { BackupSection } from './BackupSection';
 import { BundleSection } from './BundleSection';
 import { IconSettings } from './IconSettings';
 import { appList } from '../iconPack';
@@ -59,6 +57,23 @@ type Box = { x: number; y: number; width: number; height: number };
 
 const inBox = (box: Box | null, x: number, y: number) => box !== null && x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height;
 
+/** The settings while the phone cannot read the stored layout (README R67): each way out of it, and nothing else. */
+export function BrokenLayoutSettings({ message }: { message: string }) {
+  const insets = useSafeAreaInsets();
+  return (
+    <ScrollView style={styles.root} contentContainerStyle={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 40 }} keyboardShouldPersistTaps="handled">
+      <Section title="Layout">
+        <Row
+          label="Florb cannot read the launcher layout"
+          detail={`${message}. Restore an earlier layout or a backup, take the layout of your sync server, or reset the layout. Share backup saves the stored text.`}
+        />
+      </Section>
+      <BackupSection />
+      <RemoteSection />
+    </ScrollView>
+  );
+}
+
 /** The launcher settings. Every change saves at once, and the launcher panes follow it live. */
 export function SettingsScreen({ config }: { config: Config }) {
   const insets = useSafeAreaInsets();
@@ -66,8 +81,6 @@ export function SettingsScreen({ config }: { config: Config }) {
   const [editing, setEditing] = useState<Editing>(null);
   const [menu, setMenu] = useState<MenuRequest | null>(null);
   const [isHome, setIsHome] = useState<boolean | null>(null);
-  const [importText, setImportText] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
   const [appFilter, setAppFilter] = useState('');
   /** The pane that a long press or "Move…" lifted (README R84). A tap on a cell or on Off the map drops it there. */
   const [lifted, setLifted] = useState<string | null>(null);
@@ -592,53 +605,7 @@ export function SettingsScreen({ config }: { config: Config }) {
 
         <BundleSection address={settings.launcherBundle} />
 
-        <Section title="Backup" hint="The backup is your whole layout as text: panes, grids, folders and settings.">
-          <Button label="Share backup" onPress={() => Share.share({ message: JSON.stringify(config, null, 2) }).catch(() => undefined)} />
-          <TextInput
-            style={styles.importBox}
-            multiline
-            placeholder="Paste a backup here"
-            value={importText}
-            onChangeText={setImportText}
-            autoCorrect={false}
-            autoCapitalize="none"
-          />
-          <Button
-            label="Restore this backup"
-            onPress={() => {
-              try {
-                const backup = parseConfig(importText);
-                writeConfig(() => backup).then(stored => {
-                  if (stored) {
-                    setImportText('');
-                    setMessage('Backup restored.');
-                  }
-                });
-              } catch (error) {
-                if (error instanceof InvalidConfigError) {
-                  setMessage(`Not restored: ${error.message}`);
-                  return;
-                }
-                throw error;
-              }
-            }}
-          />
-          <Button
-            label="Reset to the starting layout"
-            danger
-            onPress={() => {
-              if (apps.length > 0) {
-                const seed = seedConfig(apps);
-                writeConfig(() => seed).then(stored => stored && setMessage('Layout reset.'));
-              }
-            }}
-          />
-        </Section>
-        {message !== null && (
-          <Pressable onPress={() => setMessage(null)}>
-            <Text style={styles.message}>{message}</Text>
-          </Pressable>
-        )}
+        <BackupSection />
       </ScrollView>
       {/* A solid strip under the status bar, so the clock never sits on top of scrolled text. */}
       <View style={[styles.statusStrip, { height: insets.top }]} />
@@ -760,6 +727,4 @@ const styles = StyleSheet.create({
   hideOn: { backgroundColor: palette.text },
   hideText: { fontSize: 13, color: palette.text },
   hideTextOn: { color: palette.onAccent },
-  importBox: { minHeight: 80, marginHorizontal: 16, marginTop: 10, backgroundColor: palette.field, borderRadius: 10, padding: 10, fontSize: 13, textAlignVertical: 'top' },
-  message: { textAlign: 'center', color: palette.accent, marginTop: 16, fontSize: 15 },
 });

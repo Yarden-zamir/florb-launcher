@@ -1,4 +1,3 @@
-import { convertWidgetGrid } from '../bin/convert-widget-grid.mjs';
 import {
   APP_WIDGETS_LIMIT,
   DEFAULT_APP_WIDGET_GRID,
@@ -23,7 +22,7 @@ import {
   type WidgetRules,
 } from '../src/appWidgetGrid';
 import { colorParts, paneColor } from '../src/color';
-import { isAndroidWidgetPane, isLauncherPane, isSitePane, launcherPaneKind, newAndroidWidgetPane, parseConfig, validateConfig } from '../src/config';
+import { isAndroidWidgetPane, isLauncherPane, isSitePane, launcherPaneKind, newAndroidWidgetPane, parseConfig } from '../src/config';
 import { seedConfig } from '../src/seed';
 
 const clock = 'com.google.android.deskclock/com.android.alarmclock.DigitalAppWidgetProvider';
@@ -63,7 +62,7 @@ describe('Android widget panes (README R44, R59)', () => {
     expect(() => parsed(grid([box('a', 0, 0, 1, 1, Array.from({ length: 7 }, () => clock))]))).toThrow('items[0].widgets');
     const many = Array.from({ length: APP_WIDGETS_LIMIT + 1 }, (_, index) => box(`b${index}`, index % 4, Math.floor(index / 4), 1, 1));
     expect(() => parsed(grid(many, { rows: 6 }))).toThrow(`at most ${APP_WIDGETS_LIMIT} boxes`);
-    expect(() => parsed([clock])).toThrow('convert-widget-grid');
+    expect(() => parsed([clock])).toThrow('is not a cell grid');
   });
 
   it('accepts only package/class names', () => {
@@ -116,21 +115,6 @@ describe('the editor grid', () => {
     const m = cellMetrics(440, 776, { columns: 4, screenRows: 6, gap: 8, margin: 8 }, 1);
     expect([m.cellW, m.cellH, m.height(8)]).toEqual([100, 120, 776 + 2 * 128]);
     expect(m.box({ col: 1, row: 0, w: 2, h: 2 })).toEqual({ x: 116, y: 8, width: 208, height: 248 });
-  });
-});
-
-describe('convert-widget-grid', () => {
-  it('turns each old column into a grid of full-width boxes that validates', () => {
-    const base = seedConfig([]);
-    const old = { ...base, panes: [...base.panes, { id: 'aw', at: { x: 7, y: 7 }, label: 'Widgets', appWidgets: [clock, calendar, clock, calendar] }, { id: 'empty', at: { x: 8, y: 7 }, label: 'Widgets', appWidgets: [] }] };
-    const converted = convertWidgetGrid(old);
-    const pane = validateConfig(converted).panes.find(candidate => candidate.id === 'aw');
-    expect(pane !== undefined && isAndroidWidgetPane(pane) && pane.appWidgets).toEqual(
-      grid([box('w1', 0, 0, 4, 2), box('w2', 0, 2, 4, 2, [calendar]), box('w3', 0, 4, 4, 2), box('w4', 0, 6, 4, 2, [calendar])], { rows: 8 }),
-    );
-    const empty = validateConfig(converted).panes.find(candidate => candidate.id === 'empty');
-    expect(empty !== undefined && isAndroidWidgetPane(empty) && empty.appWidgets).toEqual(DEFAULT_APP_WIDGET_GRID);
-    expect(convertWidgetGrid(converted)).toBe(converted);
   });
 });
 

@@ -3,7 +3,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- A launcher shows every app, and asks whether the app of a tile is still installed (README R86). -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
     <!-- The apps of the private space while it is unlocked (README R90). Android 15 gives it only to the Home app. -->
     <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
     <!-- Swipe down on a page with no page above opens the notifications. -->
@@ -33,6 +33,7 @@
       android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher_round"
       android:allowBackup="false"
+      android:enableOnBackInvokedCallback="true"
       android:theme="@style/AppTheme"
       android:usesCleartextTraffic="${usesCleartextTraffic}"
       android:supportsRtl="true">
@@ -59,6 +60,14 @@
         <!-- Search, Add site and Florb settings on Florb's own icon (README R60). -->
         <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
       </activity>
+      <!-- A layout that the person shares as a file (LayoutShare.kt). -->
+      <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.share"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
+      </provider>
       <!-- Florb actions for other apps (README R60): florb:// addresses, and one alias per common action for apps that
            list only activities (FNG, Nova's Activities). No BROWSABLE category: web pages cannot start them. -->
       <activity
@@ -129,7 +138,13 @@
         android:name="com.yardenzamir.florb.action.Settings"
         android:targetActivity=".FlorbActionActivity"
         android:label="@string/action_label_settings"
-        android:exported="true" />
+        android:exported="true">
+        <!-- Android's App info of Florb links here: a way into the settings that needs no launcher page (README R67). -->
+        <intent-filter>
+          <action android:name="android.intent.action.APPLICATION_PREFERENCES" />
+          <category android:name="android.intent.category.DEFAULT" />
+        </intent-filter>
+      </activity-alias>
       <activity-alias
         android:name="com.yardenzamir.florb.action.Editor"
         android:targetActivity=".FlorbActionActivity"
@@ -231,5 +246,13 @@
           <action android:name="android.service.notification.NotificationListenerService" />
         </intent-filter>
       </service>
+      <!-- A camera app writes the picture for a website's file input here (FileChooser.kt). -->
+      <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.files"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+      </provider>
     </application>
 </manifest>

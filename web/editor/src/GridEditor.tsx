@@ -2,14 +2,15 @@
  * An app grid pane drawn like the phone draws it (web/launcher/src/grid/metrics.ts, FolderTile, Icon), with mouse
  * drags. Every drop goes through `applyDrop` (web/launcher/src/drop.ts), so the editor follows the phone's rules:
  * tiles under the drop place make room, an app on the centre of an app makes a folder, an app on a folder joins it,
- * a folder with one app left becomes that app.
+ * a folder with one app left becomes that app. On the keyboard, Enter selects a tile or adds an app, and an arrow key
+ * moves a tile by one cell.
  */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { PAGE_DOTS_HEIGHT, isLauncherPane, isOnMap, pageDotsHeight, type Config, type OnMapPane, type PageDots, type PaneSpec } from '../../../src/config';
+import { PAGE_DOTS_HEIGHT, isLauncherPane, isOnMap, pageDotsHeight, type OnMapPane, type PageDots, type PaneSpec } from '../../../src/config';
 import { coverApp, resolveFolderStyle, styleOf } from '../../launcher/src/folderStyle';
 import { applyDrop, entryOf, reorderedTiles, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
-import { drawOrder, packagesOn, resizeItem, tileApps } from '../../launcher/src/grid';
+import { drawOrder, firstFree, moveInList, packagesOn, resizeItem, tileApps } from '../../launcher/src/grid';
 import { FolderTile } from '../../launcher/src/grid/FolderTile';
 import { dateText } from '../../launcher/src/glance';
 import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
@@ -17,14 +18,14 @@ import { widgetFrameSrc } from '../../launcher/src/widget';
 import { cellBox, dockIcon, dockSlotX, folderBox, folderRadius, iconRadius, metrics, scaledIcon, tileShape, type Metrics, type Shape } from '../../launcher/src/grid/metrics';
 import { gridTarget } from '../../launcher/src/grid/target';
 import { isFolder, isIconTile, newId, type GridItem, type IconTile, type LauncherData, type Tile } from '../../launcher/src/model';
-import type { AppEntry } from '../../launcher/src/protocol';
 import { Icon } from '../../launcher/src/ui/Icon';
 import { TileIcon } from '../../launcher/src/ui/TileIcon';
 import { slotsOf } from '../../launcher/src/grid/dynamic';
 import { ruleApps } from '../../launcher/src/rules/match';
-import { setGridPane } from './layout';
+import { setGridPane, type Edit } from './layout';
+import { appLabel, tileName, type Apps } from './names';
 import { editorFacts } from './RuleFields';
-import { Sticker } from './ui';
+import { followPointer, keys, Sticker } from './ui';
 
 export type Selection = { readonly kind: 'item'; readonly id: string } | { readonly kind: 'dock'; readonly entryId: string } | null;
 
@@ -67,6 +68,7 @@ export function GridEditor({
   selection,
   onSelect,
   edit,
+  notify,
 }: {
   /** Drawn above the app list in the left column: the page map. */
   side: ComponentChildren;
@@ -75,12 +77,13 @@ export function GridEditor({
   pageDots: PageDots;
   paneId: string;
   data: LauncherData;
-  apps: ReadonlyMap<string, AppEntry>;
+  apps: Apps;
   /** Package names that the phone reported, in label order. */
   installed: ReadonlyArray<string>;
   selection: Selection;
   onSelect: (selection: Selection) => void;
-  edit: (change: (config: Config) => Config | null) => void;
+  edit: Edit;
+  notify: (text: string) => void;
 }) {
   const [size, setSize] = useState(phoneSize);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -100,9 +103,18 @@ export function GridEditor({
   const dots = pageDotsHeight(panes, pageDots);
   const m: Metrics = metrics(grid, size.width, size.height, { top: BARS.top, bottom: BARS.bottom, left: 0, right: 0, ime: 0, dots });
   const layout: Layout = { items: data.panes[paneId]?.items ?? [], dock: data.dock };
-  const labelOf = (packageName: string) => apps.get(packageName)?.label ?? packageName;
-  const iconLabel = (tile: IconTile) => (tile.kind === 'app' ? labelOf(tile.packageName) : tile.label);
-  const save = (next: Layout) => edit(current => setGridPane(current, paneId, { items: next.items }, next.dock === layout.dock ? undefined : next.dock));
+  /** The layout of the last render, for a drag that started before it: a field commits its text when a press starts. */
+  const latestLayout = useRef(layout);
+  latestLayout.current = layout;
+  const labelOf = (packageName: string) => appLabel(apps, packageName);
+  const iconLabel = (tile: IconTile) => tileName(tile, apps, panes);
+  const save = (next: Layout) => edit(current => setGridPane(current, paneId, next.items, next.dock === latestLayout.current.dock ? undefined : next.dock));
+  const place = (source: DragSource, to: { readonly col: number; readonly row: number }) => {
+    const next = applyDrop(layout, source, { kind: 'cell', ...to }, gridSize, grid.columns, grid.allowOverlap);
+    if (next !== null) {
+      save(next);
+    }
+  };
 
   // --- Drop targets: the Remove area, then the grid and the dock as on the phone (gridTarget). -------------------
 
@@ -120,12 +132,14 @@ export function GridEditor({
     if (x < 0 || y < 0 || x > screen.width || y > screen.height) {
       return null;
     }
-    return gridTarget(m, layout, grid, current.source, current.offset, { x, y });
+    return gridTarget(m, latestLayout.current, grid, current.source, current.offset, { x, y });
   };
 
-  const withTarget = (current: Omit<Drag, 'target' | 'preview'>): Drag => {
+  const withTarget = (press: Omit<Drag, 'target' | 'preview'>): Drag => {
+    const { source } = press;
+    const current = source.from === 'grid' ? { ...press, source: { ...source, item: latestLayout.current.items.find(item => item.id === source.item.id) ?? source.item } } : press;
     const target = findTarget(current.pointer, current);
-    return { ...current, target, preview: target === null ? null : applyDrop(layout, current.source, target, gridSize, grid.columns, grid.allowOverlap) };
+    return { ...current, target, preview: target === null ? null : applyDrop(latestLayout.current, current.source, target, gridSize, grid.columns, grid.allowOverlap) };
   };
 
   /** Starts a press. A move of a few pixels turns it into a drag; a release before that is a click. */
@@ -133,10 +147,7 @@ export function GridEditor({
     if (event.button !== 0) {
       return;
     }
-    event.stopPropagation();
-    event.preventDefault();
-    const element = event.currentTarget as HTMLElement;
-    const box = element.getBoundingClientRect();
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const start = { x: event.clientX, y: event.clientY };
     const tile = source.from === 'grid' ? cellBox(m, source.item) : { width: m.cellW, height: m.cellH };
     const offset = source.from === 'grid' ? { x: start.x - box.left, y: start.y - box.top } : { x: tile.width / 2, y: tile.height / 2 };
@@ -155,36 +166,22 @@ export function GridEditor({
       latest = withTarget({ source, fromList, offset, size: { width: tile.width, height: tile.height }, shape, pointer });
       setDrag(latest);
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', cancel);
+    followPointer(event, move, lifted => {
       setDrag(null);
       if (!dragging) {
-        onClick();
-        return;
-      }
-      if (latest?.preview != null) {
+        if (lifted) {
+          onClick();
+        }
+      } else if (lifted && latest?.preview != null) {
         save(latest.preview);
         if (latest.target?.kind === 'remove') {
           onSelect(null);
         }
       }
-    };
-    const cancel = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', cancel);
-      setDrag(null);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', cancel);
+    });
   };
 
   const pressResize = (item: GridItem) => (event: PointerEvent) => {
-    event.stopPropagation();
-    event.preventDefault();
     const screen = screenRef.current?.getBoundingClientRect();
     if (screen === undefined) {
       return;
@@ -194,20 +191,16 @@ export function GridEditor({
     const move = (moveEvent: PointerEvent) => {
       const w = Math.max(1, Math.round((moveEvent.clientX - screen.left - box.x) / m.cellW));
       const h = Math.max(1, Math.round((moveEvent.clientY - screen.top - box.y) / m.cellH));
-      latest = { id: item.id, w, h, ok: resizeItem(layout.items, item.id, w, h, gridSize, grid.allowOverlap) !== null };
+      latest = { id: item.id, w, h, ok: resizeItem(latestLayout.current.items, item.id, w, h, gridSize, grid.allowOverlap) !== null };
       setResize(latest);
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+    followPointer(event, move, lifted => {
       setResize(null);
-      const next = latest.ok ? resizeItem(layout.items, item.id, latest.w, latest.h, gridSize, grid.allowOverlap) : null;
+      const next = lifted && latest.ok ? resizeItem(latestLayout.current.items, item.id, latest.w, latest.h, gridSize, grid.allowOverlap) : null;
       if (next !== null && (latest.w !== item.w || latest.h !== item.h)) {
-        save({ ...layout, items: next });
+        save({ ...latestLayout.current, items: next });
       }
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    });
   };
 
   // --- What to draw ----------------------------------------------------------------------------------------------
@@ -232,8 +225,8 @@ export function GridEditor({
   return (
     <div class="pane-view">
       <div class="side-column">
-      {side}
-      <div class="card app-list">
+        {side}
+        <div class="card app-list">
         <div class="section-label">Apps on the phone</div>
         <input
           class="field"
@@ -249,7 +242,16 @@ export function GridEditor({
               <li
                 key={packageName}
                 class="app-row"
-                data-tip={`${packageName}. Drag onto the grid, a folder or the dock.`}
+                data-tip={`${packageName}. Drag onto the grid, a folder or the dock, or press Enter to add it.`}
+                {...keys(`Add ${labelOf(packageName)}`, () => {
+                  const free = firstFree(layout.items, 1, 1, gridSize);
+                  if (free === null) {
+                    notify('The grid has no free cell.');
+                  } else {
+                    place({ from: 'list', entry: { id: newId('app'), tile: { kind: 'app', packageName } } }, free);
+                    notify(`Added ${labelOf(packageName)} at column ${free.col + 1}, row ${free.row + 1}.`);
+                  }
+                })}
                 onPointerDown={press({ from: 'list', entry: { id: newId('app'), tile: { kind: 'app', packageName } } }, true, () => undefined)}
               >
                 <Icon app={app} size={28} shape={grid.iconShape} />
@@ -276,17 +278,24 @@ export function GridEditor({
               const box = cellBox(m, item);
               const tile = item.tile;
               const selected = selection?.kind === 'item' && selection.id === item.id;
+              const select = () => onSelect({ kind: 'item', id: item.id });
               return (
                 <div
                   key={item.id}
                   class={`item${selected ? ' selected' : ''}${item.id === draggedId ? ' lifted' : ''}${target?.kind === 'merge' && target.itemId === item.id ? ' merge' : ''}`}
                   style={{ left: `${box.x}px`, top: `${box.y}px`, width: `${box.width}px`, height: `${box.height}px` }}
+                  {...keys(`${tileName(tile, apps, panes)}, column ${item.col + 1}, row ${item.row + 1}`, select, (dx, dy) => {
+                    const to = { col: item.col + dx, row: item.row + dy };
+                    if (to.col >= 0 && to.row >= 0 && to.col + item.w <= grid.columns && to.row + item.h <= grid.rows) {
+                      place({ from: 'grid', item }, to);
+                    }
+                  })}
                 >
                   {isIconTile(tile) ? (
                     (() => {
                       const icon = scaledIcon(m.iconSize, item.iconScale ?? 1, box.width, box.height, grid.showLabels);
                       return (
-                        <div class="tile" data-tip={`${iconLabel(tile)} · ${tile.kind === 'app' ? tile.packageName : tile.kind}`} onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
+                        <div class="tile" data-tip={`${iconLabel(tile)} · ${tile.kind === 'app' ? tile.packageName : tile.kind}`} onPointerDown={press({ from: 'grid', item }, false, select)}>
                           {/* The editor never gets shortcut icons or contact photos: the app icon or a letter shows. */}
                           <TileIcon tile={tile} apps={apps} size={icon.size} shape={grid.iconShape} privateImages={false} />
                           {icon.label && <div class="label">{iconLabel(tile)}</div>}
@@ -299,7 +308,7 @@ export function GridEditor({
                       const shape = tileShape(m, grid, box, tile);
                       const name = panes.find(pane => pane.id === tile.paneId)?.label ?? 'Missing pane';
                       return (
-                        <div class="tile portal" data-tip={`Portal of the pane ${name}. Click to edit it on the right.`} onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
+                        <div class="tile portal" data-tip={`Portal of the pane ${name}. Click to edit it on the right.`} onPointerDown={press({ from: 'grid', item }, false, select)}>
                           <div class="portal-box" style={{ left: `${shape.x - box.x}px`, top: `${shape.y - box.y}px`, width: `${shape.width}px`, height: `${shape.height}px`, borderRadius: `${shape.radius}px` }}>
                             {name}
                           </div>
@@ -308,12 +317,12 @@ export function GridEditor({
                       );
                     })()
                   ) : tile.kind === 'glance' ? (
-                    <div class="tile glance-preview" data-tip="At a Glance (R74). The phone fills in the event, the weather and the status lines. Click to edit it on the right." onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
+                    <div class="tile glance-preview" data-tip="At a Glance (R74). The phone fills in the event, the weather and the status lines. Click to edit it on the right." onPointerDown={press({ from: 'grid', item }, false, select)}>
                       <strong>{dateText(new Date())}</strong>
                       <span class="muted small">Next event · weather{tile.city === undefined ? '' : ` in ${tile.city}`} · {tile.lines} status {tile.lines === 1 ? 'line' : 'lines'}</span>
                     </div>
                   ) : tile.kind === 'widget' ? (
-                    <div class="tile widget" data-tip="Widget. Click to edit its HTML on the right." onPointerDown={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}>
+                    <div class="tile widget" data-tip="Widget. Click to edit its HTML on the right." onPointerDown={press({ from: 'grid', item }, false, select)}>
                       <WidgetFrame src={widgetFrameSrc(tile.widget)} title="Widget" />
                     </div>
                   ) : tile.kind === 'dynamic' ? (
@@ -338,8 +347,8 @@ export function GridEditor({
                       privateImages={false}
                       swipes=""
                       label={`Dynamic folder ${tile.name}`}
-                      pressFolder={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
-                      pressSlot={() => press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
+                      pressFolder={press({ from: 'grid', item }, false, select)}
+                      pressSlot={() => press({ from: 'grid', item }, false, select)}
                     />
                   ) : (
                     <FolderTile
@@ -361,13 +370,13 @@ export function GridEditor({
                       privateImages={false}
                       swipes=""
                       label={`Folder ${tile.name}`}
-                      pressFolder={press({ from: 'grid', item }, false, () => onSelect({ kind: 'item', id: item.id }))}
+                      pressFolder={press({ from: 'grid', item }, false, select)}
                       pressSlot={id => {
                         const entry = tile.tiles.find(candidate => candidate.id === id);
                         if (entry === undefined) {
                           throw new RangeError(`No tile ${id} in folder ${item.id}`);
                         }
-                        return press({ from: 'folder', folderId: item.id, entry }, false, () => onSelect({ kind: 'item', id: item.id }));
+                        return press({ from: 'folder', folderId: item.id, entry }, false, select);
                       }}
                     />
                   )}
@@ -430,6 +439,7 @@ export function GridEditor({
                             class={`dock-slot${selection?.kind === 'dock' && selection.entryId === entry.id ? ' selected' : ''}`}
                             style={{ left: `${dockSlotX(m, dockList.length, index)}px`, width: `${m.cellW}px` }}
                             data-tip={`${iconLabel(entry.tile)} in the dock`}
+                            {...keys(`${iconLabel(entry.tile)} in the dock`, () => onSelect({ kind: 'dock', entryId: entry.id }), dx => dx !== 0 && save({ ...layout, dock: moveInList(layout.dock, index, index + dx) }))}
                             onPointerDown={press({ from: 'dock', entry }, false, () => onSelect({ kind: 'dock', entryId: entry.id }))}
                           >
                             <TileIcon tile={entry.tile} apps={apps} size={scaledIcon(m.iconSize, entry.iconScale ?? 1, m.cellW, m.dockH, false).size} shape={grid.iconShape} privateImages={false} />
