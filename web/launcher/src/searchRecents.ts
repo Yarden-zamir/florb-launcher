@@ -45,7 +45,7 @@ export const RECENT_RESULTS_LIMIT = 100;
 /** The localStorage key of the list. */
 export const RECENT_RESULTS_KEY = 'florb.search.recents';
 
-/** The list entry of a result, or null for a result that the list does not keep (a sum or a unit). */
+/** The list entry of a result, or null for a result that the list does not keep (a sum, a unit or an app of the private space). */
 export function recentOf(result: SearchResult): RecentResult | null {
   switch (result.kind) {
     case 'calc':
@@ -54,7 +54,7 @@ export function recentOf(result: SearchResult): RecentResult | null {
     case 'people':
       return null;
     case 'app':
-      return { kind: 'app', packageName: result.app.packageName };
+      return result.app.private === true ? null : { kind: 'app', packageName: result.app.packageName };
     case 'detail':
       return { kind: 'detail', key: result.contact.key, name: result.contact.name, detail: result.detail, action: result.action };
     case 'event':

@@ -114,6 +114,8 @@ object BridgeMessages {
     data class FocusAuto(override val id: Int) : Request
     data class OpenLastApp(override val id: Int) : Request
     data class ShowPane(override val id: Int, val x: Int, val y: Int) : Request
+    /** Pauses the profile [profile] (its serial number) or turns it on again (README R90). */
+    data class PauseProfile(override val id: Int, val profile: Long, val paused: Boolean) : Bundled, PhoneRead
     /** README R87: the drag of an app from a launcher page goes on over Home ([Carry]). */
     data class CarryToHome(override val id: Int, val packageName: String) : Bundled
     /** README R87: a press starts on an app of the page; the grid of its portal leaves the long press to it. */
@@ -352,6 +354,7 @@ object BridgeMessages {
         "focusAuto" -> Request.FocusAuto(id)
         "openLastApp" -> Request.OpenLastApp(id)
         "showPane" -> Request.ShowPane(id, int("x", CELLS), int("y", CELLS))
+        "pauseProfile" -> Request.PauseProfile(id, long("profile", 1), bool("paused"))
         "carryToHome" -> Request.CarryToHome(id, packageName())
         "claimPress" -> Request.ClaimPress(id)
         "openMiniPane" -> Request.OpenMiniPane(id, text("paneId", PANE_ID_LIMIT), int("width", MINI_PANE_SIZE), int("height", MINI_PANE_SIZE), optBounds("anchor"))
@@ -413,7 +416,7 @@ object BridgeMessages {
           if (!has("value")) refuse("setData needs a value (null removes the key)")
           Request.SetData(id, text("key", KEY_LIMIT), json.get("value").takeIf { it != JSONObject.NULL })
         }
-        else -> refuse("Unknown request type ${JSONObject.wrap(type).toString().take(40)}")
+        else -> refuse("Unknown request type ${type.toString().take(40)}")
       }
     }
 

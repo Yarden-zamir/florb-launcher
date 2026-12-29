@@ -824,6 +824,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       .put("access", phone.access())
       .put("glance", glanceJson())
       .put("focus", focusJson())
+      .also { if (pane.bundled) ProfileApps.addTo(it) }
 
   private fun glanceJson() = glanceLines.json(config.allPanes.map { it.id }.toSet())
 
@@ -838,6 +839,15 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   fun appsChanged() {
     tell("apps", LauncherAppList.apps)
     refreshRecents()
+  }
+
+  /** A profile paused, locked or came back, or the private apps changed ([ProfileApps]): only the bundled pages hear it. */
+  fun profilesChanged() {
+    cover.forget()
+    for (view in launcherViews().filter { it.pane.bundled }) {
+      view.bridge?.send(ProfileApps.addTo(BridgeMessages.event("profiles")))
+      view.bridge?.stateChanged()
+    }
   }
 
   /** The dot counts or the access changed. Behind another app nobody sees the dots: [resumed] reads them again. */
@@ -949,7 +959,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   /** The Android widgets of the launcher, made on the UI thread, for the widget report (README R73). */
   fun widgetReporter(): AppWidgets = appWidgets
 
-  /** An app's request to add a widget ([PinWidgetActivity]). Returns what to tell the person. */
+  /** An app's request to add a widget ([PinItemActivity]). Returns what to tell the person. */
   fun acceptPinnedWidget(request: LauncherApps.PinItemRequest): String =
     appWidgets.acceptPin(request, config.panes.mapNotNull { it.pane as? AppWidgetPane })
 

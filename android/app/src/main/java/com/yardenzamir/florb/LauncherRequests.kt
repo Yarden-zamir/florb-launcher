@@ -8,6 +8,8 @@ import android.view.HapticFeedbackConstants
 import com.yardenzamir.florb.BridgeMessages.Permission
 import com.yardenzamir.florb.BridgeMessages.Refused
 import com.yardenzamir.florb.BridgeMessages.Request
+import com.yardenzamir.florb.apps.AppPlatform
+import com.yardenzamir.florb.apps.HomeRole
 import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONException
@@ -30,10 +32,12 @@ class LauncherRequests(private val launcher: MainActivity, private val phone: Ph
   }
 
   fun handle(pane: Pane, request: Request): Any {
-    fun installed(packageName: String): String {
+    fun stored(packageName: String): String {
       if (packageName !in LauncherAppList.packages) throw Refused(request.id, "$packageName is not an installed app")
       return packageName
     }
+    // An app of the private space opens and shows its info, but nothing about it is stored (README R90).
+    fun installed(packageName: String): String = if (pane.bundled && ProfileApps.has(packageName)) packageName else stored(packageName)
     fun need(permission: Permission, name: String) {
       if (!phone.granted(permission)) throw Refused(request.id, "$name access is off")
     }
@@ -50,20 +54,26 @@ class LauncherRequests(private val launcher: MainActivity, private val phone: Ph
       }
       is Request.Launch -> {
         installed(request.packageName)
-        phone.launch(request, request.bounds?.let { launcher.onScreenRect(pane.id, it) })
+        phone.launch(request, request.bounds?.let { launcher.onScreenRect(pane.id, it) }, launcher.bridgedView(pane.id))
       }
       is Request.Shortcuts -> return phone.shortcuts(installed(request.packageName))
       is Request.StartShortcut -> {
         installed(request.packageName)
         return phone.startShortcut(request)
       }
-      is Request.OpenHomeSettings -> phone.startSettings(Settings.ACTION_HOME_SETTINGS)
+      is Request.OpenHomeSettings -> HomeRole.openSettings(launcher)
       is Request.SearchHandlers -> return phone.searchHandlers()
-      is Request.AppInfo -> phone.startSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, installed(request.packageName))
-      is Request.Uninstall -> phone.startSettings(Intent.ACTION_DELETE, installed(request.packageName))
-      is Request.ChangeIcon -> phone.start(Intent(launcher, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_ICON_FOR, installed(request.packageName)))
-      is Request.SetAppHidden -> {
+      is Request.AppInfo -> {
         installed(request.packageName)
+        phone.info(request)
+      }
+      is Request.Uninstall -> {
+        installed(request.packageName)
+        phone.uninstall(request)
+      }
+      is Request.ChangeIcon -> phone.start(Intent(launcher, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_ICON_FOR, stored(request.packageName)))
+      is Request.SetAppHidden -> {
+        stored(request.packageName)
         setAppHidden(request)
       }
       is Request.OpenSettings -> openFlorbSettings(launcher)
@@ -102,7 +112,8 @@ class LauncherRequests(private val launcher: MainActivity, private val phone: Ph
         if (launcher.config.paneAt(request.x, request.y) == null) throw Refused(request.id, "No pane at ${request.x}, ${request.y}")
         launcher.showPage(request.x, request.y)
       }
-      is Request.CarryToHome -> return launcher.carries.start(pane, request.packageName)
+      is Request.PauseProfile -> return phone.pause(request)
+      is Request.CarryToHome -> return launcher.carries.start(pane, stored(request.packageName))
       is Request.ClaimPress -> launcher.portalHost(pane.id)?.let { launcher.send(it, BridgeMessages.event("portalClaim").put("paneId", pane.id)) }
       is Request.OpenMiniPane -> launcher.openMiniPane(request.id, pane, request.paneId, request.widthDp, request.heightDp, request.anchor)
       is Request.SetData -> writeData(pane, request)
@@ -230,6 +241,10 @@ class LauncherRequests(private val launcher: MainActivity, private val phone: Ph
   private fun writeData(pane: Pane, request: Request.SetData) {
     changeStored(request.id, LayoutOwner.How.Data(pane.origin, request.key)) { root ->
       val all = root.getJSONObject("appData")
+      val before = all.optJSONObject(pane.origin)?.opt(request.key)
+      if (ProfileApps.added(before, request.value, AppPlatform.get(launcher).privateProfiles).isNotEmpty()) {
+        throw Refused(request.id, "Apps of the private space show only in the app list and search")
+      }
       all.put(pane.origin, BridgeMessages.applyWrite(all.optJSONObject(pane.origin), request, all.length()))
     }
     launcher.dataWritten(pane, request.key, request.value ?: JSONObject.NULL)

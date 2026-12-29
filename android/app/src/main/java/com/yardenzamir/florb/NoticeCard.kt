@@ -14,6 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.yardenzamir.florb.apps.HomeRole
 
 /**
  * A native card at the top of the launcher, below the status bar: safe mode (README R80), and the way to the settings
@@ -37,7 +38,7 @@ class NoticeCard(context: Context, text: Int, actions: List<Pair<Int, () -> Unit
         setText(text)
       }
     addView(message, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-    val ways = listOf(R.string.pane_problem_settings to { openFlorbSettings(context) }, R.string.notice_change_home to { openHomeSettings(context) })
+    val ways = listOf(R.string.pane_problem_settings to { openFlorbSettings(context) }, R.string.notice_change_home to { HomeRole.openSettings(context) })
     for ((label, run) in actions + ways) {
       val button =
         Button(context, null, android.R.attr.borderlessButtonStyle).apply {

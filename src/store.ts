@@ -139,25 +139,25 @@ export type AppsState =
 
 const appsStore = createStore<AppsState>({ kind: 'loading' });
 let appsWatched = false;
-let appsLoads = 0;
-const RUNTIME_START = Date.now();
+/** The newest load. An older one that answers later is dropped. */
+let appsLoad = 0;
 
 export function refreshApps(): void {
-  appsLoads += 1;
-  // react-native-launcher-kit rewrites every icon file (cache/icons/<package>.png) in place on each load. A tag per
-  // load makes the image caches read the new files, never a cached half-written one. Fresco and the launcher pages'
-  // file handler ignore the query. The tag holds the start time of this JavaScript runtime: the launcher pages keep
-  // the addresses of the last runtime (LauncherAppList.restore), so a count from 1 again would give a page the same
-  // address for a file that changed.
-  const load = `${RUNTIME_START}n${appsLoads}`;
-  loadApps()
-    .then(apps => appsStore.set({ kind: 'ready', apps: apps.map(app => (app.icon === '' ? app : { ...app, icon: `${app.icon}?load=${load}` })) }))
-    .catch(error =>
-      appsStore.set({
-        kind: 'error',
-        message: error instanceof Error ? error.message : String(error),
-      }),
-    );
+  appsLoad += 1;
+  const load = appsLoad;
+  loadApps().then(
+    apps => {
+      if (load === appsLoad) {
+        appsStore.set({ kind: 'ready', apps });
+      }
+    },
+    error => {
+      // The last good list stays (README R86): a failed read is no uninstall.
+      if (load === appsLoad && appsStore.get().kind !== 'ready') {
+        appsStore.set({ kind: 'error', message: error instanceof Error ? error.message : String(error) });
+      }
+    },
+  );
 }
 
 function watchApps(): void {
@@ -166,7 +166,6 @@ function watchApps(): void {
   }
   appsWatched = true;
   refreshApps();
-  // Installs, removals and app updates. Not on every return to the launcher: each load rewrites all icon files.
   watchAppChanges(refreshApps);
 }
 

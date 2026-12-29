@@ -2,7 +2,6 @@ package com.yardenzamir.florb
 
 import android.Manifest
 import android.app.Activity
-import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -17,23 +16,23 @@ import android.os.Process
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.util.Log
+import android.view.View
 import com.yardenzamir.florb.BridgeMessages.Permission
 import com.yardenzamir.florb.BridgeMessages.Refused
 import com.yardenzamir.florb.BridgeMessages.Request
+import com.yardenzamir.florb.apps.AppActions
+import com.yardenzamir.florb.apps.AppPlatform
+import com.yardenzamir.florb.apps.HomeRole
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Florb's own settings. They work without any launcher page. */
 fun openFlorbSettings(context: Context) = context.startActivity(Intent(context, SettingsActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 
-/** Android's choice of the Home app: the way to another launcher. */
-fun openHomeSettings(context: Context) = context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-
 /** What the launcher pages open and read on the phone: apps, shortcuts, search actions, Android's settings and permissions. */
 class PhoneActions(private val activity: Activity, private val searchPolicy: () -> SearchPolicy.Settings) {
   private val packages = activity.packageManager
   private val apps = activity.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
-  private val me = Process.myUserHandle()
   val contacts by lazy { ContactSearch(activity) }
 
   fun start(intent: Intent) {
@@ -48,23 +47,34 @@ class PhoneActions(private val activity: Activity, private val searchPolicy: () 
 
   // --- Apps and shortcuts -----------------------------------------------------------------------------------------
 
-  /** Opens the app's main activity. [bounds]: its icon on the screen, which the app grows out of. */
-  fun launch(request: Request.Launch, bounds: Rect?) {
-    val screen = mainScreen(request.packageName) ?: throw Refused(request.id, "${request.packageName} has no screen to open")
+  /** Opens the app's main activity. [bounds]: its icon on the screen, which the app grows out of; [from]: the view of the page. */
+  fun launch(request: Request.Launch, bounds: Rect?, from: View?) {
+    app(request.id) { AppActions.launch(activity, request.packageName, bounds, from) }
+  }
+
+  fun info(request: Request.AppInfo) = app(request.id) { AppActions.info(activity, request.packageName) }
+
+  fun uninstall(request: Request.Uninstall) = app(request.id) { AppActions.uninstall(activity, request.packageName) }
+
+  /** Pauses a profile or turns it on again (README R90). */
+  fun pause(request: Request.PauseProfile): Any =
     try {
-      apps.startMainActivity(screen, me, bounds, null)
+      AppPlatform.get(activity).pause(request.profile, request.paused)
     } catch (error: RuntimeException) {
-      throw Refused(request.id, "${request.packageName} did not open: ${error.message}")
+      throw Refused(request.id, "Android did not do that. Florb must be the default Home app. ${error.message.orEmpty()}")
+    }
+
+  /** Runs a call of [AppActions]; the page hears why it failed. */
+  private fun app(id: Int, call: () -> Unit) {
+    try {
+      call()
+    } catch (error: RuntimeException) {
+      throw Refused(id, "Android did not do that: ${error.message}")
     }
   }
 
-  private fun mainScreen(packageName: String): ComponentName? = apps.getActivityList(packageName, me).firstOrNull()?.componentName
-
-  /** The shortcuts of [packageName], or of every app. None unless Florb is the default Home app, or while the user is locked. */
-  private fun shortcutsOf(packageName: String?): List<ShortcutInfo> {
-    val query = LauncherApps.ShortcutQuery().setPackage(packageName).setQueryFlags(ALL_SHORTCUTS)
-    return ifShortcutHost { apps.getShortcuts(query, me) }.orEmpty()
-  }
+  /** The shortcuts of every app of Florb's own profile. None unless Florb is the default Home app, or while the user is locked. */
+  private fun everyShortcut(): List<ShortcutInfo> = ifShortcutHost { apps.getShortcuts(LauncherApps.ShortcutQuery().setQueryFlags(ALL_SHORTCUTS), Process.myUserHandle()) }.orEmpty()
 
   /** [read], or null when Android does not let Florb use the shortcuts of other apps now. */
   private fun <T> ifShortcutHost(read: () -> T?): T? =
@@ -80,14 +90,14 @@ class PhoneActions(private val activity: Activity, private val searchPolicy: () 
   private fun json(shortcut: ShortcutInfo) = JSONObject().put("id", shortcut.id).put("label", (shortcut.shortLabel ?: shortcut.longLabel ?: shortcut.id).toString())
 
   /** `[{id, label}]` for the long-press menu. */
-  fun shortcuts(packageName: String) = JSONArray(shortcutsOf(packageName).sortedBy { it.rank }.map(::json))
+  fun shortcuts(packageName: String) = JSONArray(AppActions.shortcuts(activity, packageName).map(::json))
 
   /** The shortcuts of every installed app, `[{packageName, id, label, person?, contactKey?}]`, at most [SHORTCUTS_SHOWN]. */
   fun allShortcuts(): JSONArray {
     val installed = LauncherAppList.packages
     val contactsAllowed = granted(Permission.CONTACTS)
     return JSONArray(
-      shortcutsOf(null).filter { it.`package` in installed && it.isEnabled }.sortedWith(compareBy({ it.`package` }, { it.rank })).take(SHORTCUTS_SHOWN).map { shortcut ->
+      everyShortcut().filter { it.`package` in installed && it.isEnabled }.sortedWith(compareBy({ it.`package` }, { it.rank })).take(SHORTCUTS_SHOWN).map { shortcut ->
         json(shortcut).put("packageName", shortcut.`package`).also { json ->
           if (shortcut.categories?.contains(CONVERSATION_CATEGORY) == true) json.put("person", true)
           // Only a contact that the address book has: Add to Home then gives a contact tile (README R63).
@@ -111,11 +121,11 @@ class PhoneActions(private val activity: Activity, private val searchPolicy: () 
     for (way in ShortcutStart.ways(ShortcutStart.Facts(app, host, contact, opensContacts))) {
       try {
         when (way) {
-          ShortcutStart.Way.Shortcut -> apps.startShortcut(app, request.shortcutId, null, null, me)
+          ShortcutStart.Way.Shortcut -> AppActions.startShortcut(activity, app, request.shortcutId)
           is ShortcutStart.Way.Contact -> activity.startActivity(contacts.card(way.lookupKey).setPackage(way.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-          ShortcutStart.Way.App -> apps.startMainActivity(mainScreen(app) ?: continue, me, null, null)
+          ShortcutStart.Way.App -> AppActions.launch(activity, app)
         }
-        return JSONObject().put("opened", ShortcutStart.name(way)).put("notHome", !host && !isDefaultHome())
+        return JSONObject().put("opened", ShortcutStart.name(way)).put("notHome", !host && !HomeRole.held(activity))
       } catch (error: RuntimeException) {
         // ActivityNotFoundException, SecurityException, IllegalStateException: the next way.
         Log.w(TAG, "Shortcut ${request.shortcutId} of $app: ${ShortcutStart.name(way)} did not open", error)
@@ -123,10 +133,6 @@ class PhoneActions(private val activity: Activity, private val searchPolicy: () 
     }
     throw Refused(request.id, "Android did not open the shortcut or its app.")
   }
-
-  private fun isDefaultHome(): Boolean =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) activity.getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
-    else packages.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName == activity.packageName
 
   // --- Search actions ---------------------------------------------------------------------------------------------
 

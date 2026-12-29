@@ -1041,7 +1041,7 @@ export function tileOf(result: SearchResult, apps: ReadonlyMap<string, AppEntry>
     case 'people':
       return null;
     case 'app':
-      return { kind: 'app', packageName: result.app.packageName };
+      return result.app.private === true ? null : { kind: 'app', packageName: result.app.packageName };
     case 'shortcut': {
       // A shortcut that stands for a contact gives a contact tile: it opens without the shortcut (README R63).
       const contactKey = result.shortcut.contactKey;

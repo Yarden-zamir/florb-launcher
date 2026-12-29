@@ -13,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.yardenzamir.florb.apps.HomeRole
 
 /**
  * What a [ProblemPane] shows (README R67): what failed, in plain words, and buttons to Launcher settings and to Android's
@@ -31,7 +32,7 @@ class PaneProblemView(context: Context, onRetry: () -> Unit) : FrameLayout(conte
         setPadding(dp(24), dp(24), dp(24), dp(24))
         addView(title)
         addView(body, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
-        for (button in listOf(retry, button(R.string.pane_problem_settings) { openFlorbSettings(context) }, button(R.string.notice_change_home) { openHomeSettings(context) })) {
+        for (button in listOf(retry, button(R.string.pane_problem_settings) { openFlorbSettings(context) }, button(R.string.notice_change_home) { HomeRole.openSettings(context) })) {
           addView(button, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(12) })
         }
       }
