@@ -266,6 +266,24 @@ class LayoutOwnerTest {
   }
 
   @Test
+  fun `a write that an earlier failure takes back while the launcher shows it is lost for its writer too`() {
+    val storage = Memory(layout("on disk"))
+    val log = Log()
+    val slowViews =
+      object : LayoutOwner.Effects by log {
+        override fun apply(stored: LauncherConfig, how: LayoutOwner.How) = run(diskWork)
+      }
+    val owner = owner(storage, slowViews)
+    storage.full = true
+    pageWrite(owner, "a")
+    val before = owner.committed
+    owner.commit(LayoutOwner.How.Layout, notify = false) { layout("server") }
+    assertEquals(before + 1, owner.committed)
+    assertEquals(layout("on disk"), storage.json)
+    assertThrows(IOException::class.java) { owner.flush(owner.committed) }
+  }
+
+  @Test
   fun `a refused write makes no copy, and an old copy leaves only after the new layout is on the disk`() {
     val storage = Memory(layout("start"))
     val owner = owner(storage)

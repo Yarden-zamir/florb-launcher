@@ -62,8 +62,8 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
       prepare(owner)
       val task =
         FutureTask {
-          val before = owner.generation
-          write(owner) to owner.generation.takeIf { it != before }
+          val before = owner.committed
+          write(owner) to owner.committed.takeIf { it != before }
         }
       UiThreadUtil.runOnUiThread(task)
       val (answer, written) =
