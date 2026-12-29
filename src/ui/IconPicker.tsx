@@ -1,42 +1,36 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { BackHandler, FlatList, Image, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { FlatList, Image, Pressable, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Florb from '../../specs/NativeFlorb';
 import type { LauncherApp } from '../apps';
 import type { IconOverride, IconPackId } from '../config';
 import { rankIconNames } from '../iconPack';
 import { listPackIcons } from '../icons';
-import { updateConfig } from '../store';
+import { useBack } from '../settings/controls';
+import { updateSettings } from '../store';
+import { messageOf } from '../util';
 import { colors } from './theme';
 
 const COLUMNS = 5;
-/** Rendered icon files by pack and name. Rendering is cached natively too; this saves the bridge calls. */
-const rendered = new Map<string, string>();
 
-function setOverride(packageName: string, override: IconOverride | null): void {
-  updateConfig(current => {
-    const iconOverrides = { ...current.settings.iconOverrides };
-    if (override === null) {
-      delete iconOverrides[packageName];
-    } else {
-      iconOverrides[packageName] = override;
-    }
-    return { ...current, settings: { ...current.settings, iconOverrides } };
-  });
+function setOverride(packageName: string, override: IconOverride | null): Promise<boolean> {
+  return updateSettings(({ iconOverrides: { [packageName]: _old, ...others } }) => ({
+    iconOverrides: override === null ? others : { ...others, [packageName]: override },
+  }));
 }
 
-function PackIcon({ pack, name, size }: { pack: IconPackId; name: string; size: number }) {
-  const key = `${pack}\n${name}`;
-  const [uri, setUri] = useState(rendered.get(key) ?? null);
+/** `rendered`: the icon files of this picker by name, so a cell that comes back on screen makes no new native call. */
+function PackIcon({ pack, name, size, rendered }: { pack: IconPackId; name: string; size: number; rendered: Map<string, string> }) {
+  const [uri, setUri] = useState(rendered.get(name) ?? null);
   useEffect(() => {
-    if (rendered.has(key)) {
+    if (rendered.has(name)) {
       return;
     }
     let live = true;
     Florb.renderPackIcon(pack, name)
       .catch(() => '')
       .then(file => {
-        rendered.set(key, file);
+        rendered.set(name, file);
         if (live) {
           setUri(file);
         }
@@ -44,7 +38,7 @@ function PackIcon({ pack, name, size }: { pack: IconPackId; name: string; size: 
     return () => {
       live = false;
     };
-  }, [key, pack, name]);
+  }, [pack, name, rendered]);
   if (uri === null || uri === '') {
     return <View style={[styles.empty, { width: size, height: size }]}>{uri === '' && <Text style={styles.emptyText}>×</Text>}</View>;
   }
@@ -58,14 +52,8 @@ export function IconPicker({ app, pack, onClose }: { app: LauncherApp; pack: Ico
   const [names, setNames] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-
-  useEffect(() => {
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose();
-      return true;
-    });
-    return () => sub.remove();
-  }, [onClose]);
+  const rendered = useRef(new Map<string, string>()).current;
+  useBack(onClose);
 
   useEffect(() => {
     if (pack === null) {
@@ -74,7 +62,7 @@ export function IconPicker({ app, pack, onClose }: { app: LauncherApp; pack: Ico
     let live = true;
     listPackIcons(pack)
       .then(list => live && setNames(list))
-      .catch(problem => live && setError(problem instanceof Error ? problem.message : String(problem)));
+      .catch(problem => live && setError(messageOf(problem)));
     return () => {
       live = false;
     };
@@ -82,29 +70,30 @@ export function IconPicker({ app, pack, onClose }: { app: LauncherApp; pack: Ico
 
   const ranked = useMemo(() => (names === null ? [] : rankIconNames(names, app, query)), [names, app, query]);
   const cell = Math.floor((width - 32) / COLUMNS);
-  const choose = (override: IconOverride | null) => {
-    setOverride(app.packageName, override);
-    onClose();
+  const choose = async (override: IconOverride | null) => {
+    // A failure shows an alert, and the picker stays for another try.
+    if (await setOverride(app.packageName, override)) {
+      onClose();
+    }
   };
+  const action = (label: string, onPress: () => void) => (
+    <Pressable style={({ pressed }) => [styles.action, pressed && styles.pressed]} onPress={onPress} accessibilityRole="button">
+      <Text style={styles.actionText}>{label}</Text>
+    </Pressable>
+  );
 
   return (
     <View style={[StyleSheet.absoluteFill, styles.root, { paddingTop: insets.top + 12, paddingBottom: insets.bottom }]}>
-      <Text style={styles.title} numberOfLines={1}>
+      <Text style={styles.title} numberOfLines={2} accessibilityRole="header">
         Icon for {app.label}
       </Text>
       <View style={styles.actions}>
-        <Pressable style={styles.action} onPress={() => choose(null)}>
-          <Text style={styles.actionText}>{pack === null ? 'Default' : 'Pack default'}</Text>
-        </Pressable>
-        <Pressable style={styles.action} onPress={() => choose({ kind: 'original' })}>
-          <Text style={styles.actionText}>Original icon</Text>
-        </Pressable>
-        <Pressable style={styles.action} onPress={onClose}>
-          <Text style={styles.actionText}>Cancel</Text>
-        </Pressable>
+        {action(pack === null ? 'Default' : 'Pack default', () => choose(null))}
+        {action('Original icon', () => choose({ kind: 'original' }))}
+        {action('Cancel', onClose)}
       </View>
       {pack === null ? (
-        <Text style={styles.message}>No icon pack is active. Pick one in Settings › Icons.</Text>
+        <Text style={styles.message}>No icon pack is active. Pick one in Launcher settings › Icons.</Text>
       ) : (
         <>
           <TextInput
@@ -112,12 +101,14 @@ export function IconPicker({ app, pack, onClose }: { app: LauncherApp; pack: Ico
             value={query}
             onChangeText={setQuery}
             placeholder="Search icons"
+            accessibilityLabel="Search icons"
             placeholderTextColor="rgba(255,255,255,0.6)"
             autoCorrect={false}
             autoCapitalize="none"
           />
           {error !== null && <Text style={styles.message}>The pack did not load: {error}</Text>}
           {names === null && error === null && <Text style={styles.message}>Loading icons…</Text>}
+          {names !== null && ranked.length === 0 && <Text style={styles.message}>{names.length === 0 ? 'This pack has no icons.' : `No icon has "${query.trim()}" in its name.`}</Text>}
           <FlatList
             data={ranked}
             numColumns={COLUMNS}
@@ -128,11 +119,12 @@ export function IconPicker({ app, pack, onClose }: { app: LauncherApp; pack: Ico
             contentContainerStyle={styles.grid}
             renderItem={({ item }) => (
               <Pressable
-                style={({ pressed }) => [styles.cell, { width: cell, height: cell + 14 }, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.cell, { width: cell, minHeight: cell + 14 }, pressed && styles.pressed]}
                 onPress={() => choose({ kind: 'pack', pack, icon: item })}
+                accessibilityRole="button"
                 accessibilityLabel={item}
               >
-                <PackIcon pack={pack} name={item} size={cell - 22} />
+                <PackIcon pack={pack} name={item} size={cell - 22} rendered={rendered} />
                 <Text style={styles.name} numberOfLines={1}>
                   {item}
                 </Text>
@@ -149,9 +141,9 @@ const styles = StyleSheet.create({
   root: { backgroundColor: 'rgba(20, 20, 24, 0.97)' },
   title: { color: colors.panelText, fontSize: 20, fontWeight: '700', paddingHorizontal: 20 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 14, paddingVertical: 10 },
-  action: { backgroundColor: colors.search, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8, margin: 4 },
+  action: { minHeight: 48, justifyContent: 'center', backgroundColor: colors.search, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8, margin: 4 },
   actionText: { color: colors.panelText, fontSize: 14 },
-  search: { marginHorizontal: 16, marginBottom: 8, backgroundColor: colors.search, color: '#fff', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15 },
+  search: { marginHorizontal: 16, marginBottom: 8, backgroundColor: colors.search, color: '#fff', borderRadius: 12, minHeight: 48, paddingHorizontal: 12, paddingVertical: 8, fontSize: 15 },
   message: { color: colors.panelMuted, fontSize: 15, padding: 20 },
   grid: { paddingHorizontal: 16, paddingBottom: 24 },
   cell: { alignItems: 'center', justifyContent: 'center', borderRadius: 12 },

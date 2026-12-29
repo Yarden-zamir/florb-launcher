@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { colors } from './theme';
 
 export type MenuEntry = {
@@ -9,37 +9,39 @@ export type MenuEntry = {
 };
 
 export type MenuRequest = {
-  /** The area that the menu belongs to, in page coordinates. */
-  readonly anchor: { x: number; y: number; width: number; height: number };
-  readonly title?: string;
+  /** The touch that opened the menu, in page coordinates. */
+  readonly at: { readonly x: number; readonly y: number };
+  readonly title: string;
   readonly entries: ReadonlyArray<MenuEntry>;
 };
 
-const WIDTH = 230;
+export const touchPoint = ({ nativeEvent }: GestureResponderEvent): MenuRequest['at'] => ({ x: nativeEvent.pageX, y: nativeEvent.pageY });
 
-/** A context menu next to its anchor, above it when there is no room below. Tapping outside closes it. */
+const WIDTH = 250;
+/** The space between the touch and the menu, so the finger does not cover it. */
+const GAP = 34;
+const EDGE = 24;
+
+/** A context menu on the side of the touch with more room; it scrolls when it is taller. Tapping outside closes it. */
 export function Menu({ request, onClose }: { request: MenuRequest; onClose: () => void }) {
   const screen = useWindowDimensions();
-  const rows = request.entries.length + (request.title ? 1 : 0);
-  const height = rows * 46 + 12;
-  const { anchor } = request;
-  const below = anchor.y + anchor.height + 6;
-  const top = below + height < screen.height - 24 ? below : Math.max(24, anchor.y - height - 6);
-  const left = Math.min(Math.max(12, anchor.x + anchor.width / 2 - WIDTH / 2), screen.width - WIDTH - 12);
+  const { x, y } = request.at;
+  const below = y < screen.height / 2;
+  const place = below ? { top: y + GAP, maxHeight: screen.height - y - GAP - EDGE } : { bottom: screen.height - y + GAP, maxHeight: y - GAP - EDGE };
+  const left = Math.min(Math.max(12, x - WIDTH / 2), screen.width - WIDTH - 12);
 
   return (
     <View style={StyleSheet.absoluteFill}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
-      <View style={[styles.menu, { top, left }]}>
-        {request.title !== undefined && (
-          <Text style={styles.title} numberOfLines={1}>
-            {request.title}
-          </Text>
-        )}
-        {request.entries.map(entry => (
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close the menu" />
+      <ScrollView style={[styles.menu, { left }, place]}>
+        <Text style={styles.title} accessibilityRole="header">
+          {request.title}
+        </Text>
+        {request.entries.map((entry, index) => (
           <Pressable
-            key={entry.label}
+            key={index}
             style={({ pressed }) => [styles.entry, pressed && styles.pressed]}
+            accessibilityRole="menuitem"
             onPress={() => {
               onClose();
               entry.onPress();
@@ -48,22 +50,15 @@ export function Menu({ request, onClose }: { request: MenuRequest; onClose: () =
             <Text style={[styles.text, entry.danger && styles.danger]}>{entry.label}</Text>
           </Pressable>
         ))}
-      </View>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  menu: {
-    position: 'absolute',
-    width: WIDTH,
-    backgroundColor: colors.panel,
-    borderRadius: 18,
-    paddingVertical: 6,
-    elevation: 12,
-  },
+  menu: { position: 'absolute', width: WIDTH, backgroundColor: colors.panel, borderRadius: 18, paddingVertical: 6, elevation: 12 },
   title: { color: colors.panelMuted, fontSize: 13, paddingHorizontal: 18, paddingVertical: 12 },
-  entry: { paddingHorizontal: 18, paddingVertical: 13 },
+  entry: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 18, paddingVertical: 10 },
   pressed: { backgroundColor: 'rgba(255, 255, 255, 0.08)' },
   text: { color: colors.panelText, fontSize: 15 },
   danger: { color: colors.danger },
