@@ -183,8 +183,6 @@ object BridgeMessages {
     data object Home : SiteOpen
   }
 
-  fun sheetOnly(request: Request): Boolean = request is Request.Sheet
-
   /** Android permissions that search asks for, each after a tap on its Allow button. */
   enum class Permission(val json: String) {
     CONTACTS("contacts"),
@@ -201,16 +199,6 @@ object BridgeMessages {
     }
   }
 
-  fun readsOffMainThread(request: Request): Boolean = request is Request.PhoneRead
-
-  /** Requests that wait for the network: they get their own thread, so a slow answer never holds a search read. */
-  fun waitsForNetwork(request: Request): Boolean = request is Request.Weather
-
-  /** The reads of the At a Glance tile (README R74): safe mode skips them (README R80). */
-  fun glanceReads(request: Request): Boolean = request is Request.UpcomingEvents || request is Request.Weather
-
-  fun bundledOnly(request: Request): Boolean = request is Request.Bundled
-
   fun isPackageName(value: String): Boolean =
     value.length in 3..255 && value.contains('.') && value.all { it in PACKAGE_CHARS }
 
@@ -222,27 +210,29 @@ object BridgeMessages {
     return host.isNotEmpty() && '@' !in host && value.all { it > ' ' && it != '\u007f' }
   }
 
+  /** The tiles of the grid pane or the canvas (README R75) [paneId], each with its `id` and `tile`. */
+  fun gridItems(launcherData: JSONObject?, paneId: String): List<JSONObject> =
+    (launcherData?.optJSONObject("pane:$paneId") ?: launcherData?.optJSONObject("canvas:$paneId"))?.optJSONArray("items").readable()
+
   /**
-   * The address of the link tile [itemId] (`LinkTile` of web/launcher/src/model.ts) on the grid pane [paneId], in a
-   * folder of that pane, or in the dock, from the stored data of the bundled pages. Null when there is no such tile
-   * or its address is not https.
+   * The address of the link tile [itemId] (`LinkTile` of web/launcher/src/model.ts) as the pane [paneId] shows it in the
+   * focus mode [modeId]: on the grid, in a folder of it, or in the dock. A mode can swap a tile of one cell and have its
+   * own dock (`withMode` of web/launcher/src/focus.ts). Null when there is no such tile or its address is not https.
    */
-  fun linkTileAddress(launcherData: JSONObject?, paneId: String, itemId: String): String? {
+  fun linkTileAddress(launcherData: JSONObject?, modeId: String?, paneId: String, itemId: String): String? {
     if (launcherData == null) return null
-    // A grid keeps its tiles at `pane:<id>`, a canvas (README R75) at `canvas:<id>`; both have `items` with `tile`s.
-    val items = (launcherData.optJSONObject("pane:$paneId") ?: launcherData.optJSONObject("canvas:$paneId"))?.optJSONArray("items")
-    val folderTiles = (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it)?.optJSONObject("tile")?.optJSONArray("tiles") }
-    for (list in listOfNotNull(items, launcherData.optJSONArray("dock")) + folderTiles) {
-      for (index in 0 until list.length()) {
-        val entry = list.optJSONObject(index) ?: continue
-        if (entry.optString("id") != itemId) continue
-        val tile = entry.optJSONObject("tile") ?: return null
-        val url = tile.opt("url")
-        return if (tile.optString("kind") == "link" && url is String && isHttpsAddress(url)) url else null
-      }
-    }
-    return null
+    val mode = modeId?.let { id -> launcherData.optJSONObject(FocusModes.KEY)?.optJSONArray("modes").readable().firstOrNull { it.optString("id") == id } }
+    val items = gridItems(launcherData, paneId)
+    val dock = (mode?.optJSONArray("dock") ?: launcherData.optJSONArray("dock")).readable()
+    val folderTiles = items.flatMap { it.optJSONObject("tile")?.optJSONArray("tiles").readable() }
+    val entry = (items + dock + folderTiles).firstOrNull { it.optString("id") == itemId } ?: return null
+    val swap = mode?.optJSONObject("grids")?.optJSONObject(paneId)?.optJSONObject("swap")?.optJSONObject(itemId)
+    val tile = swap?.takeIf { entry in items && entry.optInt("w") == 1 && entry.optInt("h") == 1 } ?: entry.optJSONObject("tile") ?: return null
+    return tile.optString("url").takeIf { tile.optString("kind") == "link" && isHttpsAddress(it) }
   }
+
+  /** The objects of a list of stored data. Nothing checked that data here, so other values do not count. */
+  private fun JSONArray?.readable(): List<JSONObject> = (0 until (this?.length() ?: 0)).mapNotNull { this?.optJSONObject(it) }
 
   /** Reads the fields of [json], and refuses the message at the first one that does not fit. [at]: the place of [json] in the message, for the reason. */
   private class Fields(val json: JSONObject, private val at: String, private val id: Int) {

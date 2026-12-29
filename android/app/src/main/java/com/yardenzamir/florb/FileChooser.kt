@@ -8,7 +8,6 @@ import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient.FileChooserParams
-import androidx.core.content.FileProvider
 import java.io.File
 
 /** The rules of [FileChooser]. No Android types, so JVM tests cover it (FileChooserTest.kt). */
@@ -71,7 +70,7 @@ class FileChooser(private val activity: Activity) {
     // An upload can still read a file of the last minutes.
     folder.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > KEEP_MS }?.forEach { it.delete() }
     val file = File(folder, "${System.currentTimeMillis()}.$extension")
-    val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.files", file)
+    val uri = activity.uriForOthers(file)
     captures[uri] = file
     // The chooser starts the camera, not Florb, so the flags of the intent do not always reach it.
     for (app in apps) activity.grantUriPermission(app, uri, GRANTS)

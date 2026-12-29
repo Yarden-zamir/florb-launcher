@@ -2,6 +2,7 @@ package com.yardenzamir.florb
 
 import com.yardenzamir.florb.apps.AppCatalog
 import com.yardenzamir.florb.apps.Profile
+import com.yardenzamir.florb.apps.ProfileKinds
 import com.yardenzamir.florb.apps.Screen
 import org.json.JSONArray
 import org.json.JSONObject
@@ -98,10 +99,31 @@ class ProfileAppsTest {
   }
 
   @Test
+  fun `a profile that Android does not name is private everywhere, until Android names it`() {
+    val kinds = ProfileKinds()
+    for (ask in listOf<() -> Profile.Kind?>({ null }, { throw SecurityException("no") })) {
+      val profile = Profile(12, kinds.of(12, ask), quiet = false, unlocked = true)
+      // The app list, and what goes to JavaScript and to files.
+      val apps = apps(own, profile)
+      assertTrue(apps.single { it.key.profile == 12L }.private)
+      assertFalse(tells(ProfileApps.forJavaScript(apps) { it.iconFile }.toString()))
+      // The check of a page write.
+      assertEquals(setOf("com.secret.12"), ProfileApps.added(null, JSONArray(listOf("com.secret.12")), kinds.privateSerials()))
+    }
+    assertEquals(Profile.Kind.WORK, kinds.of(12) { Profile.Kind.WORK })
+    assertEquals(emptySet<Long>(), kinds.privateSerials())
+    // A name stays, also when Android does not answer later.
+    assertEquals(Profile.Kind.PRIVATE, kinds.of(13) { Profile.Kind.PRIVATE })
+    assertEquals(Profile.Kind.PRIVATE, kinds.of(13) { null })
+    assertEquals(Profile.Kind.WORK, kinds.of(12) { null })
+    assertEquals(setOf(13L), kinds.privateSerials())
+  }
+
+  @Test
   fun `only a bundled page may pause a profile, and never Florb's own`() {
     val request = BridgeMessages.parse("""{"type":"pauseProfile","id":1,"profile":12,"paused":true}""")
     assertEquals(BridgeMessages.Request.PauseProfile(1, 12, true), request)
-    assertTrue(BridgeMessages.bundledOnly(request))
+    assertTrue(request is BridgeMessages.Request.Bundled)
     for (bad in listOf("""{"type":"pauseProfile","id":1,"profile":0,"paused":true}""", """{"type":"pauseProfile","id":1,"profile":12}""")) {
       assertTrue(runCatching { BridgeMessages.parse(bad) }.isFailure)
     }

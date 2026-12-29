@@ -40,6 +40,8 @@ export function iconsReadyFor(icons: IconsState, settings: IconSettings, apps: A
 }
 let requestedKey = '';
 let requestedApps: AppsState | null = null;
+/** Counts the requests. Only the newest one may change the store: loads can finish out of order. */
+let requests = 0;
 
 function files(value: unknown, what: string): Record<string, string> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
@@ -57,7 +59,7 @@ function parseLoadedPack(id: IconPackId, json: string): LoadedPack {
   return { id, icons: files(icons, 'icons'), fallback: files(fallback, 'fallback'), live: parseLiveIcons(live) };
 }
 
-async function load(settings: IconSettings, key: string, apps: AppsState): Promise<void> {
+async function load(settings: IconSettings, key: string, apps: AppsState, request: number): Promise<void> {
   let pack: LoadedPack | null = null;
   let error: string | null = null;
   if (settings.iconPack !== null) {
@@ -73,7 +75,7 @@ async function load(settings: IconSettings, key: string, apps: AppsState): Promi
       picked[packageName] = await Florb.renderPackIcon(override.pack, override.icon).catch(() => '');
     }
   }
-  if (key === requestedKey) {
+  if (request === requests) {
     iconsStore.set({ ...iconsStore.get(), pack, picked, loading: false, error, forKey: key, forApps: apps });
   }
 }
@@ -86,15 +88,17 @@ function requestIcons(settings: IconSettings, apps: AppsState): void {
   }
   requestedKey = key;
   requestedApps = apps;
+  requests += 1;
+  const request = requests;
   if (settings.iconPack === null && Object.keys(settings.iconOverrides).length === 0) {
     // Nothing to render. Set after this render, like a native answer.
     Promise.resolve().then(
-      () => key === requestedKey && iconsStore.set({ ...iconsStore.get(), pack: null, picked: {}, loading: false, error: null, forKey: key, forApps: apps }),
+      () => request === requests && iconsStore.set({ ...iconsStore.get(), pack: null, picked: {}, loading: false, error: null, forKey: key, forApps: apps }),
     );
     return;
   }
-  Promise.resolve().then(() => key === requestedKey && iconsStore.set({ ...iconsStore.get(), loading: true }));
-  load(settings, key, apps).catch(() => undefined);
+  Promise.resolve().then(() => request === requests && iconsStore.set({ ...iconsStore.get(), loading: true }));
+  load(settings, key, apps, request).catch(() => undefined);
 }
 
 let requestedSources = '';

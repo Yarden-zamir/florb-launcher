@@ -20,11 +20,8 @@ class GlanceTest {
     assertThrows(Refused::class.java) { BridgeMessages.parse("""{"id":1,"type":"weather"}""") }
     assertEquals(Request.RequestPermission(2, BridgeMessages.Permission.LOCATION), BridgeMessages.parse("""{"id":2,"type":"requestPermission","permission":"location"}"""))
     for (text in listOf("""{"id":1,"type":"upcomingEvents"}""", """{"id":1,"type":"openCalendar"}""", """{"id":1,"type":"weather","fahrenheit":false}""")) {
-      assertTrue(text, BridgeMessages.bundledOnly(BridgeMessages.parse(text)))
+      assertTrue(text, BridgeMessages.parse(text) is Request.Bundled)
     }
-    assertTrue(BridgeMessages.waitsForNetwork(Request.Weather(1, null, false)))
-    assertTrue(BridgeMessages.readsOffMainThread(Request.UpcomingEvents(1)))
-    assertFalse(BridgeMessages.waitsForNetwork(Request.UpcomingEvents(1)))
   }
 
   @Test

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- What FileProvider may share: the pictures that a camera app takes for a website pane (FileChooser.kt). -->
+<!-- The folders of FileProvider: LayoutShare.kt and FileChooser.kt. -->
 <paths>
+  <cache-path name="share" path="share/" />
   <cache-path name="captures" path="captures/" />
 </paths>

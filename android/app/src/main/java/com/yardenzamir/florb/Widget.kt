@@ -96,14 +96,11 @@ data class Widget(
       }
 
     private fun findTile(launcherData: JSONObject?, paneId: String, itemId: String): Widget? {
-      val items = (launcherData?.optJSONObject("pane:$paneId") ?: launcherData?.optJSONObject("canvas:$paneId"))?.optJSONArray("items") ?: return null
-      for (index in 0 until items.length()) {
-        val item = items.optJSONObject(index) ?: continue
+      for (item in BridgeMessages.gridItems(launcherData, paneId)) {
         val tile = item.optJSONObject("tile") ?: continue
         if (item.optString("id") != itemId || tile.optString("kind") != "widget") continue
         val widget = tile.getJSONObject("widget")
-        val hosts = widget.getJSONArray("hosts")
-        return Widget(widget.getString("html"), (0 until hosts.length()).map { hosts.getString(it) })
+        return Widget(widget.getString("html"), widget.getJSONArray("hosts").strings())
       }
       return null
     }

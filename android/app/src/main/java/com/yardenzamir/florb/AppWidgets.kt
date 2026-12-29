@@ -11,7 +11,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
-import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -215,7 +214,7 @@ class AppWidgets(
         JSONObject()
           .put("provider", name)
           .put("label", info.loadLabel(activity.packageManager).take(REPORT_TEXT_LIMIT))
-          .put("app", appLabel(info.provider.packageName).take(REPORT_TEXT_LIMIT))
+          .put("app", activity.appName(info.provider.packageName).take(REPORT_TEXT_LIMIT))
           .put("minWidth", rules.minWidthDp.coerceAtLeast(0))
           .put("minHeight", rules.minHeightDp.coerceAtLeast(0))
           .put("minResizeWidth", rules.minResizeWidthDp.coerceAtLeast(0))
@@ -244,7 +243,7 @@ class AppWidgets(
     }
 
   /** Tells the widget the size of its box less its padding, only when it changed. */
-  private fun sendSize(view: FlorbWidgetHostView, box: AppWidgetGrid.Box) {
+  private fun sendSize(view: FlorbWidgetHostView, box: Box) {
     val padding = view.currentPadding
     val widthDp = toDp(box.width - padding.left - padding.right)
     val heightDp = toDp(box.height - padding.top - padding.bottom)
@@ -378,7 +377,7 @@ class AppWidgets(
   private fun showProviderList(view: AppWidgetPaneView, target: Target) {
     val providers = manager.installedProviders
     if (providers.isEmpty()) activity.toast(R.string.app_widgets_none)
-    else picker = WidgetPicker(activity, providers, ::appLabel, { defaultSpan(view, it).first }) { startAdd(view, target, it) }.show()
+    else picker = WidgetPicker(activity, providers, activity::appName, { defaultSpan(view, it).first }) { startAdd(view, target, it) }.show()
   }
 
   /** The Home button closes the widget list, a widget's menu and a resize. */
@@ -661,13 +660,6 @@ class AppWidgets(
     val known = prefs.all.keys.flatMap { local(it) }.map { it.appWidgetId }.toSet()
     host.appWidgetIds.filter { it !in known }.forEach { host.deleteAppWidgetId(it) }
   }
-
-  private fun appLabel(packageName: String): String =
-    try {
-      activity.packageManager.getApplicationLabel(activity.packageManager.getApplicationInfo(packageName, 0)).toString()
-    } catch (_: PackageManager.NameNotFoundException) {
-      packageName
-    }
 
   private class Host(context: Context, private val onProvidersChange: () -> Unit) : AppWidgetHost(context, HOST_ID) {
     override fun onCreateView(context: Context, appWidgetId: Int, appWidget: AppWidgetProviderInfo?): AppWidgetHostView = FlorbWidgetHostView(context)

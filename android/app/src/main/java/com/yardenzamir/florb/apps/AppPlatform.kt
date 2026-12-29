@@ -22,7 +22,6 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import com.yardenzamir.florb.Guard
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * The apps of the phone, for every profile of the person. [LauncherApps] and its callback are the only source: this
@@ -266,17 +265,16 @@ class AppPlatform private constructor(private val context: Context) {
         Profile(serial, kind(user), users.isQuietModeEnabled(user), users.isUserUnlocked(user), hiddenWhenLocked(user))
       } catch (error: SecurityException) {
         Log.w(TAG, "Android refused the state of profile $serial", error)
-        Profile(serial, Profile.Kind.UNKNOWN, quiet = false, unlocked = false)
+        Profile(serial, kind(user), quiet = false, unlocked = false)
       }
 
   private fun kind(user: UserHandle): Profile.Kind {
     // Before Android 15 there is no private space, and no call that tells the others apart.
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) return Profile.Kind.OTHER
-    // A user never becomes another kind.
-    return kinds.getOrPut(serial(user)) { askKind(user) ?: return Profile.Kind.UNKNOWN }
+    return kinds.of(serial(user)) { askKind(user) }
   }
 
-  private val kinds = ConcurrentHashMap<Long, Profile.Kind>()
+  private val kinds = ProfileKinds()
 
   @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
   private fun askKind(user: UserHandle): Profile.Kind? =
@@ -292,9 +290,9 @@ class AppPlatform private constructor(private val context: Context) {
   private fun hiddenWhenLocked(user: UserHandle): Boolean =
     Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && launcherApps.getLauncherUserInfo(user)?.userConfig?.getBoolean(LauncherUserInfo.PRIVATE_SPACE_ENTRYPOINT_HIDDEN) == true
 
-  /** The private space that this process saw, also while it is locked. */
+  /** The serial numbers whose apps no page may store ([ProfileKinds]). */
   val privateProfiles: Set<Long>
-    get() = kinds.filterValues { it.private }.keys
+    get() = kinds.privateSerials()
 
   /** True for a user whose apps and notifications Florb must not keep or show outside the app list and search. */
   fun isPrivate(user: UserHandle): Boolean = user != OWN_USER && kind(user).private

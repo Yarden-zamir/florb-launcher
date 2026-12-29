@@ -24,7 +24,7 @@ import org.json.JSONObject
  * actions list (Settings > Florb actions) and the picker of Android's "create shortcut" flow (README R60).
  *
  * The page gets the launcher bridge like a bundled pane, but this activity answers only the requests of the sheet
- * ([BridgeMessages.sheetOnly]) and a few harmless ones; it refuses every other request.
+ * ([Request.Sheet]) and a few harmless ones; it refuses every other request.
  */
 class SheetActivity : AppCompatActivity(), LauncherHost, PaneView.Owner {
   enum class Mode(val json: String) {
@@ -113,26 +113,8 @@ class SheetActivity : AppCompatActivity(), LauncherHost, PaneView.Owner {
 
   // --- LauncherHost -------------------------------------------------------------------------------------------------
 
-  override fun stateFor(pane: Pane): JSONObject {
-    val config = LauncherConfig.load(this)
-    return JSONObject()
-      .put("protocol", BridgeMessages.PROTOCOL)
-      .put("paneId", pane.id)
-      .put("panes", JSONArray(config.panes.map { paneRef(it.pane).put("x", it.x).put("y", it.y) }))
-      .put("offMap", JSONArray(config.offMap.map(::paneRef)))
-      .put("apps", LauncherAppList.apps)
-      .put("data", config.appData[Pane.LAUNCHER_ORIGIN] ?: JSONObject())
-      .put("insets", page?.insets ?: PaneView.NO_INSETS)
-      .put("visible", true)
-      .put("theme", WallpaperTheme.read(this))
-      .put("recents", RecentApps.NO_ACCESS)
-      .put("notifications", Notifications.state(this))
-      .put("access", JSONObject().put("contacts", false).put("calendar", false))
-      .put("focus", Focus.state(this).pageJson(System.currentTimeMillis()))
-  }
-
-  private fun paneRef(other: MapPane): JSONObject =
-    JSONObject().put("id", other.id).put("label", other.label).put("sameOrigin", (other as? Pane)?.bundled == true).put("kind", other.kind)
+  override fun stateFor(pane: Pane): JSONObject =
+    LauncherState.of(this, LauncherConfig.load(this), pane, LauncherState.Screen(page?.insets ?: PaneView.NO_INSETS, true, WallpaperTheme.read(this), RecentApps.NO_ACCESS, glance = JSONObject()))
 
   override fun widgetTile(paneId: String, itemId: String): Widget? = null
 
@@ -158,12 +140,7 @@ class SheetActivity : AppCompatActivity(), LauncherHost, PaneView.Owner {
       }
       is Request.CopyText -> (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Florb action", request.text))
       is Request.RunFlorbAction -> {
-        val action =
-          try {
-            FlorbActions.parse(request.uri)
-          } catch (error: FlorbActions.Refused) {
-            throw Refused(request.id, error.message ?: "Refused")
-          }
+        val action = florbAction(request.id, request.uri)
         finishSheet()
         FlorbActionActivity.run(applicationContext, action)
       }
@@ -239,14 +216,16 @@ class SheetActivity : AppCompatActivity(), LauncherHost, PaneView.Owner {
     FlorbActionActivity.run(applicationContext, open)
   }
 
+  private fun florbAction(requestId: Int, uri: String): FlorbAction =
+    try {
+      FlorbActions.parse(uri)
+    } catch (error: FlorbActions.Refused) {
+      throw Refused(requestId, error.message ?: "Refused")
+    }
+
   /** The shortcut of a picked action: Florb's icon, the action's name, and its florb:// address. */
   private fun shortcutResult(request: Request.ShortcutDone): Intent {
-    val action =
-      try {
-        FlorbActions.parse(request.uri)
-      } catch (error: FlorbActions.Refused) {
-        throw Refused(request.id, error.message ?: "Refused")
-      }
+    val action = florbAction(request.id, request.uri)
     val target = Intent(Intent.ACTION_VIEW, Uri.parse(action.uri)).setClass(this, FlorbActionActivity::class.java)
     val info =
       ShortcutInfoCompat.Builder(this, "action:${action.uri.hashCode()}")

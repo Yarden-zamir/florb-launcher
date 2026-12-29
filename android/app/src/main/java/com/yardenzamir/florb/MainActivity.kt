@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.accessibility.AccessibilityManager
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -40,7 +41,6 @@ import com.yardenzamir.florb.apps.AppPlatform
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 import kotlin.system.exitProcess
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -61,6 +61,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private var undoBar: UndoBar? = null
   /** The card with the way to the settings, while it shows ([showWaysOut]). */
   private var waysOut: NoticeCard? = null
+  /** Presses of Home opened the card: it goes after a time without presses. A card for a broken Home page stays. */
+  private var waysOutTimed = false
+  private val closeCard = Guard.runnable("ways out") { closeWaysOut() }
   /**
    * True when [onPause] closed a mini pane. Android pauses the launcher before it delivers the Home button
    * ([onNewIntent]), so Home finds the card closed already; this tells it that Home closed a card.
@@ -100,22 +103,23 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private var picking = false
   private var shownPane: String? = null
   /** False while another app or the lock screen covers the launcher: no page runs then (README R37). */
-  private var started = false
+  var started = false
+    private set
   /** True from the resume until the stop. After [onNewIntent], so a page that Home leaves never hears that it shows. */
   private var inFront = false
-  private val rendererCrashes = RendererCrashes()
+  private val rendererCrashes = Burst.rendererCrashes()
   /** A website ended the renderer again and again: the websites stay closed until the person opens them (README R79). */
   private var websitesClosed = false
   /** Panes lost their views with the renderer, and [applyConfig] must make new ones. */
   private var viewsMissing = false
-  private val homePresses = HomePresses()
+  private val homePresses = Burst.homePresses()
   /** Home's page did not start: without it, nothing on the screen leads to the settings (README R67). */
   private val homeCheck =
     Guard.runnable("Home check") {
       val home = config.paneAt(0, 0) ?: return@runnable
       if (home.id == currentPane()?.id && bridge(home.id)?.answered == false) {
         Diagnostics.record(Diagnostics.Tag.PANE, "Home's page did not start in ${HOME_START_MS / 1000} s")
-        showWaysOut()
+        showWaysOut(timed = false)
       }
     }
 
@@ -246,7 +250,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       if (viewsMissing) restoreViews()
       // Before the first frame: the rules pick the mode (README R82), and an access from Android's settings counts.
       FocusContext.refresh()
-      tell("focus", focusJson())
+      tell("focus", LauncherState.focus(this))
       // An automation action that waited for the launcher (README R83).
       FocusContext.runPending()
       val launcher = pager ?: return@run
@@ -279,7 +283,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     updateBars()
     refreshRecents()
     notificationsChanged()
-    tell("access", phone.access())
+    tell("access", LauncherState.access(this))
     Focus.refresh(this)
     pager?.postDelayed(homeCheck, HOME_START_MS)
   }
@@ -295,8 +299,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   private fun homePressed(intent: Intent) {
-    closeWaysOut()
-    if (homePresses.press(SystemClock.uptimeMillis())) showWaysOut()
+    // More presses keep the card: a person who presses in panic ends with it.
+    if (homePresses.hit(SystemClock.uptimeMillis())) showWaysOut(timed = true)
+    keepWaysOut()
     // Like Launcher3: the window has focus and the intent did not bring the launcher to the front.
     val onScreen = hasWindowFocus() && (intent.flags and Intent.FLAG_ACTIVITY_BROUGHT_TO_FRONT) == 0
     // The widget list, a widget's menu and a resize are native: no page closes them.
@@ -305,17 +310,27 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     val miniOpen = mini?.paneId != null || miniClosedOnPause
     mini?.close(animate = onScreen)
     if (miniOpen && onScreen) return
-    val again = onScreen && pager?.let { it.currentX == 0 && it.currentY == 0 } == true
+    val again = onScreen && waysOut == null && pager?.let { it.currentX == 0 && it.currentY == 0 } == true
     // Slide only while the launcher is on screen; coming back from another app shows Home at once.
     showPage(0, 0)
     launcherViews().forEach { it.bridge?.send(BridgeMessages.event("home").put("again", again)) }
   }
 
   /** The card with the way to the settings and to another launcher (README R67): over any pane, whatever state it is in. */
-  private fun showWaysOut() {
+  private fun showWaysOut(timed: Boolean) {
     if (waysOut != null || SafeMode.active) return
     val root = pager?.parent as? ViewGroup ?: return
+    waysOutTimed = timed
     waysOut = NoticeCard(this, R.string.ways_out_notice, listOf(android.R.string.cancel to { closeWaysOut() })).also(root::addView)
+  }
+
+  /** A press of Home starts the time of the card again. */
+  private fun keepWaysOut() {
+    val card = waysOut?.takeIf { waysOutTimed } ?: return
+    card.removeCallbacks(closeCard)
+    // Longer for a person who asked Android for more time to read or to act.
+    val time = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) WAYS_OUT_MS else getSystemService(AccessibilityManager::class.java).getRecommendedTimeoutMillis(WAYS_OUT_MS, AccessibilityManager.FLAG_CONTENT_CONTROLS)
+    card.postDelayed(closeCard, time.toLong())
   }
 
   private fun closeWaysOut(): Boolean {
@@ -327,7 +342,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun dispatchTouchEvent(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-      if (locks.fingerGone(views.values.filter { it.pane.bundled }.map { it.pane.id }.toSet())) applyHold()
+      if (locks.fingerGone(views.values.filter { it.pane.bundled }.map { it.pane.id }.toSet())) applyLocks()
     }
     if (carries.takes(event)) return true
     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -352,9 +367,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     Guard.run("permission result") {
       if (requestCode == PhoneActions.PERMISSION_REQUEST) {
-        tell("access", phone.access())
+        tell("access", LauncherState.access(this))
         FocusContext.refresh()
-        tell("focus", focusJson())
+        tell("focus", LauncherState.focus(this))
       }
     }
   }
@@ -416,9 +431,6 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     super.onDestroy()
   }
 
-  /** True while the launcher shows, also under a translucent screen. */
-  fun isStartedNow(): Boolean = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-
   // --- The layout -------------------------------------------------------------------------------------------------
 
   /**
@@ -439,7 +451,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private fun focusChanged() {
     // During applyConfig, the rules may pick another mode: applyConfig applies it itself.
     if (!applyingModes) applyConfig(storedConfig)
-    tell("focus", focusJson())
+    tell("focus", LauncherState.focus(this))
     // React Native applies the icon pack of the mode (src/focus.ts).
     (application as ReactApplication).reactHost?.currentReactContext?.emitDeviceEvent("florbFocusChanged", Arguments.createMap())
   }
@@ -504,7 +516,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     for (view in launcherViews()) {
       val origin = view.pane.origin
       for ((key, value) in BridgeMessages.changedKeys(old.appData[origin], newConfig.appData[origin])) view.bridge?.send(dataEvent(key, value))
-      if (mapChanged) view.bridge?.send(BridgeMessages.event("panes").put("panes", panesFor(view.pane)).put("offMap", offMapFor(view.pane)))
+      if (mapChanged) view.bridge?.send(BridgeMessages.event("panes").put("panes", LauncherState.panes(newConfig, view.pane)).put("offMap", LauncherState.offMap(newConfig, view.pane)))
       view.bridge?.stateChanged()
     }
     onPageShown(launcher.currentX, launcher.currentY)
@@ -540,15 +552,15 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   /**
    * The renderer of a pane's page ended (README R79): its view goes, and [applyConfig] makes a new one that loads the
    * page again, at once or on the return to the launcher. All pages share one renderer, so a page that crashes it at each
-   * load takes Home with it: then the websites stay closed ([RendererCrashes]).
+   * load takes Home with it: then the websites stay closed ([Burst.rendererCrashes]).
    */
   override fun onRendererGone(view: PaneView, crashed: Boolean) {
     val id = view.pane.id
     if (views[id] !== view) return
     dropView(id)
-    if (crashed && rendererCrashes.crashed(SystemClock.uptimeMillis())) {
+    if (crashed && rendererCrashes.hit(SystemClock.uptimeMillis())) {
       websitesClosed = true
-      Diagnostics.record(Diagnostics.Tag.PANE, "The web renderer crashed ${RendererCrashes.LIMIT} times in a minute: the websites stay closed")
+      Diagnostics.record(Diagnostics.Tag.PANE, "The web renderer crashed again and again in a minute: the websites stay closed")
     }
     if (viewsMissing) return
     viewsMissing = true
@@ -630,11 +642,15 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   /** A page changes its hold of the pager or its Back layer. */
-  fun lock(paneId: String, change: (PageLocks) -> Unit) {
+  fun lock(change: (PageLocks) -> Unit) {
     change(locks)
+    applyLocks()
+  }
+
+  /** A long press or a drag of a page takes the touch from its portals too (README R68), until its hold ends. */
+  private fun applyLocks() {
     applyHold()
-    // A long press or a drag of the page takes the touch from its portal (README R68).
-    views[paneId]?.portals?.pageBusy = locks.busy(paneId)
+    for ((id, view) in views) view.portals?.pageBusy = locks.busy(id)
   }
 
   override fun onPageChanged(x: Int, y: Int) {
@@ -794,44 +810,14 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun widgetTile(paneId: String, itemId: String): Widget? = Widget.tile(config.appData[Pane.LAUNCHER_ORIGIN], paneId, itemId)
 
-  /** `PaneRef` of protocol.ts: [other] as [pane] sees it. */
-  private fun paneRef(pane: Pane, other: MapPane): JSONObject =
-    JSONObject()
-      .put("id", other.id)
-      .put("label", other.label)
-      .put("sameOrigin", (other as? Pane)?.let { it.launcher && it.origin == pane.origin } == true)
-      .put("kind", other.kind)
-
-  private fun panesFor(pane: Pane): JSONArray = JSONArray(config.panes.map { paneRef(pane, it.pane).put("x", it.x).put("y", it.y) })
-
-  private fun offMapFor(pane: Pane): JSONArray = JSONArray(config.offMap.map { paneRef(pane, it) })
-
   /** What `panes` and `offMap` of the state hold: a change sends the `panes` event. */
   private fun paneList(of: LauncherConfig): List<String> =
     of.panes.map { "${it.id}@${it.x},${it.y}:${it.pane.kind}:${it.pane.label}" } + of.offMap.map { "${it.id}:${it.kind}:${it.label}" }
 
   override fun stateFor(pane: Pane): JSONObject =
-    JSONObject()
-      .put("protocol", BridgeMessages.PROTOCOL)
-      .put("paneId", pane.id)
-      .put("panes", panesFor(pane))
-      .put("offMap", offMapFor(pane))
-      .put("apps", LauncherAppList.apps)
-      .put("data", config.appData[pane.origin] ?: JSONObject())
-      .put("insets", views[pane.id]?.insets ?: PaneView.NO_INSETS)
-      .put("visible", shownToPerson(pane.id))
-      .put("theme", theme)
-      .put("recents", recents)
-      .put("notifications", Notifications.state(this))
-      .put("access", phone.access())
-      .put("glance", glanceJson())
-      .put("focus", focusJson())
-      .also { if (pane.bundled) ProfileApps.addTo(it) }
+    LauncherState.of(this, config, pane, LauncherState.Screen(views[pane.id]?.insets ?: PaneView.NO_INSETS, shownToPerson(pane.id), theme, recents, glanceJson()))
 
   private fun glanceJson() = glanceLines.json(config.allPanes.map { it.id }.toSet())
-
-  /** `FocusState`: the mode, and the access that the rules need (README R82). */
-  private fun focusJson(): JSONObject = Focus.state(this).pageJson(System.currentTimeMillis(), FocusContext.missing(this))
 
   override fun glanceLine(pane: Pane, text: String) {
     if (!SafeMode.active && glanceLines.set(pane.id, text)) tell("glance", glanceJson())
@@ -937,7 +923,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private fun addToPaneList(view: PaneView, field: String, value: String) {
     changePane(view.pane.id) { pane ->
       val list = pane.getJSONArray(field)
-      if ((0 until list.length()).none { list.getString(it) == value }) list.put(value)
+      if (value !in list.strings()) list.put(value)
     }
   }
 
@@ -951,8 +937,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private fun changePane(paneId: String, change: (JSONObject) -> Unit) {
     val outcome =
       LayoutStore.owner(this).edit { root ->
-        val panes = root.getJSONArray("panes")
-        val pane = (0 until panes.length()).map { panes.getJSONObject(it) }.firstOrNull { it.getString("id") == paneId }
+        val pane = root.getJSONArray("panes").objects().firstOrNull { it.getString("id") == paneId }
         pane?.let(change) != null
       }
     if (outcome is LayoutOwner.Outcome.Refused) Diagnostics.record(Diagnostics.Tag.PANE, "A change of pane $paneId does not read, so it was not stored")
@@ -994,6 +979,8 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     private const val PAGE = "page"
     /** A page that says nothing for this long after the launcher shows did not start. */
     private const val HOME_START_MS = 15_000L
+    /** How long the card of [showWaysOut] stays after the last press of Home. */
+    private const val WAYS_OUT_MS = 30_000
     /** [whenSettled]: frames without a layout pass, and the most frames to wait. */
     private const val QUIET_FRAMES = 3
     private const val SETTLE_FRAMES = 30

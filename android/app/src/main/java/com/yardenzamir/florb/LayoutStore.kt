@@ -7,13 +7,13 @@ import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
-import android.widget.Toast
 import com.facebook.react.ReactApplication
 import com.facebook.react.bridge.Arguments
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -28,7 +28,8 @@ import org.json.JSONObject
  * write their keys, so they never start from an old layout.
  *
  * A write that replaces the layout, not an edit of it, first puts the exact old text into [copies] (README R92). Without
- * that copy nothing is written. The first start of a new app version makes its copy here, before anything can write.
+ * that copy nothing is written. The first start of a new app version copies the layout on [disk]; every write waits for it
+ * ([awaitUpdateCopy]), and no read does.
  *
  * The launcher shows a write at once. JavaScript and the writer hear of it after [flush]. When a write does not reach the
  * disk, the owner goes back to the last text that did, so memory and disk agree, and the person sees a message.
@@ -76,13 +77,30 @@ class LayoutOwner(
   /** A stored write made a copy: [LayoutCopies.prune] waits for the disk. */
   private var pruneNext = false
 
+  /** The copy of the first start of an app version. Its text is the one from before any write. */
+  private val updateCopy: FutureTask<Unit>
+
   init {
-    try {
-      copies.start(saved.json)
-    } catch (error: IOException) {
-      // Each replacement still makes its own copy or stops. The next start tries this one again.
-      effects.copyFailed(error)
-    }
+    val stored = saved.json
+    updateCopy =
+      FutureTask {
+        try {
+          copies.start(stored)
+        } catch (error: Exception) {
+          // Each replacement still makes its own copy or stops. The next start tries this one again.
+          effects.copyFailed(error)
+        }
+      }
+    disk.execute(updateCopy)
+  }
+
+  /**
+   * Returns once the copy of the first start of an app version is on the disk, or failed. Every write calls it before it
+   * changes anything. It makes the copy itself when [disk] did not begin yet, so it never waits for other work there.
+   */
+  fun awaitUpdateCopy() {
+    updateCopy.run()
+    updateCopy.get()
   }
 
   /** What follows a stored change, on the thread of the change and in the order of the changes. */
@@ -97,7 +115,7 @@ class LayoutOwner(
     fun notifyJs(local: Boolean)
 
     /** The copy of the first start of an app version failed. */
-    fun copyFailed(error: IOException)
+    fun copyFailed(error: Exception)
 
     /** A change did not reach the disk, and the launcher shows the layout before it again. */
     fun notSaved()
@@ -143,6 +161,7 @@ class LayoutOwner(
    */
   fun commit(how: How, base: Long? = null, notify: Boolean = true, replaces: LayoutCopies.Reason? = null, accept: (LauncherConfig) -> Unit = {}, next: (String) -> String?): Outcome {
     check(onOwnerThread()) { "The stored layout changes only on the UI thread" }
+    awaitUpdateCopy()
     val outcome =
       synchronized(lock) {
         if (base != null && base != generation) return Outcome.Changed(generation)
@@ -196,6 +215,7 @@ class LayoutOwner(
   fun prepareCopy(replaces: LayoutCopies.Reason, base: Long? = null, next: String? = null) {
     val now = snapshot()
     if (base != null && base != now.generation || next == now.json) return
+    awaitUpdateCopy()
     try {
       next?.let(LauncherConfig::parse)
       copies.keep(now.json, replaces)
@@ -334,10 +354,10 @@ object LayoutStore {
 
                   override fun notSaved() {
                     Diagnostics.record(Diagnostics.Tag.PANE, "A change of the layout did not reach the disk, so it was taken back")
-                    Toast.makeText(app, R.string.layout_not_saved, Toast.LENGTH_LONG).show()
+                    app.toast(R.string.layout_not_saved)
                   }
 
-                  override fun copyFailed(error: IOException) = Diagnostics.record(Diagnostics.Tag.PANE, "The copy of the layout at the first start of this version failed: ${error.javaClass.simpleName}")
+                  override fun copyFailed(error: Exception) = Diagnostics.record(Diagnostics.Tag.PANE, "The copy of the layout at the first start of this version failed: ${error.javaClass.simpleName}")
                 },
                 LayoutCopies(File(app.filesDir, "layouts"), BuildConfig.VERSION_CODE, syncDir = ::syncDir),
                 disk = Executors.newSingleThreadExecutor(),

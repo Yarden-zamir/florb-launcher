@@ -72,30 +72,13 @@ data class LauncherConfig(
     private const val FALLBACK_GRID = "${Pane.LAUNCHER_ORIGIN}/launcher/grid.html"
 
     /** Used until JavaScript saves the first configuration, and when the stored one cannot be read: an empty Home grid. */
-    val FALLBACK =
-      LauncherConfig(
-        listOf(
-          PaneEntry(
-            0,
-            0,
-            Pane("home", "Home", FALLBACK_GRID, setOf(Pane.LAUNCHER_HOST), emptySet(), launcher = true),
-          )
-        ),
-        offMap = emptyList(),
-        pageDots = DEFAULT_PAGE_DOTS,
-        appData = emptyMap(),
-        complete = false,
-      )
+    val FALLBACK = onlyHome(Pane("home", "Home", FALLBACK_GRID, setOf(Pane.LAUNCHER_HOST), emptySet(), launcher = true))
 
     /** A stored layout that the phone cannot read: Home says so ([ProblemPane]), never an empty Home (README R67). */
     fun unreadable(reason: String): LauncherConfig =
-      LauncherConfig(
-        listOf(PaneEntry(0, 0, ProblemPane("home", "Home", "grid", "Florb cannot read the launcher layout, so it cannot show Home or the other panes.\n\n$reason"))),
-        offMap = emptyList(),
-        pageDots = DEFAULT_PAGE_DOTS,
-        appData = emptyMap(),
-        complete = false,
-      )
+      onlyHome(ProblemPane("home", "Home", "grid", "Florb cannot read the launcher layout, so it cannot show Home or the other panes.\n\n$reason"))
+
+    private fun onlyHome(pane: MapPane) = LauncherConfig(listOf(PaneEntry(0, 0, pane)), emptyList(), DEFAULT_PAGE_DOTS, emptyMap(), complete = false)
 
     fun load(context: Context): LauncherConfig = forDisplay(LayoutStore.readJson(context))
 
@@ -120,8 +103,7 @@ data class LauncherConfig(
       try {
         val root = JSONObject(json)
         require(root.getInt("version") == VERSION) { "The configuration is not version $VERSION" }
-        val list = root.getJSONArray("panes")
-        val parsed = (0 until list.length()).map { parsePane(list.getJSONObject(it), problemPanes) }
+        val parsed = root.getJSONArray("panes").objects().map { parsePane(it, problemPanes) }
         val entries = parsed.mapNotNull { (cell, pane) -> cell?.let { PaneEntry(it.first, it.second, pane) } }
         val offMap = parsed.filter { it.first == null }.map { it.second }
         require(entries.any { it.x == 0 && it.y == 0 }) { "The configuration has no Home pane at 0, 0" }
@@ -179,7 +161,5 @@ data class LauncherConfig(
         )
       return cell to pane
     }
-
-    private fun JSONArray.strings(): List<String> = (0 until length()).map { getString(it) }
   }
 }

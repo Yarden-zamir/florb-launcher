@@ -39,12 +39,12 @@ class LauncherRequests(private val launcher: MainActivity, private val phone: Ph
     // An app of the private space opens and shows its info, but nothing about it is stored (README R90).
     fun installed(packageName: String): String = if (pane.bundled && ProfileApps.has(packageName)) packageName else stored(packageName)
     fun need(permission: Permission, name: String) {
-      if (!phone.granted(permission)) throw Refused(request.id, "$name access is off")
+      if (!launcher.granted(permission)) throw Refused(request.id, "$name access is off")
     }
     fun notification(key: String) = Notifications.find(key) ?: throw Refused(request.id, "That notification is gone")
-    if (BridgeMessages.bundledOnly(request) && !pane.bundled) throw Refused(request.id, "Only the bundled launcher pages may search contacts, shortcuts and providers")
+    if (request is Request.Bundled && !pane.bundled) throw Refused(request.id, "Only the bundled launcher pages may search contacts, shortcuts and providers")
     // Safe mode (README R80) skips the phone reads of At a Glance: the calendar, the location and the network.
-    if (SafeMode.active && BridgeMessages.glanceReads(request)) throw Refused(request.id, "Safe mode: Florb skips the At a Glance data")
+    if (SafeMode.active && (request is Request.UpcomingEvents || request is Request.Weather)) throw Refused(request.id, "Safe mode: Florb skips the At a Glance data")
     when (request) {
       is Request.Hello -> {
         // A page that loads again registers its search again, and reports its portals again from seq 1.
@@ -88,8 +88,8 @@ class LauncherRequests(private val launcher: MainActivity, private val phone: Ph
         if (!Notifications.dismiss(entry)) throw Refused(request.id, "Notification access is off")
       }
       is Request.OpenNotificationAccess -> phone.openNotificationAccess()
-      is Request.HoldPager -> launcher.lock(pane.id) { it.hold(pane.id, request.hold) }
-      is Request.BackLayer -> launcher.lock(pane.id) { it.layer(pane.id, request.open) }
+      is Request.HoldPager -> launcher.lock { it.hold(pane.id, request.hold) }
+      is Request.BackLayer -> launcher.lock { it.layer(pane.id, request.open) }
       is Request.Haptic ->
         launcher.window.decorView.performHapticFeedback(
           when (request.kind) {
@@ -140,7 +140,7 @@ class LauncherRequests(private val launcher: MainActivity, private val phone: Ph
       is Request.QuickAction -> phone.quickAction(request)
       is Request.OpenSystemSettings -> phone.start(SearchIntents.settings(request.page))
       is Request.RequestPermission ->
-        if (!phone.granted(request.permission)) {
+        if (!launcher.granted(request.permission)) {
           launcher.screenOfPane(pane.id)
           phone.requestPermission(request.permission)
         }
@@ -162,7 +162,7 @@ class LauncherRequests(private val launcher: MainActivity, private val phone: Ph
       }
       is Request.OpenLinkTile -> {
         val address =
-          BridgeMessages.linkTileAddress(launcher.config.appData[Pane.LAUNCHER_ORIGIN], pane.id, request.itemId)
+          BridgeMessages.linkTileAddress(launcher.config.appData[Pane.LAUNCHER_ORIGIN], Focus.mode(launcher), pane.id, request.itemId)
             ?: throw Refused(request.id, "This grid has no link tile ${request.itemId}")
         phone.start(Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE))
       }
@@ -182,7 +182,7 @@ class LauncherRequests(private val launcher: MainActivity, private val phone: Ph
 
   private fun weather(request: Request.Weather): JSONObject =
     try {
-      Glance.weather(launcher, request.city, request.fahrenheit, phone.granted(Permission.LOCATION), System.currentTimeMillis())
+      Glance.weather(launcher, request.city, request.fahrenheit, launcher.granted(Permission.LOCATION), System.currentTimeMillis())
     } catch (problem: IllegalStateException) {
       throw Refused(request.id, problem.message ?: "No weather")
     } catch (_: IOException) {
@@ -254,8 +254,7 @@ class LauncherRequests(private val launcher: MainActivity, private val phone: Ph
   private fun setAppHidden(request: Request.SetAppHidden) =
     changeStored(request.id) { root ->
       val settings = root.getJSONObject("settings")
-      val list = settings.getJSONArray("hiddenApps")
-      val names = (0 until list.length()).map { list.getString(it) }.filter { it != request.packageName }
+      val names = settings.getJSONArray("hiddenApps").strings().filter { it != request.packageName }
       settings.put("hiddenApps", JSONArray(if (request.hidden) names + request.packageName else names))
     }
 

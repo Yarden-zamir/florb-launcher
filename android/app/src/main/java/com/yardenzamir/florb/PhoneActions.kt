@@ -1,6 +1,5 @@
 package com.yardenzamir.florb
 
-import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -95,7 +94,7 @@ class PhoneActions(private val activity: Activity, private val searchPolicy: () 
   /** The shortcuts of every installed app, `[{packageName, id, label, person?, contactKey?}]`, at most [SHORTCUTS_SHOWN]. */
   fun allShortcuts(): JSONArray {
     val installed = LauncherAppList.packages
-    val contactsAllowed = granted(Permission.CONTACTS)
+    val contactsAllowed = activity.granted(Permission.CONTACTS)
     return JSONArray(
       everyShortcut().filter { it.`package` in installed && it.isEnabled }.sortedWith(compareBy({ it.`package` }, { it.rank })).take(SHORTCUTS_SHOWN).map { shortcut ->
         json(shortcut).put("packageName", shortcut.`package`).also { json ->
@@ -117,7 +116,7 @@ class PhoneActions(private val activity: Activity, private val searchPolicy: () 
     // Google Contacts and other contacts apps show a contact card.
     val card = Intent(Intent.ACTION_VIEW).setDataAndType(ContactSearch.lookupUri("x"), ContactsContract.Contacts.CONTENT_ITEM_TYPE).setPackage(app)
     val opensContacts = packages.resolveActivity(card, 0) != null
-    val contact = ShortcutStart.contactKey(request.shortcutId, if (granted(Permission.CONTACTS)) contacts::exists else null, opensContacts)
+    val contact = ShortcutStart.contactKey(request.shortcutId, if (activity.granted(Permission.CONTACTS)) contacts::exists else null, opensContacts)
     for (way in ShortcutStart.ways(ShortcutStart.Facts(app, host, contact, opensContacts))) {
       try {
         when (way) {
@@ -144,7 +143,7 @@ class PhoneActions(private val activity: Activity, private val searchPolicy: () 
     val handlers = searchPolicy().handlers
     val explicit = intent.`package`
     if (explicit != null) {
-      if (!handlers.allows(kind, explicit)) throw Refused(null, "${appName(explicit)} is blocked for ${kind.json} in Search settings.")
+      if (!handlers.allows(kind, explicit)) throw Refused(null, "${activity.appName(explicit)} is blocked for ${kind.json} in Search settings.")
       start(intent)
       return
     }
@@ -189,38 +188,14 @@ class PhoneActions(private val activity: Activity, private val searchPolicy: () 
     }
   }
 
-  private fun appName(packageName: String): String =
-    try {
-      packages.getApplicationLabel(packages.getApplicationInfo(packageName, 0)).toString()
-    } catch (_: PackageManager.NameNotFoundException) {
-      packageName
-    }
-
   // --- Android's permissions and access screens -------------------------------------------------------------------
-
-  /** The Android permissions of [permission]; the first one decides whether it is granted. */
-  private fun androidPermissions(permission: Permission): Array<String> =
-    when (permission) {
-      Permission.CONTACTS -> arrayOf(Manifest.permission.READ_CONTACTS)
-      Permission.CALENDAR -> arrayOf(Manifest.permission.READ_CALENDAR)
-      Permission.LOCATION -> arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
-      // Android 12 and later grant fine location only with coarse location in the same request.
-      Permission.WIFI -> arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-      Permission.BLUETOOTH -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) arrayOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyArray()
-    }
-
-  fun granted(permission: Permission): Boolean =
-    androidPermissions(permission).firstOrNull()?.let { activity.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED } ?: true
-
-  /** `SearchAccess` of protocol.ts: the permissions of search and At a Glance. Focus rules have their own (`FocusState.missing`). */
-  fun access(): JSONObject = JSONObject().also { json -> listOf(Permission.CONTACTS, Permission.CALENDAR, Permission.LOCATION).forEach { json.put(it.json, granted(it)) } }
 
   /**
    * Android's permission dialog. After a second refusal Android shows no dialog any more: then Florb's app settings
    * open, where the person can allow it.
    */
   fun requestPermission(permission: Permission) {
-    val names = androidPermissions(permission)
+    val names = permission.android
     val prefs = activity.getSharedPreferences(PERMISSION_PREFS, Context.MODE_PRIVATE)
     val asked = "${permission.json}Asked"
     if (prefs.getBoolean(asked, false) && !activity.shouldShowRequestPermissionRationale(names.first())) {

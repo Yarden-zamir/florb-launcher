@@ -8,7 +8,6 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The add sheet's requests (README R61) and the choices of the site preview. */
@@ -40,7 +39,6 @@ class SheetMessagesTest {
     val tile = BridgeMessages.parse(message { it.put("pane", JSONObject.NULL); it.put("writes", JSONObject().put("pane:home", JSONObject().put("items", JSONArray()))); it.put("open", JSONObject().put("kind", "home")) }) as Request.AddSite
     assertNull(tile.site.pane)
     assertEquals(setOf("pane:home"), tile.site.writes.keys)
-    assertTrue(BridgeMessages.sheetOnly(request))
   }
 
   @Test

@@ -13,22 +13,26 @@ import { messageOf } from './util';
 
 const bundleStore = createStore<BundleState>({ status: null, downloadError: null, working: false });
 
+/** Counts the syncs. Only the newest one installs, clears or reports: an older download can end after it. */
+let newest = 0;
+
 /** Downloads the bundle at `address` and installs it, or goes back to the APK's pages when `address` is undefined. */
 async function sync(address: string | undefined): Promise<void> {
+  newest += 1;
+  const request = newest;
   bundleStore.set({ ...bundleStore.get(), working: true });
   let downloadError: string | null = null;
   try {
     const text = address === undefined ? null : await downloadText(address, BUNDLE_SIZE_LIMIT, 'application/json');
-    if (address !== requested) {
-      // The layout names another address since the download started: that sync decides.
+    if (request !== newest) {
       return;
     }
     await (address === undefined || text === null ? Florb.clearLauncherBundle() : Florb.installLauncherBundle(address, text));
   } catch (problem) {
-    if (address !== requested) {
-      return;
-    }
     downloadError = messageOf(problem);
+  }
+  if (request !== newest) {
+    return;
   }
   bundleStore.set({ ...bundleStore.get(), downloadError, working: false });
   await refreshStatus();
