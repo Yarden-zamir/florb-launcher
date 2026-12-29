@@ -3,6 +3,7 @@ package com.yardenzamir.florb
 import android.content.Context
 import java.io.File
 import java.security.MessageDigest
+import kotlin.concurrent.thread
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -132,7 +133,7 @@ object LauncherBundles {
 
   /**
    * At start: serves the active bundle when it is for this app version code (RB9). Else the APK's pages serve and the
-   * active bundle goes; the download at start (RB7) then tells Settings about it. Removes the folders of other bundles.
+   * active bundle goes; the download at start (RB7) then tells Settings about it. The folders of other bundles go on another thread.
    */
   @Synchronized
   fun load(context: Context) {
@@ -143,7 +144,12 @@ object LauncherBundles {
     serving = dir
     next = serving
     swapPending = false
-    root(context).listFiles()?.filter { it.isDirectory && it != dir }?.forEach { it.deleteRecursively() }
+    thread(name = "florb-old-bundles") { Guard.run("old bundles") { deleteOthers(context) } }
+  }
+
+  @Synchronized
+  private fun deleteOthers(context: Context) {
+    root(context).listFiles()?.filter { it.isDirectory && it != serving && it != next }?.forEach { it.deleteRecursively() }
   }
 
   /**

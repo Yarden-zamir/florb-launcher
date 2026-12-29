@@ -25,6 +25,7 @@ class LauncherActions(private val launcher: MainActivity) {
   fun takePending(): FlorbAction? = pending.also { pending = null }
 
   fun run(action: FlorbAction) {
+    if (action !is FlorbAction.OnLauncher) return FlorbActionActivity.run(launcher, action)
     val config = launcher.config
     val current = launcher.currentPane()
     when (action) {
@@ -52,10 +53,6 @@ class LauncherActions(private val launcher: MainActivity) {
         if (entry == null) launcher.toast(R.string.action_no_grid, action.paneId)
         else onPage(JSONObject().put("kind", "folder").put("itemId", action.itemId), entry)
       }
-      // Not launcher actions: FlorbActionActivity runs them.
-      FlorbAction.Notifications, FlorbAction.Lock, FlorbAction.Settings, FlorbAction.Editor, FlorbAction.ActionList, FlorbAction.LastApp, is FlorbAction.App, is FlorbAction.AddSite,
-      is FlorbAction.Focus, FlorbAction.FocusOff, FlorbAction.NextFocus ->
-        FlorbActionActivity.run(launcher, action)
     }
   }
 

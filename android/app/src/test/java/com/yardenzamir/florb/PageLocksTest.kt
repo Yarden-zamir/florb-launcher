@@ -11,8 +11,11 @@ class PageLocksTest {
   fun `a hold that a cancelled long press left on ends with its finger`() {
     val locks = PageLocks()
     locks.hold("drawer", true)
+    assertTrue(locks.busy("drawer"))
     assertTrue(locks.fingerGone(bundled))
     assertFalse(locks.holdsPager("drawer"))
+    // Its portals take touches again (README R68).
+    assertFalse(locks.busy("drawer"))
     assertFalse(locks.fingerGone(bundled))
   }
 

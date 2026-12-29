@@ -123,7 +123,7 @@ class ProfileAppsTest {
   fun `only a bundled page may pause a profile, and never Florb's own`() {
     val request = BridgeMessages.parse("""{"type":"pauseProfile","id":1,"profile":12,"paused":true}""")
     assertEquals(BridgeMessages.Request.PauseProfile(1, 12, true), request)
-    assertTrue(BridgeMessages.bundledOnly(request))
+    assertTrue(request is BridgeMessages.Request.Bundled)
     for (bad in listOf("""{"type":"pauseProfile","id":1,"profile":0,"paused":true}""", """{"type":"pauseProfile","id":1,"profile":12}""")) {
       assertTrue(runCatching { BridgeMessages.parse(bad) }.isFailure)
     }

@@ -12,6 +12,8 @@ import org.json.JSONObject
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /**
  * Florb's diagnostic log (README R69, docs/remote.md RC18 to RC20): short lines in a ring buffer, kept in a file so a
@@ -61,28 +63,41 @@ object Diagnostics {
 
   private val lines = ArrayDeque<Line>()
   private var nextSeq = 1L
-  private var file: File? = null
+  @Volatile private var file: File? = null
   private var saveQueued = false
   private val writer = Executors.newSingleThreadExecutor()
   /** Recent slow UI-thread work, `time to label`, for [Tag.SLOW] lines. */
   private val work = ArrayDeque<Pair<Long, String>>()
 
-  /** Reads the kept lines and catches crashes. Call once per process, before the first [record]. */
-  @Synchronized
+  /** Reads the kept lines; the lines of this process come after them. */
+  private val load = FutureTask {
+    val kept = file?.takeIf { it.isFile }?.readLines().orEmpty().takeLast(LINES).mapNotNull(::parse)
+    synchronized(this) {
+      val before = kept.lastOrNull()?.seq ?: 0L
+      val own = lines.map { it.copy(seq = it.seq + before) }
+      lines.clear()
+      lines.addAll((kept + own).takeLast(LINES))
+      nextSeq += before
+    }
+  }
+
+  /** Catches crashes, and reads the kept lines on another thread. Call once per process, before the first [record]. */
   fun start(context: Context) {
     if (file != null) return
-    val target = File(context.filesDir, FILE)
-    file = target
-    if (target.isFile) {
-      target.readLines().takeLast(LINES).forEach { text -> parse(text)?.let { lines.addLast(it) } }
-      nextSeq = (lines.lastOrNull()?.seq ?: 0L) + 1
-    }
+    file = File(context.filesDir, FILE)
+    writer.execute(load)
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     val filesDir = context.filesDir
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
       // The class and the top frame only: the message can hold private data.
       record(Tag.CRASH, "${Guard.describe(error)} on thread ${thread.name}")
-      saveNow()
+      try {
+        // Never the new lines alone over the kept ones. The process ends: no long wait.
+        load.get(1, TimeUnit.SECONDS)
+        saveNow()
+      } catch (_: Exception) {
+        // The log could not be read: it stays as it is.
+      }
       SafeMode.noteCrash(filesDir)
       previous?.uncaughtException(thread, error)
     }
@@ -103,12 +118,14 @@ object Diagnostics {
 
   /**
    * The lines after [seq], oldest first, as `[{seq, t, tag, text}]`. A [seq] past the newest line means that the log
-   * started again (the app data was cleared): then all lines.
+   * started again (the app data was cleared): then all lines. Never on the UI thread: it waits for the kept lines.
    */
-  @Synchronized
   fun after(seq: Long): JSONArray {
-    val from = if (seq >= nextSeq) 0L else seq
-    return JSONArray(lines.filter { it.seq > from }.map { it.toJson() })
+    load.get()
+    return synchronized(this) {
+      val from = if (seq >= nextSeq) 0L else seq
+      JSONArray(lines.filter { it.seq > from }.map { it.toJson() })
+    }
   }
 
   /** Notes UI-thread work that took [millis], for the next [Tag.SLOW] line. Quick work is not kept. */

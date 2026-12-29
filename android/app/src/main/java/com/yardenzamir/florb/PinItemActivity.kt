@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.pm.LauncherApps
 import android.content.pm.LauncherApps.PinItemRequest
 import android.os.Bundle
-import android.widget.Toast
 import com.yardenzamir.florb.apps.AppPlatform
 import com.yardenzamir.florb.apps.ShortcutPin
 import java.util.UUID
@@ -33,7 +32,7 @@ class PinItemActivity : Activity() {
     finish()
   }
 
-  private fun say(text: String) = Toast.makeText(applicationContext, text, Toast.LENGTH_LONG).show()
+  private fun say(text: String) = applicationContext.toast(text)
 
   /** Accepts the shortcut only when it has a place, and stores the tile only when Android pinned the shortcut. */
   private fun addShortcut(request: PinItemRequest) {

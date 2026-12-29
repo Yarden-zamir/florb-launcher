@@ -171,9 +171,14 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
         return
       }
     if (request is BridgeMessages.Request.Hello) reply = replyProxy
-    if (BridgeMessages.readsOffMainThread(request)) {
+    if (request is BridgeMessages.Request.PhoneRead) {
       // A read of the phone's data can take a second (a contacts query per shortcut): the UI thread must keep drawing.
-      val thread = if (BridgeMessages.waitsForNetwork(request)) networkReads else if (request is BridgeMessages.Request.PhoneOpen) phoneOpens else phoneReads
+      val thread =
+        when (request) {
+          is BridgeMessages.Request.Weather -> networkReads
+          is BridgeMessages.Request.PhoneOpen -> phoneOpens
+          else -> phoneReads
+        }
       thread.execute(
         Guard.runnable("${request::class.simpleName} of pane ${pane.id}") {
           val answer = answer(request)
@@ -216,11 +221,11 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
 
   companion object {
     private const val TAG = "FlorbBridge"
-    /** One thread for the reads of [BridgeMessages.readsOffMainThread] of all panes: the answers keep their order. */
+    /** One thread for the reads ([BridgeMessages.Request.PhoneRead]) of all panes: the answers keep their order. */
     private val phoneReads = Executors.newSingleThreadExecutor()
     /** One thread for [BridgeMessages.Request.PhoneOpen]: a tap never waits for a slow search. */
     private val phoneOpens = Executors.newSingleThreadExecutor()
-    /** One thread for the requests of [BridgeMessages.waitsForNetwork] (the weather). */
+    /** One thread for the weather: a slow network never holds a search. */
     private val networkReads = Executors.newSingleThreadExecutor()
     private val mainThread = Handler(Looper.getMainLooper())
     /** Waits for the disk after a write of the layout. One thread: the answers keep their order. */
@@ -329,7 +334,7 @@ interface LauncherHost {
 
   /**
    * Does what the request asks. Returns the reply value; throws [BridgeMessages.Refused] with a reason. Called on the
-   * UI thread, except for [BridgeMessages.readsOffMainThread] requests.
+   * UI thread, except for [BridgeMessages.Request.PhoneRead].
    */
   fun handle(pane: Pane, request: BridgeMessages.Request): Any
 

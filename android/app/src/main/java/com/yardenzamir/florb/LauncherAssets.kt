@@ -96,7 +96,7 @@ object LauncherAppList {
    */
   @Volatile var apps = JSONArray()
     private set
-  /** Read off the UI thread too (search, [BridgeMessages.readsOffMainThread]). */
+  /** Read off the UI thread too (search, [BridgeMessages.Request.PhoneRead]). */
   @Volatile var packages: Set<String> = emptySet()
     private set
 
@@ -114,7 +114,7 @@ object LauncherAppList {
 
   private fun show(list: JSONArray) {
     apps = list
-    packages = (0 until list.length()).map { list.getJSONObject(it).getString("packageName") }.toSet()
+    packages = list.objects().map { it.getString("packageName") }.toSet()
   }
 
   /** `ApplicationInfo.CATEGORY_*` by value: the same names as `APP_CATEGORIES` in protocol.ts. */
@@ -284,15 +284,7 @@ object PrivateImages {
       } ?: return null
     return try {
       resolver.openInputStream(Uri.parse(photo))?.use { stream ->
-        // No readNBytes: it needs Android 13.
-        val out = ByteArrayOutputStream()
-        val buffer = ByteArray(16 * 1024)
-        while (out.size() <= PHOTO_LIMIT) {
-          val count = stream.read(buffer)
-          if (count < 0) break
-          out.write(buffer, 0, count)
-        }
-        if (out.size() > PHOTO_LIMIT) null else out.toByteArray()
+        stream.readUpTo(PHOTO_LIMIT + 1).takeIf { it.size <= PHOTO_LIMIT }
       }
     } catch (_: java.io.FileNotFoundException) {
       null

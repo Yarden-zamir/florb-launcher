@@ -35,7 +35,6 @@ class LauncherBridgeTest {
     assertEquals(Request.CarryToHome(12, "com.whatsapp"), BridgeMessages.parse("""{"id":12,"type":"carryToHome","packageName":"com.whatsapp"}"""))
     assertEquals(Request.ClaimPress(13), BridgeMessages.parse("""{"id":13,"type":"claimPress"}"""))
     assertNull(runCatching { BridgeMessages.parse("""{"id":14,"type":"carryToHome","packageName":"not a package"}""") }.getOrNull())
-    assertTrue(BridgeMessages.bundledOnly(Request.CarryToHome(1, "com.whatsapp")) && BridgeMessages.bundledOnly(Request.ClaimPress(1)))
   }
 
   @Test
@@ -77,16 +76,16 @@ class LauncherBridgeTest {
     refusal("""{"id":1,"type":"searchResults","queryId":7,"items":[{"id":"a","title":"A"},{"id":"a","title":"B"}]}""")
     refusal("""{"id":1,"type":"searchResults","queryId":7,"items":[${List(BridgeMessages.PROVIDER_ITEMS + 1) { i -> """{"id":"$i","title":"T"}""" }.joinToString(",")}]}""")
     // Contacts, all shortcuts and provider searches are for the bundled pages only.
-    assertTrue(BridgeMessages.bundledOnly(BridgeMessages.parse("""{"id":1,"type":"searchContacts","query":"da"}""")))
-    assertTrue(BridgeMessages.bundledOnly(BridgeMessages.parse("""{"id":1,"type":"allShortcuts"}""")))
-    assertTrue(!BridgeMessages.bundledOnly(BridgeMessages.parse("""{"id":1,"type":"searchProvider","name":"G"}""")))
+    assertTrue(BridgeMessages.parse("""{"id":1,"type":"searchContacts","query":"da"}""") is Request.Bundled)
+    assertTrue(BridgeMessages.parse("""{"id":1,"type":"allShortcuts"}""") is Request.Bundled)
+    assertTrue(BridgeMessages.parse("""{"id":1,"type":"searchProvider","name":"G"}""") !is Request.Bundled)
   }
 
   @Test
   fun `takes a diagnostic line from the bundled pages only, within the line limit`() {
     val line = BridgeMessages.parse("""{"id":1,"type":"diagnostic","text":"repaired 1 of 9 icons"}""")
     assertEquals(Request.Diagnostic(1, "repaired 1 of 9 icons"), line)
-    assertTrue(BridgeMessages.bundledOnly(line))
+    assertTrue(line is Request.Bundled)
     refusal("""{"id":1,"type":"diagnostic","text":"${"x".repeat(Diagnostics.TEXT_LIMIT + 1)}"}""")
   }
 
@@ -96,7 +95,7 @@ class LauncherBridgeTest {
       """{"id":1,"type":"openContact","key":"0r1"}""",
       """{"id":1,"type":"openEvent","eventId":7,"begin":0,"end":0}""",
       """{"id":1,"type":"startShortcut","packageName":"com.a.b","shortcutId":"s"}""",
-    )) assertTrue(text, BridgeMessages.readsOffMainThread(BridgeMessages.parse(text)))
+    )) assertTrue(text, BridgeMessages.parse(text) is Request.PhoneOpen)
   }
 
   @Test
@@ -128,7 +127,7 @@ class LauncherBridgeTest {
       """{"id":1,"type":"quickAction","action":"maps","value":"x"}""",
       """{"id":1,"type":"openSystemSettings","page":"wifi"}""",
       """{"id":1,"type":"requestPermission","permission":"contacts"}""",
-    )) assertTrue(text, BridgeMessages.bundledOnly(BridgeMessages.parse(text)))
+    )) assertTrue(text, BridgeMessages.parse(text) is Request.Bundled)
   }
 
   @Test
@@ -184,7 +183,7 @@ class LauncherBridgeTest {
     assertEquals(Request.OpenLinkTile(3, "link-1"), BridgeMessages.parse("""{"id":3,"type":"openLinkTile","itemId":"link-1"}"""))
     refusal("""{"id":3,"type":"openLinkTile","itemId":""}""")
     // A link tile holds an address of the layout: only the bundled grids have that data.
-    assertTrue(BridgeMessages.bundledOnly(BridgeMessages.parse("""{"id":3,"type":"openLinkTile","itemId":"link-1"}""")))
+    assertTrue(BridgeMessages.parse("""{"id":3,"type":"openLinkTile","itemId":"link-1"}""") is Request.Bundled)
   }
 
   @Test
@@ -207,14 +206,42 @@ class LauncherBridgeTest {
             {"id":"l3","tile":{"kind":"link","url":"https://example.com/folder","label":"Z"}}]}}]},
          "dock":[{"id":"l4","tile":{"kind":"link","url":"https://example.com/dock","label":"D"}}]}"""
       )
-    assertEquals("https://example.com/x", BridgeMessages.linkTileAddress(data, "home", "l1"))
-    assertNull(BridgeMessages.linkTileAddress(data, "home", "a1"))
-    assertNull(BridgeMessages.linkTileAddress(data, "home", "l2"))
-    assertNull(BridgeMessages.linkTileAddress(data, "second", "l1"))
-    assertEquals("https://example.com/folder", BridgeMessages.linkTileAddress(data, "home", "l3"))
-    assertEquals("https://example.com/dock", BridgeMessages.linkTileAddress(data, "second", "l4"))
-    assertNull(BridgeMessages.linkTileAddress(data, "second", "l3"))
-    assertNull(BridgeMessages.linkTileAddress(null, "home", "l1"))
+    assertEquals("https://example.com/x", BridgeMessages.linkTileAddress(data, null, "home", "l1"))
+    assertNull(BridgeMessages.linkTileAddress(data, null, "home", "a1"))
+    assertNull(BridgeMessages.linkTileAddress(data, null, "home", "l2"))
+    assertNull(BridgeMessages.linkTileAddress(data, null, "second", "l1"))
+    assertEquals("https://example.com/folder", BridgeMessages.linkTileAddress(data, null, "home", "l3"))
+    assertEquals("https://example.com/dock", BridgeMessages.linkTileAddress(data, null, "second", "l4"))
+    assertNull(BridgeMessages.linkTileAddress(data, null, "second", "l3"))
+    assertNull(BridgeMessages.linkTileAddress(null, null, "home", "l1"))
+  }
+
+  @Test
+  fun `finds a link tile in the dock and the swaps of the focus mode that is on, not in another mode`() {
+    fun link(name: String) = """{"kind":"link","url":"https://example.com/$name","label":"L"}"""
+    val data =
+      JSONObject(
+        """{"pane:home":{"items":[
+          {"id":"a1","col":0,"row":0,"w":1,"h":1,"tile":{"kind":"app","packageName":"com.a.b"}},
+          {"id":"l1","col":1,"row":0,"w":1,"h":1,"tile":${link("grid")}},
+          {"id":"wide","col":2,"row":0,"w":2,"h":1,"tile":{"kind":"folder","name":"F","tiles":[]}}]},
+         "dock":[{"id":"d1","tile":${link("dock")}}],
+         "focus":{"modes":[
+          {"id":"work","grids":{"home":{"hide":[],"swap":{"a1":${link("swap")},"l1":{"kind":"app","packageName":"com.a.b"},"wide":${link("wide")}}}},"dock":[{"id":"w1","tile":${link("work-dock")}}]},
+          {"id":"night","grids":{}}]}}"""
+      )
+    assertEquals("https://example.com/swap", BridgeMessages.linkTileAddress(data, "work", "home", "a1"))
+    assertEquals("https://example.com/work-dock", BridgeMessages.linkTileAddress(data, "work", "home", "w1"))
+    // The mode shows an app at the place of this link, and has a dock of its own; only a tile of one cell swaps.
+    assertNull(BridgeMessages.linkTileAddress(data, "work", "home", "l1"))
+    assertNull(BridgeMessages.linkTileAddress(data, "work", "home", "d1"))
+    assertNull(BridgeMessages.linkTileAddress(data, "work", "home", "wide"))
+    // Another mode, no mode, and a mode that the layout lost.
+    for (mode in listOf("night", null, "gone")) {
+      assertEquals("https://example.com/dock", BridgeMessages.linkTileAddress(data, mode, "home", "d1"))
+      assertNull(BridgeMessages.linkTileAddress(data, mode, "home", "a1"))
+      assertNull(BridgeMessages.linkTileAddress(data, mode, "home", "w1"))
+    }
   }
 
   @Test

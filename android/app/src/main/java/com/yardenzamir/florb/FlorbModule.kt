@@ -64,6 +64,8 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
   private fun writeLayout(promise: Promise, prepare: (LayoutOwner) -> Unit, write: (LayoutOwner) -> String) =
     offThread(promise, layoutWrites) {
       val owner = LayoutStore.owner(reactApplicationContext)
+      // Here, so the UI thread finds it done.
+      owner.awaitUpdateCopy()
       prepare(owner)
       val task =
         FutureTask {
@@ -137,7 +139,7 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
 
   override fun uninstalledApps(names: String, promise: Promise) {
     val list = JSONArray(names)
-    apps.uninstalled((0 until list.length()).map { list.getString(it) }) { gone -> promise.settle(gone.map { JSONArray(it).toString() }) }
+    apps.uninstalled(list.strings()) { gone -> promise.settle(gone.map { JSONArray(it).toString() }) }
   }
 
   private fun Promise.settle(result: Result<Any?>) = result.fold(::resolve) { reject("florb", it.message ?: it.toString(), it) }

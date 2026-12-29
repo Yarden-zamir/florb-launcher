@@ -1,5 +1,6 @@
 package com.yardenzamir.florb.apps
 
+import com.yardenzamir.florb.objects
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -29,7 +30,7 @@ object ShortcutPin {
       val stored = data?.takeIf { it.has("pane:$pane") }?.getJSONObject("pane:$pane")
       val next = if (stored == null) JSONObject().put("items", JSONArray()) else JSONObject(stored.toString())
       val items = next.getJSONArray("items")
-      val taken = (0 until items.length()).map { items.getJSONObject(it) }.map { Box(it.getInt("col"), it.getInt("row"), it.getInt("w"), it.getInt("h")) }
+      val taken = items.objects().map { Box(it.getInt("col"), it.getInt("row"), it.getInt("w"), it.getInt("h")) }
       val cell = (0 until rows * columns).firstOrNull { index -> taken.none { it.covers(index % columns, index / columns) } } ?: continue
       val tile = JSONObject().put("kind", "shortcut").put("packageName", key).put("shortcutId", shortcutId).put("label", label.take(LABEL_LIMIT))
       items.put(JSONObject().put("id", itemId).put("col", cell % columns).put("row", cell / columns).put("w", 1).put("h", 1).put("tile", tile))

@@ -163,3 +163,16 @@ android.sourceSets.main.assets.srcDir(webAssets)
 tasks.named("preBuild") { dependsOn copyLauncherWeb }
 // The React Native bundle task reads the whole project folder, web/launcher/dist too.
 tasks.matching { it.name.startsWith("createBundle") && it.name.endsWith("JsAndAssets") }.configureEach { dependsOn buildLauncherWeb }
+
+// MergedManifestTest.kt reads the manifest of the whole app, with the parts of the libraries.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        def manifest = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST.INSTANCE)
+        tasks.withType(Test).configureEach {
+            if (name == "testDebugUnitTest") {
+                inputs.file(manifest)
+                doFirst { systemProperty "florb.mergedManifest", manifest.get().asFile.path }
+            }
+        }
+    }
+}
