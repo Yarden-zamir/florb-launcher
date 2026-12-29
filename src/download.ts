@@ -31,6 +31,8 @@ export async function downloadText(url: string, limit: number, accept: string, f
       throw new Error(`The file is larger than ${limit} characters`);
     }
     return text;
+  } catch (problem) {
+    throw abort.signal.aborted ? new Error(`The address did not answer within ${DOWNLOAD_TIMEOUT_MS / 1000} seconds`) : problem;
   } finally {
     clearTimeout(timer);
   }
