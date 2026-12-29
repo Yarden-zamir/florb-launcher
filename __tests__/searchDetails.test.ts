@@ -1,7 +1,7 @@
 import { contactRequest, parseItem } from '../web/launcher/src/model';
 import { parseContacts, type AppEntry, type AppShortcut, type CalendarEvent, type Contact } from '../web/launcher/src/protocol';
 import { formatContactDate, formatEventTime } from '../web/launcher/src/search/format';
-import { parseSearchSettings, withSource } from '../web/launcher/src/search/settings';
+import { parseSearchSettings } from '../web/launcher/src/search/settings';
 import { chipsOf } from '../web/launcher/src/search/chips';
 import { contactText, detailResult, localResults, phoneRows } from '../web/launcher/src/search/results';
 import { personShortcuts, shortcutsByPerson } from '../web/launcher/src/search/shortcuts';
@@ -66,7 +66,7 @@ describe('typed text (R54)', () => {
   });
 
   it('leaves out the sources that are off', () => {
-    const settings = parseSearchSettings(withSource(parseSearchSettings(undefined), 'settings', false));
+    const settings = parseSearchSettings({ off: ['settings'] });
     expect(keys('wifi', { settings, recentKeys: [] })).not.toContain('setting:wifi');
     const noMaps = parseSearchSettings({ off: ['maps', 'web', 'math'] });
     expect(keys('2+2', { settings: noMaps, recentKeys: [] })).toEqual([]);

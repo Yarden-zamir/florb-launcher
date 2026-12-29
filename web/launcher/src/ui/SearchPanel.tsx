@@ -51,6 +51,7 @@ import { Icon } from './Icon';
 import { Menu, type MenuEntry, type MenuRequest } from './Menu';
 import { useLayer } from './layers';
 import { startRowSwipe, type SwipeSide } from './rowSwipe';
+import { SearchField } from './SearchField';
 import { saveSearchSettings, SearchSettingsSheet } from './SearchSettingsSheet';
 import { ContactIcon, GlyphIcon, RemoteIcon, ShortcutIcon } from './TileIcon';
 
@@ -226,6 +227,13 @@ function useSearchSettings(state: LauncherState): SearchSettings {
   }, [stored]);
 }
 
+function copy(text: string): void {
+  navigator.clipboard.writeText(text).then(
+    () => notify(`Copied ${text}`),
+    () => notify('The clipboard refused the copy'),
+  );
+}
+
 const PERMISSION_NAMES: { readonly [P in Exclude<SearchPermission, 'location'>]: { readonly button: string; readonly text: string } } = {
   contacts: {
     button: 'Allow contacts',
@@ -352,10 +360,7 @@ export function SearchPanel({
     switch (result.kind) {
       case 'calc':
       case 'convert':
-        navigator.clipboard.writeText(result.value).then(
-          () => notify(`Copied ${result.value}`),
-          () => notify('The clipboard refused the copy'),
-        );
+        copy(result.value);
         return;
       case 'app':
         launch(data, result.app.packageName, element);
@@ -430,10 +435,7 @@ export function SearchPanel({
         finish();
         return;
       case 'copy':
-        navigator.clipboard.writeText(run.text).then(
-          () => notify(`Copied ${run.text}`),
-          () => notify('The clipboard refused the copy'),
-        );
+        copy(run.text);
         return;
     }
   };
@@ -597,25 +599,13 @@ export function SearchPanel({
   return (
     <div class={`search-panel${overlay ? ' floating' : ''}`} onPointerDown={onTap(() => input.current?.blur())}>
       <div class="search-head" style={{ paddingTop: `${state.insets.top + 8}px` }} onPointerDown={event => event.stopPropagation()}>
-        <input
-          ref={input}
-          class="search"
-          type="search"
-          dir="auto"
-          aria-label="Search"
-          value={query}
+        <SearchField
+          inputRef={input}
+          label="Search"
           placeholder="Search apps, contacts, the web"
-          autocomplete="off"
-          autocorrect="off"
-          autocapitalize="off"
-          spellcheck={false}
-          enterKeyHint="go"
-          onInput={event => setQuery(event.currentTarget.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && settings.enterOpensFirst && results[0] !== undefined) {
-              open(results[0], null);
-            }
-          }}
+          value={query}
+          onInput={setQuery}
+          onGo={() => settings.enterOpensFirst && results[0] !== undefined && open(results[0], null)}
         />
         {overlay && (
           <button class="gear" aria-label="Close search" onPointerDown={onTap(finish)}>

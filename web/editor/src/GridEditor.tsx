@@ -8,7 +8,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { PAGE_DOTS_HEIGHT, isLauncherPane, isOnMap, pageDotsHeight, type OnMapPane, type PageDots, type PaneSpec } from '../../../src/config';
-import { coverApp, resolveFolderStyle, styleOf } from '../../launcher/src/folderStyle';
+import { resolveFolderStyle, styleOf } from '../../launcher/src/folderStyle';
 import { applyDrop, entryOf, reorderedTiles, type DragSource, type DropTarget, type Layout } from '../../launcher/src/drop';
 import { drawOrder, firstFree, moveInList, packagesOn, resizeItem, tileApps } from '../../launcher/src/grid';
 import { FolderTile } from '../../launcher/src/grid/FolderTile';
@@ -328,48 +328,30 @@ export function GridEditor({
                   ) : tile.kind === 'dynamic' ? (
                     // The editor shows the apps that it can compute; rules that read app use show them only on the phone.
                     <FolderTile
-                      kind="dynamic"
-                      style={styleOf(grid, tile)}
-                      name={tile.name}
+                      tile={tile}
                       slots={slotsOf(ruleApps(tile.rule, editorFacts(apps, data)))}
-                      overflow={tile.overflow}
                       w={item.w}
                       h={item.h}
                       apps={apps}
                       grid={grid}
-                      iconSize={m.iconSize}
-                      cellW={m.cellW}
-                      cellH={m.cellH}
-                      hidden={null}
-                      dropping={false}
-                      cover={coverApp(tile, slotsOf(ruleApps(tile.rule, editorFacts(apps, data))))}
+                      cell={m}
                       note={item.w * item.h > 1 ? 'Fills on the phone' : '⟲'}
                       privateImages={false}
-                      swipes=""
-                      label={`Dynamic folder ${tile.name}`}
                       pressFolder={press({ from: 'grid', item }, false, select)}
                       pressSlot={() => press({ from: 'grid', item }, false, select)}
                     />
                   ) : (
                     <FolderTile
-                      kind="folder"
-                      style={styleOf(grid, tile)}
-                      name={tile.name}
+                      tile={tile}
                       slots={(drag === null ? null : reorderedTiles(drag, item.id)) ?? tile.tiles}
-                      overflow={tile.overflow}
                       w={item.w}
                       h={item.h}
                       apps={apps}
                       grid={grid}
-                      iconSize={m.iconSize}
-                      cellW={m.cellW}
-                      cellH={m.cellH}
+                      cell={m}
                       hidden={drag?.source.from === 'folder' && drag.source.folderId === item.id ? drag.source.entry.id : null}
                       dropping={drag !== null && reorderedTiles(drag, item.id) !== null}
-                      cover={coverApp(tile, tile.tiles)}
                       privateImages={false}
-                      swipes=""
-                      label={`Folder ${tile.name}`}
                       pressFolder={press({ from: 'grid', item }, false, select)}
                       pressSlot={id => {
                         const entry = tile.tiles.find(candidate => candidate.id === id);

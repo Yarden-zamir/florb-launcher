@@ -360,17 +360,6 @@ export function isOn(settings: SearchSettings, source: SearchSource): boolean {
   return !settings.off.has(source);
 }
 
-/** The settings with one source turned on or off, as stored data. */
-export function withSource(settings: SearchSettings, source: SearchSource, on: boolean): Json {
-  const off = new Set(settings.off);
-  if (on) {
-    off.delete(source);
-  } else {
-    off.add(source);
-  }
-  return toStored({ ...settings, off });
-}
-
 // --- Handlers ----------------------------------------------------------------------------------------------------------
 
 /** True when `app` may show or act for `kind`: not hidden and not blocked for it. */

@@ -101,6 +101,64 @@ button {
   }
 }
 
+/* --- What many elements share --- */
+
+/* One line of text, cut at its end. */
+.label,
+.menu-title,
+.menu-note-title,
+.menu-note-text,
+.search-chip-label,
+.search-title,
+.search-subtitle,
+.fsheet-host,
+.fsheet-action-uri {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* Its content sits in the middle. */
+.icon-letter,
+.item,
+.portal-hole.note,
+.folder-note,
+.folder-slot,
+.dock-slot,
+.dock-slot > .press,
+.ghost,
+.zone,
+.gear,
+.detail-badge,
+.fsheet-cell,
+.canvas-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* A transform puts it at its place. */
+.item,
+.drop-slot,
+.dock-slot,
+.resize-frame,
+.resize-handle,
+.canvas-item,
+.canvas-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+/* The choice that is on. */
+.zone.active.neutral,
+.choice button.on,
+.fsheet-primary,
+.fsheet-chips button.on {
+  background: var(--accent);
+  color: #10223f;
+}
+
 /* --- Icons and tiles ------------------------------------------------------------------------------------------- */
 
 .icon {
@@ -135,9 +193,6 @@ button {
 }
 
 .icon-letter {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   background: rgba(255, 255, 255, 0.3);
   color: #fff;
   font-weight: 600;
@@ -205,9 +260,6 @@ button {
   margin-bottom: calc(15px - var(--line));
   flex: none;
   text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   max-width: 100%;
 }
 
@@ -233,13 +285,7 @@ button {
 /* --- Grid ------------------------------------------------------------------------------------------------------ */
 
 .item {
-  position: absolute;
-  left: 0;
-  top: 0;
   contain: layout style;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   transition: transform 200ms var(--ease), opacity 150ms linear;
 }
 
@@ -287,9 +333,6 @@ button {
 }
 
 .portal-hole.note {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   padding: 8px;
   text-align: center;
   font-size: 1.3rem;
@@ -389,9 +432,6 @@ button {
 
 /* A text in an empty box: the recent apps without usage access. */
 .folder-note {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   height: 100%;
   padding: 4px 8px;
   color: var(--label);
@@ -454,9 +494,6 @@ button {
 
 .folder-slot {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   flex: none;
 }
 
@@ -471,9 +508,6 @@ button {
  * shape and a folder its folder box. The inner outline keeps the box exactly the size of the tile.
  */
 .drop-slot {
-  position: absolute;
-  left: 0;
-  top: 0;
   box-shadow: inset 0 0 0 2px var(--drop);
   background: rgba(255, 255, 255, 0.1);
   pointer-events: none;
@@ -536,21 +570,12 @@ button {
 }
 
 .dock-slot {
-  position: absolute;
-  left: 0;
-  top: 0;
   height: 100%;
-  display: flex;
-  justify-content: center;
-  align-items: center;
   transition: transform 200ms var(--ease), opacity 150ms linear;
 }
 
 /* The whole place of a dock tile takes the touch, not only its icon. */
 .dock-slot > .press {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   width: 100%;
   height: 100%;
 }
@@ -562,9 +587,6 @@ button {
   pointer-events: none;
   will-change: transform;
   z-index: 50;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 /* The ghost lifts a little over its own shape; the scale is around the centre, so the finger keeps its spot. */
@@ -601,9 +623,6 @@ button {
 
 .zone {
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   gap: 8px;
   margin: 6px 4px 6px;
   border-radius: 16px;
@@ -625,16 +644,8 @@ button {
   color: #fff;
 }
 
-.zone.active.neutral {
-  background: var(--accent);
-  color: #10223f;
-}
-
 /* The tile that resizes: a light outline along its box and corners (tileShape, R7). */
 .resize-frame {
-  position: absolute;
-  left: 0;
-  top: 0;
   border: 3px solid rgba(255, 255, 255, 0.78);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.12), 0 2px 10px rgba(0, 0, 0, 0.2);
   pointer-events: none;
@@ -642,9 +653,6 @@ button {
 
 /* A touch area around the frame's bottom-right corner; it shows only a thick white arc that hugs the corner outside the edge. */
 .resize-handle {
-  position: absolute;
-  left: 0;
-  top: 0;
   touch-action: none;
 }
 
@@ -833,9 +841,6 @@ button {
   color: var(--panel-muted);
   font-size: 1.3rem;
   padding: 10px 18px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   text-align: left;
 }
 
@@ -973,13 +978,6 @@ button {
 .menu-note-words {
   flex: 1;
   min-width: 0;
-}
-
-.menu-note-title,
-.menu-note-text {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .menu-note-title {
@@ -1149,11 +1147,6 @@ button {
   justify-content: flex-end;
 }
 
-.choice button.on {
-  background: var(--accent);
-  color: #10223f;
-}
-
 .switch {
   width: 46px;
   height: 28px;
@@ -1279,9 +1272,6 @@ button {
   background: var(--search);
   color: #fff;
   font-size: 2rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   flex: none;
 }
 
@@ -1451,12 +1441,6 @@ button {
   font-size: 1.3rem;
 }
 
-.search-chip-label {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* The action under a sliding row. */
 .swipe-under {
   position: absolute;
@@ -1518,13 +1502,6 @@ button {
 .search-words {
   flex: 1;
   min-width: 0;
-}
-
-.search-title,
-.search-subtitle {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .search-title {
@@ -1598,9 +1575,6 @@ button {
 
 /* The sign of a contact detail's action over a contact photo: a recent detail, a contact tile with a detail (R55). */
 .detail-badge {
-  display: flex;
-  align-items: center;
-  justify-content: center;
   border-radius: 50%;
   background: var(--accent);
   color: #10131a;
@@ -1877,11 +1851,6 @@ button {
   font-weight: 600;
 }
 
-.fsheet-primary {
-  background: var(--accent);
-  color: #10223f;
-}
-
 .fsheet-secondary {
   background: rgba(255, 255, 255, 0.1);
 }
@@ -1962,9 +1931,6 @@ button {
   height: 1.8rem;
   font-size: 1.3rem;
   color: var(--panel-muted);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 /* Four lines at most, always the same height: a warning that comes late moves nothing. */
@@ -2025,9 +1991,6 @@ button {
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   font-size: 1.4rem;
   font-weight: 600;
 }
@@ -2075,11 +2038,6 @@ button {
   font-size: 1.4rem;
 }
 
-.fsheet-chips button.on {
-  background: var(--accent);
-  color: #10223f;
-}
-
 .fsheet-problem {
   min-height: 20px;
   font-size: 1.3rem;
@@ -2118,9 +2076,6 @@ button {
   font-family: ui-monospace, monospace;
   font-size: 1.2rem;
   color: var(--panel-muted);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .fsheet-action-body {
@@ -2242,13 +2197,7 @@ button {
 }
 /* Canvas pane (README R75): tiles anywhere, turned around their centre, in the order of their layers. */
 .canvas-item {
-  position: absolute;
-  left: 0;
-  top: 0;
   transform-origin: center;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   contain: layout style;
 }
 .canvas-item.lifted {
@@ -2272,9 +2221,6 @@ button {
   overflow-wrap: anywhere;
 }
 .canvas-frame {
-  position: absolute;
-  left: 0;
-  top: 0;
   z-index: 6;
   transform-origin: center;
   border: 2px solid var(--accent);

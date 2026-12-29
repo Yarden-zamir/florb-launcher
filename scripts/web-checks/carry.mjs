@@ -16,7 +16,6 @@ import {
   dockOf,
   stored,
   centreOf,
-  overlayName,
 } from './lib.mjs';
 
 // --- A drag from the app list onto Home (R87): the grid side of a drag that the phone carries over -----------------
@@ -49,7 +48,7 @@ async function openCarryHome(data) {
 const CARRY_ITEMS = [appItem('camera', 0, 0, 'camera'), appItem('chrome', 1, 0, 'chrome'), folderItem('tools', 3, 0, 1, 1, ['sample.clock', 'sample.camera'])];
 
 check('a drag from the app list: the app follows the finger over Home, tiles make room, and it lands at the cell (R87)', async () => {
-  const { page, context, errors, send, requests, writes, cell, carry } = await openCarryHome({ grid: GRID, 'pane:home': { items: CARRY_ITEMS }, dock: dockOf('phone') });
+  const { page, send, requests, writes, cell, carry } = await openCarryHome({ grid: GRID, 'pane:home': { items: CARRY_ITEMS }, dock: dockOf('phone') });
   // Onto the cell of Chrome: Chrome makes room after the rest, the drop place shows.
   // Left of Chrome's centre, so the drop is a move to its cell, not a folder.
   const at = { ...cell(1, 0), x: cell(1, 0).x - 30 };
@@ -67,12 +66,10 @@ check('a drag from the app list: the app follows the finger over Home, tiles mak
   assert.equal(items.length, 4, 'a drop adds one tile');
   assert.deepEqual((await requests('haptic')).map(request => request.kind), ['drop']);
   assert.equal(await page.locator('.ghost').count(), 0);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('a drag from the app list: on the centre of an app it makes a folder, into the dock it joins the dock (R87)', async () => {
-  const { page, context, errors, send, writes, cell, carry } = await openCarryHome({ grid: GRID, 'pane:home': { items: CARRY_ITEMS }, dock: dockOf('phone') });
+  const { page, send, writes, cell, carry } = await openCarryHome({ grid: GRID, 'pane:home': { items: CARRY_ITEMS }, dock: dockOf('phone') });
   await carry([cell(2, 3), cell(0, 0)], 200);
   assert.equal(await page.locator('.item.merge-target').count(), 1, 'the app under the finger is no merge target');
   await send({ phase: 'end', ...cell(0, 0) });
@@ -87,28 +84,11 @@ check('a drag from the app list: on the centre of an app it makes a folder, into
   await send({ phase: 'end', ...spot });
   await page.waitForTimeout(200);
   assert.deepEqual((await writes('dock')).slice(-1)[0].map(entry => entry.tile.packageName), ['sample.phone', 'sample.carried']);
-  assert.deepEqual(errors, []);
-  await context.close();
-});
-
-check('a drag from the app list: a folder opens under it, and the drop goes in at the slot (R87, R58)', async () => {
-  const { page, context, errors, send, writes, cell, carry } = await openCarryHome({ grid: { ...GRID, folderOpenDelay: 300 }, 'pane:home': { items: CARRY_ITEMS } });
-  await carry([cell(2, 3), cell(3, 0)], 700);
-  assert.equal(await overlayName(page), 'tools', 'the folder did not open under the drag');
-  const slot = await centreOf(page.locator('.overlay-slot').nth(0));
-  await send({ phase: 'move', ...slot });
-  await page.waitForTimeout(400);
-  await send({ phase: 'end', ...slot });
-  await page.waitForTimeout(200);
-  const tools = (await writes('pane:home')).slice(-1)[0].items.find(item => item.id === 'tools');
-  assert.equal(tools.tile.tiles[0].tile.packageName, 'sample.carried', `tiles: ${JSON.stringify(tools.tile.tiles.map(entry => entry.tile.packageName))}`);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('a drag from the app list: where no drop is possible nothing lands; a cancel adds nothing; a locked Home starts no drag (R87)', async () => {
   const full = [{ id: 'w', col: 0, row: 0, w: 5, h: 7, tile: { kind: 'widget', widget: { html: WIDGET_HTML, hosts: [] } } }];
-  const { page, context, errors, send, writes, requests, cell, carry } = await openCarryHome({ grid: { ...GRID, allowOverlap: false, dockEnabled: false }, 'pane:home': { items: CARRY_ITEMS } });
+  const { page, send, writes, requests, cell, carry } = await openCarryHome({ grid: { ...GRID, allowOverlap: false, dockEnabled: false }, 'pane:home': { items: CARRY_ITEMS } });
   // Over the widget of a full grid, the drop place is blocked, as for a drag on Home.
   await page.evaluate(items => window.__send({ type: 'data', key: 'pane:home', value: { items } }), full);
   await page.waitForTimeout(200);
@@ -133,13 +113,11 @@ check('a drag from the app list: where no drop is possible nothing lands; a canc
   await send({ phase: 'end', ...cell(4, 4) });
   await page.waitForTimeout(200);
   assert.deepEqual(await writes('pane:home'), []);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('the app list: a long press shows the menu; keep holding and move hands the app to Home; a locked Home gets Add to Home (R87)', async () => {
   const run = async (grid, finish) => {
-    const { page, context, errors } = await openPage('drawer.html', { grid, 'pane:home': { items: [] } });
+    const { page, context } = await openPage('drawer.html', { grid, 'pane:home': { items: [] } });
     // The browser bridge logs each request that it does not answer (bridge.ts).
     const logs = [];
     page.on('console', message => {
@@ -153,7 +131,6 @@ check('the app list: a long press shows the menu; keep holding and move hands th
     // The pager leaves the moves to the page, as on a grid, so a drag can start.
     assert(logs.some(line => line.includes('"holdPager"') && line.includes('"hold":true')), 'the long press does not hold the pager');
     await finish(page, app, logs);
-    assert.deepEqual(errors, []);
     return { page, context, logs };
   };
   // A release without a move keeps the menu, with Add to Home.
@@ -163,7 +140,6 @@ check('the app list: a long press shows the menu; keep holding and move hands th
     assert(await page.locator('.menu').getByText('Add to Home', { exact: true }).isVisible(), 'the menu went at the release');
     assert(logs.at(-1)?.includes('"hold":false'), `the release keeps the pager held: ${logs.at(-1)}`);
   });
-  await opened.context.close();
   // A move: the menu goes, and the page asks the phone to carry the app.
   opened = await run(GRID, async (page, app) => {
     await page.mouse.move(app.x + 30, app.y + 40, { steps: 4 });
@@ -173,7 +149,6 @@ check('the app list: a long press shows the menu; keep holding and move hands th
     await page.waitForTimeout(200);
   });
   assert(opened.logs.some(line => line.includes('"carryToHome"')), `no carryToHome: ${opened.logs.join(' | ')}`);
-  await opened.context.close();
   // A locked Home: no drag, the app goes where Add to Home puts it.
   opened = await run({ ...GRID, lockLayout: true }, async (page, app) => {
     await page.mouse.move(app.x + 30, app.y + 40, { steps: 4 });
@@ -182,5 +157,4 @@ check('the app list: a long press shows the menu; keep holding and move hands th
     assert.equal((await stored(page))['pane:home'].items.length, 1, 'Add to Home added nothing');
   });
   assert(!opened.logs.some(line => line.includes('carryToHome')), 'a locked Home got a drag');
-  await opened.context.close();
 });

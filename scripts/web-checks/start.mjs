@@ -17,12 +17,13 @@ check('half a bridge: the page reloads at most 3 times, then names the missing p
   await page.waitForTimeout(300);
   assert.equal(loads, 4, `loads: ${loads}`);
   assert(errors.at(-1)?.includes('no window.__florbInit'), errors.join(' | '));
-  await context.close();
+  // The error is the point of this check.
+  errors.length = 0;
 });
 
 check('a shortcut tile without the Home role: each tap asks once, one notice with the Home app button (R63)', async () => {
   const tile = { kind: 'shortcut', packageName: 'sample.contacts', shortcutId: '3589i7f.3789r1260', label: 'Ayelet Amir' };
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [{ id: 's1', col: 0, row: 0, w: 1, h: 1, tile }] } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [{ id: 's1', col: 0, row: 0, w: 1, h: 1, tile }] } });
   const asked = [];
   page.on('console', message => message.text().includes('startShortcut') && asked.push(message.text()));
   const item = page.locator('.item').first();
@@ -36,8 +37,6 @@ check('a shortcut tile without the Home role: each tap asks once, one notice wit
   assert.equal(await notices.count(), 1, `notices: ${await notices.allTextContents()}`);
   assert.match(await notices.first().textContent(), /not your default Home app.*The app opened instead/);
   assert.equal(await notices.first().getByText('Home app', { exact: true }).count(), 1);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('app icons: a missing file loads again once, a broken one falls back to the own icon, then a letter; a slow one gets a tile; a new app list tries again; an app not in the list is an empty dashed box (R86)', async () => {
@@ -72,7 +71,7 @@ check('app icons: a missing file loads again once, a broken one falls back to th
     }
     return route.fulfill({ status: 200, contentType: 'image/png', body: DOT_PNG });
   });
-  const { page, context, errors, send } = await openPhone(HOME, state, {
+  const { page, errors, send } = await openPhone(HOME, state, {
     beforeLoad,
     // Late, after the first files failed: an equal app list in the answer must not read them again.
     replyAfter: 300,
@@ -115,10 +114,8 @@ check('app icons: a missing file loads again once, a broken one falls back to th
     await send({ type: 'apps', apps });
     await page.waitForTimeout(300);
     assert(reads['broken.png'].length > before, 'a new app list did not read the failed file again');
-    assert.deepEqual(errors, []);
   } finally {
     openSlow();
-    await context.close();
   }
 });
 
@@ -127,14 +124,9 @@ check('the answer to hello wins over the start state, also when it comes before 
   // old layout, the answer to hello the new one.
   const tile = name => ({ id: name, col: 0, row: 0, w: 1, h: 1, tile: { kind: 'app', packageName: `sample.${name}` } });
   const base = { visible: false, apps: [phoneApp('old'), phoneApp('new')] };
-  const { page, context, errors } = await openPhone(HOME, phoneState({ ...base, data: { grid: GRID, 'pane:home': { items: [tile('old')] } } }), {
+  const { page } = await openPhone(HOME, phoneState({ ...base, data: { grid: GRID, 'pane:home': { items: [tile('old')] } } }), {
     hello: phoneState({ ...base, data: { grid: GRID, 'pane:home': { items: [tile('new')] } } }),
   });
-  try {
-    await page.waitForTimeout(800);
-    assert.deepEqual(await page.locator('.item [aria-label]').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['New']);
-    assert.deepEqual(errors, []);
-  } finally {
-    await context.close();
-  }
+  await page.waitForTimeout(800);
+  assert.deepEqual(await page.locator('.item [aria-label]').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label'))), ['New']);
 });

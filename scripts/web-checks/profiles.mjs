@@ -16,7 +16,7 @@ const read = page =>
 const PERSONAL = ['Camera', 'Maps'];
 
 check('the app list: personal apps, then Work, then the private space, each once and in its place; no header without a profile (R90)', async () => {
-  const { page, context, errors, send } = await openList({ apps: apps.slice(0, 2), profiles: [], privateApps: [] });
+  const { page, send } = await openList({ apps: apps.slice(0, 2), profiles: [], privateApps: [] });
   await page.locator('.drawer-slot').first().waitFor();
   assert.deepEqual(await read(page), PERSONAL);
   await send({ type: 'apps', apps });
@@ -27,12 +27,10 @@ check('the app list: personal apps, then Work, then the private space, each once
   // A header starts its own line, over all columns.
   const [header, slot] = [await page.locator('.drawer-profile').first().boundingBox(), await page.locator('.drawer-slot').nth(2).boundingBox()];
   assert(header.width > 370 && slot.y >= header.y + header.height, JSON.stringify([header, slot]));
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('the app list: Pause and Lock ask the phone once, and the header follows the phone (R90)', async () => {
-  const { page, context, errors, send, requests } = await openList({ profiles: [work, space], privateApps: [bank] }, { answers: { pauseProfile: true } });
+  const { page, send, requests } = await openList({ profiles: [work, space], privateApps: [bank] }, { answers: { pauseProfile: true } });
   const button = name => page.getByRole('button', { name, exact: true });
   await button('Pause Work').click();
   await button('Pause Work').click();
@@ -53,22 +51,19 @@ check('the app list: Pause and Lock ask the phone once, and the header follows t
   await send({ type: 'profiles', profiles: [{ ...work, paused: true }], privateApps: [] });
   await button('Unlock Private space').waitFor({ state: 'detached' });
   assert(!(await page.locator('body').innerText()).includes('Private'));
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('the app list: when Android asks for the screen lock first, the button stays ready (R90)', async () => {
-  const { page, context, requests } = await openList({ profiles: [{ ...space, paused: true }], privateApps: [] }, { answers: { pauseProfile: false } });
+  const { page, requests } = await openList({ profiles: [{ ...space, paused: true }], privateApps: [] }, { answers: { pauseProfile: false } });
   const unlock = page.getByRole('button', { name: 'Unlock Private space' });
   await unlock.click();
   await page.waitForFunction(() => document.querySelector('.drawer-profile .chip')?.getAttribute('aria-busy') === 'false');
   await unlock.click();
   assert.equal((await requests('pauseProfile')).length, 2);
-  await context.close();
 });
 
 check('the app list: a search finds the apps of every profile in one list without headers (R90)', async () => {
-  const { page, context, errors } = await openList({ profiles: [work, space], privateApps: [bank] });
+  const { page } = await openList({ profiles: [work, space], privateApps: [bank] });
   await page.locator('.drawer-slot').first().waitFor();
   await page.locator('.search').fill('ma');
   assert.deepEqual(await read(page), ['Maps', 'Maps']);
@@ -76,6 +71,4 @@ check('the app list: a search finds the apps of every profile in one list withou
   assert.deepEqual(await read(page), ['Bank']);
   await page.locator('.search').fill('');
   assert.equal(await page.locator('.drawer-profile').count(), 2);
-  assert.deepEqual(errors, []);
-  await context.close();
 });

@@ -6,6 +6,7 @@
  * read its requests.
  */
 import { strict as assert } from 'node:assert';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { availableParallelism, tmpdir } from 'node:os';
@@ -55,7 +56,12 @@ const browser = await chromium.launch().catch(problem => {
 });
 
 const checks = [];
-/** Adds a check. `runChecks` runs it with some others at the same time, so it must not share state with them. */
+/** The pages that the running check opened. */
+const sessions = new AsyncLocalStorage();
+/**
+ * Adds a check. `runChecks` runs it with some others at the same time, so it must not share state with them. After it, no
+ * page that it opened may have thrown an error, and all of them close.
+ */
 export function check(name, run) {
   checks.push({ name, run });
 }
@@ -68,7 +74,14 @@ export async function runChecks() {
   const work = async () => {
     for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
       try {
-        await next.run();
+        await sessions.run([], async () => {
+          try {
+            await next.run();
+            assert.deepEqual(sessions.getStore().flatMap(session => session.errors), [], 'errors on the page');
+          } finally {
+            await Promise.all(sessions.getStore().map(session => session.context.close()));
+          }
+        });
         console.log(`ok: ${next.name}`);
       } catch (problem) {
         failed++;
@@ -96,7 +109,9 @@ export async function newPage({ widgetHtml = CARD_WIDGET_HTML, ...options } = {}
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  return { page, context, errors };
+  const session = { page, context, errors };
+  sessions.getStore().push(session);
+  return session;
 }
 
 /** Fills localStorage before the first load. A reload keeps what the page stored; a widget frame has no storage. */
@@ -178,7 +193,7 @@ export async function openPhone(file, state, { hello = state, answers = {}, repl
   return {
     ...session,
     send: event => page.evaluate(each => window.__send(each), event),
-    requests: type => page.evaluate(kind => window.__requests.filter(request => request.type === kind), type),
+    requests: type => page.evaluate(kind => window.__requests.filter(request => kind === undefined || request.type === kind), type),
   };
 }
 
