@@ -22,7 +22,7 @@ import {
   type Weather,
 } from './protocol';
 import { FOCUS_ALLOW_MINUTES, FOCUS_OFF } from './focus';
-import { contactText } from './searchSources';
+import { contactText } from './search/results';
 
 type NativePort = {
   postMessage(message: string): void;

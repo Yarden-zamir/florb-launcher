@@ -27,6 +27,9 @@ export function slotsOf(apps: ReadonlyArray<AppEntry>): Slot[] {
   return apps.map(app => ({ id: app.packageName, tile: { kind: 'app', packageName: app.packageName } }));
 }
 
+/** Under the name of an open dynamic folder: why its apps have no manual order (README R85). */
+export const DYNAMIC_ORDER_HINT = 'Its rule sorts these apps. Long-press one to pin it.';
+
 /** The short note of a tile that misses an Android access, or undefined. */
 export function shortNote(missing: RuleNeeds): string | undefined {
   return missing.usage || missing.notifications ? 'Allow' : undefined;

@@ -2,7 +2,7 @@ import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, newSitePane, validateCo
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { moveInList } from '../web/launcher/src/grid';
 import { readSearchSettings, removePane, withSearchSettings } from '../web/editor/src/layout';
-import { DEFAULT_SEARCH_SETTINGS, SEARCH_SETTINGS_KEY, toStored, withBlocked, withDefault } from '../web/launcher/src/searchSettings';
+import { DEFAULT_SEARCH_SETTINGS, SEARCH_SETTINGS_KEY, toStored, withBlocked, withDefault } from '../web/launcher/src/search/settings';
 
 function layout(): Config {
   const site = newSitePane('https://example.com/', { x: -1, y: 0 }, 'site');

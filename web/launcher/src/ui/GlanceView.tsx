@@ -124,15 +124,15 @@ export function GlanceView({ tile, width, height, state }: { tile: GlanceTile; w
   const event = nextEvent(events, now);
   const lines = orderedLines(state.glance, state.panes, state.offMap, tile.lines);
   // Row heights: the first row 1.4 units, the event row and each status line 1 unit. They fill the box at most.
-  const unit = Math.min(26, height / (2.4 + tile.lines));
+  const unit = `min(2.6rem, ${height / (2.4 + tile.lines)}px)`;
   const look = weather === null ? null : weatherLook(weather);
   return (
-    <div class="glance" style={{ width: `${width}px`, height: `${height}px`, '--glance-unit': `${unit}px` }}>
+    <div class="glance" style={{ width: `${width}px`, height: `${height}px`, '--glance-unit': unit }}>
       <div class="glance-head">
         <span class="glance-part glance-date" data-glance-part="date">
           {dateText(new Date(now))}
         </span>
-        <span class="glance-part glance-weather" data-glance-part={canAsk ? 'weather' : 'allowLocation'} title={look?.name ?? problem ?? undefined}>
+        <span class={`glance-part glance-weather${canAsk ? '' : ' allow'}`} data-glance-part={canAsk ? 'weather' : 'allowLocation'} title={look?.name ?? problem ?? undefined}>
           {weather !== null && look !== null ? (
             <>
               <span aria-hidden="true">{look.sign}</span> {degrees(weather.temperature)}

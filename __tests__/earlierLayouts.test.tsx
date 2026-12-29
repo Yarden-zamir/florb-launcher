@@ -1,4 +1,4 @@
-/** README R14, R67, R91 on the settings screen: every way out of a layout works, also of one that the phone cannot read. */
+/** README R14, R67, R92 on the settings screen: every way out of a layout works, also of one that the phone cannot read. */
 import React from 'react';
 import { Alert, DeviceEventEmitter } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';

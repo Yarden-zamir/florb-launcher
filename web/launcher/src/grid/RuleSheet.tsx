@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 import type { GridSettings } from '../model';
-import { press } from '../press';
+import { onTap } from '../press';
 import { APP_CATEGORIES, USAGE_WINDOWS, type AppEntry } from '../protocol';
 import { CATEGORY_LABELS } from '../rules/categories';
 import { missingAccess, ruleApps, type RuleFacts } from '../rules/match';
@@ -8,7 +8,7 @@ import { CONDITION_LABELS, SORT_LABELS, WINDOW_LABELS, daysLabel, newCondition, 
 import { APP_CONDITION_KINDS, APP_SORTS, RULE_LIMITS, USED_DAYS, withExclude, withPin, type AppCondition, type AppRule } from '../rules/rule';
 import { allTags } from '../rules/tags';
 import { call, notify } from '../store';
-import { Sheet, SheetButton, Stepper, Toggle } from '../ui/Sheet';
+import { Pick, Sheet, SheetButton, Stepper, Toggle } from '../ui/Sheet';
 import { TileIcon } from '../ui/TileIcon';
 import { NOTIFICATION_ACCESS_TEXT, USAGE_ACCESS_TEXT } from './dynamic';
 
@@ -18,30 +18,10 @@ const PREVIEW_COUNT = 16;
 const PREVIEW_ICON = 36;
 const FOUND_COUNT = 6;
 
-function tap(run: () => void) {
-  return (event: PointerEvent) => press(event, { onTap: run });
-}
-
-/** Buttons for a few values with their own labels; the one that is set shows on. */
-function Pick<T extends string | number>({ label, options, value, onChange }: { label: string; options: ReadonlyArray<{ value: T; label: string }>; value: T | null; onChange: (value: T) => void }) {
-  return (
-    <div class="row wrap">
-      <span class="row-label">{label}</span>
-      <div class="choice">
-        {options.map(option => (
-          <button key={option.value} class={option.value === value ? 'on' : ''} onPointerDown={tap(() => onChange(option.value))}>
-            {option.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /** The controls of one condition: its values, and ✕. */
 function ConditionRow({ condition, tags, onChange, onRemove }: { condition: AppCondition; tags: ReadonlyArray<string>; onChange: (condition: AppCondition) => void; onRemove: () => void }) {
   const remove = (
-    <button class="row-button" aria-label={`Remove ${CONDITION_LABELS[condition.kind]}`} onPointerDown={tap(onRemove)}>
+    <button class="row-button" aria-label={`Remove ${CONDITION_LABELS[condition.kind]}`} onPointerDown={onTap(onRemove)}>
       ✕
     </button>
   );
@@ -123,7 +103,6 @@ export function RuleSheet({
   facts,
   apps,
   grid,
-  bottom,
   onChange,
   onClose,
 }: {
@@ -132,7 +111,6 @@ export function RuleSheet({
   facts: RuleFacts;
   apps: ReadonlyMap<string, AppEntry>;
   grid: GridSettings;
-  bottom: number;
   onChange: (rule: AppRule) => void;
   onClose: () => void;
 }) {
@@ -149,7 +127,7 @@ export function RuleSheet({
   const chips = (names: ReadonlyArray<string>, onRemove: (packageName: string) => void) => (
     <div class="choice rule-chips">
       {names.map(packageName => (
-        <button key={packageName} aria-label={`Remove ${labelOf(packageName)}`} onPointerDown={tap(() => onRemove(packageName))}>
+        <button key={packageName} aria-label={`Remove ${labelOf(packageName)}`} onPointerDown={onTap(() => onRemove(packageName))}>
           {labelOf(packageName)} ✕
         </button>
       ))}
@@ -157,7 +135,7 @@ export function RuleSheet({
   );
 
   return (
-    <Sheet title={`Rules of ${name}`} bottom={bottom} onClose={onClose}>
+    <Sheet title={`Rules of ${name}`} onClose={onClose}>
       {/* The preview has a fixed height (styles.css), so the controls below never move when the matched apps change. */}
       <div class="rule-preview" aria-label="Apps that match">
         <div class="rule-preview-icons">
@@ -214,10 +192,10 @@ export function RuleSheet({
       {found.map(app => (
         <div key={app.packageName} class="row">
           <span class="row-label">{app.label}</span>
-          <button class="row-button" onPointerDown={tap(() => listChange(withPin(rule, app.packageName)))}>
+          <button class="row-button" onPointerDown={onTap(() => listChange(withPin(rule, app.packageName)))}>
             Pin
           </button>
-          <button class="row-button" onPointerDown={tap(() => listChange(withExclude(rule, app.packageName)))}>
+          <button class="row-button" onPointerDown={onTap(() => listChange(withExclude(rule, app.packageName)))}>
             Leave out
           </button>
         </div>

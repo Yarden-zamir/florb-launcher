@@ -11,7 +11,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** README R91: exact copies of earlier layouts, on the disk before anything replaces the layout. */
+/** README R92: exact copies of earlier layouts, on the disk before anything replaces the layout. */
 class LayoutCopiesTest {
   @get:Rule val folder = TemporaryFolder()
 

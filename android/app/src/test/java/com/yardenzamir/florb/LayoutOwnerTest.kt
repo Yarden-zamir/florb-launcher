@@ -173,7 +173,7 @@ class LayoutOwnerTest {
   private fun kept() = copies().list().map { it.file.readText() }
 
   @Test
-  fun `the first start of a new version copies the layout before anything can write (R91)`() {
+  fun `the first start of a new version copies the layout before anything can write (R92)`() {
     val stored = layout("from 4.4")
     val storage = Memory(stored)
     val owner = owner(storage)

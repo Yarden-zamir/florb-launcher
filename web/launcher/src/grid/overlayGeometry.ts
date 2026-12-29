@@ -2,13 +2,17 @@
 import type { FolderColumns } from '../model';
 import type { Insets } from '../protocol';
 
-export const OVERLAY_ROWS = 4;
+/** Rows of tiles on a page of the open folder; fewer on a screen that is too low for them, for example turned sideways. */
+const MOST_ROWS = 4;
+/** Under the last row: the dots of the pages. */
+const DOTS_SPACE = 32;
 
 /** Where the open folder draws its parts, in CSS pixels. GridApp uses it to find the place under the finger. */
 export type OverlayGeometry = {
   /** Columns of the folder's style (README R85). */
   readonly columns: FolderColumns;
-  /** Tiles on one folder page: `columns` × `OVERLAY_ROWS`. */
+  readonly rows: number;
+  /** Tiles on one folder page: `columns` × `rows`. */
   readonly perPage: number;
   readonly slotW: number;
   readonly slotH: number;
@@ -24,7 +28,10 @@ export function overlayGeometry(width: number, height: number, insets: Insets, i
   const slotW = Math.floor(Math.min((width - 48) / columns, 130));
   const icon = Math.min(Math.round(iconSize * 1.15), slotW - 24);
   const titleTop = insets.top + Math.round(height * 0.1);
-  return { columns, perPage: columns * OVERLAY_ROWS, slotW, slotH: icon + 44, icon, left: Math.round((width - slotW * columns) / 2), titleTop, gridTop: titleTop + 76, gridW: slotW * columns };
+  const gridTop = titleTop + 76;
+  const slotH = icon + 44;
+  const rows = Math.max(1, Math.min(MOST_ROWS, Math.floor((height - insets.bottom - insets.dots - DOTS_SPACE - gridTop) / slotH)));
+  return { columns, rows, perPage: columns * rows, slotW, slotH, icon, left: Math.round((width - slotW * columns) / 2), titleTop, gridTop, gridW: slotW * columns };
 }
 
 /** Rows of apps on the folder page `page`: the open folder ends below them. */
@@ -50,7 +57,7 @@ const EDGE_PX = 28;
 
 /** The side edge of the open folder's pages under the point, at the height of its rows. */
 export function overlayEdge(g: OverlayGeometry, x: number, y: number): Edge {
-  if (y < g.gridTop || y > g.gridTop + g.slotH * OVERLAY_ROWS) {
+  if (y < g.gridTop || y > g.gridTop + g.slotH * g.rows) {
     return 0;
   }
   return x < g.left + EDGE_PX ? -1 : x > g.left + g.gridW - EDGE_PX ? 1 : 0;
@@ -59,7 +66,7 @@ export function overlayEdge(g: OverlayGeometry, x: number, y: number): Edge {
 /** The place in the folder's app list under the point, on folder page `page`. */
 export function overlayIndex(g: OverlayGeometry, page: number, count: number, x: number, y: number): number {
   const col = Math.max(0, Math.min(g.columns - 1, Math.floor((x - g.left) / g.slotW)));
-  const row = Math.max(0, Math.min(OVERLAY_ROWS - 1, Math.floor((y - g.gridTop) / g.slotH)));
+  const row = Math.max(0, Math.min(g.rows - 1, Math.floor((y - g.gridTop) / g.slotH)));
   return Math.max(0, Math.min(count - 1, page * g.perPage + row * g.columns + col));
 }
 

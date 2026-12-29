@@ -16,7 +16,7 @@ import {
   type LauncherData,
 } from '../../launcher/src/model';
 import { LAUNCHER_ORIGIN, type Json } from '../../launcher/src/protocol';
-import { parseSearchSettings, SEARCH_SETTINGS_KEY, toStored, type SearchSettings } from '../../launcher/src/searchSettings';
+import { parseSearchSettings, SEARCH_SETTINGS_KEY, toStored, type SearchSettings } from '../../launcher/src/search/settings';
 import { focusOf } from '../../launcher/src/focus';
 
 /** One undoable change of the draft: the new layout, or null for no change. */

@@ -15,7 +15,7 @@ export type ConfigState = (
   readonly generation: number;
 };
 
-/** Why a write replaces the whole layout, so the native side copies the old one first (README R91). '' for an edit. */
+/** Why a write replaces the whole layout, so the native side copies the old one first (README R92). '' for an edit. */
 export type Replaces = '' | 'server' | 'conflict' | 'restore';
 
 /** The calls of specs/NativeFlorb.ts that read and write the layout. */

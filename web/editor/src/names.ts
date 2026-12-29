@@ -25,6 +25,7 @@ export function tileName(tile: CanvasTile, apps: Apps, panes: ReadonlyArray<{ re
     case 'shortcut':
     case 'contact':
     case 'link':
+    case 'unknown':
       return tile.label;
     case 'folder':
     case 'dynamic':

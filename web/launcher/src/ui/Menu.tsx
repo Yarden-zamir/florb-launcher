@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { press } from '../press';
+import { onTap, press } from '../press';
 import { parseNotifications, type NotificationEntry, type Shortcut } from '../protocol';
 import { startShortcut } from '../data';
 import { call, getState } from '../store';
+import { useFocusInside } from './focusInside';
+import { useLayer } from './layers';
 import { MenuIcon, type MenuIconName } from './MenuIcon';
 
 export type MenuEntry = {
@@ -157,12 +159,13 @@ export function Menu({
     element.style.visibility = 'visible';
   }, [rows, request.anchor]);
 
-  const choose = (run: () => void) => (event: PointerEvent) =>
-    press(event, {
-      onTap: () => {
-        onClose();
-        run();
-      },
+  useLayer(onClose, { holds: false });
+  useFocusInside(box, rows !== null);
+
+  const choose = (run: () => void) =>
+    onTap(() => {
+      onClose();
+      run();
     });
   const shortcuts = rows?.shortcuts ?? [];
   const notes = rows?.notes ?? [];
@@ -181,12 +184,12 @@ export function Menu({
       }
     >
       {rows !== null && (
-        <div ref={box} class="menu" onPointerDown={event => event.stopPropagation()}>
-          {request.title !== undefined && <div class="menu-title">{request.title}</div>}
+        <div ref={box} class="menu" role="menu" tabIndex={-1} aria-label={request.title} onPointerDown={event => event.stopPropagation()}>
+          {request.title !== undefined && <div class="menu-title" dir="auto">{request.title}</div>}
           {request.chips !== undefined && request.chips.length > 0 && (
             <div class="menu-chips">
               {request.chips.map(chip => (
-                <button key={chip.label} class={`menu-chip${chip.selected ? ' selected' : ''}`} aria-pressed={chip.selected} onPointerDown={choose(chip.run)}>
+                <button key={chip.label} class={`menu-chip${chip.selected ? ' selected' : ''}`} role="menuitemradio" aria-checked={chip.selected} onPointerDown={choose(chip.run)}>
                   {chip.label}
                 </button>
               ))}
@@ -199,23 +202,19 @@ export function Menu({
                 Dismissed
               </div>
             ) : (
-              <div key={note.key} class="menu-note" onPointerDown={choose(() => call({ type: 'openNotification', key: note.key }))}>
+              <div key={note.key} class="menu-note" role="menuitem" tabIndex={0} onPointerDown={choose(() => call({ type: 'openNotification', key: note.key }))}>
                 <div class="menu-note-words">
-                  <div class="menu-note-title">{note.title}</div>
-                  <div class="menu-note-text">{note.text}</div>
+                  <div class="menu-note-title" dir="auto">{note.title}</div>
+                  <div class="menu-note-text" dir="auto">{note.text}</div>
                 </div>
                 {note.clearable && (
                   <button
                     class="menu-note-dismiss"
                     aria-label={`Dismiss ${note.title}`}
-                    onPointerDown={event =>
-                      press(event, {
-                        onTap: () => {
-                          setDismissed(current => new Set(current).add(note.key));
-                          call({ type: 'dismissNotification', key: note.key });
-                        },
-                      })
-                    }
+                    onPointerDown={onTap(() => {
+                      setDismissed(current => new Set(current).add(note.key));
+                      call({ type: 'dismissNotification', key: note.key });
+                    })}
                   >
                     ✕
                   </button>
@@ -228,6 +227,8 @@ export function Menu({
             <button
               key={shortcut.id}
               class="menu-entry shortcut"
+              role="menuitem"
+              dir="auto"
               onPointerDown={choose(() => {
                 if (request.shortcutsOf !== undefined) {
                   startShortcut(request.shortcutsOf, shortcut.id);
@@ -242,6 +243,7 @@ export function Menu({
             <button
               key={entry.label}
               class={`menu-entry with-icon${entry.danger === true ? ' danger' : ''}`}
+              role="menuitem"
               onPointerDown={choose(entry.run)}
             >
               <MenuIcon name={entry.icon} />

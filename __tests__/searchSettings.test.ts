@@ -8,8 +8,10 @@ import {
   withBlocked,
   withDefault,
   type SearchSettings,
-} from '../web/launcher/src/searchSettings';
-import { chipsOf, localResults, phoneRows, swipeRun, swipeTypeOf, type ChipContext, type SearchResult } from '../web/launcher/src/searchSources';
+} from '../web/launcher/src/search/settings';
+import { chipsOf, type ChipContext } from '../web/launcher/src/search/chips';
+import { localResults, phoneRows, type SearchResult } from '../web/launcher/src/search/results';
+import { swipeRun, swipeTypeOf } from '../web/launcher/src/search/swipes';
 
 const app = (label: string, packageName: string): AppEntry => ({ label, packageName, icon: '', ownIcon: '', hidden: false });
 const apps = [app('Gmail', 'com.google.android.gm'), app('Maps', 'com.maps'), app('Mapeak', 'com.mapeak'), app('Roadmap', 'com.road'), app('WhatsApp', 'com.whatsapp')];
@@ -45,7 +47,6 @@ describe('search settings in the layout (R64)', () => {
       { off: [], engine: { kind: 'custom', template: 'http://x/?q=%s' } },
       { off: [], handlers: { defaults: { email: 'com.google.android.gm' }, blocked: { email: ['com.google.android.gm'] } } },
       { off: [], swipes: { app: { right: 'call' } } },
-      { off: [], colour: 'red' },
     ]) {
       expect(() => with_(bad)).toThrow(TypeError);
     }

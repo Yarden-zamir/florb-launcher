@@ -28,6 +28,7 @@ import {
   type IconTile,
   type LauncherData,
   type NotificationDots,
+  type PortalTile,
 } from '../../launcher/src/model';
 import { PRESETS } from '../../launcher/src/rules/presets';
 import { TAG_LIMITS, cleanTag, sameTag, withAppTags } from '../../launcher/src/rules/tags';
@@ -245,7 +246,8 @@ export function TilePanel({
     case 'shortcut':
     case 'contact':
     case 'link':
-      return panel(asLabel(tile.kind), 'Remove this tile from the grid.', <TileLine tile={tile} apps={apps} shape={data.grid.iconShape} />);
+    case 'unknown':
+      return panel(tile.kind === 'unknown' ? 'Tile' : asLabel(tile.kind), 'Remove this tile from the grid.', <TileLine tile={tile} apps={apps} shape={data.grid.iconShape} />);
     case 'widget':
       return panel(
         'Widget',
@@ -271,7 +273,7 @@ export function TilePanel({
             ]}
             onChange={id => setTile({ ...tile, paneId: id })}
           />
-          <Switch label="Show the name" tip="The pane's name under the portal." checked={tile.showName === true} onChange={show => setTile({ kind: 'portal', paneId: tile.paneId, ...(show ? { showName: true } : {}) })} />
+          <Switch label="Show the name" tip="The pane's name under the portal." checked={tile.showName === true} onChange={show => setTile(withPortalName(tile, show))} />
         </>,
       );
     case 'glance':
@@ -337,6 +339,11 @@ export function TilePanel({
         </>,
       );
   }
+}
+
+/** `showName` is only ever `true` in the layout. Every other field stays. */
+function withPortalName({ showName: _, ...tile }: PortalTile, show: boolean): PortalTile {
+  return show ? { ...tile, showName: true } : tile;
 }
 
 /** The fields that a folder and a dynamic folder share (README R85). */
@@ -424,6 +431,7 @@ const TILE_DETAIL: { readonly [K in Exclude<IconTile['kind'], 'app'>]: (tile: Ex
   shortcut: (tile, apps) => `A shortcut of ${appLabel(apps, tile.packageName)}. The phone shows its own icon.`,
   contact: () => 'A contact. The phone shows the photo; the editor never gets it.',
   link: tile => `Opens ${tile.url} outside the launcher.`,
+  unknown: () => 'A newer version of Florb made this tile. It stays in the layout as it is.',
 };
 
 export function GridSettingsPanel({ data, edit }: { data: LauncherData; edit: Edit }) {

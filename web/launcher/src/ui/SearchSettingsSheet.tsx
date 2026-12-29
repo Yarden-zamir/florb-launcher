@@ -4,7 +4,8 @@
  * result type. Each change is stored at once (`searchSettings`), so it syncs with the layout.
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { press } from '../press';
+import { moveInList } from '../grid';
+import { onTap, press } from '../press';
 import { parseSearchHandlers, type AppEntry, type SearchHandlerApps } from '../protocol';
 import {
   CONTACT_DETAIL_CHOICES,
@@ -28,77 +29,52 @@ import {
   type SearchSettings,
   type SwipeAction,
   type SwipeType,
-} from '../searchSettings';
+} from '../search/settings';
 import { call, setData } from '../store';
-import { AppList } from './GesturesSheet';
+import { AppList } from './AppList';
 import { Icon } from './Icon';
-import { Sheet, Stepper, Toggle } from './Sheet';
-
-function tap(run: () => void) {
-  return (event: PointerEvent) => press(event, { onTap: run });
-}
+import { Pick, Sheet, SheetButton, Stepper, Toggle } from './Sheet';
 
 export function saveSearchSettings(settings: SearchSettings): void {
   setData({ [SEARCH_SETTINGS_KEY]: toStored(settings) });
-}
-
-/** Buttons of which one is on. */
-function Pick<T extends string>({ label, options, value, onChange }: { label: string; options: ReadonlyArray<{ readonly id: T; readonly label: string }>; value: T; onChange: (value: T) => void }) {
-  return (
-    <div class="row wrap">
-      <span class="row-label">{label}</span>
-      <div class="choice" role="radiogroup" aria-label={label}>
-        {options.map(option => (
-          <button key={option.id} role="radio" aria-checked={option.id === value} class={option.id === value ? 'on' : ''} onPointerDown={tap(() => onChange(option.id))}>
-            {option.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
 }
 
 /** The groups in their order: a long press lifts one, a move puts it at another place. */
 function OrderList({ order, onChange }: { order: ReadonlyArray<OrderedGroup>; onChange: (order: OrderedGroup[]) => void }) {
   const list = useRef<HTMLDivElement>(null);
   const [lifted, setLifted] = useState<{ readonly id: OrderedGroup; readonly at: number } | null>(null);
-  const shown = lifted === null ? order : (() => {
-    const rest = order.filter(id => id !== lifted.id);
-    return [...rest.slice(0, lifted.at), lifted.id, ...rest.slice(lifted.at)];
-  })();
+  const placed = (id: OrderedGroup, at: number) => moveInList(order, order.indexOf(id), at);
   const indexAt = (y: number): number => {
-    const rows = [...(list.current?.querySelectorAll('.order-row') ?? [])];
-    const index = rows.findIndex(row => y < row.getBoundingClientRect().top + row.getBoundingClientRect().height / 2);
-    return index === -1 ? rows.length - 1 : index;
+    const middles = [...(list.current?.children ?? [])].map(row => row.getBoundingClientRect()).map(box => box.top + box.height / 2);
+    const index = middles.findIndex(middle => y < middle);
+    return index === -1 ? middles.length - 1 : index;
+  };
+  const pressRow = (id: OrderedGroup) => (event: PointerEvent) => {
+    let at = order.indexOf(id);
+    press(event, {
+      onLongPress: () => {
+        call({ type: 'haptic', kind: 'pick' });
+        setLifted({ id, at });
+      },
+      onDragStart: () => undefined,
+      onDragMove: now => {
+        at = indexAt(now.y);
+        setLifted({ id, at });
+      },
+      onDragEnd: (_now, cancelled) => {
+        setLifted(null);
+        if (!cancelled) {
+          onChange(placed(id, at));
+          call({ type: 'haptic', kind: 'drop' });
+        }
+      },
+      onRelease: () => setLifted(null),
+    });
   };
   return (
-    <div ref={list} class="order-list">
-      {shown.map(id => (
-        <div
-          key={id}
-          class={`row order-row${lifted?.id === id ? ' lifted' : ''}`}
-          onPointerDown={event =>
-            press(event, {
-              onLongPress: () => {
-                call({ type: 'haptic', kind: 'pick' });
-                setLifted({ id, at: order.indexOf(id) });
-              },
-              onDragStart: () => undefined,
-              onDragMove: now => setLifted(current => (current === null ? null : { ...current, at: indexAt(now.y) })),
-              onDragEnd: (_now, cancelled) => {
-                setLifted(current => {
-                  if (current !== null && !cancelled) {
-                    const rest = order.filter(entry => entry !== current.id);
-                    onChange([...rest.slice(0, current.at), current.id, ...rest.slice(current.at)]);
-                    call({ type: 'haptic', kind: 'drop' });
-                  }
-                  return null;
-                });
-              },
-              onRelease: () => setLifted(null),
-            })
-          }
-        >
+    <div ref={list}>
+      {(lifted === null ? order : placed(lifted.id, lifted.at)).map(id => (
+        <div key={id} class={`row order-row${lifted?.id === id ? ' lifted' : ''}`} onPointerDown={pressRow(id)}>
           <span class="row-label">{ORDERED_GROUPS.find(group => group.id === id)?.label}</span>
           <span class="drag-handle" aria-hidden="true">
             ≡
@@ -109,6 +85,11 @@ function OrderList({ order, onChange }: { order: ReadonlyArray<OrderedGroup>; on
   );
 }
 
+/** The set with `value` in it, or without it. */
+function withMember<T>(set: ReadonlySet<T>, value: T, member: boolean): ReadonlySet<T> {
+  return member ? new Set([...set, value]) : new Set([...set].filter(other => other !== value));
+}
+
 /** Apps in a list with ✕ to take one out. */
 function AppChips({ packages, apps, onRemove }: { packages: ReadonlyArray<string>; apps: ReadonlyMap<string, AppEntry>; onRemove: (packageName: string) => void }) {
   if (packages.length === 0) {
@@ -117,7 +98,7 @@ function AppChips({ packages, apps, onRemove }: { packages: ReadonlyArray<string
   return (
     <div class="settings-apps">
       {packages.map(packageName => (
-        <button key={packageName} class="search-chip" aria-label={`Allow ${apps.get(packageName)?.label ?? packageName} again`} onPointerDown={tap(() => onRemove(packageName))}>
+        <button key={packageName} class="search-chip" aria-label={`Allow ${apps.get(packageName)?.label ?? packageName} again`} onPointerDown={onTap(() => onRemove(packageName))}>
           <Icon app={apps.get(packageName)} size={16} shape="rounded" />
           <span class="search-chip-label">{apps.get(packageName)?.label ?? packageName}</span>
           <span aria-hidden="true">✕</span>
@@ -148,13 +129,11 @@ function useHandlerApps(): SearchHandlerApps | null {
 export function SearchSettingsSheet({
   settings,
   apps,
-  bottom,
   permissions,
   onClose,
 }: {
   settings: SearchSettings;
   apps: ReadonlyArray<AppEntry>;
-  bottom: number;
   /** Buttons for the Android permissions that search still needs. */
   permissions: ReadonlyArray<{ readonly label: string; readonly run: () => void }>;
   onClose: () => void;
@@ -175,7 +154,7 @@ export function SearchSettingsSheet({
       <AppList
         title={title}
         apps={candidates}
-        bottom={bottom}
+       
         onClose={() => setPicker(null)}
         onPick={app => {
           if (picker.kind === 'default') {
@@ -191,28 +170,18 @@ export function SearchSettingsSheet({
 
   const engine: Engine['kind'] = settings.engine.kind;
   return (
-    <Sheet title="Search settings" bottom={bottom} onClose={onClose}>
+    <Sheet title="Search settings" onClose={onClose}>
       <h3>Sources</h3>
       {SEARCH_SOURCES.map(source => (
         <Toggle
           key={source.id}
           label={source.label}
           value={!settings.off.has(source.id)}
-          onChange={on => {
-            const off = new Set(settings.off);
-            if (on) {
-              off.delete(source.id);
-            } else {
-              off.add(source.id);
-            }
-            save({ ...settings, off });
-          }}
+          onChange={on => save({ ...settings, off: withMember(settings.off, source.id, !on) })}
         />
       ))}
       {permissions.map(permission => (
-        <button key={permission.label} class="sheet-button" onPointerDown={tap(permission.run)}>
-          {permission.label}
-        </button>
+        <SheetButton key={permission.label} label={permission.label} onPress={permission.run} />
       ))}
 
       <h3>Order</h3>
@@ -230,15 +199,7 @@ export function SearchSettingsSheet({
           key={choice.id}
           label={choice.label}
           value={settings.contactDetails.has(choice.id)}
-          onChange={on => {
-            const shown = new Set(settings.contactDetails);
-            if (on) {
-              shown.add(choice.id);
-            } else {
-              shown.delete(choice.id);
-            }
-            save({ ...settings, contactDetails: shown });
-          }}
+          onChange={on => save({ ...settings, contactDetails: withMember(settings.contactDetails, choice.id, on) })}
         />
       ))}
       <Toggle label="App buttons (WhatsApp, Telegram…)" value={settings.contactApps} onChange={contactApps => save({ ...settings, contactApps })} />
@@ -246,7 +207,7 @@ export function SearchSettingsSheet({
       <h3>Web search</h3>
       <Pick
         label="Engine"
-        options={[...ENGINES.map(entry => ({ id: entry.id, label: entry.label })), { id: 'custom' as const, label: 'Custom' }]}
+        options={[...ENGINES.map(entry => ({ value: entry.id, label: entry.label })), { value: 'custom' as const, label: 'Custom' }]}
         value={engine}
         onChange={kind => {
           if (kind !== 'custom') {
@@ -283,8 +244,8 @@ export function SearchSettingsSheet({
       <Pick
         label="Letters match"
         options={[
-          { id: 'anywhere', label: 'Anywhere' },
-          { id: 'start', label: 'Word starts' },
+          { value: 'anywhere', label: 'Anywhere' },
+          { value: 'start', label: 'Word starts' },
         ]}
         value={settings.match}
         onChange={match => save({ ...settings, match })}
@@ -295,17 +256,17 @@ export function SearchSettingsSheet({
         const chosen = settings.handlers.defaults[kind.id];
         return (
           <div key={kind.id} class="handler-kind">
-            <div class="row" role="button" aria-label={`App for ${kind.label}`} onPointerDown={tap(() => setPicker({ kind: 'default', handler: kind.id }))}>
+            <div class="row" role="button" aria-label={`App for ${kind.label}`} onPointerDown={onTap(() => setPicker({ kind: 'default', handler: kind.id }))}>
               <span class="row-label">{kind.label}</span>
               <span class="row-value">{chosen === undefined ? 'Android default' : label(chosen)}</span>
             </div>
             {chosen !== undefined && (
-              <button class="row-button" onPointerDown={tap(() => save(withDefault(settings, kind.id, null)))}>
+              <button class="row-button" onPointerDown={onTap(() => save(withDefault(settings, kind.id, null)))}>
                 Use Android default
               </button>
             )}
             <AppChips packages={settings.handlers.blocked[kind.id] ?? []} apps={byName} onRemove={app => save(withAllowed(settings, kind.id, app))} />
-            <button class="row-button" onPointerDown={tap(() => setPicker({ kind: 'block', handler: kind.id }))}>
+            <button class="row-button" onPointerDown={onTap(() => setPicker({ kind: 'block', handler: kind.id }))}>
               Never use an app for {kind.label.toLocaleLowerCase()}…
             </button>
           </div>
@@ -315,7 +276,7 @@ export function SearchSettingsSheet({
       <h3>Hidden from search</h3>
       <p class="row-detail">These apps show in no row and no button, and never open a search result.</p>
       <AppChips packages={settings.handlers.hidden} apps={byName} onRemove={app => save(withAllowed(settings, null, app))} />
-      <button class="row-button" onPointerDown={tap(() => setPicker({ kind: 'hide' }))}>
+      <button class="row-button" onPointerDown={onTap(() => setPicker({ kind: 'hide' }))}>
         Hide an app…
       </button>
 
@@ -327,7 +288,7 @@ export function SearchSettingsSheet({
             <Pick
               key={side}
               label={side === 'right' ? 'Swipe right' : 'Swipe left'}
-              options={[{ id: 'none', label: 'None' }, ...SWIPE_TYPES[type].actions.map(action => ({ id: action as string, label: SWIPE_ACTION_NAMES[action as SwipeAction] }))]}
+              options={[{ value: 'none', label: 'None' }, ...SWIPE_TYPES[type].actions.map(action => ({ value: action as string, label: SWIPE_ACTION_NAMES[action as SwipeAction] }))]}
               value={settings.swipes[type][side] ?? 'none'}
               onChange={choice =>
                 save({ ...settings, swipes: { ...settings.swipes, [type]: { ...settings.swipes[type], [side]: choice === 'none' ? null : (choice as SwipeAction) } } })

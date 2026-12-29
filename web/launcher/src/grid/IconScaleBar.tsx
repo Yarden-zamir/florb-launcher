@@ -1,5 +1,6 @@
 import { ICON_SCALE } from '../model';
-import { press } from '../press';
+import { onTap } from '../press';
+import { useLayer } from '../ui/layers';
 
 /** Slider steps per 1.0 of scale: steps of 0.05. */
 const STEPS = 20;
@@ -31,6 +32,7 @@ export function IconScaleBar({
   onDone: () => void;
 }) {
   const [low, high] = ICON_SCALE;
+  useLayer(onDone);
   return (
     <div class="scale-bar" style={'top' in at ? { top: `${at.top}px` } : { bottom: `${at.bottom}px` }} onPointerDown={event => event.stopPropagation()}>
       <span class="scale-label">Icon size</span>
@@ -45,7 +47,7 @@ export function IconScaleBar({
         onChange={event => onCommit(roundScale(event.currentTarget.valueAsNumber))}
       />
       <span class="scale-value">{Math.round(scale * 100)}%</span>
-      <button class="row-button" onPointerDown={event => press(event, { onTap: onDone })}>
+      <button class="row-button" onPointerDown={onTap(onDone)}>
         Done
       </button>
     </div>
