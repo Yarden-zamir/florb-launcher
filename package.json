@@ -8,7 +8,7 @@
     "lint": "eslint .",
     "start": "react-native start",
     "test": "jest",
-    "test:web": "npm run build:web && npm run build:editor && node scripts/web-checks.mjs && node scripts/editor-checks.mjs",
+    "test:web": "npm run build:web && npm run build:editor && node scripts/web-checks.mjs && node scripts/private-checks.mjs && node scripts/editor-checks.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p server && tsc --noEmit -p web/launcher && tsc --noEmit -p web/editor",
     "sync-dev": "node scripts/sync-dev-server.mjs",
     "build:web": "vite build web/launcher",
@@ -19,7 +19,6 @@
     "@react-native-async-storage/async-storage": "3.1.1",
     "react": "19.3.0",
     "react-native": "0.88.0",
-    "react-native-launcher-kit": "3.0.0",
     "react-native-safe-area-context": "^5.5.2"
   },
   "devDependencies": {

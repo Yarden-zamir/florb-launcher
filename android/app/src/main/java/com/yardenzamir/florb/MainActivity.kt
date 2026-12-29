@@ -45,6 +45,8 @@ import com.facebook.react.defaults.DefaultReactActivityDelegate
 import com.yardenzamir.florb.BridgeMessages.Refused
 import com.yardenzamir.florb.BridgeMessages.Request
 import com.yardenzamir.florb.PortalRules.State
+import com.yardenzamir.florb.apps.AppActions
+import com.yardenzamir.florb.apps.AppPlatform
 import java.io.ByteArrayOutputStream
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
@@ -756,6 +758,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       .put("access", access())
       .put("glance", glanceLines.json(paneIds()))
       .put("focus", focusJson())
+      .also { if (pane.bundled) ProfileApps.addTo(it) }
 
   private val glanceLines = GlanceLines()
 
@@ -777,6 +780,15 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       view.bridge?.stateChanged()
     }
     refreshRecents()
+  }
+
+  /** A profile paused, locked or came back, or the private apps changed ([ProfileApps]): only the bundled pages hear it. */
+  fun profilesChanged() {
+    cover.forget()
+    for (view in launcherViews().filter { it.pane.bundled }) {
+      view.bridge?.send(ProfileApps.addTo(BridgeMessages.event("profiles")))
+      view.bridge?.stateChanged()
+    }
   }
 
   private var sentNotifications = ""
@@ -812,8 +824,12 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   }
 
   override fun handle(pane: Pane, request: Request): Any {
-    fun installed(packageName: String) {
+    fun stored(packageName: String) {
       if (packageName !in LauncherAppList.packages) throw Refused(request.id, "$packageName is not an installed app")
+    }
+    // An app of the private space opens and shows its info, but nothing about it is stored (README R90).
+    fun installed(packageName: String) {
+      if (!pane.bundled || !ProfileApps.has(packageName)) stored(packageName)
     }
     if (BridgeMessages.bundledOnly(request) && !pane.bundled) throw Refused(request.id, "Only the bundled launcher pages may search contacts, shortcuts and providers")
     // Safe mode (README R80) skips the phone reads of At a Glance: the calendar, the location and the network.
@@ -844,18 +860,18 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       is Request.SearchHandlers -> return searchHandlers()
       is Request.AppInfo -> {
         installed(request.packageName)
-        start(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${request.packageName}")))
+        app(request.id) { AppActions.info(this, request.packageName) }
       }
       is Request.Uninstall -> {
         installed(request.packageName)
-        start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${request.packageName}")))
+        app(request.id) { AppActions.uninstall(this, request.packageName) }
       }
       is Request.ChangeIcon -> {
-        installed(request.packageName)
+        stored(request.packageName)
         start(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_ICON_FOR, request.packageName))
       }
       is Request.SetAppHidden -> {
-        installed(request.packageName)
+        stored(request.packageName)
         setAppHidden(request)
       }
       is Request.OpenSettings -> start(Intent(this, SettingsActivity::class.java))
@@ -905,7 +921,17 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
         if (config.paneAt(request.x, request.y) == null) throw Refused(request.id, "No pane at ${request.x}, ${request.y}")
         showPage(request.x, request.y)
       }
-      is Request.CarryToHome -> return carryToHome(pane, request.packageName)
+      is Request.PauseProfile -> {
+        try {
+          return AppPlatform.get(this).pause(request.profile, request.paused)
+        } catch (error: RuntimeException) {
+          throw Refused(request.id, "Android did not do that. Florb must be the default Home app. ${error.message.orEmpty()}")
+        }
+      }
+      is Request.CarryToHome -> {
+        stored(request.packageName)
+        return carryToHome(pane, request.packageName)
+      }
       is Request.ClaimPress -> portalHosts[pane.id]?.let { host -> views[host]?.bridge?.send(BridgeMessages.event("portalClaim").put("paneId", pane.id)) }
       is Request.OpenMiniPane -> openMiniPane(request.id, pane, request.paneId, request.widthDp, request.heightDp, request.anchor)
       is Request.SetData -> writeData(pane, request)
@@ -1193,12 +1219,9 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     for (way in ShortcutStart.ways(facts)) {
       try {
         when (way) {
-          ShortcutStart.Way.Shortcut -> launcherApps().startShortcut(request.packageName, request.shortcutId, null, null, Process.myUserHandle())
+          ShortcutStart.Way.Shortcut -> AppActions.startShortcut(this, request.packageName, request.shortcutId)
           is ShortcutStart.Way.Contact -> startActivity(contactSearch.card(way.lookupKey).apply { way.packageName?.let(::setPackage) }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-          ShortcutStart.Way.App -> {
-            val activity = launcherApps().getActivityList(request.packageName, Process.myUserHandle()).firstOrNull() ?: continue
-            launcherApps().startMainActivity(activity.componentName, Process.myUserHandle(), null, null)
-          }
+          ShortcutStart.Way.App -> AppActions.launch(this, request.packageName)
         }
         return JSONObject().put("opened", ShortcutStart.name(way)).put("notHome", !host && !isDefaultHome())
       } catch (error: RuntimeException) {
@@ -1292,9 +1315,6 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   /** Opens the app's main activity, growing out of the icon ([Request.Launch.bounds], CSS pixels of the pane). */
   private fun launch(pane: Pane, request: Request.Launch) {
-    val activity =
-      launcherApps().getActivityList(request.packageName, Process.myUserHandle()).firstOrNull()
-        ?: throw Refused(request.id, "${request.packageName} has no screen to open")
     val view = views[pane.id]
     val bounds =
       request.bounds?.let { box ->
@@ -1307,38 +1327,23 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
           origin[1] + ((box.y + box.height) * density).toInt(),
         )
       }
+    app(request.id) { AppActions.launch(this, request.packageName, bounds, view) }
+  }
+
+  /** Runs a call of [AppActions]; the page hears why it failed. */
+  private fun app(id: Int, call: () -> Unit) {
     try {
-      launcherApps().startMainActivity(activity.componentName, Process.myUserHandle(), bounds, null)
+      call()
     } catch (error: RuntimeException) {
-      throw Refused(request.id, "${request.packageName} did not open: ${error.message}")
+      throw Refused(id, "Android did not do that: ${error.message}")
     }
   }
 
   /** App shortcuts `[{id, label}]`. Empty unless Florb is the default Home app. */
-  private fun shortcuts(packageName: String): JSONArray {
-    val result = JSONArray()
-    try {
-      val apps = launcherApps()
-      if (apps.hasShortcutHostPermission()) {
-        val query =
-          LauncherApps.ShortcutQuery()
-            .setPackage(packageName)
-            .setQueryFlags(
-              LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
-                LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST or
-                LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED
-            )
-        apps.getShortcuts(query, Process.myUserHandle())?.sortedBy { it.rank }?.forEach { shortcut ->
-          result.put(JSONObject().put("id", shortcut.id).put("label", (shortcut.shortLabel ?: shortcut.longLabel ?: shortcut.id).toString()))
-        }
-      }
-    } catch (_: SecurityException) {
-      // Only the default Home app may read shortcuts: none.
-    } catch (_: IllegalStateException) {
-      // The user is locked: none.
-    }
-    return result
-  }
+  private fun shortcuts(packageName: String): JSONArray =
+    JSONArray(
+      AppActions.shortcuts(this, packageName).map { JSONObject().put("id", it.id).put("label", (it.shortLabel ?: it.longLabel ?: it.id).toString()) }
+    )
 
   /** Changes the stored layout through [LayoutStore] (README R88). Refused when there is none, or the result does not read. */
   private fun changeStored(id: Int, how: LayoutOwner.How, change: (JSONObject) -> Unit) {
@@ -1355,6 +1360,10 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private fun writeData(pane: Pane, request: Request.SetData) {
     changeStored(request.id, LayoutOwner.How.Data(pane.origin, request.key)) { root ->
       val all = root.getJSONObject("appData")
+      val before = all.optJSONObject(pane.origin)?.opt(request.key)
+      if (ProfileApps.added(before, request.value, AppPlatform.get(this).privateProfiles).isNotEmpty()) {
+        throw Refused(request.id, "Apps of the private space show only in the app list and search")
+      }
       all.put(pane.origin, BridgeMessages.applyWrite(all.optJSONObject(pane.origin), request, all.length()))
     }
     for (view in launcherViews().filter { it.pane.origin == pane.origin }) {
@@ -1400,7 +1409,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     changePane(paneId) { pane -> pane.put("appWidgets", grid.toJson()) }
   }
 
-  /** An app's request to add a widget ([PinWidgetActivity]). Returns what to tell the person. */
+  /** An app's request to add a widget ([PinItemActivity]). Returns what to tell the person. */
   @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
   fun acceptPinnedWidget(request: LauncherApps.PinItemRequest): String =
     appWidgets.acceptPin(request, config.panes.mapNotNull { it.pane as? AppWidgetPane })
