@@ -459,6 +459,18 @@ await check('a wide map never pushes the phone out of view, at any width; nothin
   await page.setViewportSize({ width: 1400, height: 1000 });
 });
 
+await check('a save without a network says so once, and the draft stays', async () => {
+  await context.setOffline(true);
+  await page.locator('[data-tip^="Riffle at"]').click();
+  await nameField().fill('Offline');
+  await nameField().press('Enter');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('The sync server does not answer.').waitFor();
+  assert.equal(await page.locator('.notice.error').count(), 1);
+  await context.setOffline(false);
+  assert((await save()).config.panes.some(candidate => candidate.label === 'Offline'));
+});
+
 await check('no page error in all of this', async () => assert.deepEqual(pageErrors, []));
 
 await browser.close();

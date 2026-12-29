@@ -11,7 +11,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preac
 import { InvalidConfigError, type Config } from '../../../src/config';
 import { InvalidMessageError, liveAddress, sameConfig, type InstalledApp, type Status, type Stored, type WidgetsUpload } from '../../../src/remote/protocol';
 import { connectLive, type SocketLike } from '../../../src/remote/live';
-import { CLIENT, getApps, getConfig, getStatus, getWidgets, putConfig, SignedOutError } from './api';
+import { CLIENT, getApps, getConfig, getStatus, getWidgets, OfflineError, putConfig, SignedOutError } from './api';
 import { loadDraft, storeDraft } from './draftStore';
 
 const UNDO_LIMIT = 100;
@@ -150,6 +150,10 @@ export function useSession() {
         setWidgets(await getWidgets());
       }
     } catch (problem) {
+      if (sessionRef.current.kind === 'ready' && problem instanceof OfflineError) {
+        // The top bar says "reconnecting", and each failed open of the socket asks again.
+        return;
+      }
       if (sessionRef.current.kind === 'loading' && !(problem instanceof SignedOutError)) {
         setSession({ kind: 'failed', message: describeProblem(problem) });
         return;

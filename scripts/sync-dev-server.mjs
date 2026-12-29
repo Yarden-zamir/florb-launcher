@@ -79,6 +79,12 @@ const ASSETS = {
 };
 const env = { STORE: { idFromName: () => 'launcher', get: () => ({ fetch: request => store.fetch(request) }) }, ASSETS, KITSHN_ACCESS_TEAM_DOMAIN: TEAM, KITSHN_ACCESS_AUDIENCES: AUDIENCE };
 
+/** Like Access: true for a request with the token, or with the cookie of a login of this run. */
+function signedIn(req) {
+  const cookie = (req.headers.cookie ?? '').split(';').map(part => part.trim()).find(part => part.startsWith('CF_Authorization='))?.slice('CF_Authorization='.length);
+  return req.headers['cf-access-token'] === TOKEN || issued.has(cookie);
+}
+
 const LOGIN = next => `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:18px system-ui;padding:32px">
 <h1>Dev Access login</h1><form method="post" action="/dev-access/login?next=${encodeURIComponent(next)}"><button style="font-size:20px;padding:12px 24px">Sign in</button></form>`;
 
@@ -86,7 +92,6 @@ const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const url = new URL(req.url ?? '/', `http://localhost:${port}`);
-  const cookie = (req.headers.cookie ?? '').split(';').map(part => part.trim()).find(part => part.startsWith('CF_Authorization='))?.slice('CF_Authorization='.length);
   const send = (status, headers, body) => {
     res.writeHead(status, headers);
     res.end(body);
@@ -101,7 +106,7 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/cdn-cgi/access/logout') {
     return send(200, { 'set-cookie': 'CF_Authorization=; Path=/; Max-Age=0', 'content-type': 'text/html' }, 'Signed out');
   }
-  if (req.headers['cf-access-token'] !== TOKEN && !issued.has(cookie)) {
+  if (!signedIn(req)) {
     return send(302, { location: `/dev-access/login?next=${encodeURIComponent(url.pathname + url.search)}` }, '');
   }
   const headers = new Headers(Object.entries(req.headers).flatMap(([name, value]) => (typeof value === 'string' ? [[name, value]] : [])));
@@ -119,10 +124,9 @@ const server = createServer(async (req, res) => {
 // Object part is server/live.ts.
 server.on('upgrade', (req, socket, head) => {
   const url = new URL(req.url ?? '/', `http://localhost:${port}`);
-  const cookie = (req.headers.cookie ?? '').split(';').map(part => part.trim()).find(part => part.startsWith('CF_Authorization='))?.slice('CF_Authorization='.length);
   const client = url.searchParams.get('client') ?? '';
   console.log(`UPGRADE ${url.pathname} ${client}`);
-  if ((req.headers['cf-access-token'] !== TOKEN && !issued.has(cookie)) || url.pathname !== LIVE_PATH || !isClientName(client) || fromOtherSite(new Request(url, { headers: req.headers.origin === undefined ? {} : { origin: req.headers.origin } }))) {
+  if (!signedIn(req) || url.pathname !== LIVE_PATH || !isClientName(client) || fromOtherSite(new Request(url, { headers: req.headers.origin === undefined ? {} : { origin: req.headers.origin } }))) {
     socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
     return;
   }
