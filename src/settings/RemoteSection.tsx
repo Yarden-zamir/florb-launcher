@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text } from 'react-native';
-import { keepLayout } from '../backup';
+import { StyleSheet, Text } from 'react-native';
 import { chooseLayout, setDiagnosticsEnabled, setRemoteEnabled, setRemoteServer, signIn, signOut, syncNow, useRemote, type RemoteStatus } from '../remote/runtime';
-import { messageOf } from '../util';
 import { Button, Input, Section, Toggle, palette } from './controls';
 
 function describeStatus(status: RemoteStatus): string {
@@ -22,17 +20,6 @@ function describeStatus(status: RemoteStatus): string {
   }
 }
 
-/** The server does not get this phone's layout in this case, so the phone keeps it (Settings > Backup). */
-async function takeOnlineLayout(): Promise<void> {
-  try {
-    await keepLayout('you took the online layout');
-  } catch (problem) {
-    Alert.alert('The layout did not change', `Florb could not keep the layout of now first: ${messageOf(problem)}`);
-    return;
-  }
-  await chooseLayout('online');
-}
-
 /** Settings > Remote control (docs/remote.md). */
 export function RemoteSection() {
   const { settings, status, live } = useRemote();
@@ -41,7 +28,7 @@ export function RemoteSection() {
   return (
     <Section
       title="Remote control"
-      hint="Sync the layout and the app list with your sync server, so you or an agent can change the launcher from a computer. On the first sync with a server that has another layout, you pick which layout to keep. The other one stays in the server's history, or on this phone under Backup."
+      hint="Sync the layout and the app list with your sync server, so you or an agent can change the launcher from a computer. On the first sync with a server that has another layout, you pick which layout to use. The other one stays: the online one in the history of the server, the one of this phone under Backup > Earlier layouts."
     >
       <Toggle label="Remote control" detail={`${describeStatus(status)}${live ? ' Live: changes show at once.' : ''}`} value={settings.enabled} onChange={setRemoteEnabled} />
       {settings.enabled && (
@@ -77,7 +64,7 @@ export function RemoteSection() {
           {status.kind === 'choose' && (
             <>
               <Button label="Use this phone's layout" primary onPress={() => chooseLayout('phone')} />
-              <Button label="Use the online layout" primary onPress={takeOnlineLayout} />
+              <Button label="Use the online layout" primary onPress={() => chooseLayout('online')} />
             </>
           )}
           <Button label="Sync now" onPress={() => syncNow()} />

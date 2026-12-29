@@ -1,6 +1,6 @@
 /** The settings screens with the native side in memory: what a person taps, and what the layout is after it. */
 import React from 'react';
-import { Alert, AppState, DeviceEventEmitter, Share } from 'react-native';
+import { Alert, AppState, DeviceEventEmitter } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { newAndroidWidgetPane, newSitePane, newWidgetPane, type Config } from '../src/config';
 import { seedConfig } from '../src/seed';
@@ -14,39 +14,17 @@ const mockApps = [
 const mockPhone = {
   json: '',
   generation: 1,
-  storage: new Map<string, string>(),
-  storageFails: false,
   isHome: false,
   appsFail: false,
   shown: [] as string[],
   picked: [] as string[],
 };
 
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  __esModule: true,
-  default: {
-    getItem: async (key: string) => mockPhone.storage.get(key) ?? null,
-    setItem: async (key: string, value: string) => {
-      if (mockPhone.storageFails) {
-        throw new Error('disk full');
-      }
-      mockPhone.storage.set(key, value);
-    },
-  },
-}));
-
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
-
-const mockRemote = {
-  status: { kind: 'off' } as object,
-  /** The kept layout at the time of the choice. */
-  chosen: [] as unknown[],
-};
 jest.mock('../src/remote/runtime', () => ({
   startRemote: () => {},
-  useRemote: () => ({ settings: { enabled: true, server: 'https://a.example', diagnostics: true }, status: mockRemote.status, live: false }),
+  useRemote: () => ({ settings: { enabled: true, server: 'https://a.example', diagnostics: true }, status: { kind: 'off' }, live: false }),
   setRemoteServer: () => false,
-  chooseLayout: async (side: string) => mockRemote.chosen.push([side, mockPhone.storage.get('florb.keptLayout.v1')]),
 }));
 
 jest.mock('../src/launcher', () => ({
@@ -76,6 +54,7 @@ jest.mock('../specs/NativeFlorb', () => ({
       mockPhone.generation += 1;
       return JSON.stringify({ outcome: 'stored', generation: mockPhone.generation });
     },
+    listLayoutCopies: async () => '[]',
     getFocus: () => JSON.stringify({ mode: null, allowAppsUntil: null, byHand: false, missing: [] }),
     setLauncherApps: () => {},
     showPage: (x: number, y: number) => mockPhone.shown.push(`${x},${y}`),
@@ -127,7 +106,7 @@ async function open(config: Config | string) {
 }
 
 beforeEach(() => {
-  Object.assign(mockPhone, { storageFails: false, isHome: false, appsFail: false, shown: [], picked: [] });
+  Object.assign(mockPhone, { isHome: false, appsFail: false, shown: [], picked: [] });
   jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 });
 afterEach(async () => {
@@ -156,48 +135,9 @@ describe('backup and restore (R14)', () => {
     }
   });
 
-  it('keeps the layout from before a restore, and puts it back', async () => {
-    await open(seed);
-    await type('Backup text', JSON.stringify({ ...seed, panes: seed.panes.slice(0, 1) }));
-    await tap('Restore this backup');
-    expect(labels()).toEqual(['Home']);
-    const back = screen.root.findAll(node => typeof node.props.onPress === 'function' && textOf(node).startsWith('Put back the layout from before the restore'))[0];
-    await act(async () => back.props.onPress());
-    await settle();
-    expect(layout()).toEqual(seed);
-  });
-
-  it('replaces nothing when the phone cannot keep the old layout', async () => {
-    await open(seed);
-    mockPhone.storageFails = true;
-    await tap('Reset to the starting layout');
-    await type('Backup text', JSON.stringify({ ...seed, panes: seed.panes.slice(0, 1) }));
-    await tap('Restore this backup');
-    expect(layout()).toEqual(seed);
-    expect(Alert.alert).toHaveBeenCalledWith('The layout did not change', expect.stringContaining('disk full'));
-  });
-
-  it('offers restore and reset, and the stored text, for a layout that it cannot read (R67)', async () => {
-    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction', activityType: undefined });
-    await open('{"version":1}');
-    expect(allText()).toContain('Florb cannot read the launcher layout');
-    await tap('Share backup');
-    expect(share).toHaveBeenCalledWith({ message: '{"version":1}' });
-    await tap('Reset to the starting layout');
-    expect(labels()).toContain('Home');
-    expect(JSON.parse(mockPhone.storage.get('florb.keptLayout.v1') ?? '')).toMatchObject({ json: '{"version":1}', before: 'the reset' });
-  });
 });
 
 describe('remote control', () => {
-  it('keeps the layout of this phone before it takes the online one', async () => {
-    mockRemote.status = { kind: 'choose', online: { revision: 3, by: 'agent' } };
-    await open(seed);
-    await tap('Use the online layout');
-    expect(mockRemote.chosen).toEqual([['online', expect.stringContaining('Riffle')]]);
-    mockRemote.status = { kind: 'off' };
-  });
-
   it('says that a wrong server address is not saved', async () => {
     await open(seed);
     await type('Server address', 'ftp://x');
@@ -219,6 +159,20 @@ describe('panes', () => {
     expect(labels()).toContain('Apps');
     expect(mockPhone.json).toContain('pane:second');
     expect(layout().settings.hiddenApps).toEqual(['pkg.slack']);
+  });
+
+  it('asks before it removes a pane with Android widgets, because Undo cannot bring those back', async () => {
+    const items = [{ id: 'w1', col: 0, row: 0, w: 2, h: 2, widgets: ['a.b/.C'] }];
+    const widgets = newAndroidWidgetPane({ x: 2, y: 0 }, 'android');
+    await open({ ...seed, panes: [...seed.panes, { ...widgets, appWidgets: { ...widgets.appWidgets, items } }] });
+    await tap('Android widgets at 2, 0');
+    await tap('Remove pane');
+    expect(labels()).toContain('Android widgets');
+    const [, message, buttons] = (Alert.alert as jest.Mock).mock.calls[0];
+    expect(message).toContain('add and set up each widget again');
+    await act(async () => buttons[1].onPress());
+    await settle();
+    expect(labels()).not.toContain('Android widgets');
   });
 
   it('keeps the editor open for a pane that it cannot save, also for "hide parts"', async () => {

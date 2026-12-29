@@ -12,7 +12,6 @@
  */
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import Florb from '../../specs/NativeFlorb';
 import { applyRemoteConfig, createStore, onLocalConfigChange, readStoredConfig, subscribeApps } from '../store';
 import { liveAddress, parseDiagnostics, parseStored, parseWidgets, type DiagnosticLine, type InstalledApp, type Status, type Stored, type WidgetsReport, type WriteRequest } from './protocol';
@@ -24,7 +23,6 @@ export const DEFAULT_SERVER = 'https://florb-sync.yarden-zamir.com';
 /** The fallback while the live socket is down. */
 const POLL_MS = 60_000;
 const AFTER_CHANGE_MS = 3_000;
-const STORAGE_KEY = 'florb.remote.v1';
 
 export type RemoteSettings = SyncState & {
   readonly enabled: boolean;
@@ -48,7 +46,7 @@ export type RemoteStatus =
   | { readonly kind: 'synced'; readonly revision: number; readonly at: number; readonly note: string }
   | { readonly kind: 'error'; readonly message: string; readonly at: number };
 
-const DEFAULTS: RemoteSettings = { enabled: false, server: DEFAULT_SERVER, syncedRevision: 0, dirty: false, editedAt: 0, appsKey: '', widgetsKey: '', diagnostics: true, diagnosticsSeq: 0 };
+const DEFAULTS: RemoteSettings = { enabled: false, server: DEFAULT_SERVER, syncedRevision: 0, dirty: false, editedAt: 0, syncedKey: '', appsKey: '', widgetsKey: '', diagnostics: true, diagnosticsSeq: 0 };
 
 const settingsStore = createStore<RemoteSettings>(DEFAULTS);
 const statusStore = createStore<RemoteStatus>({ kind: 'off' });
@@ -68,14 +66,17 @@ function update(patch: Partial<RemoteSettings>): void {
     early = { ...early, ...patch };
     return;
   }
-  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(settingsStore.get())).catch(() => undefined);
+  Florb.writeSyncSettings(JSON.stringify(settingsStore.get())).catch(() => undefined);
 }
 
-function parseSaved(raw: string | null): RemoteSettings {
-  if (raw === null) {
-    return DEFAULTS;
+/** The stored settings. Text that does not read gives the defaults: the next link then asks which layout to use (RC9). */
+function parseSaved(raw: string): RemoteSettings {
+  let value: unknown = null;
+  try {
+    value = JSON.parse(raw === '' ? 'null' : raw);
+  } catch {
+    // A broken text would otherwise stop every later sync too.
   }
-  const value: unknown = JSON.parse(raw);
   if (typeof value !== 'object' || value === null) {
     return DEFAULTS;
   }
@@ -87,6 +88,7 @@ function parseSaved(raw: string | null): RemoteSettings {
     syncedRevision: typeof saved.syncedRevision === 'number' ? saved.syncedRevision : 0,
     dirty: saved.dirty === true,
     editedAt: typeof saved.editedAt === 'number' ? saved.editedAt : 0,
+    syncedKey: typeof saved.syncedKey === 'string' ? saved.syncedKey : '',
     appsKey: typeof saved.appsKey === 'string' ? saved.appsKey : '',
     widgetsKey: typeof saved.widgetsKey === 'string' ? saved.widgetsKey : '',
     diagnostics: saved.diagnostics !== false,
@@ -105,6 +107,9 @@ async function call(server: string, method: 'GET' | 'PUT', path: string, body?: 
   const type = response.headers.get('content-type') ?? '';
   if (response.status === 401 || response.status === 403 || !type.includes('application/json')) {
     throw new SignedOutError();
+  }
+  if (response.status === 413) {
+    throw new Error('This layout is too large for the sync server, so it is only on this phone. Make a backup, or remove data of a site pane.');
   }
   const value = (await response.json()) as Record<string, unknown>;
   if (!response.ok && response.status !== 409) {
@@ -244,10 +249,11 @@ async function runOnce(): Promise<void> {
 
 /**
  * Runs one sync now. While one runs, it runs one more after it, so a sync that is asked for then is never lost. Before
- * the stored settings load, the load starts the first sync.
+ * the stored settings load, the load starts the first sync; after a failed load, this loads them again.
  */
 export function syncNow(): Promise<void> {
   if (!loaded) {
+    load();
     return Promise.resolve();
   }
   if (running !== null) {
@@ -331,14 +337,15 @@ function restartLive(): void {
 }
 
 let started = false;
+let loading = false;
 
-/** Starts the remote control once per JavaScript runtime. Every launcher surface may call it. */
-export function startRemote(): void {
-  if (started) {
+/** Loads the stored settings, then starts the first sync and the socket. */
+function load(): void {
+  if (loading) {
     return;
   }
-  started = true;
-  AsyncStorage.getItem(STORAGE_KEY)
+  loading = true;
+  Florb.readSyncSettings()
     .then(raw => {
       // A change before the load (a local layout change, R86) goes over the loaded settings; then they are saved.
       settingsStore.set({ ...parseSaved(raw), ...early });
@@ -348,7 +355,19 @@ export function startRemote(): void {
       syncNow();
       updateLive();
     })
-    .catch(error => statusStore.set({ kind: 'error', message: `The sync settings did not load: ${String(error)}`, at: Date.now() }));
+    .catch(error => statusStore.set({ kind: 'error', message: `The sync settings did not load: ${String(error)}`, at: Date.now() }))
+    .finally(() => {
+      loading = false;
+    });
+}
+
+/** Starts the remote control once per JavaScript runtime. Every launcher surface may call it. */
+export function startRemote(): void {
+  if (started) {
+    return;
+  }
+  started = true;
+  load();
   onLocalConfigChange(() => {
     update({ dirty: true, editedAt: Date.now() });
     if (changeTimer !== null) {
@@ -372,7 +391,8 @@ export function startRemote(): void {
     updateLive();
   });
   setInterval(() => {
-    if (AppState.currentState === 'active' && !paused && live?.connected() !== true) {
+    // A healthy socket reports changes of the server, not an answer that got lost: after an error the poll goes on.
+    if (AppState.currentState === 'active' && !paused && (live?.connected() !== true || statusStore.get().kind === 'error')) {
       syncNow();
     }
   }, POLL_MS);
@@ -394,7 +414,7 @@ export function setDiagnosticsEnabled(diagnostics: boolean): void {
   }
 }
 
-/** First link: the user picked a layout. "phone" replaces the online one (the server keeps it in its history). */
+/** First link: the user picked a layout. The server keeps the online one in its history, the phone keeps its own (README R89). */
 export async function chooseLayout(side: 'phone' | 'online'): Promise<void> {
   const status = statusStore.get();
   if (status.kind !== 'choose') {
@@ -416,7 +436,7 @@ export function setRemoteServer(url: string): boolean {
   if (server === null) {
     return false;
   }
-  update({ server, syncedRevision: 0, appsKey: '', widgetsKey: '', diagnosticsSeq: 0 });
+  update({ server, syncedRevision: 0, syncedKey: '', appsKey: '', widgetsKey: '', diagnosticsSeq: 0 });
   paused = false;
   syncNow();
   restartLive();

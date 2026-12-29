@@ -27,9 +27,10 @@ export const KEPT_REASONS = ['replaced', 'conflict-replaced', 'conflict-lost'] a
  */
 export type KeptReason = (typeof KEPT_REASONS)[number];
 
-/** A version that is not current any more. The server keeps the last `HISTORY_LIMIT` of them. */
+/** A version that is not current any more (`addToHistory`). */
 export type Kept = Stored & { readonly id: string; readonly keptAt: number; readonly reason: KeptReason };
 
+/** Kept versions of normal writes, and as many of conflicts. */
 export const HISTORY_LIMIT = 50;
 
 export type WriteRequest = {
@@ -84,9 +85,13 @@ export function decideWrite(
   return { kind: 'rejected', current, kept: keep({ ...incoming, revision: write.baseRevision }, 'conflict-lost') };
 }
 
-/** Adds a kept version and drops the oldest ones above `HISTORY_LIMIT`. Newest first. */
-export function addToHistory<T>(history: ReadonlyArray<T>, kept: T): T[] {
-  return [kept, ...history].slice(0, HISTORY_LIMIT);
+/**
+ * Adds a kept version, newest first. Normal writes and conflicts each keep their newest `HISTORY_LIMIT`, so many small
+ * saves never push out a layout that lost a conflict (RC4).
+ */
+export function addToHistory<T extends { readonly reason: KeptReason }>(history: ReadonlyArray<T>, kept: T): T[] {
+  const left = { normal: HISTORY_LIMIT, conflict: HISTORY_LIMIT };
+  return [kept, ...history].filter(entry => (left[entry.reason === 'replaced' ? 'normal' : 'conflict'] -= 1) >= 0);
 }
 
 /**

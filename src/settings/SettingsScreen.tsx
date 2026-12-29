@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Keyboard, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Keyboard, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Florb from '../../specs/NativeFlorb';
 import { PAGE_DOTS_HOLD_MS, isAndroidWidgetPane, type Config, type PaneSpec } from '../config';
@@ -55,10 +55,21 @@ export function SettingsScreen({ state }: { state: ConfigState }) {
     });
     if (removed && before !== null) {
       const old: Config = before;
-      const widgets = isAndroidWidgetPane(pane) && pane.appWidgets.items.length > 0 ? ' After Undo, add its Android widgets again.' : '';
       setEditing(null);
-      notify(`Removed ${describe(pane)}.${widgets}`, () => updateConfig(current => putPaneBack(current, old, pane.id)));
+      notify(`Removed ${describe(pane)}.`, () => updateConfig(current => putPaneBack(current, old, pane.id)));
     }
+  };
+
+  /** Undo cannot bring back Android widgets (README, Known limits), so only their panes ask first. */
+  const askToRemove = (pane: PaneSpec) => {
+    if (!isAndroidWidgetPane(pane) || pane.appWidgets.items.length === 0) {
+      remove(pane);
+      return;
+    }
+    Alert.alert(`Remove ${describe(pane)}?`, 'Android frees its widgets with it. Undo brings back the pane and its boxes, but you add and set up each widget again.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => remove(pane) },
+    ]);
   };
 
   const bar = notice !== null && (
@@ -91,7 +102,7 @@ export function SettingsScreen({ state }: { state: ConfigState }) {
           isNew={editing.isNew}
           onChange={pane => setEditing({ ...editing, pane, changed: true })}
           onCancel={closeEditor}
-          onRemove={() => remove(editing.pane)}
+          onRemove={() => askToRemove(editing.pane)}
           onSave={async pane => {
             const stored = await updateConfig(current => putPane(current, pane));
             if (stored) {
@@ -127,7 +138,7 @@ export function SettingsScreen({ state }: { state: ConfigState }) {
               config={state.config}
               onMenu={setMenu}
               onHold={setHeld}
-              onRemove={remove}
+              onRemove={askToRemove}
               onEdit={(pane, isNew) => {
                 setNotice(null);
                 setEditing({ pane, isNew, changed: false });
@@ -140,7 +151,7 @@ export function SettingsScreen({ state }: { state: ConfigState }) {
         )}
         <RemoteSection />
         {state.kind === 'ready' && <BundleSection address={state.config.settings.launcherBundle} />}
-        <BackupSection apps={apps} notify={notify} onShare={share} />
+        <BackupSection generation={state.generation} apps={apps} notify={notify} onShare={share} />
       </ScrollView>
       {bar}
       {/* A solid strip under the status bar, so the clock never sits on top of scrolled text. */}
@@ -155,7 +166,7 @@ function NoLayout({ state, apps }: { state: Exclude<ConfigState, { kind: 'ready'
   if (state.kind === 'broken') {
     return (
       <Section title="Layout">
-        <Row label="Florb cannot read the launcher layout" detail={`${state.message}. Update Florb, take the layout of your sync server, restore a backup, or reset the layout. Share backup saves the stored text first.`} />
+        <Row label="Florb cannot read the launcher layout" detail={`${state.message}. Update Florb, restore an earlier layout or a backup, take the layout of your sync server, or reset the layout. Share backup saves the stored text.`} />
       </Section>
     );
   }

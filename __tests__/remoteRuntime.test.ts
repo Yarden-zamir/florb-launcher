@@ -5,6 +5,7 @@
 import { CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from '../src/config';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { decideWrite, type Stored } from '../src/remote/protocol';
+import { layoutKey } from '../src/remote/sync';
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void };
 function deferred<T>(): Deferred<T> {
@@ -29,8 +30,8 @@ const B = 'https://b.example';
 
 /** Everything that the mocks share. Jest allows only names that start with `mock` in a mock factory. */
 const mockEnv = {
-  stored: null as string | null,
-  load: deferred<string | null>(),
+  stored: '',
+  load: deferred<string>(),
   saves: [] as Record<string, unknown>[],
   appState: 'active',
   appListener: null as ((state: string) => void) | null,
@@ -43,18 +44,12 @@ const mockEnv = {
   /** A request that waits until the test lets it answer. */
   hold: null as null | { match: string; gate: Deferred<void> },
   signedOut: false,
+  /** The server takes the request, and its answer never comes. */
+  dropAnswers: false,
+  /** The live socket is open and in step. */
+  connected: false,
   sockets: { opened: 0, closed: 0 },
 };
-
-jest.mock('@react-native-async-storage/async-storage', () => ({
-  __esModule: true,
-  default: {
-    getItem: () => mockEnv.load.promise,
-    setItem: async (_key: string, value: string) => {
-      mockEnv.saves.push(JSON.parse(value) as Record<string, unknown>);
-    },
-  },
-}));
 
 jest.mock('react-native', () => ({
   AppState: {
@@ -70,7 +65,14 @@ jest.mock('react-native', () => ({
 
 jest.mock('../specs/NativeFlorb', () => ({
   __esModule: true,
-  default: { widgetReport: async () => '', readDiagnostics: async () => '[]', openSignIn: () => {} },
+  default: {
+    widgetReport: async () => '', readDiagnostics: async () => '[]',
+    openSignIn: () => {},
+    readSyncSettings: () => mockEnv.load.promise,
+    writeSyncSettings: async (text: string) => {
+      mockEnv.saves.push(JSON.parse(text) as Record<string, unknown>);
+    },
+  },
 }));
 
 jest.mock('../src/store', () => {
@@ -105,7 +107,7 @@ jest.mock('../src/remote/live', () => ({
   connectLive: () => {
     mockEnv.sockets.opened += 1;
     return {
-      connected: () => false,
+      connected: () => mockEnv.connected,
       close: () => {
         mockEnv.sockets.closed += 1;
       },
@@ -139,6 +141,9 @@ async function serve(url: string, init: { method?: string; body?: string }) {
     if (outcome.kind === 'accepted') {
       mockEnv.servers.set(origin, outcome.current);
     }
+    if (mockEnv.dropAnswers) {
+      throw new Error('Network request failed');
+    }
     return json(outcome.kind === 'rejected' ? 409 : 200, { outcome: outcome.kind, current: outcome.current });
   }
   return json(200, {});
@@ -154,7 +159,7 @@ async function settle(): Promise<void> {
 type Runtime = typeof import('../src/remote/runtime');
 
 function start(saved: Record<string, unknown> | null): Runtime {
-  mockEnv.stored = saved === null ? null : JSON.stringify(saved);
+  mockEnv.stored = saved === null ? '' : JSON.stringify(saved);
   let runtime: Runtime | null = null;
   jest.isolateModules(() => {
     runtime = require('../src/remote/runtime') as Runtime;
@@ -177,7 +182,7 @@ beforeEach(() => {
   jest.useFakeTimers({ now: 50_000, doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] });
   Object.assign(mockEnv, {
     stored: null,
-    load: deferred<string | null>(),
+    load: deferred<string>(),
     saves: [],
     appState: 'active',
     appListener: null,
@@ -188,6 +193,8 @@ beforeEach(() => {
     requests: [],
     hold: null,
     signedOut: false,
+    dropAnswers: false,
+    connected: false,
     sockets: { opened: 0, closed: 0 },
   });
   (globalThis as { fetch: unknown }).fetch = serve;
@@ -197,7 +204,7 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-const linked = { enabled: true, server: A, syncedRevision: 5, dirty: false, editedAt: 10 };
+const linked = { enabled: true, server: A, syncedRevision: 5, dirty: false, editedAt: 10, syncedKey: layoutKey(layout('phone')) };
 
 describe('remote control start', () => {
   it('a local change before the settings load never saves the defaults, and goes up after the load (R86 at start)', async () => {
@@ -226,6 +233,69 @@ describe('remote control start', () => {
     await finishLoad();
     expect(mockEnv.requests[0]).toBe(`GET ${A} /api/config`);
     expect(mockEnv.sockets.opened).toBe(1);
+  });
+});
+
+describe('sync settings that do not load', () => {
+  it('a change before the load keeps the rest: Remote control stays on, from the stored revision', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    const runtime = start(linked);
+    runtime.setDiagnosticsEnabled(false);
+    await settle();
+    expect(mockEnv.saves).toEqual([]);
+    await finishLoad();
+    expect(mockEnv.saves.every(save => save.enabled === true && save.server === A && save.syncedRevision === 5 && save.diagnostics === false)).toBe(true);
+  });
+
+  it('a broken text gives the defaults, and a sync works again after the person turns it on', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    const runtime = start(null);
+    mockEnv.stored = '{';
+    await finishLoad();
+    expect(mockEnv.requests).toEqual([]);
+    runtime.setRemoteServer(A);
+    runtime.setRemoteEnabled(true);
+    await settle();
+    expect(mockEnv.saves[mockEnv.saves.length - 1]).toMatchObject({ enabled: true, server: A, syncedRevision: 5 });
+  });
+
+  it('a failed read saves nothing, and "Sync now" reads them again', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    const failing = deferred<string>();
+    mockEnv.load = { ...failing, promise: failing.promise.then(() => Promise.reject(new Error('disk'))) };
+    const runtime = start(linked);
+    failing.resolve('');
+    await settle();
+    expect(mockEnv.saves).toEqual([]);
+    mockEnv.load = deferred<string>();
+    runtime.syncNow();
+    await finishLoad();
+    expect(mockEnv.requests).toContain(`GET ${A} /api/config`);
+    expect(mockEnv.saves.every(save => save.enabled === true && save.server === A)).toBe(true);
+  });
+});
+
+describe('a lost answer', () => {
+  it('the poll tries again, also while the live socket is healthy', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    start(linked);
+    await finishLoad();
+    mockEnv.connected = true;
+    mockEnv.phone = layout('moved');
+    mockEnv.dropAnswers = true;
+    mockEnv.localListener?.();
+    jest.advanceTimersByTime(3_000);
+    await settle();
+    expect(mockEnv.saves[mockEnv.saves.length - 1]).toMatchObject({ syncedRevision: 5, dirty: true });
+    mockEnv.dropAnswers = false;
+    jest.advanceTimersByTime(60_000);
+    await settle();
+    expect(mockEnv.saves[mockEnv.saves.length - 1]).toMatchObject({ syncedRevision: 6, dirty: false });
+    // In step again: the healthy socket needs no poll.
+    const { length } = mockEnv.requests;
+    jest.advanceTimersByTime(600_000);
+    await settle();
+    expect(mockEnv.requests).toHaveLength(length);
   });
 });
 

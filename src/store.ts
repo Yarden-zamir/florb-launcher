@@ -4,7 +4,7 @@ import Florb from '../specs/NativeFlorb';
 import type { LauncherApp } from './apps';
 import type { Config, Settings } from './config';
 import { loadApps, watchAppChanges } from './launcher';
-import { changeLayout, readState, writeIfSame, type ConfigState } from './layoutWrites';
+import { changeLayout, readState, writeIfSame, type ConfigState, type Replaces } from './layoutWrites';
 
 export type { ConfigState } from './layoutWrites';
 
@@ -85,11 +85,11 @@ export function getConfigState(): ConfigState {
 /**
  * Changes the stored layout on the phone: `change` gets the stored layout and answers the new one, or null for no
  * change. When a page wrote in between, `change` runs again on the new layout. Answers false when nothing was stored;
- * a failure shows an alert, and the stored layout stays.
+ * a failure shows an alert, and the stored layout stays. `replaces` is for a write that is not an edit (README R89).
  */
-export async function writeConfig(change: (state: ConfigState) => Config | null): Promise<boolean> {
+export async function writeConfig(change: (state: ConfigState) => Config | null, replaces: Replaces = ''): Promise<boolean> {
   try {
-    const stored = await changeLayout(Florb, change);
+    const stored = await changeLayout(Florb, change, replaces);
     if (stored === null) {
       return false;
     }
@@ -114,11 +114,12 @@ export function updateSettings(change: (settings: Settings) => Partial<Settings>
 
 /**
  * Stores a configuration from the sync server when the stored one is still the generation `base`, so a change on the
- * phone in between is never lost (it goes up next, docs/remote.md RC7). It is not a local change (RC6). Answers
+ * phone in between is never lost (it goes up next, docs/remote.md RC7). The phone keeps a copy of the old one (README R89).
+ * It is not a local change (RC6). Answers
  * `changed` when a change came first; throws when the launcher refuses it.
  */
 export async function applyRemoteConfig(config: Config, base: number): Promise<'stored' | 'changed'> {
-  const outcome = await writeIfSame(Florb, config, base);
+  const outcome = await writeIfSame(Florb, config, base, 'server');
   if (outcome.kind === 'stored') {
     publish({ kind: 'ready', config: outcome.config, generation: outcome.generation });
   }
