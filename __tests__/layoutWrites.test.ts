@@ -20,12 +20,14 @@ function phone(initial: Config | null) {
   const state = {
     writes: 0,
     refuse: null as string | null,
+    /** Why the last write replaced the layout. */
+    replaced: '',
     /** Runs on the UI thread before JavaScript's write gets there, for example a page that moves a tile. */
     beforeWrite: () => {},
   };
   const native: NativeLayout = {
     readConfig: () => ({ generation, json }),
-    async setConfig(text, base) {
+    async setConfig(text, base, replaces) {
       state.beforeWrite();
       if (base !== generation) {
         return JSON.stringify({ outcome: 'changed', generation });
@@ -36,6 +38,7 @@ function phone(initial: Config | null) {
       json = text;
       generation += 1;
       state.writes += 1;
+      state.replaced = replaces;
       return JSON.stringify({ outcome: 'stored', generation });
     },
   };
@@ -86,6 +89,16 @@ describe('layout writes', () => {
     await expect(changeLayout(p.native, () => layout('b'))).rejects.toThrow(LayoutRefusedError);
     await expect(writeIfSame(p.native, layout('b'), p.generation())).rejects.toThrow('no Home pane');
     expect(tileOf(p.stored())).toBe('a');
+  });
+
+  it('tells the native side when a write replaces the layout, so it copies the old one (README R89)', async () => {
+    const p = phone(layout('a'));
+    await changeLayout(p.native, () => layout('edited'));
+    expect(p.state.replaced).toBe('');
+    await changeLayout(p.native, () => layout('restored'), 'restore');
+    expect(p.state.replaced).toBe('restore');
+    await writeIfSame(p.native, layout('server'), p.generation(), 'server');
+    expect(p.state.replaced).toBe('server');
   });
 
   it('checks the layout before the call', async () => {

@@ -124,19 +124,8 @@ function summary(kept: Kept): KeptSummary {
   return { id: kept.id, revision: kept.revision, editedAt: kept.editedAt, savedAt: kept.savedAt, by: kept.by, keptAt: kept.keptAt, reason: kept.reason };
 }
 
-/**
- * Puts a version into the history and answers its id. A phone that cannot store the answer sends the same lost layout
- * again on each sync: that adds nothing.
- */
-async function keep(storage: Storage, kept: Kept): Promise<string> {
+async function keep(storage: Storage, kept: Kept): Promise<void> {
   const history = (await storage.get<KeptSummary[]>(KEYS.history)) ?? [];
-  if (kept.reason === 'conflict-lost' || kept.reason === 'unreadable') {
-    const last = history.find(entry => entry.reason === kept.reason);
-    const same = last === undefined ? undefined : await storage.get<Kept>(`kept:${last.id}`);
-    if (same !== undefined && JSON.stringify(same.config) === JSON.stringify(kept.config)) {
-      return same.id;
-    }
-  }
   const next = addToHistory(history, summary(kept));
   const nextIds = new Set(next.map(entry => entry.id));
   await storage.put(`kept:${kept.id}`, kept);
@@ -144,7 +133,6 @@ async function keep(storage: Storage, kept: Kept): Promise<string> {
   for (const dropped of history.filter(entry => !nextIds.has(entry.id))) {
     await storage.delete(`kept:${dropped.id}`);
   }
-  return kept.id;
 }
 
 async function writeConfig(storage: Storage, request: Request, context: Context): Promise<Response> {
@@ -152,28 +140,17 @@ async function writeConfig(storage: Storage, request: Request, context: Context)
   const current = (await storage.get<Stored>(KEYS.current)) ?? null;
   const outcome = decideWrite(current, write, { now: context.now, identity: context.identity.name, keptId: context.newId() });
   // First the version that leaves, so a failed write never replaces a layout without a copy.
-  const keptId = outcome.kind === 'unchanged' || outcome.kept === null ? null : await keep(storage, outcome.kept);
+  if (outcome.kind !== 'unchanged' && outcome.kept !== null) {
+    await keep(storage, outcome.kept);
+  }
   if (outcome.kind === 'accepted') {
     await storage.put(KEYS.current, outcome.current);
     await publishStatus(storage, context.live);
   }
-  return json({ outcome: outcome.kind, current: outcome.current, keptId }, outcome.kind === 'rejected' ? 409 : 200);
-}
-
-/** `PUT /api/unreadable` `{text}`: a layout that the phone cannot read goes to the history before the phone replaces it (RC12). */
-async function keepUnreadable(storage: Storage, request: Request, context: Context): Promise<Response> {
-  const { text } = ((await readBody(request)) ?? {}) as { text?: unknown };
-  if (typeof text !== 'string' || text === '') {
-    return problem(400, 'text is not the text of a layout');
-  }
-  let config: unknown = text;
-  try {
-    config = JSON.parse(text);
-  } catch {
-    // Not JSON at all: the history keeps the text.
-  }
-  const { now } = context;
-  return json({ keptId: await keep(storage, { id: context.newId(), revision: 0, config: config as Kept['config'], editedAt: now, savedAt: now, keptAt: now, by: `phone (${context.identity.name})`, reason: 'unreadable' }) });
+  return json(
+    { outcome: outcome.kind, current: outcome.current, keptId: outcome.kind === 'unchanged' ? null : outcome.kept?.id ?? null },
+    outcome.kind === 'rejected' ? 409 : 200,
+  );
 }
 
 /**
@@ -231,8 +208,6 @@ export async function handleApi(storage: Storage, request: Request, context: Con
         return json({ current: (await storage.get<Stored>(KEYS.current)) ?? null });
       case 'PUT /api/config':
         return await writeConfig(storage, request, context);
-      case 'PUT /api/unreadable':
-        return await keepUnreadable(storage, request, context);
       case 'GET /api/apps':
         return json({ report: (await storage.get<AppsReport>(KEYS.apps)) ?? null });
       case 'PUT /api/apps': {

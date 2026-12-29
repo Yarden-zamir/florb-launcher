@@ -71,11 +71,14 @@ function update(patch: Partial<RemoteSettings>): void {
   AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(settingsStore.get())).catch(() => undefined);
 }
 
+/** The stored settings. Text that does not read gives the defaults: the next link then asks which layout to use (RC9). */
 function parseSaved(raw: string | null): RemoteSettings {
-  if (raw === null) {
-    return DEFAULTS;
+  let value: unknown = null;
+  try {
+    value = JSON.parse(raw ?? 'null');
+  } catch {
+    // A broken text would otherwise stop every later sync too.
   }
-  const value: unknown = JSON.parse(raw);
   if (typeof value !== 'object' || value === null) {
     return DEFAULTS;
   }
@@ -107,6 +110,9 @@ async function call(server: string, method: 'GET' | 'PUT', path: string, body?: 
   if (response.status === 401 || response.status === 403 || !type.includes('application/json')) {
     throw new SignedOutError();
   }
+  if (response.status === 413) {
+    throw new Error('This layout is too large for the sync server, so it is only on this phone. Make a backup, or remove data of a site pane.');
+  }
   const value = (await response.json()) as Record<string, unknown>;
   if (!response.ok && response.status !== 409) {
     throw new Error(typeof value.error === 'string' ? value.error : `HTTP ${response.status}`);
@@ -127,13 +133,7 @@ function http(server: string): RemoteCalls {
       if (outcome !== 'accepted' && outcome !== 'unchanged' && outcome !== 'rejected') {
         throw new Error('The server sent an unknown outcome');
       }
-      return { outcome, current: parseStored(value.current), keptId: typeof value.keptId === 'string' ? value.keptId : null };
-    },
-    async putUnreadable(text: string): Promise<void> {
-      const { value } = await call(server, 'PUT', '/api/unreadable', { text });
-      if (typeof value.keptId !== 'string') {
-        throw new Error('The server kept no copy of the layout that this phone cannot read');
-      }
+      return { outcome, current: parseStored(value.current) };
     },
     async putApps(list: ReadonlyArray<InstalledApp>): Promise<void> {
       await call(server, 'PUT', '/api/apps', { apps: list });
@@ -174,32 +174,15 @@ const NOTES: Record<Exclude<SyncResult['kind'], 'choose'>, string> = { pushed: '
  * The phone's layout for one sync. While `current` is false (Remote control off, or another server), a server layout
  * is never stored: it belongs to the old settings.
  */
-function localSide(current: () => boolean): LocalSide {
+function localSide(current: () => boolean = () => true): LocalSide {
   return {
     read: () => {
       const stored = readStoredConfig();
-      return { config: stored.kind === 'ready' ? stored.config : null, unreadable: stored.kind === 'broken' ? stored.json : '', generation: stored.generation };
+      return { config: stored.kind === 'ready' ? stored.config : null, generation: stored.generation };
     },
     apply: (config, base) => (current() ? applyRemoteConfig(config, base) : Promise.resolve('changed')),
     state: () => settingsStore.get(),
   };
-}
-
-/** False once the person turned Remote control off or named another server than `server`. */
-function stillLinked(server: string): boolean {
-  const now = settingsStore.get();
-  return now.enabled && now.server === server;
-}
-
-/** Shows why a sync or a layout choice failed. */
-function failed(error: unknown): void {
-  if (error instanceof SignedOutError) {
-    // No poll and no socket until a sign-in, a new choice or the launcher in front again.
-    pause();
-    statusStore.set({ kind: 'signed-out' });
-    return;
-  }
-  statusStore.set({ kind: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() });
 }
 
 async function runOnce(): Promise<void> {
@@ -208,9 +191,12 @@ async function runOnce(): Promise<void> {
     statusStore.set({ kind: 'off' });
     return;
   }
-  // The results of a sync belong to the settings that it started with. After a change of them they are dropped, and the
-  // sync that the change asked for runs next.
-  const current = () => stillLinked(start.server);
+  // The person may turn Remote control off or name another server while this sync runs: its results belong to the old
+  // settings, so they are dropped, and the sync that the change asked for runs next.
+  const current = () => {
+    const now = settingsStore.get();
+    return now.enabled && now.server === start.server;
+  };
   const remote = http(start.server);
   statusStore.set({ kind: 'working' });
   try {
@@ -250,18 +236,26 @@ async function runOnce(): Promise<void> {
     }
     statusStore.set({ kind: 'synced', revision: state.syncedRevision, at: Date.now(), note: NOTES[result.kind] });
   } catch (error) {
-    if (current()) {
-      failed(error);
+    if (!current()) {
+      return;
     }
+    if (error instanceof SignedOutError) {
+      // No poll and no socket until a sign-in, a new choice or the launcher in front again.
+      pause();
+      statusStore.set({ kind: 'signed-out' });
+      return;
+    }
+    statusStore.set({ kind: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() });
   }
 }
 
 /**
  * Runs one sync now. While one runs, it runs one more after it, so a sync that is asked for then is never lost. Before
- * the stored settings load, the load starts the first sync.
+ * the stored settings load, the load starts the first sync; after a failed load, this loads them again.
  */
 export function syncNow(): Promise<void> {
   if (!loaded) {
+    load();
     return Promise.resolve();
   }
   if (running !== null) {
@@ -345,13 +339,14 @@ function restartLive(): void {
 }
 
 let started = false;
+let loading = false;
 
-/** Starts the remote control once per JavaScript runtime. Every launcher surface may call it. */
-export function startRemote(): void {
-  if (started) {
+/** Loads the stored settings, then starts the first sync and the socket. */
+function load(): void {
+  if (loading) {
     return;
   }
-  started = true;
+  loading = true;
   AsyncStorage.getItem(STORAGE_KEY)
     .then(raw => {
       // A change before the load (a local layout change, R86) goes over the loaded settings; then they are saved.
@@ -362,7 +357,19 @@ export function startRemote(): void {
       syncNow();
       updateLive();
     })
-    .catch(error => statusStore.set({ kind: 'error', message: `The sync settings did not load: ${String(error)}`, at: Date.now() }));
+    .catch(error => statusStore.set({ kind: 'error', message: `The sync settings did not load: ${String(error)}`, at: Date.now() }))
+    .finally(() => {
+      loading = false;
+    });
+}
+
+/** Starts the remote control once per JavaScript runtime. Every launcher surface may call it. */
+export function startRemote(): void {
+  if (started) {
+    return;
+  }
+  started = true;
+  load();
   onLocalConfigChange(() => {
     update({ dirty: true, editedAt: Date.now() });
     if (changeTimer !== null) {
@@ -386,7 +393,8 @@ export function startRemote(): void {
     updateLive();
   });
   setInterval(() => {
-    if (AppState.currentState === 'active' && !paused && live?.connected() !== true) {
+    // A healthy socket reports changes of the server, not an answer that got lost: after an error the poll goes on.
+    if (AppState.currentState === 'active' && !paused && (live?.connected() !== true || statusStore.get().kind === 'error')) {
       syncNow();
     }
   }, POLL_MS);
@@ -408,25 +416,16 @@ export function setDiagnosticsEnabled(diagnostics: boolean): void {
   }
 }
 
-/** First link: the user picked a layout. The server keeps the other one in its history. */
+/** First link: the user picked a layout. The server keeps the online one in its history, the phone keeps its own (README R89). */
 export async function chooseLayout(side: 'phone' | 'online'): Promise<void> {
   const status = statusStore.get();
   if (status.kind !== 'choose') {
     throw new Error('No layout choice is open');
   }
-  const { server } = settingsStore.get();
-  const current = () => stillLinked(server);
-  statusStore.set({ kind: 'working' });
   try {
-    const state = side === 'phone' ? choosePhone(status.online, Date.now()) : await chooseOnline(http(server), localSide(current), status.online, Date.now());
-    if (!current()) {
-      return;
-    }
-    update(state);
+    update(side === 'phone' ? choosePhone(status.online, Date.now()) : await chooseOnline(localSide(), status.online));
   } catch (error) {
-    if (current()) {
-      failed(error);
-    }
+    statusStore.set({ kind: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() });
     return;
   }
   resume();

@@ -28,7 +28,7 @@ export function RemoteSection() {
   return (
     <Section
       title="Remote control"
-      hint="Sync the layout and the app list with your sync server, so you or an agent can change the launcher from a computer. On the first sync with a server that has another layout, you pick which layout to keep. The other one goes to the history of the server first."
+      hint="Sync the layout and the app list with your sync server, so you or an agent can change the launcher from a computer. On the first sync with a server that has another layout, you pick which layout to use. The other one stays: the online one in the history of the server, the one of this phone under Backup > Earlier layouts."
     >
       <Toggle label="Remote control" detail={`${describeStatus(status)}${live ? ' Live: changes show at once.' : ''}`} value={settings.enabled} onChange={setRemoteEnabled} />
       {settings.enabled && (

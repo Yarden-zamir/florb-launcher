@@ -60,7 +60,7 @@ describe('conflict rule', () => {
   });
 
   it('keeps at most HISTORY_LIMIT versions, newest first', () => {
-    const history = Array.from({ length: HISTORY_LIMIT + 5 }, (_, id) => ({ id, reason: 'replaced' as KeptReason })).reduce<{ id: number; reason: KeptReason }[]>(addToHistory, []);
+    const history = Array.from({ length: HISTORY_LIMIT + 5 }, (_, id) => ({ id, reason: 'replaced' as KeptReason })).reduce<{ id: number; reason: KeptReason }[]>((list, item) => addToHistory(list, item), []);
     expect(history).toHaveLength(HISTORY_LIMIT);
     expect(history[0].id).toBe(HISTORY_LIMIT + 4);
   });
@@ -72,7 +72,7 @@ describe('conflict rule', () => {
 });
 
 /** A server and a phone in memory. The server uses the real conflict rule. */
-function world(server: Stored | null, phone: Config | null, state: Omit<SyncState, 'syncedKey'>, unreadable = '') {
+function world(server: Stored | null, phone: Config | null, state: Omit<SyncState, 'syncedKey'>) {
   let current = server;
   let local = phone;
   // In step with the server but for an edit that `dirty` names. __tests__/layoutSafety.test.ts has the other cases.
@@ -91,10 +91,7 @@ function world(server: Stored | null, phone: Config | null, state: Omit<SyncStat
       if (outcome.kind === 'accepted') {
         current = outcome.current;
       }
-      return { outcome: outcome.kind, current: outcome.current, keptId: outcome.kind === 'rejected' ? outcome.kept.id : null };
-    },
-    async putUnreadable() {
-      calls.push('unreadable');
+      return { outcome: outcome.kind, current: outcome.current };
     },
     async putApps() {
       calls.push('apps');
@@ -107,7 +104,7 @@ function world(server: Stored | null, phone: Config | null, state: Omit<SyncStat
     },
   };
   const side: LocalSide = {
-    read: () => ({ config: local, unreadable: local === null ? unreadable : '', generation }),
+    read: () => ({ config: local, generation }),
     apply: async (config, base) => {
       if (base !== generation) {
         return 'changed';
@@ -158,13 +155,13 @@ describe('phone sync step', () => {
     expect(w.phone()).toEqual(layout('agent'));
   });
 
-  it('replaces a local layout that the phone cannot read with the server layout, after the server kept its text (RC12)', async () => {
-    const w = world(stored(5, 'agent', 500), null, { syncedRevision: 3, dirty: true, editedAt: 10 }, '{"version":1}');
+  it('replaces a local layout that the phone cannot read with the server layout, and pushes nothing', async () => {
+    const w = world(stored(5, 'agent', 500), null, { syncedRevision: 3, dirty: true, editedAt: 10 });
     const { state, result } = await syncConfig(w.remote, w.side);
     expect(result).toEqual({ kind: 'pulled', revision: 5 });
     expect(state).toMatchObject({ syncedRevision: 5, dirty: false });
     expect(w.phone()).toEqual(layout('agent'));
-    expect(w.calls).toEqual(['get', 'unreadable']);
+    expect(w.calls).toEqual(['get']);
     const empty = world(null, null, { syncedRevision: 0, dirty: false, editedAt: 0 });
     expect((await syncConfig(empty.remote, empty.side)).result).toEqual({ kind: 'no-local-config' });
   });
@@ -297,7 +294,7 @@ describe('first link', () => {
   it('"online" stores the online layout and links to its revision', async () => {
     const online = stored(4, 'online', 400);
     const w = world(online, layout('phone'), { syncedRevision: 0, dirty: true, editedAt: 900 });
-    expect(await chooseOnline(w.remote, w.side, online, 1_000)).toMatchObject({ syncedRevision: 4, dirty: false });
+    expect(await chooseOnline(w.side, online)).toMatchObject({ syncedRevision: 4, dirty: false });
     expect(w.phone()).toEqual(layout('online'));
   });
 });

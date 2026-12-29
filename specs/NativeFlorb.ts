@@ -13,11 +13,17 @@ export interface Spec extends TurboModule {
    */
   readConfig(): { generation: number; json: string };
   /**
-   * Stores the launcher configuration when the stored one is still `baseGeneration`, and shows it. Answers JSON
+   * Stores the launcher configuration when the stored one is still `baseGeneration`, and shows it. `replaces` is ''
+   * for an edit; `server` or `restore` first copies the old layout (README R89). It answers once the layout is on the
+   * disk: JSON
    * `{outcome: "stored", generation}`, `{outcome: "changed", generation}` (another write came first: nothing stored;
-   * read again and change that), or `{outcome: "refused", message}` (the native side cannot read it: nothing stored).
+   * read again and change that), or `{outcome: "refused", message}` (the native side cannot read or copy it: nothing stored).
    */
-  setConfig(json: string, baseGeneration: number): Promise<string>;
+  setConfig(json: string, baseGeneration: number, replaces: string): Promise<string>;
+  /** The copies of earlier layouts, newest first: JSON `[{id, at, reason, version}]` (LayoutCopies.kt, README R89). */
+  listLayoutCopies(): Promise<string>;
+  /** The exact text of one copy. */
+  readLayoutCopy(id: string): Promise<string>;
   /** The focus mode that shows now: JSON `FocusState` of web/launcher/src/protocol.ts (Focus.kt). */
   getFocus(): string;
   /**
