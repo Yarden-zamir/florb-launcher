@@ -280,6 +280,8 @@ describe('panes', () => {
     mockPhone.generation += 1;
     await tap('Save');
     expect(layout().panes.find(pane => pane.id === 'riffle')).toMatchObject({ label: 'Reading', at: { x: -4, y: 0 }, desktopMode: true });
+    // The launcher shows the cell where the pane is now.
+    expect(mockPhone.shown).toEqual(['-4,0']);
   });
 
   it('checks a draft and completes the hosts of its address', () => {

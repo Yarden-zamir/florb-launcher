@@ -8,7 +8,10 @@ import com.yardenzamir.florb.BridgeMessages.Permission
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** `LauncherState` of protocol.ts: the one place that builds it, for the launcher's panes and for the sheet. */
+/**
+ * `LauncherState` of protocol.ts: the one place that builds it, for the launcher's panes and for the
+ * sheet. The launcher adds the private space ([ProfileApps.addTo]): only it tells its pages when that locks.
+ */
 object LauncherState {
   /** What only the screen that shows the page knows. */
   class Screen(val insets: JSONObject, val visible: Boolean, val theme: JSONObject, val recents: JSONObject, val glance: JSONObject)
@@ -29,7 +32,6 @@ object LauncherState {
       .put("access", access(context))
       .put("glance", screen.glance)
       .put("focus", focus(context))
-      .also { if (pane.bundled) ProfileApps.addTo(it) }
 
   fun panes(config: LauncherConfig, pane: Pane) = JSONArray(config.panes.map { paneRef(pane, it.pane).put("x", it.x).put("y", it.y) })
 

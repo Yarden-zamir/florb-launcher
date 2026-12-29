@@ -10,6 +10,7 @@ import androidx.annotation.RequiresApi
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
@@ -71,7 +72,7 @@ object Diagnostics {
 
   /** Reads the kept lines; the lines of this process come after them. */
   private val load = FutureTask {
-    val kept = file?.takeIf { it.isFile }?.readLines().orEmpty().takeLast(LINES).mapNotNull(::parse)
+    val kept = file?.let(::kept).orEmpty()
     synchronized(this) {
       val before = kept.lastOrNull()?.seq ?: 0L
       val own = lines.map { it.copy(seq = it.seq + before) }
@@ -80,6 +81,14 @@ object Diagnostics {
       nextSeq += before
     }
   }
+
+  /** The lines of [log]. A log that cannot be read counts as empty: it must not stop the new lines or the sync. */
+  fun kept(log: File): List<Line> =
+    try {
+      if (log.isFile) log.readLines().takeLast(LINES).mapNotNull(::parse) else emptyList()
+    } catch (_: IOException) {
+      emptyList()
+    }
 
   /** Catches crashes, and reads the kept lines on another thread. Call once per process, before the first [record]. */
   fun start(context: Context) {
@@ -96,7 +105,7 @@ object Diagnostics {
         load.get(1, TimeUnit.SECONDS)
         saveNow()
       } catch (_: Exception) {
-        // The log could not be read: it stays as it is.
+        // The read is slow: the log stays as it is.
       }
       SafeMode.noteCrash(filesDir)
       previous?.uncaughtException(thread, error)
@@ -242,7 +251,7 @@ object Diagnostics {
     try {
       temp.writeText(text)
       if (!temp.renameTo(target)) temp.delete()
-    } catch (error: java.io.IOException) {
+    } catch (error: IOException) {
       Log.w(TAG, "The diagnostic log was not saved", error)
     }
   }

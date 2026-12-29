@@ -105,14 +105,18 @@ export function SettingsScreen({ state }: { state: ConfigState }) {
           onCancel={closeEditor}
           onRemove={() => askToRemove(editing.pane)}
           onSave={async pane => {
+            // The sync can have moved the pane while the editor was open.
+            let at = pane.at;
             const stored = await updateConfig(current => {
               const now = current.panes.find(each => each.id === pane.id);
-              return putPane(current, now === undefined ? pane : withPaneEdit(now, editing.opened, pane));
+              const saved = now === undefined ? pane : withPaneEdit(now, editing.opened, pane);
+              at = saved.at;
+              return putPane(current, saved);
             });
             if (stored) {
               setEditing(null);
-              if (pane.at !== null) {
-                Florb.showPage(pane.at.x, pane.at.y);
+              if (at !== null) {
+                Florb.showPage(at.x, at.y);
               }
             }
             return stored;

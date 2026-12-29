@@ -214,6 +214,12 @@ class LayoutOwnerTest {
   }
 
   @Test
+  fun `the list of earlier layouts has the copy of the update, also before the disk thread began`() {
+    val owner = LayoutOwner(Memory(layout("from 4.4")), Log(), copies(), disk = diskWork::addLast, ownerThread = uiWork::addLast)
+    assertEquals("update", owner.earlierLayouts().getJSONObject(0).getString("reason"))
+  }
+
+  @Test
   fun `while the copy of the update is on its way to the disk, reads go on and a write waits`() {
     val slowDisk = CountDownLatch(1)
     val begun = CountDownLatch(1)
