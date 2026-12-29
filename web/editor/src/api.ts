@@ -91,7 +91,7 @@ export async function getHistory(): Promise<ReadonlyArray<KeptSummary>> {
   return body.history as KeptSummary[];
 }
 
-/** A kept version with its layout. Throws `InvalidConfigError` when the layout fails today's checks (a version 1 layout). */
+/** A kept version with its layout. Throws `InvalidConfigError` when the layout fails today's checks. */
 export async function getKept(id: string): Promise<Kept & { readonly config: Config }> {
   const body = ok(await call('GET', `/api/history/${encodeURIComponent(id)}`), 'Kept version');
   const kept = body.kept as Kept;

@@ -49,8 +49,9 @@ Change the launcher from a computer, by hand or through an agent. The phone and 
 - RC23. The server uses the WebSocket Hibernation API: the Durable Object sleeps while its sockets are open and quiet. A client sends `ping` every 30 seconds (`LIVE_PING_MS`); the auto-response of the Durable Object answers `pong` and does not wake it. A client without a pong after 10 seconds opens a new socket. After a failure, a client waits 1, 2, 4 seconds and so on, at most 60 seconds, before the next open; a status resets the wait. Any other message from a client closes its socket with code 1003.
 - RC24. A client acts only on a revision that it does not have. A status that comes while the phone syncs or the editor saves waits until that call ends, so a client's own write never comes back as a change from elsewhere or as a conflict. The phone keeps its socket open only while Remote control is on, the launcher is in front and the sync is not paused (RC5): the screen off or another app in front closes it. The phone applies a pushed layout with the same sync step as RC5, so RC6 holds, and the native pager keeps the view of each pane that did not change.
 - RC25. "Last seen" (`lastSeen` of the status): a call writes the time of its client to storage only when the stored time is 60 seconds old or more (`SEEN_WRITE_MS`); the answer of the call has the exact time. A client with an open socket counts as seen at its last ping, with no write. A close stores the last ping. `live` of the status lists the clients with an open socket.
+- RC26. The Worker refuses every request whose `Origin` is not its own address (403), after the Access check: another website cannot open the live socket or write with the person's cookie. A request without `Origin` passes (the CLI, a page that the person opens). No other site can show the editor in a frame.
 
-`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16, RC18, RC19, RC21 to RC23, RC25 and the Access check. `__tests__/layoutSafety.test.ts` stops the phone after each step of a sync, from each state that a version up to 4.4 can leave, and checks that its layout still exists (RC3, RC4, RC7, RC9, RC12). `__tests__/layoutWrites.test.ts` checks the generation check of RC7. `__tests__/remoteRuntime.test.ts` checks the phone's loop of RC5, RC7 and RC9. `__tests__/live.test.ts` checks the client side of RC22 and RC23. `scripts/editor-checks.mjs` checks RC22 and RC24 in the editor. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
+`__tests__/remote.test.ts` and `__tests__/server.test.ts` check RC1 to RC4, RC6 to RC9, RC12, RC13, RC16, RC18, RC19, RC21 to RC23, RC25, RC26 and the Access check. `__tests__/layoutSafety.test.ts` stops the phone after each step of a sync, from each state that a version up to 4.4 can leave, and checks that its layout still exists (RC3, RC4, RC7, RC9, RC12). `__tests__/layoutWrites.test.ts` checks the generation check of RC7. `__tests__/remoteRuntime.test.ts` checks the phone's loop of RC5, RC7 and RC9. `__tests__/live.test.ts` checks the client side of RC22 and RC23. `scripts/editor-checks.mjs` checks RC22 and RC24 in the editor. `__tests__/config.test.ts` checks the limits of RC11. `__tests__/editor-layout.test.ts` checks the pane moves of the editor (Home always has a pane).
 
 ## Sign-in
 
@@ -77,20 +78,6 @@ $R get --out /tmp/florb.json    # {revision, config, editedAt, savedAt, by}
 $R put /tmp/florb.json          # exit 3 when an older edit loses a conflict
 $R history                      # kept versions, newest first
 $R restore <id>                 # write a kept version back
-$R convert-v1 --dry-run         # print the version 2 form of a version 1 layout (until 1.7)
-$R convert-v1                   # write it; the version 1 layout stays in the history
-$R convert-1.9 --dry-run        # print a 1.8 layout in the shape of 1.9 (gestures, settings.pageDots)
-$R convert-1.9                  # write it
-$R convert-2.6 --dry-run        # print a 2.5 layout in the shape of 2.6 (tiles with ids in folders and the dock)
-$R convert-2.6                  # write it; update the phone to 2.6 first
-$R convert-widget-grid --dry-run  # print a 2.9 layout with each Android widget pane as a cell grid (README R59)
-$R convert-widget-grid          # write it; update the phone first
-$R convert-dynamic-folders --dry-run  # print a 3.7 layout with each recent apps tile as a Recent dynamic folder (README R70)
-$R convert-dynamic-folders      # write it; update the phone first
-$R convert-pane-ids --dry-run   # print a 3.9 layout with each "Go to a pane" action as a pane id, not a cell (README R84)
-$R convert-pane-ids             # write it; update the phone first
-$R convert-folder-covers --dry-run  # print a 3.9 layout with each folder cover as "cover": true (README R28)
-$R convert-folder-covers        # write it; update the phone first
 ```
 
 ### The layout (version 2)
@@ -130,8 +117,6 @@ A pane with `appWidgets` is an Android widget pane (README R44, R59): real Andro
 | `items` | At most 20 boxes: `{id, col, row, w, h, widgets, padding?, radius?}`. `id` is 1 to 40 characters and unique in the pane. `col`, `row` (0 is the top left), `w` and `h` are cells; a box stays inside the grid and covers no other box. `widgets` lists 1 to 6 providers (`ComponentName` text): more than one is a stack, the first on top. `padding` and `radius` override the pane's values for this box |
 
 Widget ids belong to one phone, so the layout never holds them: the phone keeps each widget with its box `id`. A box that moves or resizes keeps its widget. A provider without a widget on the phone shows "Tap to add … again" in its box. An agent can add an empty pane, move, resize or remove a box, or change the grid; a removed box takes its widgets off the phone. To add a widget, add a box with the provider name: the phone shows "Tap to add …" in it until Yarden taps it; a long press on an empty cell of the pane also adds one. `$R widgets` lists the providers with their size rules. The phone does not check a size that an agent sets against the widget's own limits; the layout editor does (README R73).
-
-A layout of Florb 2.9 or earlier holds `appWidgets: ["<package>/<class>", ...]`. Convert it once with `$R convert-widget-grid` (each provider becomes a box of 4 × 2 cells, top to bottom). Update the phone first: an older phone cannot read the grid.
 
 A pane with `at: null` is off the map (README R56): it has no cell, no page dot and no swipe reaches it. It shows only through an action, as a mini pane (`{kind: "miniPane", paneId, width, height}`). Any kind of pane can be off the map; Home (0, 0) cannot. Phones with Florb 2.9 or earlier cannot read a layout with an off-map pane.
 
@@ -237,8 +222,9 @@ For a phone or an emulator, run `adb reverse tcp:<port> tcp:<port>` and set Sett
 1. Approve the first deploy on the kitshn `/ask` page. The approval gives the repo `control` on the card, so later deploys need no approval.
 2. Give Yarden's account a Wire on the card (`use` or more) that needs no passkey, so the phone's WebView login works (see "Sign-in").
 
-The server needs a Worker and a Durable Object with its own protocol (RC1 to RC25), so it stays a `cfApp`. A kitshn Active Site (`site()` with `state` or `collections`) has no place for the conflict rule, the history or the icon pack fetch.
+The server needs a Worker and a Durable Object with its own protocol (RC1 to RC26), so it stays a `cfApp`. A kitshn Active Site (`site()` with `state` or `collections`) has no place for the conflict rule, the history or the icon pack fetch.
 
 Known limits:
 
+- A kept version from before Florb 4.0 can have an older layout format. The converters for them left the repository: see `bin/convert-*.mjs` at the version 4.4 commit `dd99262`.
 - One store for one launcher. A second phone shares it, and every live socket gets every change (RC22). Revisit for more than one device.

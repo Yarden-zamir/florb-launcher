@@ -40,7 +40,7 @@ export type Notice = { readonly id: number; readonly text: string; readonly tone
 
 function describeProblem(problem: unknown): string {
   if (problem instanceof InvalidMessageError || problem instanceof InvalidConfigError) {
-    return `The server layout does not pass the checks: ${problem.message}. A version 1 layout needs bin/florb-remote.mjs convert-v1 first.`;
+    return `The server layout does not pass the checks: ${problem.message}.`;
   }
   return problem instanceof Error ? problem.message : String(problem);
 }
