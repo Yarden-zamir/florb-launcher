@@ -46,6 +46,8 @@ const mockEnv = {
   signedOut: false,
   /** The server takes the request, and its answer never comes. */
   dropAnswers: false,
+  /** The server never answers, and the connection stays open. */
+  silent: false,
   /** The live socket is open and in step. */
   connected: false,
   /** The launcher refuses a server layout. */
@@ -132,7 +134,7 @@ function json(status: number, body: unknown) {
   return { status, ok: status >= 200 && status < 300, headers: { get: () => 'application/json' }, json: async () => body };
 }
 
-async function serve(url: string, init: { method?: string; body?: string }) {
+async function serve(url: string, init: { method?: string; body?: string; signal?: AbortSignal }) {
   const { origin, pathname } = new URL(url);
   const method = init.method ?? 'GET';
   const request = `${method} ${origin} ${pathname}`;
@@ -141,6 +143,9 @@ async function serve(url: string, init: { method?: string; body?: string }) {
     const gate = mockEnv.hold.gate;
     mockEnv.hold = null;
     await gate.promise;
+  }
+  if (mockEnv.silent) {
+    return new Promise<never>((_, reject) => init.signal?.addEventListener('abort', () => reject(new Error('Aborted'))));
   }
   if (mockEnv.signedOut) {
     return { status: 200, ok: true, headers: { get: () => 'text/html' }, json: async () => ({}) };
@@ -207,6 +212,7 @@ beforeEach(() => {
     hold: null,
     signedOut: false,
     dropAnswers: false,
+    silent: false,
     connected: false,
     refuse: false,
     applyGate: null,
@@ -322,6 +328,54 @@ describe('a lost answer', () => {
     jest.advanceTimersByTime(600_000);
     await settle();
     expect(mockEnv.requests).toHaveLength(length);
+  });
+});
+
+describe('a server that never answers', () => {
+  it('the sync ends with an error after a minute, and the next one runs, also while the socket is healthy', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    start(linked);
+    await finishLoad();
+    mockEnv.connected = true;
+    mockEnv.silent = true;
+    mockEnv.phone = layout('moved');
+    mockEnv.localListener?.();
+    jest.advanceTimersByTime(3_000);
+    await settle();
+    mockEnv.silent = false;
+    jest.advanceTimersByTime(59_000);
+    await settle();
+    expect(mockEnv.servers.get(A)).toMatchObject({ revision: 5 });
+    // The call ends now with an error, and the next poll tries again.
+    jest.advanceTimersByTime(1_000);
+    await settle();
+    jest.advanceTimersByTime(60_000);
+    await settle();
+    expect(mockEnv.servers.get(A)).toMatchObject({ revision: 6, config: layout('moved') });
+  });
+
+  it('a call that answers leaves no timer behind that ends a later one', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    const runtime = start(linked);
+    await finishLoad();
+    jest.advanceTimersByTime(59_000);
+    const gate = deferred<void>();
+    mockEnv.hold = { match: `GET ${A} /api/config`, gate };
+    runtime.syncNow();
+    jest.advanceTimersByTime(30_000);
+    gate.resolve();
+    await settle();
+    expect(mockEnv.saves[mockEnv.saves.length - 1]).toMatchObject({ syncedRevision: 5, dirty: false });
+  });
+
+  it('Sign out ends too', async () => {
+    mockEnv.servers.set(A, stored(5, 'phone'));
+    const runtime = start(linked);
+    await finishLoad();
+    mockEnv.silent = true;
+    const out = runtime.signOut();
+    jest.advanceTimersByTime(60_000);
+    await expect(out).resolves.toBeUndefined();
   });
 });
 

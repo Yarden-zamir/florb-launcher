@@ -24,6 +24,8 @@ export const DEFAULT_SERVER = 'https://florb-sync.yarden-zamir.com';
 /** The fallback while the live socket is down. */
 const POLL_MS = 60_000;
 const AFTER_CHANGE_MS = 3_000;
+/** React Native's fetch waits for ever. A call without an end would hold every later sync, so it fails after this time. */
+const CALL_LIMIT_MS = 60_000;
 const STORAGE_KEY = 'florb.remote.v1';
 
 export type RemoteSettings = SyncState & {
@@ -100,9 +102,27 @@ function parseSaved(raw: string | null): RemoteSettings {
   };
 }
 
-async function call(server: string, method: 'GET' | 'PUT', path: string, body?: unknown): Promise<{ status: number; value: Record<string, unknown> }> {
+/** Runs `send` with a signal that ends its fetch after `CALL_LIMIT_MS`. */
+async function limited<T>(send: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), CALL_LIMIT_MS);
+  try {
+    return await send(abort.signal);
+  } catch (error) {
+    throw abort.signal.aborted ? new Error(`The sync server did not answer in ${CALL_LIMIT_MS / 1000} seconds`) : error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function call(server: string, method: 'GET' | 'PUT', path: string, body?: unknown): Promise<{ status: number; value: Record<string, unknown> }> {
+  return limited(signal => request(server, method, path, body, signal));
+}
+
+async function request(server: string, method: 'GET' | 'PUT', path: string, body: unknown, signal: AbortSignal): Promise<{ status: number; value: Record<string, unknown> }> {
   const response = await fetch(`${server}${path}`, {
     method,
+    signal,
     credentials: 'include',
     headers: { accept: 'application/json', 'content-type': 'application/json', 'x-florb-client': 'phone' },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -476,7 +496,7 @@ export function signIn(): void {
 
 /** Ends the Access session of the server on this phone. The open socket closes too: it was opened with that session. */
 export async function signOut(): Promise<void> {
-  await fetch(`${settingsStore.get().server}/cdn-cgi/access/logout`, { credentials: 'include' }).catch(() => undefined);
+  await limited(signal => fetch(`${settingsStore.get().server}/cdn-cgi/access/logout`, { credentials: 'include', signal })).catch(() => undefined);
   pause();
   statusStore.set({ kind: 'signed-out' });
 }

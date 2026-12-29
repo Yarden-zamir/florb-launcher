@@ -17,11 +17,14 @@ export class ApiError extends Error {}
 /** No answer at all: the server or the network is down. */
 export class OfflineError extends ApiError {}
 
+/** A save that never ends would block every later one. */
+const CALL_LIMIT_MS = 60_000;
+
 async function request(path: string, init: RequestInit): Promise<Response> {
   let response: Response;
   try {
     // Access answers an ended session with a redirect to its login page. Do not follow it.
-    response = await fetch(path, { ...init, credentials: 'same-origin', redirect: 'manual' });
+    response = await fetch(path, { ...init, credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(CALL_LIMIT_MS) });
   } catch {
     throw new OfflineError('The sync server does not answer. Try again when the top bar says "live"; your edits stay in this browser.');
   }
