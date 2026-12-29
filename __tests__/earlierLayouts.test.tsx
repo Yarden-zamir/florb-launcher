@@ -57,7 +57,7 @@ const mockBundle = JSON.stringify({ active: null, serving: 'apk', pending: false
 
 // After the mocks: these modules read the layout when they load.
 const { FlorbSettings } = require('../src/roots') as typeof import('../src/roots');
-const { applyRemoteConfig, updateConfig } = require('../src/store') as typeof import('../src/store');
+const { applyRemoteConfig, onLocalConfigChange, updateConfig } = require('../src/store') as typeof import('../src/store');
 
 const BROKEN = '{"version":1, "id":9007199254740993}';
 const settle = () => act(async () => new Promise<void>(done => setTimeout(done, 0)));
@@ -77,7 +77,7 @@ async function tap(name: string | RegExp) {
 async function open(json: string) {
   Object.assign(mockPhone, { json, generation: mockPhone.generation + 1, copies: [], copyFails: false, signIns: 0, shared: [], shareFails: false });
   await act(async () => {
-    DeviceEventEmitter.emit('florbConfigChanged');
+    DeviceEventEmitter.emit('florbConfigChanged', { local: true });
     screen = create(<FlorbSettings />);
   });
   await settle();
@@ -142,4 +142,14 @@ it('says why nothing changed when the phone cannot keep the copy; an edit makes 
     expect(await updateConfig(config => ({ ...config, settings: { ...config.settings, hiddenApps: ['x'] } }))).toBe(true);
   });
   expect(mockPhone.copies).toEqual([]);
+});
+
+it('sends a native change to the sync, not the way back after a write that the disk did not take (R91)', () => {
+  const changed = jest.fn();
+  const stop = onLocalConfigChange(changed);
+  DeviceEventEmitter.emit('florbConfigChanged', { local: false });
+  expect(changed).not.toHaveBeenCalled();
+  DeviceEventEmitter.emit('florbConfigChanged', { local: true });
+  expect(changed).toHaveBeenCalledTimes(1);
+  stop();
 });

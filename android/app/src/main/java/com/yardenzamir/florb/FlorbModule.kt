@@ -142,7 +142,8 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
   private fun offThread(promise: Promise, on: Executor = executor, work: () -> Any?) {
     on.execute {
       try {
-        promise.resolve(work())
+        // React Native cannot send a Unit: it would refuse the answer of work that returns nothing.
+        promise.resolve(work().takeIf { it != Unit })
       } catch (error: Exception) {
         promise.reject("florb", error.message ?: error.toString(), error)
       }
@@ -153,10 +154,10 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
 
   override fun listIconPacks(promise: Promise) = offThread(promise) { IconPacks.list(reactApplicationContext).toString() }
 
-  override fun saveIconPack(json: String, promise: Promise) = offThread(promise) { IconPacks.save(reactApplicationContext, json); null }
+  override fun saveIconPack(json: String, promise: Promise) = offThread(promise) { IconPacks.save(reactApplicationContext, json) }
 
   override fun removeIconPack(packId: String, promise: Promise) =
-    offThread(promise) { IconPacks.remove(reactApplicationContext, packId); null }
+    offThread(promise) { IconPacks.remove(reactApplicationContext, packId) }
 
   override fun widgetReport(promise: Promise) {
     // The widget host belongs to the UI thread; the report itself reads Android's lists off it.

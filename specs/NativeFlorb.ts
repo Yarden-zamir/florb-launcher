@@ -3,7 +3,8 @@ import { TurboModuleRegistry } from 'react-native';
 
 /**
  * The native side of Florb Launcher: android/app/src/main/java/com/yardenzamir/florb/FlorbModule.kt.
- * Events (DeviceEventEmitter): `florbConfigChanged`, after the native side changed the stored configuration;
+ * Events (DeviceEventEmitter): `florbConfigChanged` `{local}`, after the native side changed the stored configuration;
+ * `local` is false when it only went back to the layout on the disk;
  * `florbFocusChanged`, after another focus mode came on (README R81).
  */
 export interface Spec extends TurboModule {
