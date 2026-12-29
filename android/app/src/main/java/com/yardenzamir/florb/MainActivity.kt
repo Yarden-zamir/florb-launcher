@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.LauncherApps
 import android.graphics.Color
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -18,9 +19,10 @@ import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.widget.FrameLayout
 import androidx.activity.OnBackPressedCallback
-import androidx.annotation.RequiresApi
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -48,7 +50,7 @@ import org.json.JSONObject
  * pages, [PhoneActions] opens what they ask for, [LauncherActions] runs Florb actions, [PortalBoard] places portals and
  * [Carries] owns a drag from the app list.
  */
-class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, MiniPane.Listener {
+class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, MiniPane.Listener, PaneView.Owner {
 
   private var pager: LauncherPager? = null
   private var dots: PageDotsView? = null
@@ -90,6 +92,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   private val phone by lazy { PhoneActions(this, ::searchPolicy) }
   private val requests by lazy { LauncherRequests(this, phone) }
   private val actions = LauncherActions(this)
+  private val files = FileChooser(this)
   val carries = Carries(this)
   private var portals: PortalBoard? = null
   private val locks = PageLocks()
@@ -340,7 +343,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
     super.onActivityResult(requestCode, resultCode, data)
-    Guard.run("activity result $requestCode") { appWidgets.onActivityResult(requestCode, resultCode, data) }
+    Guard.run("activity result $requestCode") { files.onActivityResult(requestCode, resultCode, data) || appWidgets.onActivityResult(requestCode, resultCode, data) }
   }
 
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
@@ -513,7 +516,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
       is Pane -> {
         val view =
           views[pane.id]?.also { it.update(pane) }
-            ?: PaneView(this, pane, this, ::onThemeColor, ::onAllowHost, ::onHideElement, { onPickerDone() }, ::onRendererGone).also { views[pane.id] = it }
+            ?: PaneView(this, pane, this, this).also { views[pane.id] = it }
         val entry = config.entry(pane.id)
         view.setRefreshEnabled(entry != null && config.paneAt(entry.x, entry.y + 1) == null)
         view.setLauncherOnScreen(started)
@@ -537,7 +540,7 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
    * page again, at once or on the return to the launcher. All pages share one renderer, so a page that crashes it at each
    * load takes Home with it: then the websites stay closed ([RendererCrashes]).
    */
-  private fun onRendererGone(view: PaneView, crashed: Boolean) {
+  override fun onRendererGone(view: PaneView, crashed: Boolean) {
     val id = view.pane.id
     if (views[id] !== view) return
     dropView(id)
@@ -903,14 +906,20 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
 
   // --- Panes that change the layout themselves ---------------------------------------------------------------------
 
+  /** The mini pane of the page stays open under the chooser, as for its other screens (README R72). */
+  override fun onChooseFiles(view: PaneView, params: WebChromeClient.FileChooserParams, done: ValueCallback<Array<Uri>>): Boolean {
+    screenOfPane(view.pane.id)
+    return files.open(params, done)
+  }
+
   /** Adds [host] to the app hosts of the pane in the stored configuration, tells JavaScript, and loads it again. */
-  private fun onAllowHost(view: PaneView, host: String) {
+  override fun onAllowHost(view: PaneView, host: String) {
     addToPaneList(view, "appHosts", host)
     view.loadStart()
   }
 
   /** Adds [selector] to the hidden elements of the pane; it hides it at once. */
-  private fun onHideElement(view: PaneView, selector: String) = addToPaneList(view, "hiddenElements", selector)
+  override fun onHideElement(view: PaneView, selector: String) = addToPaneList(view, "hiddenElements", selector)
 
   /** Adds [value] to the list [field] of the pane in the stored configuration, and tells JavaScript. */
   private fun addToPaneList(view: PaneView, field: String, value: String) {
@@ -941,7 +950,6 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
   fun widgetReporter(): AppWidgets = appWidgets
 
   /** An app's request to add a widget ([PinWidgetActivity]). Returns what to tell the person. */
-  @RequiresApi(Build.VERSION_CODES.O)
   fun acceptPinnedWidget(request: LauncherApps.PinItemRequest): String =
     appWidgets.acceptPin(request, config.panes.mapNotNull { it.pane as? AppWidgetPane })
 
@@ -955,12 +963,12 @@ class MainActivity : ReactActivity(), LauncherPager.Listener, LauncherHost, Mini
     view.startPicker()
   }
 
-  private fun onPickerDone() {
+  override fun onPickerDone() {
     picking = false
     applyHold()
   }
 
-  private fun onThemeColor(view: PaneView, color: Int) {
+  override fun onThemeColor(view: PaneView) {
     if (currentPane()?.id == view.pane.id) updateBars()
   }
 

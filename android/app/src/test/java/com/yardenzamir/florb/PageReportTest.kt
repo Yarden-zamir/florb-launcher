@@ -18,7 +18,8 @@ class PageReportTest {
   }
 
   @Test
-  fun `a frame in the page reports nothing`() {
+  fun `a frame in the page reports its sound and nothing else`() {
+    assertEquals(PageReport.Sound("a1", true), PageReport.parse("""{"type":"sound","frame":"a1","playing":true}""", isMainFrame = false))
     assertNull(PageReport.parse(scroll, isMainFrame = false))
     assertNull(PageReport.parse("""{"type":"glance","text":"Buy now"}""", isMainFrame = false))
   }

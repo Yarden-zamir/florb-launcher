@@ -20,6 +20,9 @@ sealed interface PageReport {
   /** Picker mode selected an element: its CSS selector, a short description and its size. */
   data class Picked(val selector: String, val label: String, val size: String) : PageReport
 
+  /** The frame [frame] of the page starts or stops to play sound ([PageSound]). */
+  data class Sound(val frame: String, val playing: Boolean) : PageReport
+
   /** [takes]: by [LauncherPager.Direction.ordinal], the content can still move with a finger in that direction. */
   data class Area(val left: Double, val top: Double, val right: Double, val bottom: Double, val takes: List<Boolean>)
 
@@ -28,14 +31,17 @@ sealed interface PageReport {
     private const val TEXT_LIMIT = 64 * 1024
 
     /**
-     * The report of a message, or null for one that does not read. Only the main frame of the page reports: a frame of
-     * another site (an ad) could claim every swipe, change the bars or name an element to hide.
+     * The report of a message, or null for one that does not read. Only the main frame of the page reports more
+     * than its sound: a frame of another site (an ad) could claim every swipe, change the bars or name an element to hide.
      */
     fun parse(text: String?, isMainFrame: Boolean): PageReport? {
-      if (!isMainFrame || text == null || text.length > TEXT_LIMIT) return null
+      if (text == null || text.length > TEXT_LIMIT) return null
       return try {
         val json = JSONObject(text)
-        when (json.getString("type")) {
+        val type = json.getString("type")
+        if (type == "sound") return Sound(json.getString("frame").take(20), json.getBoolean("playing"))
+        if (!isMainFrame) return null
+        when (type) {
           "scroll" -> {
             val list = json.getJSONArray("areas")
             Scroll(json.getDouble("width"), (0 until minOf(list.length(), MAX_AREAS)).map { index ->

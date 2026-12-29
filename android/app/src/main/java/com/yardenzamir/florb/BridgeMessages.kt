@@ -82,10 +82,13 @@ object BridgeMessages {
      */
     sealed interface PhoneRead : Request
 
+    /** A tap that first looks something up on the phone, then opens it: off the UI thread too, and never behind a search. */
+    sealed interface PhoneOpen : PhoneRead
+
     data class Hello(override val id: Int) : Request
     data class Launch(override val id: Int, val packageName: String, val bounds: Bounds?) : Request
     data class Shortcuts(override val id: Int, val packageName: String) : Request
-    data class StartShortcut(override val id: Int, val packageName: String, val shortcutId: String) : Request
+    data class StartShortcut(override val id: Int, val packageName: String, val shortcutId: String) : PhoneOpen
     data class AppInfo(override val id: Int, val packageName: String) : Request
     data class Uninstall(override val id: Int, val packageName: String) : Request
     data class ChangeIcon(override val id: Int, val packageName: String) : Request
@@ -125,9 +128,9 @@ object BridgeMessages {
     data class AllShortcuts(override val id: Int) : Bundled, PhoneRead
     data class SearchContacts(override val id: Int, val query: String) : Bundled, PhoneRead
     /** The contact card, or with [target] a detail of the contact and what to do with it (README R53). */
-    data class OpenContact(override val id: Int, val key: String, val target: ContactDetails.Target? = null) : Bundled
+    data class OpenContact(override val id: Int, val key: String, val target: ContactDetails.Target? = null) : Bundled, PhoneOpen
     data class SearchEvents(override val id: Int, val query: String) : Bundled, PhoneRead
-    data class OpenEvent(override val id: Int, val eventId: Long, val begin: Long, val end: Long) : Bundled
+    data class OpenEvent(override val id: Int, val eventId: Long, val begin: Long, val end: Long) : Bundled, PhoneOpen
     /** The At a Glance tile (README R74): the next events, the calendar app, and the weather at [city] or at the phone's coarse location. */
     data class UpcomingEvents(override val id: Int) : Bundled, PhoneRead
     data class OpenCalendar(override val id: Int) : Bundled

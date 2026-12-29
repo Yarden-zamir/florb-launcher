@@ -11,14 +11,14 @@ import org.json.JSONObject
 import java.util.Collections
 
 /**
- * Contacts in search with their details (README R53). The caller checks the Contacts permission first. [search] runs
- * off the UI thread ([BridgeMessages.Request.PhoneRead]); a tap on one contact reads its rows on it.
+ * Contacts in search with their details (README R53). The caller checks the Contacts permission first. It runs off
+ * the UI thread ([BridgeMessages.Request.PhoneRead]).
  */
 class ContactSearch(private val context: Context) {
   private val resolver = context.contentResolver
   /**
    * The app that opens the data rows of a MIME type, or null when none does. Apps rarely change this while Florb runs.
-   * Search reads it off the UI thread, an open of a contact on it.
+   * A search and an open of a contact read it on their own threads.
    */
   private val appOfMime: MutableMap<String, String?> = Collections.synchronizedMap(mutableMapOf())
 

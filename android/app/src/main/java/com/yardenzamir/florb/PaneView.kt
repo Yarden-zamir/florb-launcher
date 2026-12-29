@@ -7,8 +7,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Message
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -17,6 +19,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -59,17 +62,29 @@ class PaneView(
   pane: Pane,
   /** The launcher side of the bridge, for a pane with `launcher: true`. */
   private val launcherHost: LauncherHost,
-  private val onThemeColor: (PaneView, Int) -> Unit,
-  /** The person allowed a host that the start page sent them to: add it to this page's app hosts. */
-  private val onAllowHost: (PaneView, String) -> Unit,
-  /** The person picked a part of the page to hide: add the CSS selector to this page's hidden elements. */
-  private val onHideElement: (PaneView, String) -> Unit,
-  /** Picker mode ended. */
-  private val onPickerDone: (PaneView) -> Unit,
-  /** The page's renderer ended, so this view shows nothing any more: the owner destroys it and makes a new one. True: a crash. */
-  private val onRendererGone: (PaneView, Boolean) -> Unit,
+  private val owner: Owner,
 ) :
   LinearLayout(context), LauncherPager.SwipeContent {
+
+  /** What a pane tells the screen that shows it. */
+  interface Owner {
+    fun onThemeColor(view: PaneView) = Unit
+
+    /** The person allowed a host that the start page sent them to: add it to this page's app hosts. */
+    fun onAllowHost(view: PaneView, host: String) = Unit
+
+    /** The person picked a part of the page to hide: add the CSS selector to this page's hidden elements. */
+    fun onHideElement(view: PaneView, selector: String) = Unit
+
+    /** Picker mode ended. */
+    fun onPickerDone() = Unit
+
+    /** The page's renderer ended, so this view shows nothing any more: the owner destroys it and makes a new one. */
+    fun onRendererGone(view: PaneView, crashed: Boolean)
+
+    /** The page asks for files. True: [done] gets the answer once, null for a cancel. */
+    fun onChooseFiles(view: PaneView, params: WebChromeClient.FileChooserParams, done: ValueCallback<Array<Uri>>): Boolean = false
+  }
 
   /** Read on the WebView's network thread too ([PageClient.shouldInterceptRequest]). */
   @Volatile
@@ -129,6 +144,7 @@ class PaneView(
 
   /** Areas that scroll, in WebView pixels. */
   private var scrollAreas: List<PageReport.Area> = emptyList()
+  private val sound = PageSound()
 
   init {
     orientation = VERTICAL
@@ -179,7 +195,7 @@ class PaneView(
       allowButton.setOnClickListener {
         val host = blockedUri?.let { Pane.httpsHost(it.toString()) } ?: return@setOnClickListener
         visibility = GONE
-        onAllowHost(this@PaneView, host)
+        owner.onAllowHost(this@PaneView, host)
       }
       outsideButton.setOnClickListener {
         blockedUri?.let(::openOutside)
@@ -218,7 +234,7 @@ class PaneView(
       button(R.string.picker_hide, true) {
         val selector = pickedSelector ?: return@button
         pickedSelector = null
-        onHideElement(this@PaneView, selector)
+        owner.onHideElement(this@PaneView, selector)
         webView.evaluateJavascript("window.__florbPicker && window.__florbPicker.clear()", null)
         showPickerHint()
       }
@@ -359,13 +375,14 @@ class PaneView(
     picking = false
     pickerBar.visibility = GONE
     webView.evaluateJavascript("window.__florbPicker && window.__florbPicker.stop()", null)
-    onPickerDone(this)
+    owner.onPickerDone()
   }
 
-  /** Runs `assets/pane/[name].js` in the page. */
+  /** The text of `assets/pane/[name].js`. */
+  private fun script(name: String): String = scripts.getOrPut(name) { context.assets.open("pane/$name.js").bufferedReader().use { it.readText() } }
+
   private fun runScript(name: String) {
-    val script = scripts.getOrPut(name) { context.assets.open("pane/$name.js").bufferedReader().use { it.readText() } }
-    webView.evaluateJavascript(script, null)
+    webView.evaluateJavascript(script(name), null)
   }
 
   private fun showPickerHint() {
@@ -439,14 +456,27 @@ class PaneView(
     applyRunning()
   }
 
-  /** Another app or the lock screen covers the launcher: every page pauses, also the launcher panes (README R37). */
+  /** Another app or the lock screen covers the launcher: every page pauses, except a website that plays sound (README R37). */
   fun setLauncherOnScreen(next: Boolean) {
     if (next == launcherOnScreen) return
     launcherOnScreen = next
     applyRunning()
   }
 
-  private fun applyRunning() = if (onScreen && launcherOnScreen) webView.onResume() else webView.onPause()
+  private fun applyRunning() {
+    removeCallbacks(soundCheck)
+    val runs = onScreen && (launcherOnScreen || playsSound())
+    if (runs) webView.onResume() else webView.onPause()
+    if (runs && !launcherOnScreen) postDelayed(soundCheck, PageSound.QUIET_MS)
+  }
+
+  /** Behind another app: the pane sleeps once its sound ended. */
+  private val soundCheck = Guard.runnable("sound of a pane") { applyRunning() }
+
+  private fun playsSound(): Boolean {
+    val audio = context.getSystemService(AudioManager::class.java)
+    return sound.keepsAwake(SystemClock.elapsedRealtime(), phonePlays = audio.activePlaybackConfigurations.isNotEmpty(), inCall = audio.mode != AudioManager.MODE_NORMAL)
+  }
 
   /** Runs [done] once the WebView drew a frame with its page as it is now (README R49). */
   fun whenDrawn(done: () -> Unit) {
@@ -459,6 +489,7 @@ class PaneView(
   }
 
   fun destroy() {
+    removeCallbacks(soundCheck)
     bridge?.destroy()
     popups.forEach { it.destroy() }
     popups.clear()
@@ -515,10 +546,13 @@ class PaneView(
         PageReport.parse(text, isMainFrame)?.let(::onReport)
       }
     }
+    // Every frame: a player often sits in a frame of another site. The bundled pages play no sound.
+    if (!pane.bundled && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(webView, script("sound"), setOf("*"))
   }
 
   private fun onReport(report: PageReport) {
     when (report) {
+      is PageReport.Sound -> sound.report(report.frame, report.playing, SystemClock.elapsedRealtime())
       is PageReport.Scroll -> {
         val scale = if (report.width > 0) webView.width / report.width else 0.0
         scrollAreas = report.areas.map { it.copy(left = it.left * scale, top = it.top * scale, right = it.right * scale, bottom = it.bottom * scale) }
@@ -538,7 +572,7 @@ class PaneView(
         if (pane.onWallpaper || color == themeColor) return
         themeColor = color
         setBackgroundColor(color)
-        onThemeColor(this, color)
+        owner.onThemeColor(this)
       }
     }
   }
@@ -586,6 +620,7 @@ class PaneView(
       bridge?.forgetPage()
       errorView.visibility = GONE
       scrollAreas = emptyList()
+      sound.pageGone()
       showAddress(url)
     }
 
@@ -621,7 +656,7 @@ class PaneView(
      */
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
       Diagnostics.record(Diagnostics.Tag.PANE, "pane ${pane.id}: its renderer ${if (detail.didCrash()) "crashed" else "was stopped by Android"}; a new view loads it")
-      onRendererGone(this@PaneView, detail.didCrash())
+      owner.onRendererGone(this@PaneView, detail.didCrash())
       return true
     }
 
@@ -678,6 +713,8 @@ class PaneView(
       resultMsg.sendToTarget()
       return true
     }
+
+    override fun onShowFileChooser(view: WebView, done: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean = owner.onChooseFiles(this@PaneView, params, done)
 
     override fun onCloseWindow(window: WebView) {
       popups.remove(window)

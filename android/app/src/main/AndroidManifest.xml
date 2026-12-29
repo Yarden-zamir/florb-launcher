@@ -3,7 +3,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Required by react-native-launcher-kit on Android 11+ to list installed apps. -->
-    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
     <!-- Swipe down on a page with no page above opens the notifications. -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- The recent apps tile. Android grants it only when the person turns on Usage access for Florb. -->
@@ -233,5 +233,13 @@
           <action android:name="android.service.notification.NotificationListenerService" />
         </intent-filter>
       </service>
+      <!-- A camera app writes the picture for a website's file input here (FileChooser.kt). -->
+      <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.files"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
+      </provider>
     </application>
 </manifest>

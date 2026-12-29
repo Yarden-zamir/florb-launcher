@@ -22,7 +22,6 @@ import android.view.ContextThemeWrapper
 import android.view.Gravity
 import android.view.View
 import android.widget.PopupMenu
-import androidx.annotation.RequiresApi
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.yardenzamir.florb.AppWidgetGrid.Limits
@@ -143,6 +142,10 @@ class AppWidgets(
     }
     return match
   }
+
+  /** The widget of this phone on card [card] of box [boxId], or null for a "Tap to add … again" place. */
+  private fun widgetAt(view: AppWidgetPaneView, boxId: String, card: Int): Local? =
+    (match(view).placed.firstOrNull { it.box.id == boxId }?.cards?.getOrNull(card) as? Card.Bound)?.widget
 
   /** Stores [grid] in the layout and [local] here. */
   private fun commit(view: AppWidgetPaneView, grid: AppWidgetGrid, local: List<Local>) {
@@ -281,15 +284,14 @@ class AppWidgets(
   private fun toDp(px: Int): Int = (px / density).toInt()
 
   private fun rules(info: AppWidgetProviderInfo): AppWidgetGrid.Rules {
-    fun dp(px: Int) = (px / density).toInt()
     val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     return AppWidgetGrid.Rules(
-      minWidthDp = dp(info.minWidth),
-      minHeightDp = dp(info.minHeight),
-      minResizeWidthDp = dp(info.minResizeWidth),
-      minResizeHeightDp = dp(info.minResizeHeight),
-      maxResizeWidthDp = if (modern) dp(info.maxResizeWidth) else 0,
-      maxResizeHeightDp = if (modern) dp(info.maxResizeHeight) else 0,
+      minWidthDp = toDp(info.minWidth),
+      minHeightDp = toDp(info.minHeight),
+      minResizeWidthDp = toDp(info.minResizeWidth),
+      minResizeHeightDp = toDp(info.minResizeHeight),
+      maxResizeWidthDp = if (modern) toDp(info.maxResizeWidth) else 0,
+      maxResizeHeightDp = if (modern) toDp(info.maxResizeHeight) else 0,
       targetCellWidth = if (modern) info.targetCellWidth else 0,
       targetCellHeight = if (modern) info.targetCellHeight else 0,
       resizesHorizontally = info.resizeMode and AppWidgetProviderInfo.RESIZE_HORIZONTAL != 0,
@@ -420,7 +422,7 @@ class AppWidgets(
     manager.updateAppWidgetOptions(add.appWidgetId, sizeOptions(add, info, span))
     if (needsSetup(info)) {
       try {
-        startSetup(add.paneId, add.appWidgetId, info, REQUEST_CONFIGURE)
+        startSetup(add.paneId, add.appWidgetId, REQUEST_CONFIGURE)
         return
       } catch (_: SecurityException) {
         // The setup screen is not open to Florb: add the widget without it.
@@ -442,15 +444,10 @@ class AppWidgets(
     info.configure != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_RECONFIGURABLE != 0
 
   /** Starts the setup screen of widget [appWidgetId] of pane [paneId]. Throws when Android cannot start it. */
-  private fun startSetup(paneId: String, appWidgetId: Int, info: AppWidgetProviderInfo, requestCode: Int) {
+  private fun startSetup(paneId: String, appWidgetId: Int, requestCode: Int) {
     screenOf(paneId)
     try {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, requestCode, null)
-      } else {
-        val intent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).setComponent(info.configure).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-        activity.startActivityForResult(intent, requestCode)
-      }
+      host.startAppWidgetConfigureActivityForResult(activity, appWidgetId, 0, requestCode, null)
     } catch (error: RuntimeException) {
       screenOf(null)
       throw error
@@ -485,11 +482,13 @@ class AppWidgets(
    */
   private fun sizeOptions(add: Pending, info: AppWidgetProviderInfo, span: Span): Bundle {
     val view = checkNotNull(views[add.paneId]) { "The pane of an add is gone" }
-    val padded = when (val target = add.target) {
-      is Target.NewBox -> view.pane.grid.padding
-      is Target.Stack -> view.pane.grid.box(target.boxId)?.let(view.pane.grid::paddingOf) ?: view.pane.grid.padding
-      is Target.Card -> view.pane.grid.box(target.boxId)?.let(view.pane.grid::paddingOf) ?: view.pane.grid.padding
+    val grid = view.pane.grid
+    val boxId = when (val target = add.target) {
+      is Target.NewBox -> null
+      is Target.Stack -> target.boxId
+      is Target.Card -> target.boxId
     }
+    val padded = boxId?.let(grid::box)?.let(grid::paddingOf) ?: grid.padding
     val box = view.metrics.box(span)
     val (padW, padH) = padDp(info, padded)
     val width = toDp(box.width) - padW
@@ -530,7 +529,7 @@ class AppWidgets(
       is Target.Card -> {
         // The card can hold a widget id that Android deleted (its app was removed and installed again): the new widget
         // takes its place.
-        val dead = (match(view).placed.firstOrNull { it.box.id == target.boxId }?.cards?.getOrNull(target.index) as? Card.Bound)?.widget
+        val dead = widgetAt(view, target.boxId, target.index)
         dead?.let { delete(it.appWidgetId) }
         commit(view, grid, local.filter { it != dead } + Local(add.appWidgetId, provider, target.boxId))
         view.showCard(target.boxId, target.index)
@@ -570,8 +569,7 @@ class AppWidgets(
   override fun boxMenu(view: AppWidgetPaneView, boxId: String, card: Int, anchor: View): PopupMenu? {
     val grid = view.pane.grid
     val box = grid.box(boxId) ?: return null
-    val shown = match(view).placed.firstOrNull { it.box.id == boxId }?.cards?.getOrNull(card)
-    val appWidgetId = (shown as? Card.Bound)?.widget?.appWidgetId
+    val appWidgetId = widgetAt(view, boxId, card)?.appWidgetId
     val info = appWidgetId?.let { manager.getAppWidgetInfo(it) }
     val menu = PopupMenu(ContextThemeWrapper(activity, android.R.style.Theme_DeviceDefault), anchor, Gravity.CENTER)
     fun item(text: Int, run: () -> Unit) = menu.menu.add(text).setOnMenuItemClickListener { run(); true }
@@ -595,7 +593,7 @@ class AppWidgets(
     if (info != null && canReconfigure(info)) {
       item(R.string.app_widgets_reconfigure) {
         try {
-          startSetup(view.pane.id, appWidgetId, info, REQUEST_RECONFIGURE)
+          startSetup(view.pane.id, appWidgetId, REQUEST_RECONFIGURE)
         } catch (_: RuntimeException) {
           activity.toast(R.string.pane_no_handler, info.loadLabel(activity.packageManager))
         }
@@ -612,7 +610,7 @@ class AppWidgets(
     val grid = view.pane.grid
     val box = grid.box(boxId) ?: return
     if (card !in box.widgets.indices || box.widgets.size < 2) return
-    val gone = (match(view).placed.firstOrNull { it.box.id == boxId }?.cards?.getOrNull(card) as? Card.Bound)?.widget
+    val gone = widgetAt(view, boxId, card)
     gone?.let { delete(it.appWidgetId) }
     commit(view, grid.with(box.copy(widgets = box.widgets.filterIndexed { index, _ -> index != card })), local(view.pane.id).filter { it != gone })
   }
@@ -629,7 +627,6 @@ class AppWidgets(
    * An app asked to add a widget (`requestPinAppWidget`, only while Florb is the default Home app). It goes to the
    * first free place of the first Android widget pane of [panes] where it fits. Returns what to tell the person.
    */
-  @RequiresApi(Build.VERSION_CODES.O)
   fun acceptPin(request: LauncherApps.PinItemRequest, panes: List<AppWidgetPane>): String {
     val info = request.getAppWidgetProviderInfo(activity) ?: return activity.getString(R.string.app_widgets_none)
     val pane = panes.firstOrNull() ?: return activity.getString(R.string.app_widgets_pin_no_pane)
@@ -661,7 +658,6 @@ class AppWidgets(
 
   /** Ids that the host holds but no pane names: left over from an add that the launcher did not see end. */
   private fun deleteUnknownIds() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val known = prefs.all.keys.flatMap { local(it) }.map { it.appWidgetId }.toSet()
     host.appWidgetIds.filter { it !in known }.forEach { host.deleteAppWidgetId(it) }
   }
