@@ -12,6 +12,7 @@ import { call, setData } from '../store';
 import { badgeFor } from '../badges';
 import { Icon } from '../ui/Icon';
 import { Menu, type MenuRequest } from '../ui/Menu';
+import { SearchField } from '../ui/SearchField';
 import { SearchPanel } from '../ui/SearchPanel';
 import { useLayer } from '../ui/layers';
 import { Notices } from '../ui/Notices';
@@ -163,26 +164,7 @@ function Drawer({ state, data, mode }: { state: LauncherState; data: LauncherDat
         }
       >
         <div class="drawer-head" style={{ paddingTop: `${state.insets.top + 8}px` }} onPointerDown={event => event.stopPropagation()}>
-          <input
-            ref={input}
-            class="search"
-            type="search"
-            dir="auto"
-            aria-label="Search apps"
-            value={query}
-            placeholder="Search apps"
-            autocomplete="off"
-            autocorrect="off"
-            autocapitalize="off"
-            spellcheck={false}
-            enterKeyHint="go"
-            onInput={event => setQuery(event.currentTarget.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter' && first !== undefined) {
-                open(first, null);
-              }
-            }}
-          />
+          <SearchField inputRef={input} label="Search apps" placeholder="Search apps" value={query} onInput={setQuery} onGo={() => first !== undefined && open(first, null)} />
           <button
             class="gear"
             aria-label="Settings"

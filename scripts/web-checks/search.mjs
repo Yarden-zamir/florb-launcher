@@ -36,7 +36,7 @@ const rowTitles = page => page.locator('.search-row .search-title').allTextConte
 const rowBoxes = page => page.locator('.search-row').evaluateAll(rows => rows.map(row => [row.getBoundingClientRect().top, row.getBoundingClientRect().height, row.querySelector('.search-icon')?.getBoundingClientRect().width ?? 0, row.querySelector('.search-icon')?.getBoundingClientRect().height ?? 0]));
 
 check('search with an empty query shows the recent results with their icons; a typed query moves no row (R45, R46)', async () => {
-  const { page, context, errors, asked } = await openSearch({ grid: GRID }, SAMPLE_RECENTS);
+  const { page, asked } = await openSearch({ grid: GRID }, SAMPLE_RECENTS);
   await page.locator('.search-row').first().waitFor();
   // The icon boxes in the first frame that has rows, before any image loads.
   const first = await rowBoxes(page);
@@ -52,12 +52,10 @@ check('search with an empty query shows the recent results with their icons; a t
   const [typed] = await rowBoxes(page);
   assert.deepEqual(typed, top, 'the first row moved when the query came');
   await page.screenshot({ path: join(SHOTS, 'search-typed.png') });
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('opening a result puts it first once; long press removes one recent result or all (R45)', async () => {
-  const { page, context, errors } = await openSearch({ grid: GRID }, SAMPLE_RECENTS);
+  const { page } = await openSearch({ grid: GRID }, SAMPLE_RECENTS);
   await page.locator('input.search').fill('cam');
   await page.locator('.search-row', { hasText: 'Camera' }).first().click();
   await page.locator('input.search').waitFor();
@@ -72,12 +70,10 @@ check('opening a result puts it first once; long press removes one recent result
   await page.locator('.menu').getByText('Clear all recent', { exact: true }).click();
   assert.equal(await page.locator('.search-row').count(), 0);
   assert(await page.locator('.search-hint').isVisible(), 'no hint after Clear');
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('long press on a search result adds it to Home: app, shortcut, contact, web search, provider link; a sum has no menu (R47)', async () => {
-  const { page, context, errors, requests } = await openSearch({ grid: GRID, 'pane:home': { items: [] } }, []);
+  const { page, requests } = await openSearch({ grid: GRID, 'pane:home': { items: [] } }, []);
   const add = async (query, title) => {
     await page.locator('input.search').fill(query);
     const row = page.locator('.search-row', { has: page.locator('.search-title', { hasText: new RegExp(`^${title}$`) }) });
@@ -122,20 +118,16 @@ check('long press on a search result adds it to Home: app, shortcut, contact, we
   await longPress(page, page.locator('.tile[aria-label="Dana Levi"]'));
   await page.locator('.menu').getByText('Remove', { exact: true }).click();
   assert.equal((await stored(page))['pane:home'].items.length, 4);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('Add to Home from search on a full Home says so and adds nothing (R47)', async () => {
   const full = Array.from({ length: GRID.columns * GRID.rows }, (_, index) => appItem(`a${index}`, index % GRID.columns, Math.floor(index / GRID.columns), 'clock'));
-  const { page, context, errors } = await openSearch({ grid: GRID, 'pane:home': { items: full } }, []);
+  const { page } = await openSearch({ grid: GRID, 'pane:home': { items: full } }, []);
   await page.locator('input.search').fill('weather');
   await longPress(page, page.locator('.search-row', { hasText: 'Search the web' }).first());
   await page.locator('.menu').getByText('Add to Home', { exact: true }).click();
   await page.locator('.notice', { hasText: 'Home is full' }).waitFor();
   assert.equal((await stored(page))['pane:home'].items.length, full.length);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 const rowOf = (page, title) => page.locator('.search-row', { has: page.locator('.search-title', { hasText: new RegExp(`^${title.replace(/[.+*?()[\]\\]/g, '\\$&')}$`) }) }).first();
@@ -164,7 +156,7 @@ async function dragRow(page, locator, dx, dy) {
 }
 
 check('a contact is one row: the whole name on the first line, chips with labels under it that wrap; late rows move no row (R53, R65)', async () => {
-  const { page, context, errors, requests } = await openSearch({ grid: GRID }, []);
+  const { page, requests } = await openSearch({ grid: GRID }, []);
   await page.locator('input.search').fill('dan');
   await rowOf(page, 'Dana Levi').waitFor();
   const webTop = await rowOf(page, 'dan').evaluate(row => row.getBoundingClientRect().top);
@@ -197,12 +189,10 @@ check('a contact is one row: the whole name on the first line, chips with labels
   await page.waitForFunction(() => document.querySelector('input.search')?.value === '');
   assert.deepEqual((await subtitles(page))[0], 'Open · WhatsApp · Message +972 54-123-4567');
   assert.equal(await page.locator('.search-row').first().locator('.detail-badge').count(), 1);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('a narrow search (a mini card) keeps the whole name and wraps the chips (R65)', async () => {
-  const { page, context, errors } = await openSearch({ grid: GRID }, []);
+  const { page } = await openSearch({ grid: GRID }, []);
   await page.setViewportSize({ width: 260, height: 700 });
   await page.locator('input.search').fill('dana');
   const dana = rowOf(page, 'Dana Levi');
@@ -212,12 +202,10 @@ check('a narrow search (a mini card) keeps the whole name and wraps the chips (R
   const overflow = await dana.locator('.search-chip').evaluateAll(chips => chips.some(chip => chip.getBoundingClientRect().right > innerWidth));
   assert(!overflow, 'a chip leaves the screen');
   await page.screenshot({ path: join(SHOTS, 'search-contact-narrow.png') });
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('typed numbers, emails, links, places and settings pages act at once; person shortcuts without a contact are one row (R54)', async () => {
-  const { page, context, errors, requests } = await openSearch({ grid: GRID }, []);
+  const { page, requests } = await openSearch({ grid: GRID }, []);
   const first = async query => {
     await page.locator('input.search').fill(query);
     await page.locator('.search-row.top').waitFor();
@@ -243,12 +231,10 @@ check('typed numbers, emails, links, places and settings pages act at once; pers
   await page.locator('input.search').fill('yoni');
   await rowOf(page, 'Yoni Bar').waitFor();
   assert.deepEqual(await rowOf(page, 'Yoni Bar').locator('.search-subtitle').textContent(), 'Messages');
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('Add to Home of a contact detail chip stores its kind, label and place, never the number; the tile does that action (R55)', async () => {
-  const { page, context, errors, requests } = await openSearch({ grid: GRID, 'pane:home': { items: [] } }, []);
+  const { page, requests } = await openSearch({ grid: GRID, 'pane:home': { items: [] } }, []);
   await page.locator('input.search').fill('dana');
   const chip = rowOf(page, 'Dana Levi').locator('.search-chip[aria-label="Mobile · Default"]');
   await chip.waitFor();
@@ -263,12 +249,10 @@ check('Add to Home of a contact detail chip stores its kind, label and place, ne
   await page.locator('.tile[aria-label="Dana Levi · Mobile"]').click();
   await page.waitForTimeout(100);
   assert(requests.some(text => text.includes('openContact') && text.includes('action: call')), `no call: ${requests}`);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('Search settings turn a source off: with contacts off the person is one row of app shortcuts (R54)', async () => {
-  const { page, context, errors } = await openSearch({ grid: GRID }, []);
+  const { page } = await openSearch({ grid: GRID }, []);
   await tap(page.locator('.search-settings-link'));
   await page.locator('.sheet h2', { hasText: 'Search settings' }).waitFor();
   await page.waitForTimeout(400);
@@ -279,12 +263,10 @@ check('Search settings turn a source off: with contacts off the person is one ro
   await page.locator('input.search').fill('dana');
   await rowOf(page, 'Dana Levi').waitFor();
   assert.deepEqual(await chipLabels(rowOf(page, 'Dana Levi')), ['Messages', 'Phone', 'Gmail']);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('a swipe right or left on a row runs its action; a vertical move does not; settings change the action of a type (R66)', async () => {
-  const { page, context, errors, requests } = await openSearch({ grid: GRID }, []);
+  const { page, requests } = await openSearch({ grid: GRID }, []);
   const asked = text => requests.filter(request => request.includes(text)).length;
   await page.locator('input.search').fill('+972541234567');
   const number = page.locator('.search-row.top');
@@ -309,19 +291,17 @@ check('a swipe right or left on a row runs its action; a vertical move does not;
   const numbers = page.locator('.swipe-type', { hasText: 'Typed numbers' });
   await numbers.waitFor();
   await tap(numbers.locator('.row', { hasText: 'Swipe right' }).getByRole('radio', { name: 'WhatsApp' }));
-  assert.deepEqual((await stored(page)).searchSettings.swipes, { number: { right: 'whatsapp', left: 'message' } });
+  assert.deepEqual((await stored(page)).searchSettings.swipes, { number: { right: 'whatsapp' } });
   await page.mouse.click(200, 40);
   await page.locator('input.search').fill('+972541234567');
   await dragRow(page, page.locator('.search-row.top'), 220, 0);
   assert.equal(requests.filter(text => text.includes('quickAction') && text.includes('whatsapp')).length, 1, `no WhatsApp: ${requests}`);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('a vertical touch drag that starts on a row with side swipes scrolls the results, at full size and in a portal (R66, R68)', async () => {
   // A portal of 4 × 2 cells is about this size on a phone.
   for (const viewport of [{ width: 412, height: 915 }, { width: 380, height: 190 }]) {
-    const { page, context, errors } = await openSearch({ grid: GRID }, [], { viewport, hasTouch: true });
+    const { page, context } = await openSearch({ grid: GRID }, [], { viewport, hasTouch: true });
     await page.locator('input.search').fill('a');
     const row = page.locator('.search-row[data-florb-swipe~="left"]').first();
     await row.waitFor();
@@ -340,20 +320,18 @@ check('a vertical touch drag that starts on a row with side swipes scrolls the r
     const scrolled = await page.locator('.search-results').evaluate(element => element.scrollTop);
     assert(scrolled > 50, `the results scrolled ${scrolled} px at ${viewport.width} × ${viewport.height}`);
     assert.equal(await page.locator('.search-row.swiping').count(), 0, 'a row swiped');
-    assert.deepEqual(errors, []);
-    await context.close();
   }
 });
 
 check('long press on a chip: never show WhatsApp here; the settings list it with the apps that never message (R64)', async () => {
-  const { page, context, errors } = await openSearch({ grid: GRID }, []);
+  const { page } = await openSearch({ grid: GRID }, []);
   await page.locator('input.search').fill('dana');
   const dana = rowOf(page, 'Dana Levi');
   const whatsapp = dana.locator('.search-chip[aria-label="WhatsApp"]');
   await whatsapp.waitFor();
   await longPress(page, whatsapp);
   await page.locator('.menu').getByText('Never show WhatsApp here', { exact: true }).click();
-  assert.deepEqual((await stored(page)).searchSettings.handlers, { defaults: {}, blocked: { message: ['com.whatsapp'] }, hidden: [] });
+  assert.deepEqual((await stored(page)).searchSettings.handlers, { blocked: { message: ['com.whatsapp'] } });
   await page.waitForTimeout(50);
   assert(!(await chipLabels(dana)).includes('WhatsApp'), 'the WhatsApp chip still shows');
   // A long press on an app row hides the app from search.
@@ -375,6 +353,4 @@ check('long press on a chip: never show WhatsApp here; the settings list it with
   assert.deepEqual((await stored(page)).searchSettings.handlers.defaults, { email: 'sample.gmail' });
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(SHOTS, 'search-settings-handlers.png') });
-  assert.deepEqual(errors, []);
-  await context.close();
 });

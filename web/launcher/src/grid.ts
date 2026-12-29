@@ -253,21 +253,7 @@ export function updateDynamic(items: ReadonlyArray<GridItem>, folderId: string, 
  * shortcut is not its app: an app with a shortcut on the grid is not on the grid.
  */
 export function tileApps(tile: Tile): ReadonlyArray<string> {
-  switch (tile.kind) {
-    case 'app':
-      return [tile.packageName];
-    case 'folder':
-      return tile.tiles.flatMap(entry => tileApps(entry.tile));
-    case 'shortcut':
-    case 'contact':
-    case 'link':
-    case 'dynamic':
-    case 'widget':
-    case 'portal':
-    case 'glance':
-    case 'unknown':
-      return [];
-  }
+  return tile.kind === 'app' ? [tile.packageName] : tile.kind === 'folder' ? tile.tiles.flatMap(entry => tileApps(entry.tile)) : [];
 }
 
 /** The size of a new portal (README R68): 4 × 2 cells, or less on a smaller grid. */

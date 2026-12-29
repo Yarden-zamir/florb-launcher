@@ -4,6 +4,8 @@
  * Bluetooth names never leave it; this file has the types, the parser and the words, for the layout editor and the
  * pages. Pure TypeScript without DOM types.
  */
+import { isObject } from '../../../../src/util';
+import { keep } from '../keep';
 import { MATCHES, ruleText, type Match } from './rule';
 
 /** Days as JavaScript's `Date.getDay`: 0 is Sunday. */
@@ -44,10 +46,6 @@ export function contextNeeds(rule: ContextRule): ContextNeeds {
 
 type Fail = (message: string) => never;
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function minute(value: unknown, what: string, fail: Fail): number {
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value >= DAY_MINUTES) {
     fail(`${what} is not a minute of the day from 0 to ${DAY_MINUTES - 1}`);
@@ -66,15 +64,15 @@ function parseCondition(value: unknown, what: string, fail: Fail): ContextCondit
       if (!Array.isArray(days) || days.length === 0 || days.some(day => !(WEEKDAYS as ReadonlyArray<unknown>).includes(day)) || new Set(days).size !== days.length) {
         fail(`${what}.days is not a list of 1 to 7 days from 0 (Sunday) to 6`);
       }
-      return { kind, from: minute(value.from, `${what}.from`, fail), to: minute(value.to, `${what}.to`, fail), days: days as Weekday[] };
+      return keep(value, { kind, from: minute(value.from, `${what}.from`, fail), to: minute(value.to, `${what}.to`, fail), days: days as Weekday[] });
     }
     case 'wifi':
-      return { kind, ssid: ruleText(value.ssid, CONTEXT_LIMITS.name, `${what}.ssid`, fail) };
+      return keep(value, { kind, ssid: ruleText(value.ssid, CONTEXT_LIMITS.name, `${what}.ssid`, fail) });
     case 'bluetooth':
-      return { kind, name: ruleText(value.name, CONTEXT_LIMITS.name, `${what}.name`, fail) };
+      return keep(value, { kind, name: ruleText(value.name, CONTEXT_LIMITS.name, `${what}.name`, fail) });
     case 'charging':
     case 'headphones':
-      return { kind };
+      return keep(value, { kind });
   }
 }
 
@@ -85,7 +83,7 @@ export function parseContextRule(value: unknown, what: string, fail: Fail): Cont
   if (!(MATCHES as ReadonlyArray<unknown>).includes(value.match)) {
     fail(`${what}.match is not one of ${MATCHES.join(', ')}`);
   }
-  return { match: value.match as Match, conditions: value.conditions.map((each, index) => parseCondition(each, `${what}.conditions[${index}]`, fail)) };
+  return keep(value, { match: value.match as Match, conditions: value.conditions.map((each, index) => parseCondition(each, `${what}.conditions[${index}]`, fail)) });
 }
 
 // --- Words ----------------------------------------------------------------------------------------------------------

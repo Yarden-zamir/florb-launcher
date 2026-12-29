@@ -62,12 +62,13 @@ class SearchPolicyTest {
     for (bad in listOf(
       """{"engine":{"kind":"custom","template":"http://s.example/?q=%s"}}""",
       """{"engine":{"kind":"custom","template":"https://s.example/"}}""",
-      """{"engine":{"kind":"bing"}}""",
-      """{"handlers":{"defaults":{"fax":"$gmail"}}}""",
       """{"handlers":{"blocked":{"email":["not a package"]}}}""",
       """{"handlers":{"hidden":"$gmail"}}""",
     )) assertThrows(bad, IllegalArgumentException::class.java) { SearchPolicy.parse(JSONObject(bad)) }
     assertEquals(SearchPolicy.DEFAULTS, SearchPolicy.parse(null))
+    // A kind of a newer Florb falls back alone.
+    assertEquals(SearchPolicy.DEFAULTS, SearchPolicy.parse(JSONObject("""{"engine":{"kind":"bing"},"handlers":{"defaults":{"fax":"$gmail"},"blocked":{"fax":["$gmail"]}}}""")))
+    assertEquals(mapOf(Kind.EMAIL to gmail), handlers("""{"engine":{"kind":"bing"},"handlers":{"defaults":{"fax":"$gmail","email":"$gmail"}}}""").defaults)
     assertEquals(SearchPolicy.DEFAULTS, SearchPolicy.parse(JSONObject("""{"off":["maps"]}""")))
   }
 

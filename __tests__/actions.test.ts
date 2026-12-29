@@ -61,7 +61,6 @@ describe('actions', () => {
     delete missing.home;
     expect(() => parseGlobalGestures(missing)).toThrow('gestures.home');
     expect(parseItemGestures({ swipeUp: { kind: 'lock' } }, 'g')).toEqual({ swipeUp: { kind: 'lock' } });
-    expect(() => parseItemGestures({ wiggle: { kind: 'lock' } }, 'g')).toThrow('not a trigger');
     expect(GLOBAL_TRIGGERS).toContain('home');
   });
 

@@ -13,7 +13,7 @@ import { coverApp, resolveFolderStyle, styleOf } from '../folderStyle';
 import { DEFAULT_GLANCE } from '../glance';
 import { drawOrder, tileApps } from '../grid';
 import { AddPaneSheet } from '../grid/AddPaneSheet';
-import { phoneFacts, shortNote, slotsOf } from '../grid/dynamic';
+import { accessNote, phoneFacts, slotsOf } from '../grid/dynamic';
 import { askAccess, folderEntries } from '../grid/folderMenu';
 import { FolderOverlay } from '../grid/FolderOverlay';
 import { FolderTile } from '../grid/FolderTile';
@@ -26,7 +26,7 @@ import { TileSheet, type TileSheetKind } from '../grid/TileSheet';
 import { EMPTY_CANVAS, KEYS, NAME_LIMIT, isFolder, isIconTile, newId, toJson, type AnyFolderTile, type CanvasData, type CanvasItem, type CanvasTile, type DockEntry, type LauncherData, type TextTile, type Tile } from '../model';
 import { followPointer, press, type Point } from '../press';
 import type { Bounds, LauncherState } from '../protocol';
-import { missingAccess, ruleApps } from '../rules/match';
+import { ruleApps } from '../rules/match';
 import type { Preset } from '../rules/presets';
 import { allTags } from '../rules/tags';
 import { call, notify, setData } from '../store';
@@ -407,30 +407,18 @@ function Canvas({ state, data }: { state: LauncherState; data: LauncherData }) {
       }
       case 'folder':
       case 'dynamic': {
-        const cells = folderCells(box);
-        const slots = slotsIn(tile);
-        const note = tile.kind === 'dynamic' ? shortNote(missingAccess(tile.rule, facts)) : undefined;
+        const { w, h, ...cell } = folderCells(box);
         return (
           <FolderTile
-            kind={tile.kind}
-            style={styleOf(data.grid, tile)}
-            name={tile.name}
-            slots={slots}
-            overflow={tile.overflow}
-            w={cells.w}
-            h={cells.h}
+            tile={tile}
+            slots={slotsIn(tile)}
+            w={w}
+            h={h}
             apps={apps}
             grid={data.grid}
-            iconSize={Math.max(20, Math.min(data.grid.iconSize, cells.cellW - 12, cells.cellH - 28))}
-            cellW={cells.cellW}
-            cellH={cells.cellH}
-            hidden={null}
-            dropping={false}
-            cover={coverApp(tile, slots)}
-            {...(note === undefined ? {} : { note })}
+            cell={{ ...cell, iconSize: Math.max(20, Math.min(data.grid.iconSize, cell.cellW - 12, cell.cellH - 28)) }}
+            note={accessNote(tile, facts)}
             privateImages
-            swipes=""
-            label={tile.kind === 'folder' ? nameOf(tile) : `Dynamic folder ${tile.name}`}
             pressFolder={() => undefined}
             pressSlot={() => () => undefined}
             badgeOf={badgeOf}

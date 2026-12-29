@@ -18,5 +18,6 @@ import './web-checks/portals.mjs';
 import './web-checks/canvas.mjs';
 import './web-checks/profiles.mjs';
 import './web-checks/polish.mjs';
+import './web-checks/private.mjs';
 
 await runChecks();

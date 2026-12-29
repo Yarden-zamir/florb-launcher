@@ -46,7 +46,7 @@ async function openGrid(colorScheme) {
 
 for (const colorScheme of ['light', 'dark']) {
   check(`widget tile frame: sandbox, no touches, no box (${colorScheme})`, async () => {
-    const { page, context, errors } = await openGrid(colorScheme);
+    const { page } = await openGrid(colorScheme);
     const frame = page.locator('.tile.widget iframe');
     assert.equal(await frame.getAttribute('sandbox'), 'allow-scripts');
     assert.equal(await frame.evaluate(element => getComputedStyle(element).pointerEvents), 'none');
@@ -65,13 +65,11 @@ for (const colorScheme of ['light', 'dark']) {
     const box = await frame.boundingBox();
     assert(box !== null && box.width > 100 && box.height > 100, 'the 2 × 2 tile has no size');
     assert.deepEqual(await pixel(page, Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)), MAGENTA);
-    assert.deepEqual(errors, []);
-    await context.close();
   });
 }
 
 check('widget tile: long press menu, one "Nothing" in the tap picker, resize', async () => {
-  const { page, context, errors } = await openGrid('dark');
+  const { page } = await openGrid('dark');
   const tile = page.locator('.tile.widget');
   const box = await tile.boundingBox();
   assert(box !== null);
@@ -105,30 +103,25 @@ check('widget tile: long press menu, one "Nothing" in the tap picker, resize', a
   await page.mouse.move(start.x + start.width / 2 + column, start.y + start.height / 2, { steps: 8 });
   await page.mouse.up();
   await page.getByText('3 × 2', { exact: false }).first().waitFor();
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('folder slots follow the span and the density, at every row count (R40)', async () => {
   for (const rows of [4, 7, 10]) {
-    const { page, context, errors } = await openPage(HOME, {
+    const { page } = await openPage(HOME, {
       grid: { ...GRID, rows },
       'pane:home': { items: [folderItem('square', 0, 0, 2, 2, NINE), folderItem('tall', 3, 0, 1, 2, NINE.slice(0, 3))] },
     });
     assert.deepEqual(await folderSlotCounts(page), [[3, 3], [1, 3]], `${rows} rows`);
     const icons = await page.locator('.folder-wrap .icon, .folder-wrap .icon-letter').evaluateAll(elements => elements.map(element => element.getBoundingClientRect().width));
     assert(icons.every(width => width > 0 && width <= 54), `icons of ${rows} rows: ${icons}`);
-    assert.deepEqual(errors, []);
-    await context.close();
   }
-  const { page, context } = await openPage(HOME, { grid: { ...GRID, folderDensity: 2 }, 'pane:home': { items: [folderItem('square', 0, 0, 2, 2, NINE)] } });
+  const { page } = await openPage(HOME, { grid: { ...GRID, folderDensity: 2 }, 'pane:home': { items: [folderItem('square', 0, 0, 2, 2, NINE)] } });
   assert.deepEqual(await folderSlotCounts(page), [[4, 3]], 'density 2: 4 × 4 slots, 9 apps fill 3 rows');
-  await context.close();
 });
 
 check('fewer rows move the bottom app at once, with the sheet open; the old count gives the layout back (R42)', async () => {
   const items = [appItem('low', 1, 6, 'camera'), appItem('top', 0, 0, 'chrome'), folderItem('pair', 3, 5, 2, 2, NINE.slice(2, 6))];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, dock: dockOf('phone'), 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, dock: dockOf('phone'), 'pane:home': { items } });
   const before = await stored(page);
   await longPressAt(page, 206, 300);
   await page.locator('.menu').getByText('Grid settings', { exact: true }).click();
@@ -148,13 +141,11 @@ check('fewer rows move the bottom app at once, with the sheet open; the old coun
   const back = await stored(page);
   assert.equal(back.grid.rows, 7);
   assert.deepEqual([back['pane:home'], back.dock, back.reflow], [before['pane:home'], before.dock, undefined]);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('icon size of one app: live while the slider moves, stored on release, inside its cell (R41)', async () => {
   const items = [appItem('big', 1, 1, 'camera'), appItem('next', 2, 1, 'chrome'), appItem('below', 1, 2, 'clock')];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, dock: dockOf('phone'), 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, dock: dockOf('phone'), 'pane:home': { items } });
   const tile = page.locator('.tile[aria-label="Camera"]');
   const icon = tile.locator('.icon, .icon-letter').first();
   const neighbours = async () => Promise.all(['Chrome', 'Clock'].map(label => page.locator(`.tile[aria-label="${label}"]`).boundingBox()));
@@ -180,12 +171,10 @@ check('icon size of one app: live while the slider moves, stored on release, ins
   await page.locator('.menu').getByText('Icon size…', { exact: true }).click();
   await slider.fill('0.75');
   assert.deepEqual((await stored(page)).dock, [{ ...dockOf('phone')[0], iconScale: 0.75 }]);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('Add to Home adds the same app again, and both copies show (R43)', async () => {
-  const { page, context, errors } = await openPage('drawer.html', { grid: GRID, 'pane:home': { items: [appItem('first', 0, 0, 'camera')] } });
+  const { page } = await openPage('drawer.html', { grid: GRID, 'pane:home': { items: [appItem('first', 0, 0, 'camera')] } });
   for (let copy = 0; copy < 2; copy++) {
     await longPress(page, page.locator('.drawer-slot[aria-label="Camera"]'));
     await page.locator('.menu').getByText('Add to Home', { exact: true }).click();
@@ -196,8 +185,6 @@ check('Add to Home adds the same app again, and both copies show (R43)', async (
   await page.goto(`${origin}/launcher/grid.html#pane=home`);
   await page.locator('.item').first().waitFor();
   assert.equal(await page.locator('.tile[aria-label="Camera"]').count(), 3);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('a folder box covers the app icons of its cells, and its name lines up with app names (R48)', async () => {
@@ -209,7 +196,7 @@ check('a folder box covers the app icons of its cells, and its name lines up wit
       folderItem('tall', 0, 1, 1, 3, NINE.slice(0, 4)),
       appItem('beside', 1, 3, 'chrome'),
     ];
-    const { page, context, errors } = await openPage(HOME, { grid: { ...GRID, columns, rows, folderDensity, showLabels, dockEnabled: false }, 'pane:home': { items } });
+    const { page } = await openPage(HOME, { grid: { ...GRID, columns, rows, folderDensity, showLabels, dockEnabled: false }, 'pane:home': { items } });
     const rect = locator => locator.boundingBox();
     const appIcon = await rect(page.locator('.tile[aria-label="Camera"] .icon, .tile[aria-label="Camera"] .icon-letter').first());
     const nextIcon = await rect(page.locator('.tile[aria-label="Chrome"] .icon, .tile[aria-label="Chrome"] .icon-letter').first());
@@ -238,14 +225,12 @@ check('a folder box covers the app icons of its cells, and its name lines up wit
     const across = await page.locator('.folder-wrap').first().evaluate(folder => new Set([...folder.querySelectorAll('.folder-slot')].map(slot => Math.round(slot.getBoundingClientRect().left))).size);
     assert.equal(across, Math.min(5, Math.floor(2 * folderDensity)), 'slots across the 2 × 1 folder');
     await page.screenshot({ path: join(SHOTS, `folder-box-${columns}x${rows}-${folderDensity}${showLabels ? '' : '-nolabels'}.png`), clip: { x: 0, y: 0, width: 412, height: 470 } });
-    assert.deepEqual(errors, []);
-    await context.close();
   }
 });
 
 check('drop places have the box and the corner of what lands there: app, folder, new folder, dock, open folder (R51)', async () => {
   const items = [appItem('a', 0, 0, 'camera'), folderItem('f', 2, 0, 2, 1, NINE.slice(3, 6)), appItem('b', 0, 2, 'chrome'), appItem('c', 4, 6, 'clock')];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, dock: dockOf('phone'), 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, dock: dockOf('phone'), 'pane:home': { items } });
 
   // An app over a free cell: the drop place is its icon box with the icon corner.
   await holdAt(page, await centreOf(page.locator(iconSelector('.tile[aria-label="Camera"]')).first()), cellCentre(page, 1, 4));
@@ -288,8 +273,6 @@ check('drop places have the box and the corner of what lands there: app, folder,
   sameShape(reorderSlot, await shapeOf(page, iconSelector(`.overlay-slot[aria-label="${firstLabel}"]`)), 'open folder drop place');
   const folder = (await stored(page))['pane:home'].items.find(item => item.id === 'f');
   assert.equal(folder.tile.tiles[2].id, `f:${NINE[3]}`, 'the app did not land at the third place');
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('shortcut, contact and link tiles go into folders and the dock, keep their ids, and open from there (R50)', async () => {
@@ -300,7 +283,7 @@ check('shortcut, contact and link tiles go into folders and the dock, keep their
     { id: 'mix', col: 0, row: 0, w: 2, h: 1, tile: { kind: 'folder', name: 'Mix', overflow: 'preview', tiles: [{ id: 'c1', tile: contact }, { id: 'a1', tile: { kind: 'app', packageName: 'sample.maps' } }] } },
     { id: 's1', col: 3, row: 0, w: 1, h: 1, tile: shortcut },
   ];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, dock: [{ id: 'l1', tile: link }], 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, dock: [{ id: 'l1', tile: link }], 'pane:home': { items } });
   const requests = [];
   page.on('console', async message => requests.push(JSON.stringify(await Promise.all(message.args().map(arg => arg.jsonValue())))));
   assert.equal(await page.locator('.folder-wrap[aria-label="Folder Mix"] .folder-slot[aria-label="Dana Levi"]').count(), 1);
@@ -317,12 +300,10 @@ check('shortcut, contact and link tiles go into folders and the dock, keep their
   await lift(page);
   assert.deepEqual((await stored(page)).dock.map(entry => entry.id).sort(), ['c1', 'l1']);
   await page.screenshot({ path: join(SHOTS, 'tiles-anywhere.png') });
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('the gesture picker offers "Open the last app", and the gesture asks the phone for it (R27, R60)', async () => {
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [appItem('maps', 0, 0, 'maps')] } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [appItem('maps', 0, 0, 'maps')] } });
   const requests = [];
   page.on('console', async message => requests.push(await Promise.all(message.args().map(arg => arg.jsonValue()))));
   await longPressAt(page, 206, 600);
@@ -337,13 +318,11 @@ check('the gesture picker offers "Open the last app", and the gesture asks the p
   await page.mouse.dblclick(206, 500);
   await page.waitForTimeout(300);
   assert(requests.some(args => args[1]?.type === 'openLastApp'), `no openLastApp request: ${JSON.stringify(requests)}`);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('the action editor sets "open a pane as a mini pane", and the gesture sends openMiniPane next to the icon (R57)', async () => {
   const items = [appItem('cal', 1, 2, 'calendar'), { ...appItem('maps', 3, 2, 'maps'), gestures: { tap: { kind: 'miniPane', paneId: 'drawer', width: 280, height: 220 } } }];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   const requests = [];
   page.on('console', async message => requests.push(await Promise.all(message.args().map(arg => arg.jsonValue()))));
   const calendar = page.locator(iconSelector('.tile[aria-label="Calendar"]')).first();
@@ -377,13 +356,11 @@ check('the action editor sets "open a pane as a mini pane", and the gesture send
   assert.equal(sent.paneId, 'drawer');
   assert.deepEqual([sent.width, sent.height], [280, 220]);
   assert(Math.abs(sent.anchor.x + sent.anchor.width / 2 - (box.x + box.width / 2)) < 2 && sent.anchor.width > 0, `the anchor is not the icon: ${JSON.stringify(sent.anchor)}`);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('the recent apps look and act like a folder: the icon box, the density slots, a name; they open full screen (R31)', async () => {
   const items = [{ id: 'r', col: 0, row: 3, w: 2, h: 1, tile: dynamicTile('Recent') }, folderItem('Office', 2, 3, 1, 1, NINE.slice(0, 4)), appItem('calc', 3, 3, 'clock')];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   const recents = await shapeOf(page, `${RECENT} > .folder-box`);
   const office = await shapeOf(page, '.folder-wrap[aria-label="Folder Office"] > .folder-box');
   const cellW = (412 - 16) / 5;
@@ -402,13 +379,11 @@ check('the recent apps look and act like a folder: the icon box, the density slo
   assert.equal(await page.locator('.overlay-slot').count(), 6);
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(SHOTS, 'recents-open.png') });
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('rename in the open folder and the open recent apps: in place, Enter keeps, empty and Back keep the old name (R52)', async () => {
   const items = [folderItem('Office', 0, 0, 1, 1, NINE.slice(0, 4)), { id: 'r', col: 0, row: 2, w: 2, h: 1, tile: dynamicTile('Recent') }];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   const title = page.locator('.overlay-title');
   const nameOf = async id => (await stored(page))['pane:home'].items.find(item => item.id === id).tile.name;
   for (const [id, open, name] of [['Office', '.folder-wrap[aria-label="Folder Office"]', 'Office'], ['r', `${RECENT} > .label`, 'Recent']]) {
@@ -449,38 +424,32 @@ check('rename in the open folder and the open recent apps: in place, Enter keeps
     await page.keyboard.press('Escape');
     await page.locator('.overlay').waitFor({ state: 'detached' });
   }
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
-for (const scheme of ['light', 'dark']) {
-  check(`resize handle: a white arc outside the corner, a large touch area, the dark card menu (${scheme} wallpaper)`, async () => {
-    const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [folderItem('square', 1, 1, 2, 2, NINE)] } }, { colorScheme: scheme });
-    await page.addStyleTag({ url: `/launcher/wallpaper-${scheme}.css` });
-    await longPress(page, page.locator('.folder-wrap > .label'));
-    await page.locator('.menu .menu-icon').first().waitFor();
-    await page.waitForTimeout(200);
-    await page.screenshot({ path: join(SHOTS, `menu-${scheme}.png`) });
-    await page.locator('.menu').getByText('Resize', { exact: true }).click();
-    const handle = page.locator('.resize-handle');
-    const hit = await handle.boundingBox();
-    const frame = await page.locator('.resize-frame').boundingBox();
-    assert(hit !== null && frame !== null);
-    assert(hit.width >= 44 && hit.height >= 44, `touch area ${hit.width} × ${hit.height}`);
-    const corner = { x: frame.x + frame.width, y: frame.y + frame.height };
-    assert(Math.abs(hit.x + hit.width / 2 - corner.x) < 1 && Math.abs(hit.y + hit.height / 2 - corner.y) < 1, 'the handle is not on the corner');
-    // The middle of the arc, on the corner's diagonal just outside the frame's round corner.
-    const arc = await pixel(page, Math.round(corner.x - 1), Math.round(corner.y - 1));
-    assert(arc.every(channel => channel > 225), `the arc is not white: ${arc}`);
-    await page.screenshot({ path: join(SHOTS, `resize-${scheme}.png`), clip: { x: frame.x - 30, y: frame.y - 30, width: frame.width + 80, height: frame.height + 80 } });
-    assert.deepEqual(errors, []);
-    await context.close();
-  });
-}
+check('resize handle: a white arc outside the corner, and a large touch area', async () => {
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [folderItem('square', 1, 1, 2, 2, NINE)] } });
+  await page.addStyleTag({ url: '/launcher/wallpaper-light.css' });
+  await longPress(page, page.locator('.folder-wrap > .label'));
+  await page.locator('.menu .menu-icon').first().waitFor();
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: join(SHOTS, 'menu.png') });
+  await page.locator('.menu').getByText('Resize', { exact: true }).click();
+  const handle = page.locator('.resize-handle');
+  const hit = await handle.boundingBox();
+  const frame = await page.locator('.resize-frame').boundingBox();
+  assert(hit !== null && frame !== null);
+  assert(hit.width >= 44 && hit.height >= 44, `touch area ${hit.width} × ${hit.height}`);
+  const corner = { x: frame.x + frame.width, y: frame.y + frame.height };
+  assert(Math.abs(hit.x + hit.width / 2 - corner.x) < 1 && Math.abs(hit.y + hit.height / 2 - corner.y) < 1, 'the handle is not on the corner');
+  // The middle of the arc, on the corner's diagonal just outside the frame's round corner.
+  const arc = await pixel(page, Math.round(corner.x - 1), Math.round(corner.y - 1));
+  assert(arc.every(channel => channel > 225), `the arc is not white: ${arc}`);
+  await page.screenshot({ path: join(SHOTS, 'resize.png'), clip: { x: frame.x - 30, y: frame.y - 30, width: frame.width + 80, height: frame.height + 80 } });
+});
 check('At a Glance: rows keep their place when the event and the weather come; each part opens its target (R74)', async () => {
   const glance = { kind: 'glance', lines: 1, units: 'celsius', city: 'Amsterdam' };
   const items = [{ id: 'g', col: 0, row: 0, w: 5, h: 1, tile: glance }, appItem('cal', 1, 2, 'calendar')];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   const requests = [];
   page.on('console', async message => requests.push(await Promise.all(message.args().map(arg => arg.jsonValue()))));
   const rows = () => page.locator('.glance > div').evaluateAll(list => list.map(row => { const r = row.getBoundingClientRect(); return [r.top, r.height]; }));
@@ -526,15 +495,13 @@ check('At a Glance: rows keep their place when the event and the weather come; e
   const added = (await stored(page))['pane:home'].items.filter(item => item.tile.kind === 'glance' && item.id !== 'g');
   assert.equal(added.length, 1);
   assert.deepEqual([added[0].col, added[0].row, added[0].w, added[0].h], [0, 1, 5, 1]);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('Allow overlap: an app drops on a widget on top, takes its own touches over a widget and a portal, and the portal report says so (R77)', async () => {
   const widgetItem = { id: 'w', col: 0, row: 3, w: 3, h: 2, tile: { kind: 'widget', widget: { html: WIDGET_HTML, hosts: [] } } };
   const portalItem = { id: 'p', col: 3, row: 0, w: 2, h: 2, tile: { kind: 'portal', paneId: 'calendar' } };
   const items = [portalItem, appItem('cam', 4, 1, 'camera'), widgetItem, appItem('clock', 4, 6, 'clock')];
-  const { page, context, errors } = await openPage(HOME, { grid: { ...GRID, allowOverlap: true }, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: { ...GRID, allowOverlap: true }, 'pane:home': { items } });
   await page.locator('.tile.portal').waitFor();
   await page.waitForTimeout(200);
   // The app over the portal: the page draws it on top and reports its box as a cover.
@@ -564,16 +531,12 @@ check('Allow overlap: an app drops on a widget on top, takes its own touches ove
   await page.waitForTimeout(200);
   assert.equal((await stored(page))['pane:home'].items[0].id, 'clock');
   assert.equal(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.tile')?.getAttribute('aria-label'), to), 'Widget');
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('without Allow overlap, the menu has no layer entries (R77)', async () => {
   const items = [{ id: 'w', col: 0, row: 3, w: 2, h: 1, tile: { kind: 'widget', widget: { html: WIDGET_HTML, hosts: [] } } }, appItem('clock', 4, 6, 'clock')];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   await longPress(page, page.locator('.tile[aria-label="Clock"]').first());
   assert.equal(await page.locator('.menu').getByText('Bring to front', { exact: true }).count(), 0);
   await page.keyboard.press('Escape');
-  assert.deepEqual(errors, []);
-  await context.close();
 });

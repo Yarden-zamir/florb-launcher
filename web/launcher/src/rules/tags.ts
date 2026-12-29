@@ -2,6 +2,7 @@
  * Tags of apps (README R71): words that the person gives apps, for the `tag` condition of rules. The layout keeps them
  * in the launcher data key `tags` (model.ts), by package name, so they sync and the layout editor changes them.
  */
+import { isObject } from '../../../../src/util';
 import { RULE_LIMITS, ruleText } from './rule';
 
 /** The tags of each app, by package name. An app without tags has no key. */
@@ -10,10 +11,6 @@ export type Tags = Readonly<Record<string, ReadonlyArray<string>>>;
 export const TAG_LIMITS = { perApp: 10, apps: 500, length: RULE_LIMITS.tag } as const;
 
 type Fail = (message: string) => never;
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /** One tag as the person typed it: no spaces at the ends. Null for text that is no tag. */
 export function cleanTag(text: string): string | null {

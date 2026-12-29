@@ -12,13 +12,15 @@
  *
  * Plain TypeScript without DOM types: React Native, the layout editor and the tests use it too.
  */
+import { isObject } from '../../../src/util';
 import { PAGE_DOTS_HOLD_MS, isIconPackId, type IconPackId, type MapCell, type PageDots } from '../../../src/config';
 import { keep } from './keep';
 import { MAP_LIMIT, PANE_ID_LIMIT } from './actions';
-import { COLOR_SOURCES, InvalidDataError, KEYS, PANE_KEY_PREFIX, parseDock, parseIconTile, toJson, type ColorSource, type DockEntry, type GridItem, type IconTile, type LauncherData } from './model';
+import { COLOR_SOURCES, KEYS, fail, needObject, PANE_KEY_PREFIX, parseDock, parseIconTile, toJson, type ColorSource, type DockEntry, type GridItem, type IconTile, type LauncherData } from './model';
 import { isPackageName, type AppEntry, type FocusAccess, type FocusState, type Json } from './protocol';
 import { FLORB_ACTIONS, type FlorbActionKind } from './florbActions';
 import { parseContextRule, type ContextRule } from './rules/context';
+import { ruleText } from './rules/rule';
 
 export const FOCUS_LIMITS = {
   modes: 12,
@@ -147,24 +149,11 @@ export function hasRules(focus: FocusData): boolean {
 
 // --- Parsing --------------------------------------------------------------------------------------------------------
 
-function fail(message: string): never {
-  throw new InvalidDataError(message);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 export function isModeId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= FOCUS_LIMITS.id && [...value].every(char => ID_CHARS.includes(char));
 }
 
-function text(value: unknown, limit: number, what: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0 || value.length > limit) {
-    fail(`${what} is not text of 1 to ${limit} characters`);
-  }
-  return value;
-}
+const text = (value: unknown, limit: number, what: string) => ruleText(value, limit, what, fail);
 
 function ids(value: unknown, limit: number, what: string, check: (id: string) => boolean = () => true): string[] {
   if (!Array.isArray(value) || value.length > limit) {
@@ -190,9 +179,7 @@ function coordinate(value: unknown, what: string): number {
 }
 
 function parsePanes(value: unknown, what: string): Record<string, MapCell | null> {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   const panes: Record<string, MapCell | null> = {};
   const cells = new Set<string>();
   for (const [paneId, at] of Object.entries(value)) {
@@ -207,7 +194,7 @@ function parsePanes(value: unknown, what: string): Record<string, MapCell | null
     if (!isObject(at)) {
       fail(`${where} is not a map cell {x, y} or null`);
     }
-    const cell = { x: coordinate(at.x, `${where}.x`), y: coordinate(at.y, `${where}.y`) };
+    const cell = keep(at, { x: coordinate(at.x, `${where}.x`), y: coordinate(at.y, `${where}.y`) });
     const key = `${cell.x},${cell.y}`;
     if (cells.has(key)) {
       fail(`${what} puts two panes at ${key}`);
@@ -246,15 +233,11 @@ function parsePageDots(value: unknown, what: string): PageDots {
 }
 
 function parseMode(value: unknown, what: string): FocusMode {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   if (!isModeId(value.id)) {
     fail(`${what}.id is not 1 to ${FOCUS_LIMITS.id} characters of a to z, 0 to 9 and -`);
   }
-  if (!isObject(value.grids)) {
-    fail(`${what}.grids is not an object`);
-  }
+  needObject(value.grids, `${what}.grids`);
   const iconPack = value.iconPack;
   if (iconPack !== undefined && iconPack !== null && (typeof iconPack !== 'string' || !isIconPackId(iconPack))) {
     fail(`${what}.iconPack is not an icon pack id or null`);
@@ -277,9 +260,7 @@ function parseMode(value: unknown, what: string): FocusMode {
 }
 
 function parseAutomation(value: unknown, what: string): Automation {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   if (!isModeId(value.id)) {
     fail(`${what}.id is not 1 to ${FOCUS_LIMITS.id} characters of a to z, 0 to 9 and -`);
   }
@@ -350,7 +331,7 @@ export function withMode(data: LauncherData, mode: FocusMode | null): LauncherDa
   if (mode === null) {
     return data;
   }
-  const panes = Object.fromEntries(Object.entries(data.panes).map(([paneId, pane]) => [paneId, { items: shownItems(pane.items, mode.grids[paneId]) }]));
+  const panes = Object.fromEntries(Object.entries(data.panes).map(([paneId, pane]) => [paneId, { ...pane, items: shownItems(pane.items, mode.grids[paneId]) }]));
   return { ...data, panes, dock: mode.dock ?? data.dock };
 }
 

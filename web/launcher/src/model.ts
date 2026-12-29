@@ -23,6 +23,7 @@
  * has its own id, so a move, a remove, Undo, gestures and the icon size act on one copy.
  * Plain TypeScript without DOM types: React Native (src/seed.ts) and the tests use it too.
  */
+import { isObject } from '../../../src/util';
 import { DEFAULT_GLOBAL_GESTURES, parseGlobalGestures, parseItemGestures, type GlobalGestures, type ItemGestures } from './actions';
 import { ADDRESS_LIMIT, DETAIL_ACTIONS, GLANCE_CITY_LIMIT, isHttpsAddress, isPackageName, parseDetailRef, type ContactAction, type DetailRef, type Json, type Request } from './protocol';
 import type { FocusData } from './focus';
@@ -352,12 +353,14 @@ export const CANVAS_KEY_PREFIX = 'canvas:';
 
 export class InvalidDataError extends Error {}
 
-function fail(message: string): never {
+export function fail(message: string): never {
   throw new InvalidDataError(message);
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+export function needObject(value: unknown, what: string): asserts value is Record<string, unknown> {
+  if (!isObject(value)) {
+    fail(`${what} is not an object`);
+  }
 }
 
 function int(value: unknown, what: string): number {
@@ -444,9 +447,7 @@ function parseExtras(value: Record<string, unknown>, tile: Tile, what: string): 
 }
 
 function parseEntry(value: unknown, what: string): DockEntry {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   const tile = parseTile(value.tile, `${what}.tile`);
   if (!isIconTile(tile)) {
     fail(`${what}.tile is a ${tile.kind}: only a tile of one cell goes into a folder or the dock`);
@@ -507,9 +508,7 @@ function color(value: unknown, what: string): PaneColor {
 
 /** A folder style (README R85). */
 export function parseFolderStyle(value: unknown, what: string): FolderStyle {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   const number = <T extends number>(field: unknown, options: ReadonlyArray<T>, where: string): T => {
     if (!(options as ReadonlyArray<unknown>).includes(field)) {
       fail(`${where} is not one of ${options.join(', ')}`);
@@ -616,9 +615,7 @@ function parseGlance(value: Record<string, unknown>, what: string): GlanceTile {
 }
 
 export function parseItem(value: unknown, what: string): GridItem {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   const tile = parseTile(value.tile, `${what}.tile`);
   const item: GridItem = keep(value, {
     id: str(value.id, `${what}.id`),
@@ -656,9 +653,7 @@ function parseItems(value: unknown, what: string): GridItem[] {
 }
 
 function parseCanvasItem(value: unknown, what: string): CanvasItem {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   const tile: CanvasTile =
     isObject(value.tile) && value.tile.kind === 'text'
       ? keep(value.tile, {
@@ -708,9 +703,7 @@ export function parseDock(value: unknown, what = 'dock'): DockEntry[] {
 }
 
 export function parseGridPane(value: unknown, what = 'pane'): GridPaneData {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   return keep(value, { items: parseItems(value.items, `${what}.items`) });
 }
 
@@ -727,9 +720,7 @@ export function parseReflowBase(value: unknown, what = 'reflow'): ReflowBase {
 }
 
 export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   return keep(value, {
     columns: inRange(value.columns, GRID_LIMITS.columns, `${what}.columns`),
     rows: inRange(value.rows, GRID_LIMITS.rows, `${what}.rows`),
@@ -749,9 +740,7 @@ export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
 }
 
 export function parseDrawerSettings(value: unknown, what = 'drawer'): DrawerSettings {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   return keep(value, { columns: inRange(value.columns, GRID_LIMITS.drawerColumns, `${what}.columns`) });
 }
 

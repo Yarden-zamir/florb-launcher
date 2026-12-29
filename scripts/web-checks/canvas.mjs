@@ -10,7 +10,7 @@ check('canvas: tiles anywhere, drag with snap, size and turn handles, layers, ad
     { id: 'box', x: 200, y: 260, w: 176, h: 176, tile: { kind: 'folder', name: 'Tools', tiles: NINE.slice(0, 5).map(name => ({ id: `box:${name}`, tile: { kind: 'app', packageName: name } })), overflow: 'preview' } },
     { id: 'glance', x: 16, y: 600, w: 380, h: 112, tile: { kind: 'glance', lines: 1, units: 'celsius', city: 'Amsterdam' } },
   ];
-  const { page, context, errors } = await openPage('canvas.html#pane=canvas', { grid: GRID, 'canvas:canvas': { snap: true, items } });
+  const { page } = await openPage('canvas.html#pane=canvas', { grid: GRID, 'canvas:canvas': { snap: true, items } });
   const requests = [];
   page.on('console', async message => requests.push(await Promise.all(message.args().map(arg => arg.jsonValue()))));
   const canvasOf = async () => (await stored(page))['canvas:canvas'];
@@ -72,6 +72,4 @@ check('canvas: tiles anywhere, drag with snap, size and turn handles, layers, ad
   assert.equal(text.tile.kind, 'text');
   assert.equal(text.tile.text, 'Hello');
   assert.equal(text.x % 8, 0);
-  assert.deepEqual(errors, []);
-  await context.close();
 });

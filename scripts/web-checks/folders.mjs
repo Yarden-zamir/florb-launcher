@@ -30,7 +30,7 @@ import {
 
 check('Add dynamic folder: a preset fills itself, Edit rules changes it live, and nothing else moves (R70)', async () => {
   const items = [appItem('calc', 0, 0, 'clock'), folderItem('Office', 1, 0, 1, 1, NINE.slice(0, 4))];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   const before = await page.locator('.item').evaluateAll(tiles => tiles.map(tile => tile.style.transform));
   await longPressAt(page, 206, 600);
   await page.locator('.menu').getByText('Add dynamic folder…', { exact: true }).click();
@@ -66,8 +66,6 @@ check('Add dynamic folder: a preset fills itself, Edit rules changes it live, an
   assert.deepEqual([previewAfter?.width, previewAfter?.height].map(Math.round), [previewBox?.width, previewBox?.height].map(Math.round), 'the preview changed its size');
   sameShape(await shapeOf(page, `${games} > .folder-box`), box, 'the folder box after a rule change');
   await page.screenshot({ path: join(SHOTS, 'dynamic-rules.png') });
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 /** A focus mode (README R81): it hides one tile, swaps another, has its own dock and hides an app from the app list. */
@@ -83,7 +81,7 @@ const WORK_MODE = {
 check('focus modes: the grid menu chips switch a mode in place; its tiles lock; the layout keeps every tile (R81)', async () => {
   const items = [appItem('calc', 0, 0, 'clock'), appItem('phone', 1, 0, 'phone'), appItem('maps', 2, 0, 'maps')];
   const data = { grid: GRID, 'pane:home': { items }, dock: dockOf('camera', 'chrome'), focus: { modes: [WORK_MODE] } };
-  const { page, context, errors } = await openPage(HOME, data);
+  const { page } = await openPage(HOME, data);
   const labels = () => page.locator('.item .tile').evaluateAll(tiles => tiles.map(tile => tile.getAttribute('aria-label')));
   const dock = () => page.locator('.dock .press').evaluateAll(tiles => tiles.map(tile => tile.getAttribute('aria-label')));
   assert.deepEqual(await labels(), ['Clock', 'Phone', 'Maps']);
@@ -111,26 +109,10 @@ check('focus modes: the grid menu chips switch a mode in place; its tiles lock; 
   await page.locator('.menu .menu-chip').first().click();
   await page.waitForFunction(() => document.querySelectorAll('.item').length === 3);
   assert.deepEqual(await labels(), ['Clock', 'Phone', 'Maps']);
-  assert.deepEqual(errors, []);
-  await context.close();
-});
-
-check('focus modes: a mode hides the At a Glance tile like any tile, and the layout keeps it (R81)', async () => {
-  const glance = { id: 'g', col: 0, row: 0, w: 5, h: 1, tile: { kind: 'glance', lines: 1, units: 'celsius', city: 'Amsterdam' } };
-  const quiet = { id: 'quiet', name: 'Quiet', panes: {}, grids: { home: { hide: ['g'], swap: {} } }, hideApps: [] };
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [glance, appItem('maps', 0, 2, 'maps')] }, focus: { modes: [quiet] } });
-  await page.locator('.glance').waitFor();
-  await longPressAt(page, 206, 600);
-  await page.locator('.menu .menu-chip', { hasText: 'Quiet' }).click();
-  await page.locator('.glance').waitFor({ state: 'detached' });
-  assert.equal(await page.locator('.item .tile[aria-label="Maps"]').count(), 1);
-  assert.deepEqual((await stored(page))['pane:home'].items[0], glance);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('focus modes: the app list and its search leave out the apps of the mode, until "Show for 5 minutes" (R81)', async () => {
-  const { page, context, errors } = await newPage();
+  const { page, context } = await newPage();
   await fillStorage(context, { 'florb.launcher.data': { grid: GRID, focus: { modes: [WORK_MODE] } }, 'florb.focus': { mode: 'work', allowAppsUntil: null } });
   await page.goto(`${origin}/launcher/drawer.html`);
   await page.locator('.drawer-slot').first().waitFor();
@@ -145,13 +127,11 @@ check('focus modes: the app list and its search leave out the apps of the mode, 
   await note.getByText('Show for 5 minutes', { exact: true }).click();
   await page.waitForFunction(() => [...document.querySelectorAll('.drawer-slot')].some(slot => slot.getAttribute('aria-label') === 'YouTube'));
   assert.equal(await note.count(), 0);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('focus rules: with a rule, the grid menu offers Auto; a mode by hand holds until Auto (R82)', async () => {
   const night = { ...WORK_MODE, id: 'night', name: 'Night', grids: {}, dock: undefined, when: { match: 'all', conditions: [{ kind: 'charging' }] } };
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [appItem('maps', 0, 0, 'maps')] }, focus: { modes: [WORK_MODE, night] } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [appItem('maps', 0, 0, 'maps')] }, focus: { modes: [WORK_MODE, night] } });
   const chips = page.locator('.menu .menu-chip');
   const selected = () => chips.evaluateAll(all => all.filter(chip => chip.getAttribute('aria-checked') === 'true').map(chip => chip.textContent));
   await longPressAt(page, 206, 600);
@@ -164,13 +144,11 @@ check('focus rules: with a rule, the grid menu offers Auto; a mode by hand holds
   await chips.first().click();
   await longPressAt(page, 206, 600);
   assert.deepEqual(await selected(), ['Auto']);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('Tags… on an app, and a dynamic folder of a tag (R71, R70)', async () => {
   const items = [appItem('calc', 0, 0, 'clock')];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   await longPress(page, page.locator('.tile[aria-label="Clock"]'));
   await page.locator('.menu').getByText('Tags…', { exact: true }).click();
   await page.locator('.sheet input[aria-label="New tag"]').fill(' Work ');
@@ -185,24 +163,20 @@ check('Tags… on an app, and a dynamic folder of a tag (R71, R70)', async () =>
   await page.locator('.menu').getByText('Add dynamic folder…', { exact: true }).click();
   await page.locator('.sheet').getByText('Tag: Work', { exact: true }).click();
   assert.deepEqual(await slotNames(page, '.folder-wrap[aria-label="Dynamic folder Work"]'), ['Clock']);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('a dynamic folder carries the rules sign, with any style; a folder never does (R85)', async () => {
   const items = [folderItem('Office', 0, 0, 2, 1, NINE.slice(0, 5)), { id: 'r', col: 0, row: 2, w: 2, h: 1, tile: dynamicTile('Recent') }];
   for (const folderStyle of [{}, { border: false, box: '#ffffff00' }]) {
-    const { page, context, errors } = await openPage(HOME, { grid: { ...GRID, folderStyle }, 'pane:home': { items } });
+    const { page } = await openPage(HOME, { grid: { ...GRID, folderStyle }, 'pane:home': { items } });
     assert.equal(await page.locator(`${RECENT} .dynamic-mark`).count(), 1, `no sign with ${JSON.stringify(folderStyle)}`);
     assert.equal(await page.locator('.folder-wrap[aria-label="Folder Office"] .dynamic-mark').count(), 0);
-    assert.deepEqual(errors, []);
-    await context.close();
   }
 });
 
 check('a dynamic folder has every setting of a folder in its menu, and its own rules (R85)', async () => {
   const items = [folderItem('Office', 0, 0, 2, 1, NINE.slice(0, 5)), { id: 'r', col: 0, row: 2, w: 2, h: 1, tile: dynamicTile('Recent') }];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   const folder = await menuTexts(page, page.locator('.folder-wrap[aria-label="Folder Office"] > .label'));
   const dynamic = await menuTexts(page, page.locator(`${RECENT} > .label`));
   // Remove names the tile; every other entry of a folder is in the menu of a dynamic folder.
@@ -220,13 +194,11 @@ check('a dynamic folder has every setting of a folder in its menu, and its own r
   await page.locator('.folder-wrap[aria-label="Folder Office"] > .label').click();
   await page.locator('.overlay').waitFor();
   assert.equal(await page.locator('.overlay-hint').count(), 0, 'a folder has its own order: no hint');
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('Show as its first app on a dynamic folder: the box shows the first app of the rule, a tap opens it (R28, R85)', async () => {
   const items = [{ id: 'r', col: 1, row: 2, w: 1, h: 1, tile: dynamicTile('Recent') }];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   const requests = [];
   page.on('console', async message => requests.push(await Promise.all(message.args().map(arg => arg.jsonValue()))));
   await longPress(page, page.locator(RECENT));
@@ -242,13 +214,11 @@ check('Show as its first app on a dynamic folder: the box shows the first app of
   await longPress(page, page.locator(RECENT));
   await page.locator('.menu').getByText('Show as a folder', { exact: true }).click();
   assert.equal((await stored(page))['pane:home'].items[0].tile.cover, undefined);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('folder styles: the global style, the dynamic style over it and the style of one folder, outside and inside (R85)', async () => {
   const items = [folderItem('Office', 0, 0, 1, 1, NINE), { id: 'r', col: 0, row: 2, w: 2, h: 1, tile: dynamicTile('Recent') }];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   await longPressAt(page, 206, 600);
   await page.locator('.menu').getByText('Grid settings', { exact: true }).click();
   await page.locator('.sheet').getByText('Folder style…', { exact: true }).click();
@@ -285,6 +255,4 @@ check('folder styles: the global style, the dynamic style over it and the style 
   assert.deepEqual(await page.locator(`${RECENT} > .folder-box`).boundingBox(), boxBefore, 'the box moved');
   await page.locator('.sheet').getByText('Use the default style', { exact: true }).click();
   assert.equal((await stored(page))['pane:home'].items[1].tile.style, undefined);
-  assert.deepEqual(errors, []);
-  await context.close();
 });

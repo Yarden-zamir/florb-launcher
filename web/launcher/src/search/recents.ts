@@ -7,6 +7,7 @@
  *
  * Plain TypeScript without DOM types: the tests use it.
  */
+import { isObject } from '../../../../src/util';
 import { detailResult, type SearchResult } from './results';
 import { SETTING_ENTRIES } from './settingsPages';
 import {
@@ -156,10 +157,6 @@ export function keepRecent(list: ReadonlyArray<RecentResult>, keep: number): Rec
 
 export function forget(list: ReadonlyArray<RecentResult>, key: string): RecentResult[] {
   return list.filter(recent => recentKey(recent) !== key);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** Text of 1 to `limit` characters, else a `TypeError`. */

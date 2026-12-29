@@ -32,7 +32,7 @@ import { WidgetFrame } from '../ui/WidgetFrame';
 import { widgetTileSrc } from '../widget';
 import { AddPaneSheet } from './AddPaneSheet';
 import { DropPlace, DropZones, Ghost } from './DragLayer';
-import { DYNAMIC_ORDER_HINT, phoneFacts, shortNote, slotsOf } from './dynamic';
+import { DYNAMIC_ORDER_HINT, accessNote, phoneFacts, slotsOf } from './dynamic';
 import { askAccess, openNote } from './folderMenu';
 import { FolderOverlay } from './FolderOverlay';
 import { FolderStyleSheet } from './FolderStyleSheet';
@@ -399,30 +399,21 @@ function Grid({ state, data, mode }: { state: LauncherState; data: LauncherData;
         );
       case 'folder':
       case 'dynamic': {
-        // A folder and a dynamic folder draw the same way (README R85); only their tiles and labels differ.
         const slots = reordered(item.id) ?? folderSlots(item);
-        const note = tile.kind === 'dynamic' ? shortNote(missingAccess(tile.rule, facts)) : undefined;
         return (
           <FolderTile
-            kind={tile.kind}
-            style={styleOf(grid, tile)}
-            name={tile.name}
+            tile={tile}
             slots={slots}
-            overflow={tile.overflow}
             w={cells.w}
             h={cells.h}
             apps={apps}
             grid={grid}
-            iconSize={m.iconSize}
-            cellW={m.cellW}
-            cellH={m.cellH}
+            cell={m}
             hidden={tile.kind === 'dynamic' ? null : hiddenIn(item.id)}
             dropping={reordered(item.id) !== null}
-            cover={coverApp(tile, folderSlots(item))}
-            {...(note === undefined ? {} : { note })}
+            note={accessNote(tile, facts)}
             privateImages
             swipes={swipes}
-            label={tile.kind === 'folder' ? name : note === undefined ? `Dynamic folder ${name}` : `${name}: allow access`}
             pressFolder={common.onPointerDown}
             pressSlot={pressSlot(item.id, slots)}
             badgeOf={badgeOf}

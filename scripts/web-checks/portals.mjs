@@ -28,7 +28,7 @@ const reportedBox = async (page, itemId) => (await portalReport(page))?.items.fi
 
 check('a portal reports its box, is a clear box with the tile corner, and a second portal of the pane says so (R68)', async () => {
   const items = [portalItem('p1', 0, 1, 4, 2, 'calendar'), portalItem('p2', 0, 4, 2, 2, 'calendar'), appItem('a', 4, 0, 'camera')];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   await page.addStyleTag({ url: '/launcher/test-wallpaper.css' });
   await page.waitForFunction(() => window.__florbPortals?.items.length === 2);
   const hole = page.locator('.item .portal-hole').first();
@@ -48,13 +48,11 @@ check('a portal reports its box, is a clear box with the tile corner, and a seco
   // Clear: the wallpaper shows through, so the pane behind the page shows.
   assert.deepEqual(await pixel(page, Math.round(rect.x + rect.width / 2), Math.round(rect.y + rect.height / 2)), MAGENTA);
   await page.locator('.portal-hole.note').getByText('Shown elsewhere', { exact: true }).waitFor();
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('a portal: the menu draws over it; a drag shows its picture and reports it not live, then live at the drop (R68)', async () => {
   const items = [portalItem('p1', 0, 1, 2, 2, 'calendar'), appItem('a', 4, 0, 'camera')];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   await page.waitForFunction(() => window.__florbPortals?.items.length === 1);
   const rect = await page.locator('.portal-hole').boundingBox();
   assert(rect !== null);
@@ -89,13 +87,11 @@ check('a portal: the menu draws over it; a drag shows its picture and reports it
   assert(hole !== null && Math.abs(after.x - hole.x) < 0.5 && Math.abs(after.y - hole.y) < 0.5, 'the live box is not the new place');
   // The picture stays until the phone says that the view drew there, then it goes.
   await page.locator('.portal-hole img').waitFor({ state: 'detached' });
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('a drag of another tile shows every portal as a picture that slides, and makes them live again at the drop (R68)', async () => {
   const items = [portalItem('p1', 0, 1, 2, 2, 'calendar'), appItem('a', 4, 0, 'camera')];
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items } });
   await page.waitForFunction(() => window.__florbPortals?.items[0]?.live === true);
   await holdAt(page, await centreOf(page.locator(iconSelector('.tile[aria-label="Camera"]')).first()), cellCentre(page, 3, 5));
   await page.waitForFunction(() => window.__florbPortals?.items[0]?.live === false);
@@ -106,12 +102,10 @@ check('a drag of another tile shows every portal as a picture that slides, and m
   await page.waitForFunction(() => window.__florbPortals?.items[0]?.live === true);
   await page.locator('.portal-hole img').waitFor({ state: 'detached' });
   assert.equal(await page.locator('.item:has(.portal)').evaluate(element => getComputedStyle(element).transitionDuration), '0s');
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('Add pane here… makes a new Android widgets pane with a portal at the pressed cell, or shows a pane of the layout (R68)', async () => {
-  const { page, context, errors } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [appItem('a', 4, 0, 'camera')] } });
+  const { page } = await openPage(HOME, { grid: GRID, 'pane:home': { items: [appItem('a', 4, 0, 'camera')] } });
   const requests = [];
   page.on('console', async message => requests.push(await Promise.all(message.args().map(arg => arg.jsonValue()))));
   await longPressAt(page, cellCentre(page, 0, 5).x, cellCentre(page, 0, 5).y);
@@ -129,17 +123,14 @@ check('Add pane here… makes a new Android widgets pane with a portal at the pr
   await page.locator('.tile.portal[aria-label="Calendar widgets"]').waitFor();
   const shown = (await stored(page))['pane:home'].items.find(item => item.tile.kind === 'portal' && item.tile.paneId === 'calendar');
   assert.deepEqual([shown.col, shown.row], [0, 0]);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('a portal that drags before the phone says that it shows gets its picture when the answer comes (R68)', async () => {
   const data = { grid: GRID, 'pane:home': { items: [portalItem('p1', 0, 1, 2, 2, 'calendar')] } };
-  const { page, context, send, requests } = await openPhone(HOME, phoneState({ data, offMap: [{ id: 'calendar', label: 'Calendar', sameOrigin: false, kind: 'appWidgets' }] }));
+  const { page, send, requests } = await openPhone(HOME, phoneState({ data, offMap: [{ id: 'calendar', label: 'Calendar', sameOrigin: false, kind: 'appWidgets' }] }));
   await holdAt(page, await centreOf(page.locator('.tile.portal')), cellCentre(page, 2, 4));
   assert.deepEqual(await requests('portalSnapshot'), []);
   await send({ type: 'portalStates', seq: (await requests('portals')).at(-1).seq, states: { p1: 'shown' } });
   await page.waitForFunction(() => window.__requests.some(request => request.type === 'portalSnapshot' && request.itemId === 'p1'));
   await lift(page);
-  await context.close();
 });

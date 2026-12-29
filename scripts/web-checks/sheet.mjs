@@ -1,7 +1,7 @@
 /** The add sheet and the Florb actions (README R60, R61). */
 import { strict as assert } from 'node:assert';
 import { join } from 'node:path';
-import { SHOTS, check, phoneApp, phoneState, openPhone, DOT_PNG, GRID, appItem, folderItem } from './lib.mjs';
+import { SHOTS, check, phoneApp, phoneState, openPhone, DOT_PNG, GRID, appItem, folderItem, stored } from './lib.mjs';
 
 // --- The sheet page (README R60, R61) with a fake native bridge ---------------------------------------------------
 
@@ -34,7 +34,7 @@ const sheetBoxes = page => page.evaluate(() => ['.fsheet-preview', '.fsheet-fram
 
 check('add sheet: the preview fills in with no layout shift; name, icon, colour, redirect and sign-in setup (R61)', async () => {
   const url = 'https://shop.example.com/start';
-  const { page, context, errors, send, requests } = await openSheet(`mode=add&url=${encodeURIComponent(url)}`);
+  const { page, context, send, requests } = await openSheet(`mode=add&url=${encodeURIComponent(url)}`);
   // The icon loads from here, so the check does not depend on how fast the runner fails to reach that host (the sheet drops an icon that fails).
   await context.route('https://app.shopcloud.io/icon-192.png', route => route.fulfill({ status: 200, contentType: 'image/png', body: DOT_PNG }));
   assert.deepEqual((await requests('previewSite')).map(message => message.url), [url]);
@@ -65,13 +65,11 @@ check('add sheet: the preview fills in with no layout shift; name, icon, colour,
   assert(request.pane.signInHosts.includes('login.microsoftonline.com'));
   assert.deepEqual(request.open, { kind: 'pane' });
   assert.deepEqual(request.writes, {});
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('add sheet: off the map with a gesture, a link tile in a folder, a mini pane tile, and "Go there" for a site that is a pane (R61)', async () => {
   const url = 'https://digest.example.org/';
-  const { page, context, errors, send, requests } = await openSheet(`mode=add&url=${encodeURIComponent(url)}`);
+  const { page, send, requests } = await openSheet(`mode=add&url=${encodeURIComponent(url)}`);
   await page.getByRole('tab', { name: 'Off the map' }).click();
   await page.locator('.fsheet-chips button', { hasText: 'Tall' }).click();
   await page.locator('.fsheet-chips button', { hasText: 'Double-tap' }).click();
@@ -112,15 +110,13 @@ check('add sheet: off the map with a gesture, a link tile in a folder, a mini pa
   await send(preview(url, { existing: [{ id: 'digest', label: 'Digest', onMap: true }], done: true }));
   await page.locator('.fsheet-status button', { hasText: 'Go there' }).click();
   assert.deepEqual((await requests('runFlorbAction')).map(message => message.uri), ['florb://action/pane?pane=digest']);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('add sheet in a focus mode: each write keeps the tiles that the mode hides, swaps and shows in the dock (R61, R81)', async () => {
   const url = 'https://digest.example.org/';
   const mode = { id: 'deep-work', name: 'Deep work', panes: {}, hideApps: [], dock: [], grids: { home: { hide: ['Work'], swap: { cam: { kind: 'app', packageName: 'sample.swapped' } } } } };
   const stored = SHEET_DATA['pane:home'].items;
-  const { page, context, errors, requests } = await openSheet(`mode=add&url=${encodeURIComponent(url)}`, {
+  const { page, requests } = await openSheet(`mode=add&url=${encodeURIComponent(url)}`, {
     data: { ...SHEET_DATA, focus: { modes: [mode] } },
     focus: { mode: 'deep-work', allowAppsUntil: null, byHand: true, missing: [] },
   });
@@ -133,12 +129,10 @@ check('add sheet in a focus mode: each write keeps the tiles that the mode hides
     assert.deepEqual(items.slice(0, -added).map(item => [item.id, item.tile.packageName ?? item.tile.name]), stored.map(item => [item.id, item.tile.packageName ?? item.tile.name]), tab);
     assert.equal(items.length, stored.length + added, tab);
   }
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('add sheet without an address: the clipboard fills the field, Preview loads it (R61)', async () => {
-  const { page, context, errors, send, requests } = await openSheet('mode=add');
+  const { page, send, requests } = await openSheet('mode=add');
   assert.equal(await page.locator('.fsheet-primary').isDisabled(), true);
   await send({ type: 'clipboardUrl', url: 'https://news.example.com/a' });
   assert.equal(await page.locator('.fsheet-input').inputValue(), 'https://news.example.com/a');
@@ -147,12 +141,10 @@ check('add sheet without an address: the clipboard fills the field, Preview load
   await page.locator('.fsheet-preview').waitFor();
   await page.waitForTimeout(50);
   assert.deepEqual((await requests('previewSite')).map(message => message.url), ['https://example.com']);
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('Florb actions list: every action, Copy and Test send its link; a mini pane asks for a pane and a size (R60)', async () => {
-  const { page, context, errors, send, requests } = await openSheet('mode=actions');
+  const { page, send, requests } = await openSheet('mode=actions');
   assert.equal(await page.locator('.fsheet-action').count(), 19);
   await page.locator('.fsheet-action[data-kind="search"] .fsheet-action-head').click();
   await page.locator('.fsheet-action[data-kind="search"] button', { hasText: 'Copy' }).click();
@@ -172,12 +164,10 @@ check('Florb actions list: every action, Copy and Test send its link; a mini pan
   await focusRow.locator('.fsheet-chips button', { hasText: 'Deep work' }).click();
   assert.equal(await focusRow.locator('.fsheet-action-uri').innerText(), 'florb://action/focus?mode=deep-work');
   await page.screenshot({ path: join(SHOTS, 'florb-actions.png') });
-  assert.deepEqual(errors, []);
-  await context.close();
 });
 
 check('create shortcut picker: a folder action makes a shortcut named after the folder (R60)', async () => {
-  const { page, context, errors, send, requests } = await openSheet('mode=shortcut');
+  const { page, send, requests } = await openSheet('mode=shortcut');
   const row = page.locator('.fsheet-action[data-kind="folder"]');
   await row.locator('.fsheet-action-head').click();
   await row.locator('.fsheet-chips button', { hasText: 'Home' }).click();
@@ -185,6 +175,4 @@ check('create shortcut picker: a folder action makes a shortcut named after the 
   await row.locator('button', { hasText: 'Make shortcut' }).click();
   assert.deepEqual(await requests('shortcutDone'), [{ type: 'shortcutDone', uri: 'florb://action/folder?pane=home&item=Work', label: 'Work', id: (await requests('shortcutDone'))[0].id }]);
   await page.screenshot({ path: join(SHOTS, 'shortcut-picker.png') });
-  assert.deepEqual(errors, []);
-  await context.close();
 });
