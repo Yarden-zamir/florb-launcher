@@ -60,6 +60,12 @@ describe('portals', () => {
     const home = config.panes.find(pane => pane.at?.x === 0 && pane.at.y === 0);
     const items = parseLauncherData(result.config.appData[LAUNCHER_ORIGIN]).panes[home?.id ?? '']?.items ?? [];
     expect(items.filter(item => item.tile.kind === 'portal')).toEqual([expect.objectContaining({ tile: { kind: 'portal', paneId: 'widgets' } })]);
+    // A newer Florb can keep more in the pane than its items.
+    const homeKey = `pane:${home?.id}`;
+    const stored = config.appData[LAUNCHER_ORIGIN];
+    const newer = { ...config, appData: { ...config.appData, [LAUNCHER_ORIGIN]: { ...stored, [homeKey]: { items: [], later: { a: 1 } } } } };
+    const kept = withPortalOnHome(newer, 'widgets');
+    expect(kept.kind === 'ok' && kept.config.appData[LAUNCHER_ORIGIN][homeKey]).toEqual({ items: [expect.anything()], later: { a: 1 } });
     expect(withPortalOnHome(config, 'gone')).toEqual({ kind: 'problem', message: 'The layout has no such pane.' });
     expect(withPortalOnHome(config, home?.id ?? '').kind).toBe('problem');
   });

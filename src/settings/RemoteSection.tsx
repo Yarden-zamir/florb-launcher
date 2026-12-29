@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { chooseLayout, setDiagnosticsEnabled, setRemoteEnabled, setRemoteServer, signIn, signOut, syncNow, useRemote, type RemoteStatus } from '../remote/runtime';
+import { checkServer } from '../remote/sync';
 import { Button, Input, Section, Toggle, palette } from './controls';
 
 function describeStatus(status: RemoteStatus): string {
@@ -23,7 +24,8 @@ function describeStatus(status: RemoteStatus): string {
 /** Settings > Remote control (docs/remote.md). */
 export function RemoteSection() {
   const { settings, status, live } = useRemote();
-  const [server, setServer] = useState(settings.server);
+  /** The address while the person types it; else the stored one shows, also when it loads after the first render. */
+  const [draft, setDraft] = useState<string | null>(null);
   const [serverError, setServerError] = useState(false);
   return (
     <Section
@@ -37,15 +39,25 @@ export function RemoteSection() {
           <Input
             style={serverError && styles.serverError}
             accessibilityLabel="Server address"
-            value={server}
+            value={draft ?? settings.server}
             onChangeText={text => {
-              setServer(text);
+              setDraft(text);
               setServerError(false);
             }}
             onEndEditing={() => {
-              if (server !== settings.server) {
-                setServerError(!setRemoteServer(server));
+              if (draft === null) {
+                return;
               }
+              const server = checkServer(draft);
+              setServerError(server === null);
+              if (server === null) {
+                return;
+              }
+              // The same server again must not reset what is in sync.
+              if (server !== settings.server) {
+                setRemoteServer(server);
+              }
+              setDraft(null);
             }}
             keyboardType="url"
           />

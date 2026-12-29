@@ -46,7 +46,7 @@ jest.mock('../specs/NativeFlorb', () => ({
     },
     getFocus: () => JSON.stringify({ mode: null, allowAppsUntil: null, byHand: false, missing: [] }),
     setLauncherApps: () => {},
-    missingPackages: async () => '[]',
+    uninstalledApps: async () => '[]',
     listIconPacks: async () => '[]',
     clearLauncherBundle: async () => mockBundle,
     launcherBundleStatus: async () => mockBundle,

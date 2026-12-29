@@ -2,7 +2,7 @@
  * One sync step of the phone, without side effects of its own: the caller gives the server calls and the local
  * configuration. src/remote/runtime.ts runs it; __tests__/remote.test.ts checks it.
  */
-import type { Config } from '../config';
+import { httpsOrigin, type Config } from '../config';
 import { textHash } from '../../web/launcher/src/widget';
 import { DIAGNOSTICS_PER_UPLOAD, sameConfig, type DiagnosticLine, type InstalledApp, type Stored, type WidgetsReport, type WriteRequest } from './protocol';
 
@@ -191,20 +191,13 @@ export async function syncWidgets(remote: RemoteCalls, report: WidgetsReport, la
   return key;
 }
 
-/** The server address: https, or http on the phone itself for a local test server. */
+/**
+ * The server address: https, or http on the phone itself for a local test server. Only the origin, as a browser writes it:
+ * lower case, no path and no `:443`. The server compares it with the `Origin` of the live socket.
+ */
 export function checkServer(url: string): string | null {
-  let trimmed = url.trim();
-  while (trimmed.endsWith('/')) {
-    trimmed = trimmed.slice(0, -1);
-  }
-  const lower = trimmed.toLowerCase();
-  if (lower.startsWith('https://') && trimmed.length > 'https://'.length) {
-    return trimmed;
-  }
-  if (lower.startsWith('http://localhost:') || lower.startsWith('http://127.0.0.1:')) {
-    return trimmed;
-  }
-  return null;
+  const local = url.trim().toLowerCase().split('/').slice(0, 3).join('/');
+  return local.startsWith('http://localhost:') || local.startsWith('http://127.0.0.1:') ? local : httpsOrigin(url);
 }
 
 /**
