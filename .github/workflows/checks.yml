@@ -1,10 +1,8 @@
-# The tests of the repo. A pull request and a push to main run them. The release and the server deploy call this
-# workflow first and do not deploy when it fails (release.yml, kitshn.yml).
+# The tests of the repo. A pull request runs them. On main, only the release and the server deploy call them, and do not
+# deploy when they fail (release.yml, kitshn.yml): each run costs paid minutes.
 name: checks
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_call:
     inputs:
       android:
@@ -13,6 +11,10 @@ on:
         default: true
 permissions:
   contents: read
+# A new push to a pull request stops its older run. A call from another workflow has its own group.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.run_id }}-${{ github.workflow }}
+  cancel-in-progress: true
 jobs:
   code:
     runs-on: ubuntu-latest
