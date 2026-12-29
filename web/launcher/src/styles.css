@@ -1125,7 +1125,7 @@ button {
 }
 
 .stepper button.pressed,
-.choice button.pressed,
+.choice button.pressed:not(.on),
 .sheet-button.pressed {
   background: rgba(255, 255, 255, 0.18);
 }

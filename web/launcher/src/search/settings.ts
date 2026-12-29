@@ -192,7 +192,7 @@ function objectOf(value: Json | undefined, what: string): JsonObject {
 }
 
 /** One of `options`; `fallback` for no value, and for a text that is none of them: a newer version knows it. */
-function oneOf<T extends string>(value: Json | undefined, options: ReadonlyArray<T>, fallback: T, what: string): T {
+function oneOf<T extends string, F extends T | null>(value: Json | undefined, options: ReadonlyArray<T>, fallback: F, what: string): T | F {
   if (value !== undefined && typeof value !== 'string') {
     fail(`${what} is not text`);
   }
@@ -295,7 +295,7 @@ function parseSwipes(value: Json | undefined): SearchSettings['swipes'] {
   const object = objectOf(value, 'swipes');
   const pair = (type: SwipeType): SwipePair => {
     const sides = objectOf(object[type], `swipes.${type}`);
-    const side = (name: 'right' | 'left') => (sides[name] === null ? null : SWIPE_TYPES[type].actions.find(action => action === sides[name]) ?? DEFAULT_SWIPES[type][name]);
+    const side = (name: 'right' | 'left') => (sides[name] === null ? null : oneOf(sides[name], SWIPE_TYPES[type].actions, DEFAULT_SWIPES[type][name], `swipes.${type}.${name}`));
     return { right: side('right'), left: side('left') };
   };
   return Object.fromEntries((Object.keys(SWIPE_TYPES) as SwipeType[]).map(type => [type, pair(type)])) as SearchSettings['swipes'];

@@ -49,6 +49,7 @@ describe('search settings in the layout (R64)', () => {
       { off: [], engine: { kind: 'custom', template: 'http://x/?q=%s' } },
       { off: [], handlers: { defaults: { email: 'com.google.android.gm' }, blocked: { email: ['com.google.android.gm'] } } },
       { off: [], swipes: { app: 'call' } },
+      { off: [], swipes: { app: { right: 123 } } },
     ]) {
       expect(() => with_(bad)).toThrow(TypeError);
     }
