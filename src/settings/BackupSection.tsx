@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Pressable, Share, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput } from 'react-native';
 import Florb from '../../specs/NativeFlorb';
 import { InvalidConfigError, parseConfig } from '../config';
 import { seedConfig } from '../seed';
@@ -11,7 +11,8 @@ type Copy = { readonly id: string; readonly at: number; readonly reason: keyof t
 
 const REASONS = {
   update: 'Before Florb was updated',
-  server: 'Before a layout from the sync server',
+  server: 'Before an update from the sync server',
+  conflict: 'Before the sync server replaced your edits',
   restore: 'Before a restore or a reset',
   gone: 'Before tiles of uninstalled apps left',
 };
@@ -35,7 +36,8 @@ export function BackupSection() {
       .catch(problem => setMessage(`The earlier layouts did not load: ${messageOf(problem)}`));
   }, [state.generation]);
 
-  const share = (layout: string) => Share.share({ message: layout }).catch(problem => setMessage(`Not shared: ${messageOf(problem)}`));
+  /** As a file: Android refuses a large layout as text. */
+  const share = (id: string) => Florb.shareLayout(id).catch(problem => setMessage(`Not shared: ${messageOf(problem)}`));
 
   const restore = async (json: string, done: string) => {
     try {
@@ -52,19 +54,21 @@ export function BackupSection() {
     }
   };
 
-  const withCopy = (copy: Copy, use: (json: string) => unknown) => () => {
-    Florb.readLayoutCopy(copy.id)
-      .then(use)
-      .catch(problem => setMessage(messageOf(problem)));
+  const restoreCopy = async (id: string) => {
+    try {
+      await restore(await Florb.readLayoutCopy(id), 'Earlier layout restored.');
+    } catch (problem) {
+      setMessage(messageOf(problem));
+    }
   };
 
   return (
     <>
       <Section
         title="Backup"
-        hint="The backup is your whole layout as text: panes, grids, folders and settings. This phone keeps an earlier layout each time that an update, the sync server, a restore, a reset or the removal of uninstalled apps changes it."
+        hint="The backup is a file with your whole layout as text: panes, grids, folders and settings. To restore one, paste its text. This phone keeps an earlier layout each time that an update, the sync server, a restore, a reset or the removal of uninstalled apps changes it."
       >
-        <Button label="Share backup" onPress={() => share(Florb.readConfig().json)} />
+        <Button label="Share backup" onPress={() => share('')} />
         <TextInput style={styles.text} multiline placeholder="Paste a backup here" accessibilityLabel="Backup text" value={text} onChangeText={setText} autoCorrect={false} autoCapitalize="none" />
         <Button label="Restore this backup" onPress={() => restore(text, 'Backup restored.')} />
         <Button
@@ -83,8 +87,8 @@ export function BackupSection() {
           const date = new Date(copy.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
           return (
             <Row key={copy.id} label={date} detail={REASONS[copy.reason]}>
-              <Action label="Share" name={`Share the layout of ${date}`} onPress={withCopy(copy, share)} />
-              <Action label="Restore" name={`Restore the layout of ${date}`} onPress={withCopy(copy, json => restore(json, 'Earlier layout restored.'))} />
+              <Action label="Share" name={`Share the layout of ${date}`} onPress={() => share(copy.id)} />
+              <Action label="Restore" name={`Restore the layout of ${date}`} onPress={() => restoreCopy(copy.id)} />
             </Row>
           );
         })}

@@ -110,11 +110,11 @@ export function updateConfig(change: (config: Config) => Config): Promise<boolea
 /**
  * Stores a configuration from the sync server when the stored one is still the generation `base`, so a change on the
  * phone in between is never lost (it goes up next, docs/remote.md RC7). The phone keeps a copy of the old one (README R89).
- * It is not a local change (RC6). Answers
+ * `edited`: the server does not have the old one. It is not a local change (RC6). Answers
  * `changed` when a change came first; throws when the launcher refuses it.
  */
-export async function applyRemoteConfig(config: Config, base: number): Promise<'stored' | 'changed'> {
-  const outcome = await writeIfSame(Florb, config, base, 'server');
+export async function applyRemoteConfig(config: Config, base: number, edited: boolean): Promise<'stored' | 'changed'> {
+  const outcome = await writeIfSame(Florb, config, base, edited ? 'conflict' : 'server');
   if (outcome.kind === 'stored') {
     publish({ kind: 'ready', config: outcome.config, generation: outcome.generation });
   }

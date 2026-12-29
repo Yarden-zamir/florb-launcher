@@ -59,6 +59,8 @@ class LayoutCopiesTest {
       time += 1
       copies.keep("other $index", Reason.SERVER)
     }
+    assertEquals("Only prune deletes", LayoutCopies.KEPT + 7, texts(copies).size)
+    copies.prune()
     val kept = texts(copies)
     assertEquals(LayoutCopies.KEPT + 2, kept.size)
     assertEquals("other ${LayoutCopies.KEPT + 5}", kept.first())
@@ -79,6 +81,7 @@ class LayoutCopiesTest {
     val next = copies(38)
     next.start("b")
     for (index in 1..LayoutCopies.KEPT + 1) next.keep("other $index", Reason.SERVER)
+    next.prune()
     assertTrue("b" in texts(next))
     assertTrue("first" in texts(next))
   }
@@ -91,7 +94,51 @@ class LayoutCopiesTest {
     for (index in 1..LayoutCopies.KEPT) copies.keep("other $index", Reason.SERVER)
     time = 10
     copies.keep("now", Reason.SERVER)
+    copies.prune()
     assertEquals("now", texts(copies).first())
+  }
+
+  @Test
+  fun `many updates from the server never push out a layout with edits, a restore or the layout before an uninstall`() {
+    val copies = copies()
+    copies.start("first")
+    copies.keep("my edits", Reason.CONFLICT)
+    copies.keep("before a restore", Reason.RESTORE)
+    copies.keep("before an uninstall", Reason.GONE)
+    for (index in 1..LayoutCopies.KEPT * 3) {
+      copies.keep("save $index", Reason.SERVER)
+      copies.prune()
+    }
+    assertEquals(LayoutCopies.KEPT + 4, texts(copies).size)
+    assertTrue(texts(copies).containsAll(listOf("first", "my edits", "before a restore", "before an uninstall", "save ${LayoutCopies.KEPT * 3}")))
+  }
+
+  @Test
+  fun `a copy counts only after its folder is on the disk, also after a new start`() {
+    var fails = true
+    var syncs = 0
+    val dir = File(folder.root, "layouts")
+    fun open() = LayoutCopies(dir, 37, now = { time }, syncDir = { syncs += 1; if (fails) throw IOException("no space") })
+    val copies = open()
+    assertThrows(IOException::class.java) { copies.start("a") }
+    // The file is there, but its name may not be on the disk.
+    assertEquals(listOf("a"), texts(copies))
+    assertThrows(IOException::class.java) { copies.keep("a", Reason.SERVER) }
+    assertThrows(IOException::class.java) { open().keep("a", Reason.SERVER) }
+    fails = false
+    copies.keep("a", Reason.SERVER)
+    val before = syncs
+    copies.keep("a", Reason.SERVER)
+    assertEquals("A confirmed copy needs no second sync", before, syncs)
+    open().keep("a", Reason.SERVER)
+    assertEquals("A new process confirms it once", before + 1, syncs)
+  }
+
+  @Test
+  fun `the file to share has the exact text, also a large one, and replaces the one before`() {
+    val large = "{\"a\":\"${"ש".repeat(900_000)}\"}"
+    LayoutShare.write(File(folder.root, "share"), "old")
+    assertEquals(large, LayoutShare.write(File(folder.root, "share"), large).readText())
   }
 
   @Test

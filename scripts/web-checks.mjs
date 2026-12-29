@@ -1736,7 +1736,7 @@ const SHEET_STATE = {
 };
 
 /** The sheet in a phone-sized window. `window.florb` answers every request with null and keeps it in `__sent`. */
-async function openSheet(hash) {
+async function openSheet(hash, change = {}) {
   const context = await browser.newContext({ viewport: { width: 412, height: 915 }, deviceScaleFactor: 1 });
   await context.addInitScript(state => {
     window.__florbInit = state;
@@ -1750,7 +1750,7 @@ async function openSheet(hash) {
       },
     };
     window.__emit = event => window.florb.onmessage?.({ data: JSON.stringify(event) });
-  }, SHEET_STATE);
+  }, { ...SHEET_STATE, ...change });
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -1846,6 +1846,28 @@ await check('add sheet: off the map with a gesture, a link tile in a folder, a m
   await emit(page, preview(url, { existing: [{ id: 'digest', label: 'Digest', onMap: true }], done: true }));
   await page.locator('.fsheet-status button', { hasText: 'Go there' }).click();
   assert.deepEqual((await sent(page, 'runFlorbAction')).map(message => message.uri), ['florb://action/pane?pane=digest']);
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+await check('add sheet in a focus mode: each write keeps the tiles that the mode hides, swaps and shows in the dock (R61, R81)', async () => {
+  const url = 'https://digest.example.org/';
+  const mode = { id: 'deep-work', name: 'Deep work', panes: {}, hideApps: [], dock: [], grids: { 'pane:home': {}, home: { hide: ['Work'], swap: { cam: { kind: 'app', packageName: 'sample.swapped' } } } } };
+  delete mode.grids['pane:home'];
+  const stored = SHEET_DATA['pane:home'].items;
+  const { page, context, errors } = await openSheet(`mode=add&url=${encodeURIComponent(url)}`, {
+    data: { ...SHEET_DATA, focus: { modes: [mode] } },
+    focus: { mode: 'deep-work', allowAppsUntil: null, byHand: true, missing: [] },
+  });
+  for (const [tab, added] of [['Link tile', 1], ['Portal', 1]]) {
+    await page.evaluate(() => (window.__sent = []));
+    await page.getByRole('tab', { name: tab }).click();
+    await page.locator('.fsheet-primary.wide').click();
+    const [request] = await sent(page, 'addSite');
+    const { items } = request.writes['pane:home'];
+    assert.deepEqual(items.slice(0, -added).map(item => [item.id, item.tile.packageName ?? item.tile.name]), stored.map(item => [item.id, item.tile.packageName ?? item.tile.name]), tab);
+    assert.equal(items.length, stored.length + added, tab);
+  }
   assert.deepEqual(errors, []);
   await context.close();
 });

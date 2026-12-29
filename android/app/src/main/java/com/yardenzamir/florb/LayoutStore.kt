@@ -1,15 +1,19 @@
 package com.yardenzamir.florb
 
 import android.content.Context
+import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
+import android.widget.Toast
 import com.facebook.react.ReactApplication
 import com.facebook.react.bridge.Arguments
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -25,8 +29,20 @@ import org.json.JSONObject
  *
  * A write that replaces the layout, not an edit of it, first puts the exact old text into [copies] (README R89). Without
  * that copy nothing is written. The first start of a new app version makes its copy here, before anything can write.
+ *
+ * The launcher shows a write at once. JavaScript and the writer hear of it after [flush]. When a write does not reach the
+ * disk, the owner goes back to the last text that did, so memory and disk agree, and the person sees a message.
+ *
+ * [disk] runs the waits for the disk of native writes; [ownerThread] runs work on the UI thread.
  */
-class LayoutOwner(private val storage: Storage, private val effects: Effects, private val copies: LayoutCopies, private val onOwnerThread: () -> Boolean = { true }) {
+class LayoutOwner(
+  private val storage: Storage,
+  private val effects: Effects,
+  val copies: LayoutCopies,
+  private val disk: Executor,
+  private val ownerThread: Executor,
+  private val onOwnerThread: () -> Boolean = { true },
+) {
 
   /** Where the layout JSON lives: the shared preferences on the phone, memory in tests. */
   interface Storage {
@@ -39,9 +55,23 @@ class LayoutOwner(private val storage: Storage, private val effects: Effects, pr
     fun flush(): Boolean
   }
 
+  private val lock = Any()
+
+  /** Counts the writes of this process. JavaScript runs in the same process, so a generation never outlives a reader. */
+  @Volatile
+  var generation = 1L
+    private set
+
+  /** The newest generation that is on the disk, and its text. */
+  private var saved = Snapshot(generation, storage.read())
+  /** The generations of writes that never reached the disk. */
+  private val lost = mutableListOf<LongRange>()
+  /** A stored write made a copy: [LayoutCopies.prune] waits for the disk. */
+  private var pruneNext = false
+
   init {
     try {
-      copies.start(storage.read())
+      copies.start(saved.json)
     } catch (error: IOException) {
       // Each replacement still makes its own copy or stops. The next start tries this one again.
       effects.copyFailed(error)
@@ -58,6 +88,9 @@ class LayoutOwner(private val storage: Storage, private val effects: Effects, pr
 
     /** The copy of the first start of an app version failed. */
     fun copyFailed(error: IOException)
+
+    /** A change did not reach the disk, and the launcher shows the layout before it again. */
+    fun notSaved()
   }
 
   /** What a change touched. */
@@ -88,12 +121,6 @@ class LayoutOwner(private val storage: Storage, private val effects: Effects, pr
 
   data class Snapshot(val generation: Long, val json: String)
 
-  private val lock = Any()
-
-  /** Counts the writes of this process. JavaScript runs in the same process, so a generation never outlives a reader. */
-  var generation = 1L
-    private set
-
   /** The stored layout and its generation, read together (any thread). */
   fun snapshot(): Snapshot = synchronized(lock) { Snapshot(generation, storage.read()) }
 
@@ -101,8 +128,8 @@ class LayoutOwner(private val storage: Storage, private val effects: Effects, pr
    * The one write path. [next] gets the stored JSON and answers the JSON to store, or null for nothing to write. With
    * [base], the write happens only when the stored layout is still that generation. [accept] may refuse the parsed
    * result with an [IllegalArgumentException]. [notify] is false only for a write of JavaScript, which hears its outcome.
-   * [replaces] names why the whole layout goes: the old one is copied first. The writer tells its caller of the success
-   * after [flush].
+   * [replaces] names why the whole layout goes: the old one is copied first. A caller tells others of the success after
+   * [flush] of the new generation; this does so for [Effects.notifyJs].
    */
   fun commit(how: How, base: Long? = null, notify: Boolean = true, replaces: LayoutCopies.Reason? = null, accept: (LauncherConfig) -> Unit = {}, next: (String) -> String?): Outcome {
     check(onOwnerThread()) { "The stored layout changes only on the UI thread" }
@@ -125,6 +152,7 @@ class LayoutOwner(private val storage: Storage, private val effects: Effects, pr
         if (replaces != null && before != after) {
           try {
             copies.keep(before, replaces)
+            pruneNext = true
           } catch (error: IOException) {
             return Outcome.Refused("The layout of now could not be copied, so it did not change: ${error.message}")
           }
@@ -136,22 +164,80 @@ class LayoutOwner(private val storage: Storage, private val effects: Effects, pr
     // Outside the lock, so a reader on another thread never waits for the views. Still on the UI thread, so the views
     // and JavaScript hear the changes in the order of the writes.
     effects.apply(outcome.config, how)
-    if (notify) effects.notifyJs()
+    if (notify) {
+      disk.execute {
+        try {
+          flush(outcome.generation)
+          effects.notifyJs()
+        } catch (_: IOException) {
+          // The owner goes back, and tells the person and JavaScript.
+        }
+      }
+    }
     return outcome
   }
 
-  /** Copies the stored layout before a [commit] with [replaces], off the UI thread: the commit then finds the copy. */
-  fun prepareCopy(replaces: LayoutCopies.Reason) {
+  /**
+   * Copies the stored layout before a [commit] with [replaces], off the UI thread: the commit then finds the copy. It makes
+   * none for a write that the commit would not make: from an older generation [base], or of a [next] that changes nothing
+   * or does not read.
+   */
+  fun prepareCopy(replaces: LayoutCopies.Reason, base: Long? = null, next: String? = null) {
+    val now = snapshot()
+    if (base != null && base != now.generation || next == now.json) return
     try {
-      copies.keep(snapshot().json, replaces)
+      next?.let(LauncherConfig::parse)
+      copies.keep(now.json, replaces)
+    } catch (_: IllegalArgumentException) {
+      // The commit refuses the layout.
     } catch (_: IOException) {
       // The commit tries again and refuses with the reason.
     }
   }
 
-  /** Waits until every write is on the disk. Throws [IOException] when it is not. Never on the UI thread. */
-  fun flush() {
-    if (!storage.flush()) throw IOException("The phone could not store the layout on its disk")
+  /**
+   * Waits until the write of the generation [written] is on the disk. Throws [IOException] when it is not, and then goes
+   * back to the text that is. Never on the UI thread.
+   */
+  fun flush(written: Long) {
+    val now =
+      synchronized(lock) {
+        if (isLost(written)) throw notStored()
+        if (written <= saved.generation) return
+        Snapshot(generation, storage.read())
+      }
+    val stored = storage.flush()
+    val prune =
+      synchronized(lock) {
+        // [goBack] ran in between: the disk has its text, not the one of [now].
+        val current = stored && !isLost(now.generation)
+        if (current && now.generation > saved.generation) saved = now
+        (current && pruneNext).also { if (it) pruneNext = false }
+      }
+    if (prune) copies.prune()
+    if (!stored) ownerThread.execute { goBack(now.generation) }
+    if (!stored || synchronized(lock) { isLost(written) }) throw notStored()
+  }
+
+  private fun isLost(written: Long) = lost.any { written in it }
+
+  private fun notStored() = IOException("The phone could not store the layout on its disk")
+
+  /** The write of the generation [failed] is not on the disk: shows and keeps the last text that is. */
+  private fun goBack(failed: Long) {
+    val back =
+      synchronized(lock) {
+        // A later write reached the disk, with this change in it.
+        if (failed <= saved.generation) return
+        lost += saved.generation + 1..generation
+        storage.write(saved.json)
+        generation += 1
+        saved = saved.copy(generation = generation)
+        saved.json
+      }
+    effects.apply(LauncherConfig.forDisplay(back), How.Layout)
+    effects.notSaved()
+    effects.notifyJs()
   }
 
   /** Changes the stored layout as a JSON object. [NoLayout][Outcome.NoLayout] when none is stored. [edit] returns false for nothing to write. */
@@ -192,15 +278,6 @@ object LayoutStore {
 
   @Volatile private var owner: LayoutOwner? = null
 
-  /** The earlier layouts of this phone (README R89). */
-  @Volatile private var copies: LayoutCopies? = null
-
-  fun copies(context: Context): LayoutCopies =
-    copies
-      ?: synchronized(this) {
-        copies ?: LayoutCopies(File(context.applicationContext.filesDir, "layouts"), BuildConfig.VERSION_CODE, syncDir = ::syncDir).also { copies = it }
-      }
-
   private fun syncDir(dir: File) {
     try {
       val folder = Os.open(dir.path, OsConstants.O_RDONLY, 0)
@@ -239,9 +316,16 @@ object LayoutStore {
                     (app as ReactApplication).reactHost?.currentReactContext?.emitDeviceEvent("florbConfigChanged", Arguments.createMap())
                   }
 
+                  override fun notSaved() {
+                    Diagnostics.record(Diagnostics.Tag.PANE, "A change of the layout did not reach the disk, so it was taken back")
+                    Toast.makeText(app, R.string.layout_not_saved, Toast.LENGTH_LONG).show()
+                  }
+
                   override fun copyFailed(error: IOException) = Diagnostics.record(Diagnostics.Tag.PANE, "The copy of the layout at the first start of this version failed: ${error.javaClass.simpleName}")
                 },
-                copies(app),
+                LayoutCopies(File(app.filesDir, "layouts"), BuildConfig.VERSION_CODE, syncDir = ::syncDir),
+                disk = Executors.newSingleThreadExecutor(),
+                ownerThread = Handler(Looper.getMainLooper())::post,
                 onOwnerThread = { Looper.getMainLooper().isCurrentThread },
               )
               .also { owner = it }

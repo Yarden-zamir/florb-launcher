@@ -14,7 +14,7 @@ export interface Spec extends TurboModule {
   readConfig(): { generation: number; json: string };
   /**
    * Stores the launcher configuration when the stored one is still `baseGeneration`, and shows it. `replaces` is ''
-   * for an edit; `server` or `restore` first copies the old layout (README R89). It answers once the layout is on the
+   * for an edit; `server`, `conflict` or `restore` first copies the old layout (README R89). It answers once the layout is on the
    * disk: JSON
    * `{outcome: "stored", generation}`, `{outcome: "changed", generation}` (another write came first: nothing stored;
    * read again and change that), or `{outcome: "refused", message}` (the native side cannot read or copy it: nothing stored).
@@ -24,6 +24,8 @@ export interface Spec extends TurboModule {
   listLayoutCopies(): Promise<string>;
   /** The exact text of one copy. */
   readLayoutCopy(id: string): Promise<string>;
+  /** Opens Android's share sheet with the exact text of a copy, or of the layout of now for '', as a .json file. */
+  shareLayout(id: string): Promise<void>;
   /** The focus mode that shows now: JSON `FocusState` of web/launcher/src/protocol.ts (Focus.kt). */
   getFocus(): string;
   /**
