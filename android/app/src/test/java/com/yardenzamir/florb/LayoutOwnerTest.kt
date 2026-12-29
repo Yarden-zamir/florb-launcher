@@ -47,7 +47,7 @@ class LayoutOwnerTest {
     }
   }
 
-  /** Records the effects in order, as `apply:<how>` and `notify`. */
+  /** Records the effects in order, as `apply:<how>`, `notify` for a local change and `refresh` for the way back. */
   private class Log : LayoutOwner.Effects {
     val events = mutableListOf<String>()
     val applied = mutableListOf<LauncherConfig>()
@@ -57,8 +57,8 @@ class LayoutOwnerTest {
       events += "apply:" + (if (how is LayoutOwner.How.Data) "data ${how.key}" else "layout")
     }
 
-    override fun notifyJs() {
-      events += "notify"
+    override fun notifyJs(local: Boolean) {
+      events += if (local) "notify" else "refresh"
     }
 
     override fun notSaved() {
@@ -235,7 +235,7 @@ class LayoutOwnerTest {
     assertFalse("notify" in log.events)
     run(uiWork)
     assertEquals(layout("on disk"), storage.json)
-    assertEquals(listOf("apply:layout", "not saved", "notify"), log.events.drop(2))
+    assertEquals(listOf("apply:layout", "not saved", "refresh"), log.events.drop(2))
     // Room again. The lost writes stay lost, also after the next one is stored.
     storage.full = false
     pageWrite(owner, "c")
@@ -247,39 +247,22 @@ class LayoutOwnerTest {
   }
 
   @Test
-  fun `a later write that reaches the disk keeps the earlier one, and nothing is taken back`() {
+  fun `a write after a failed one starts from the layout on the disk, and stays when the launcher shows the way back`() {
     val storage = Memory(layout("on disk"))
     val log = Log()
     val owner = owner(storage, log)
     storage.full = true
     pageWrite(owner, "a")
     run(diskWork)
-    // Before the UI thread goes back, another page writes and the disk has room.
+    // Before the UI thread shows it, a reader gets the text on the disk, and another page writes.
+    assertEquals(layout("on disk"), owner.snapshot().json)
     storage.full = false
     pageWrite(owner, "b")
-    run(diskWork)
     run(uiWork)
-    assertEquals("b", tileOf(storage.json))
+    run(diskWork)
     assertEquals("b", tileOf(storage.disk))
-    assertFalse("not saved" in log.events)
-  }
-
-  @Test
-  fun `a write between the failure and the way back is lost too, and its writer hears it`() {
-    val storage = Memory(layout("on disk"))
-    val owner = owner(storage)
-    storage.full = true
-    pageWrite(owner, "a")
-    run(diskWork)
-    pageWrite(owner, "b")
-    val between = owner.generation
-    run(uiWork)
-    storage.full = false
-    run(diskWork)
-    assertThrows(IOException::class.java) { owner.flush(between) }
-    assertEquals(layout("on disk"), storage.json)
-    owner.flush(owner.generation)
-    assertEquals(layout("on disk"), storage.disk)
+    assertEquals(layout("b"), storage.json)
+    assertEquals(listOf("not saved", "refresh", "notify"), log.events.takeLast(3))
   }
 
   @Test

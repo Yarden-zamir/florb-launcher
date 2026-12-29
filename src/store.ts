@@ -52,9 +52,12 @@ function publish(state: ConfigState): void {
 }
 
 // The native side changed the stored configuration, for example when a page moved a tile or a site pane allowed a new host.
-DeviceEventEmitter.addListener('florbConfigChanged', () => {
+// Not `local`: it went back to the layout on the disk after a failed write, so there is no edit for the sync.
+DeviceEventEmitter.addListener('florbConfigChanged', ({ local }: { local: boolean }) => {
   publish(readStoredConfig());
-  notifyLocalChange();
+  if (local) {
+    notifyLocalChange();
+  }
 });
 
 // --- Remote control: local changes ------------------------------------------------------------------------------

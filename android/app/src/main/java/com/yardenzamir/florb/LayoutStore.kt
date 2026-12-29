@@ -83,8 +83,11 @@ class LayoutOwner(
     /** The launcher shows [stored]. [how] says what changed, so a page write rebuilds no pane. */
     fun apply(stored: LauncherConfig, how: How)
 
-    /** JavaScript hears of a change that it did not make itself (`florbConfigChanged`), so the sync sends it (RC5). */
-    fun notifyJs()
+    /**
+     * JavaScript hears of a layout that it did not write itself (`florbConfigChanged`). The sync sends a [local] change
+     * (RC5). The way back after a failed write is none: it would win over a newer layout of the server.
+     */
+    fun notifyJs(local: Boolean)
 
     /** The copy of the first start of an app version failed. */
     fun copyFailed(error: IOException)
@@ -168,7 +171,7 @@ class LayoutOwner(
       disk.execute {
         try {
           flush(outcome.generation)
-          effects.notifyJs()
+          effects.notifyJs(local = true)
         } catch (_: IOException) {
           // The owner goes back, and tells the person and JavaScript.
         }
@@ -215,7 +218,7 @@ class LayoutOwner(
         (current && pruneNext).also { if (it) pruneNext = false }
       }
     if (prune) copies.prune()
-    if (!stored) ownerThread.execute { goBack(now.generation) }
+    if (!stored) goBack(now.generation)
     if (!stored || synchronized(lock) { isLost(written) }) throw notStored()
   }
 
@@ -223,21 +226,25 @@ class LayoutOwner(
 
   private fun notStored() = IOException("The phone could not store the layout on its disk")
 
-  /** The write of the generation [failed] is not on the disk: shows and keeps the last text that is. */
+  /**
+   * The write of the generation [failed] is not on the disk: keeps the last text that is, at once, so no reader gets the
+   * lost one. Then shows the layout of that moment: a page can write before the UI thread runs this.
+   */
   private fun goBack(failed: Long) {
-    val back =
-      synchronized(lock) {
-        // A later write reached the disk, with this change in it.
-        if (failed <= saved.generation) return
-        lost += saved.generation + 1..generation
-        storage.write(saved.json)
-        generation += 1
-        saved = saved.copy(generation = generation)
-        saved.json
-      }
-    effects.apply(LauncherConfig.forDisplay(back), How.Layout)
-    effects.notSaved()
-    effects.notifyJs()
+    synchronized(lock) {
+      // A later write reached the disk, with this change in it.
+      if (failed <= saved.generation) return
+      lost += saved.generation + 1..generation
+      storage.write(saved.json)
+      generation += 1
+      saved = saved.copy(generation = generation)
+      pruneNext = false
+    }
+    ownerThread.execute {
+      effects.apply(LauncherConfig.forDisplay(snapshot().json), How.Layout)
+      effects.notSaved()
+      effects.notifyJs(local = false)
+    }
   }
 
   /** Changes the stored layout as a JSON object. [NoLayout][Outcome.NoLayout] when none is stored. [edit] returns false for nothing to write. */
@@ -312,8 +319,9 @@ object LayoutStore {
                     MainActivity.current?.storedChanged(stored, how)
                   }
 
-                  override fun notifyJs() {
-                    (app as ReactApplication).reactHost?.currentReactContext?.emitDeviceEvent("florbConfigChanged", Arguments.createMap())
+                  override fun notifyJs(local: Boolean) {
+                    val event = Arguments.createMap().apply { putBoolean("local", local) }
+                    (app as ReactApplication).reactHost?.currentReactContext?.emitDeviceEvent("florbConfigChanged", event)
                   }
 
                   override fun notSaved() {
