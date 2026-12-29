@@ -2,7 +2,6 @@ package com.yardenzamir.florb
 
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.PixelCopy
@@ -46,10 +45,9 @@ class ReturnCover(private val window: Window, private val content: View) {
     hide()
   }
 
-  /** The launcher leaves the screen: copy the window as it is now. Android 8 and later (PixelCopy of a window). */
+  /** The launcher leaves the screen: copy the window as it is now. */
   fun capture(currentPage: Pair<Int, Int>) {
     hide()
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val decor = window.decorView
     if (decor.width == 0 || decor.height == 0) return
     val target = picture?.takeIf { it.width == decor.width && it.height == decor.height } ?: Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)

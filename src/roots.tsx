@@ -61,7 +61,7 @@ export function FlorbRoot() {
   return null;
 }
 
-/** `iconFor`: a launcher pane asked to change the icon of this app (LauncherBridge.kt `changeIcon`). */
+/** `iconFor`: a launcher pane asked to change the icon of this app (LauncherRequests.kt `ChangeIcon`). */
 export function FlorbSettings({ iconFor }: { iconFor?: string }) {
   const result = useConfig();
   const apps = useApps();

@@ -16,15 +16,11 @@ object CrashLoop {
   fun atStart(processAgeMs: Long): Boolean = processAgeMs in 0..WINDOW_MS
 
   /**
-   * True when this start must be safe: the last two crashes at start ([crashesAtStart], ms since 1970) came within
-   * [WINDOW_MS] of each other. The list holds only crashes since the last good start ([SafeMode.startedWell]). The time
-   * since the last crash does not count: stock Android starts Home again only after the person closes its "keeps
-   * stopping" dialog, and that can take longer than [WINDOW_MS].
+   * True when this start must be safe: two crashes at start ([atStart]) since the last good start, which empties
+   * [crashesAtStart] ([SafeMode.startedWell]). The time between them does not count: stock Android starts Home again only
+   * after the person closes its "keeps stopping" dialog, and that can take longer than [WINDOW_MS].
    */
-  fun tripped(crashesAtStart: List<Long>): Boolean {
-    val last = crashesAtStart.sorted().takeLast(2)
-    return last.size == 2 && last[1] - last[0] in 0..WINDOW_MS
-  }
+  fun tripped(crashesAtStart: List<Long>): Boolean = crashesAtStart.size >= 2
 
   /** The kept times after a new crash at [time]. */
   fun added(crashesAtStart: List<Long>, time: Long): List<Long> = (crashesAtStart + time).sorted().takeLast(KEPT)
@@ -64,7 +60,7 @@ object SafeMode {
     active = true
     // commit: a crash in the next moments must still find safe mode on.
     prefs.edit().putBoolean(ON, true).commit()
-    Diagnostics.record(Diagnostics.Tag.CRASH, "safe mode: Home crashed ${crashes.size} times at start, the last two within ${CrashLoop.WINDOW_MS / 1000} s")
+    Diagnostics.record(Diagnostics.Tag.CRASH, "safe mode: Home crashed ${crashes.size} times at start, with no good start in between")
   }
 
   /** The process ran [CrashLoop.WINDOW_MS] without a crash: earlier crashes no longer count. */

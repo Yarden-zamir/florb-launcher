@@ -7,8 +7,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Message
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -16,8 +18,8 @@ import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -28,16 +30,14 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.webkit.ScriptHandler
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.core.view.WindowInsetsCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -52,10 +52,9 @@ import org.json.JSONObject
  * the bar sizes in its state before the first load, so nothing moves after the first paint. It has no progress bar,
  * no pull to refresh, no zoom and no long-press text selection.
  *
- * The page reports where its content scrolls ([SCROLL_REPORTER]) after each scroll, resize and DOM change, so
- * [LauncherPager] can leave those swipes to the page without waiting for the page at touch time. The only JavaScript
- * interface ("FlorbPage") is that report, the theme colour and the picker: the page cannot call anything else in the
- * launcher through it.
+ * The page reports where its content scrolls (`assets/pane/report.js`, [PageReport]) after each scroll, resize and DOM
+ * change, so [LauncherPager] can leave those swipes to the page without waiting for the page at touch time. That report,
+ * the theme colour, the status line and the picker are all that a page can say through `FlorbPage`.
  */
 @SuppressLint("ViewConstructor", "SetJavaScriptEnabled")
 class PaneView(
@@ -63,39 +62,51 @@ class PaneView(
   pane: Pane,
   /** The launcher side of the bridge, for a pane with `launcher: true`. */
   private val launcherHost: LauncherHost,
-  private val onThemeColor: (PaneView, Int) -> Unit,
-  /** The person allowed a host that the start page sent them to: add it to this page's app hosts. */
-  private val onAllowHost: (PaneView, String) -> Unit,
-  /** The person picked a part of the page to hide: add the CSS selector to this page's hidden elements. */
-  private val onHideElement: (PaneView, String) -> Unit,
-  /** Picker mode ended. */
-  private val onPickerDone: (PaneView) -> Unit,
-  /** The page's renderer ended, so this view shows nothing any more: the owner destroys it and makes a new one. */
-  private val onRendererGone: (PaneView) -> Unit,
+  private val owner: Owner,
 ) :
   LinearLayout(context), LauncherPager.SwipeContent {
+
+  /** What a pane tells the screen that shows it. */
+  interface Owner {
+    fun onThemeColor(view: PaneView) = Unit
+
+    /** The person allowed a host that the start page sent them to: add it to this page's app hosts. */
+    fun onAllowHost(view: PaneView, host: String) = Unit
+
+    /** The person picked a part of the page to hide: add the CSS selector to this page's hidden elements. */
+    fun onHideElement(view: PaneView, selector: String) = Unit
+
+    /** Picker mode ended. */
+    fun onPickerDone() = Unit
+
+    /** The page's renderer ended, so this view shows nothing any more: the owner destroys it and makes a new one. */
+    fun onRendererGone(view: PaneView, crashed: Boolean)
+
+    /** The page asks for files. True: [done] gets the answer once, null for a cancel. */
+    fun onChooseFiles(view: PaneView, params: WebChromeClient.FileChooserParams, done: ValueCallback<Array<Uri>>): Boolean = false
+  }
 
   /** Read on the WebView's network thread too ([PageClient.shouldInterceptRequest]). */
   @Volatile
   var pane: Pane = pane
     private set
 
-  private val signInBar = TextView(context)
+  private val signInBar = label(14f, Color.WHITE, INK)
   private val progress = ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal)
   private val refresh = SwipeRefreshLayout(context)
   private val webView = WebView(context)
   /** The document-start scripts of the pane's own CSS and script ([applyCode]). Declared before `init`, which uses it. */
   private val codeHandlers = mutableListOf<ScriptHandler>()
-  private val errorView = TextView(context)
+  private val errorView = label(16f, INK, Color.WHITE)
   private val blockedView = LinearLayout(context)
-  private val blockedText = TextView(context)
-  private val allowButton = TextView(context)
-  private val outsideButton = TextView(context)
+  private val blockedText = label(16f, INK)
+  private val allowButton = label(16f, Color.WHITE, BLUE)
+  private val outsideButton = label(16f, BLUE, Color.parseColor("#eef1fb"))
   /** True once a page of this site showed. Before that, a jump outside means the start page itself went elsewhere. */
   private var shownPage = false
   private var blockedUri: Uri? = null
   private val pickerBar = LinearLayout(context)
-  private val pickerLabel = TextView(context)
+  private val pickerLabel = label(14f, Color.WHITE)
   private var pickedSelector: String? = null
   var picking = false
     private set
@@ -128,22 +139,12 @@ class PaneView(
     }
 
   /** The bar and keyboard sizes in CSS pixels (`Insets` of protocol.ts), for launcher panes. */
-  var insets: JSONObject = JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0).put("dots", 0)
+  var insets: JSONObject = NO_INSETS
     private set
 
-  /** Areas that scroll, in WebView pixels. Written on the JavaScript thread, read on the UI thread. */
-  @Volatile private var scrollAreas: List<ScrollArea> = emptyList()
-  /** A secret of this view in [SCROLL_REPORTER], so only that script (main frame) can set the status line (README R74). */
-  private val glanceToken = java.util.UUID.randomUUID().toString()
-
-  private class ScrollArea(
-    val left: Float,
-    val top: Float,
-    val right: Float,
-    val bottom: Float,
-    /** Index by [LauncherPager.Direction.ordinal]: the content can still move with a finger in that direction. */
-    val takes: BooleanArray,
-  )
+  /** Areas that scroll, in WebView pixels. */
+  private var scrollAreas: List<PageReport.Area> = emptyList()
+  private val sound = PageSound()
 
   init {
     orientation = VERTICAL
@@ -155,9 +156,6 @@ class PaneView(
     setBackgroundColor(themeColor)
 
     signInBar.apply {
-      setBackgroundColor(Color.parseColor("#1f1e1c"))
-      setTextColor(Color.WHITE)
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
       setPadding(dp(16), dp(10), dp(16), dp(10))
       visibility = GONE
       setOnClickListener {
@@ -172,10 +170,7 @@ class PaneView(
     }
     errorView.apply {
       gravity = Gravity.CENTER
-      setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
       setPadding(dp(32), dp(32), dp(32), dp(32))
-      setBackgroundColor(Color.WHITE)
-      setTextColor(Color.parseColor("#1f1e1c"))
       visibility = GONE
       setOnClickListener {
         visibility = GONE
@@ -189,25 +184,18 @@ class PaneView(
       setBackgroundColor(Color.WHITE)
       setPadding(dp(32), dp(32), dp(32), dp(32))
       visibility = GONE
-      blockedText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-      blockedText.setTextColor(Color.parseColor("#1f1e1c"))
       blockedText.gravity = Gravity.CENTER
       addView(blockedText, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
       for (button in listOf(allowButton, outsideButton)) {
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         button.gravity = Gravity.CENTER
         button.setPadding(dp(16), dp(14), dp(16), dp(14))
         addView(button, LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
       }
-      allowButton.setTextColor(Color.WHITE)
-      allowButton.setBackgroundColor(Color.parseColor("#3a63d6"))
-      outsideButton.setTextColor(Color.parseColor("#3a63d6"))
-      outsideButton.setBackgroundColor(Color.parseColor("#eef1fb"))
       outsideButton.text = context.getString(R.string.pane_open_outside)
       allowButton.setOnClickListener {
         val host = blockedUri?.let { Pane.httpsHost(it.toString()) } ?: return@setOnClickListener
         visibility = GONE
-        onAllowHost(this@PaneView, host)
+        owner.onAllowHost(this@PaneView, host)
       }
       outsideButton.setOnClickListener {
         blockedUri?.let(::openOutside)
@@ -229,21 +217,16 @@ class PaneView(
       }
     pickerBar.apply {
       orientation = VERTICAL
-      setBackgroundColor(Color.parseColor("#1f1e1c"))
+      setBackgroundColor(INK)
       setPadding(dp(16), dp(10), dp(16), dp(10))
       visibility = GONE
-      pickerLabel.setTextColor(Color.WHITE)
-      pickerLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
       addView(pickerLabel, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
       val buttons = LinearLayout(context).apply { orientation = HORIZONTAL }
       fun button(label: Int, primary: Boolean, action: () -> Unit) =
-        TextView(context).apply {
+        label(15f, if (primary) Color.parseColor("#10223f") else Color.WHITE, if (primary) Color.parseColor("#8fb8ff") else Color.parseColor("#3a3a3c")).apply {
           text = context.getString(label)
           gravity = Gravity.CENTER
-          setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
           setPadding(dp(8), dp(12), dp(8), dp(12))
-          setTextColor(if (primary) Color.parseColor("#10223f") else Color.WHITE)
-          setBackgroundColor(if (primary) Color.parseColor("#8fb8ff") else Color.parseColor("#3a3a3c"))
           setOnClickListener { action() }
           buttons.addView(this, LayoutParams(0, WRAP_CONTENT, 1f).apply { setMargins(dp(4), dp(8), dp(4), 0) })
         }
@@ -251,7 +234,7 @@ class PaneView(
       button(R.string.picker_hide, true) {
         val selector = pickedSelector ?: return@button
         pickedSelector = null
-        onHideElement(this@PaneView, selector)
+        owner.onHideElement(this@PaneView, selector)
         webView.evaluateJavascript("window.__florbPicker && window.__florbPicker.clear()", null)
         showPickerHint()
       }
@@ -293,7 +276,8 @@ class PaneView(
         setSupportZoom(false)
         builtInZoomControls = false
         displayZoomControls = false
-        textZoom = 100
+        // A web view takes Android's font size as its zoom. The bundled pages get `--font-scale` instead ([StartScripts]).
+        if (pane.bundled) textZoom = 100
       }
       // No text selection, no callout menu, no long-press haptic: the page handles long presses itself.
       webView.isLongClickable = false
@@ -302,7 +286,7 @@ class PaneView(
       webView.isVerticalScrollBarEnabled = false
       webView.isHorizontalScrollBarEnabled = false
     }
-    webView.addJavascriptInterface(PageBridge(), "FlorbPage")
+    listenToPage()
     webView.webViewClient = PageClient()
     webView.webChromeClient = PageChromeClient()
     webView.setDownloadListener { url, _, _, _, _ -> openOutside(Uri.parse(url)) }
@@ -361,7 +345,7 @@ class PaneView(
     val scripts = pane.codeScripts()
     if (scripts.isEmpty()) return
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-      Toast.makeText(context, "Update Android System WebView to use the CSS and script of ${pane.label}", Toast.LENGTH_LONG).show()
+      context.toast("Update Android System WebView to use the CSS and script of ${pane.label}")
       return
     }
     scripts.forEach { codeHandlers += WebViewCompat.addDocumentStartJavaScript(webView, it, setOf(pane.origin)) }
@@ -384,7 +368,7 @@ class PaneView(
     pickedSelector = null
     showPickerHint()
     pickerBar.visibility = VISIBLE
-    webView.evaluateJavascript(PICKER, null)
+    runScript("picker")
   }
 
   fun stopPicker() {
@@ -392,7 +376,14 @@ class PaneView(
     picking = false
     pickerBar.visibility = GONE
     webView.evaluateJavascript("window.__florbPicker && window.__florbPicker.stop()", null)
-    onPickerDone(this)
+    owner.onPickerDone()
+  }
+
+  /** The text of `assets/pane/[name].js`. */
+  private fun script(name: String): String = scripts.getOrPut(name) { context.assets.open("pane/$name.js").bufferedReader().use { it.readText() } }
+
+  private fun runScript(name: String) {
+    webView.evaluateJavascript(script(name), null)
   }
 
   private fun showPickerHint() {
@@ -441,10 +432,6 @@ class PaneView(
     return true
   }
 
-  fun flushCookies() {
-    CookieManager.getInstance().flush()
-  }
-
   /**
    * Shows the keyboard for the field of the page that has the focus (a launcher pane's search). A focus from script
    * alone shows no keyboard in a WebView. Posted, so the WebView has its input connection for the field first.
@@ -455,6 +442,7 @@ class PaneView(
   }
 
   private var onScreen = true
+  private var launcherOnScreen = true
 
   /**
    * A website pane that has no pixel on screen pauses (README R37): `onPause` stops its animations and media, and an
@@ -465,13 +453,30 @@ class PaneView(
   fun setOnScreen(visible: Boolean) {
     if (pane.launcher || visible == onScreen) return
     onScreen = visible
-    if (visible) {
-      webView.visibility = VISIBLE
-      webView.onResume()
-    } else {
-      webView.onPause()
-      webView.visibility = INVISIBLE
-    }
+    webView.visibility = if (visible) VISIBLE else INVISIBLE
+    applyRunning()
+  }
+
+  /** Another app or the lock screen covers the launcher: every page pauses, except a website that plays sound (README R37). */
+  fun setLauncherOnScreen(next: Boolean) {
+    if (next == launcherOnScreen) return
+    launcherOnScreen = next
+    applyRunning()
+  }
+
+  private fun applyRunning() {
+    removeCallbacks(soundCheck)
+    val runs = onScreen && (launcherOnScreen || playsSound())
+    if (runs) webView.onResume() else webView.onPause()
+    if (runs && !launcherOnScreen) postDelayed(soundCheck, PageSound.QUIET_MS)
+  }
+
+  /** Behind another app: the pane sleeps once its sound ended. */
+  private val soundCheck = Guard.runnable("sound of a pane") { applyRunning() }
+
+  private fun playsSound(): Boolean {
+    val audio = context.getSystemService(AudioManager::class.java)
+    return sound.keepsAwake(SystemClock.elapsedRealtime(), phonePlays = audio.activePlaybackConfigurations.isNotEmpty(), inCall = audio.mode != AudioManager.MODE_NORMAL)
   }
 
   /** Runs [done] once the WebView drew a frame with its page as it is now (README R49). */
@@ -485,6 +490,7 @@ class PaneView(
   }
 
   fun destroy() {
+    removeCallbacks(soundCheck)
     bridge?.destroy()
     popups.forEach { it.destroy() }
     popups.clear()
@@ -531,69 +537,43 @@ class PaneView(
     }
   }
 
-  private inner class PageBridge {
-    /**
-     * [areasJson]: `[[left, top, right, bottom, fingerLeft, fingerRight, fingerUp, fingerDown], ...]` in CSS pixels
-     * of a viewport [viewportWidth] CSS pixels wide. Malformed input clears the areas.
-     */
-    @JavascriptInterface
-    fun scrollAreas(viewportWidth: Double, areasJson: String) {
-      val scale = if (viewportWidth > 0) webView.width / viewportWidth else 0.0
-      scrollAreas =
-        try {
-          val list = JSONArray(areasJson)
-          (0 until minOf(list.length(), MAX_AREAS)).map { index ->
-            val item = list.getJSONArray(index)
-            ScrollArea(
-              left = (item.getDouble(0) * scale).toFloat(),
-              top = (item.getDouble(1) * scale).toFloat(),
-              right = (item.getDouble(2) * scale).toFloat(),
-              bottom = (item.getDouble(3) * scale).toFloat(),
-              takes = BooleanArray(4) { item.getInt(4 + it) == 1 },
-            )
-          }
-        } catch (_: JSONException) {
-          emptyList()
-        }
-    }
-
-    /** Picker mode selected an element: its CSS selector, a short description and its size. */
-    @JavascriptInterface
-    fun picked(selector: String, label: String, size: String) {
-      post {
-        if (!picking) return@post
-        pickedSelector = selector.take(500)
-        pickerLabel.text = context.getString(R.string.picker_selected, label.take(80), size)
+  /** Every frame of the page finds `FlorbPage`, but [PageReport.parse] takes only the main frame's messages. */
+  @SuppressLint("RequiresFeature")
+  private fun listenToPage() {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+    WebViewCompat.addWebMessageListener(webView, "FlorbPage", setOf("*")) { _, message, _, isMainFrame, _ ->
+      Guard.run("report of pane ${pane.id}") {
+        val text = if (message.type == WebMessageCompat.TYPE_STRING) message.data else null
+        PageReport.parse(text, isMainFrame)?.let(::onReport)
       }
     }
+    // Every frame: a player often sits in a frame of another site. The bundled pages play no sound.
+    if (!pane.bundled && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) WebViewCompat.addDocumentStartJavaScript(webView, script("sound"), setOf("*"))
+  }
 
-    /**
-     * [text]: the content of `<meta name="florb-glance">` of the main frame, or '' (README R74). Only [SCROLL_REPORTER]
-     * knows [token]; a frame of another origin cannot read it. The page must be on the pane's own hosts.
-     */
-    @JavascriptInterface
-    fun glanceLine(token: String, text: String) {
-      if (token != glanceToken) return
-      post(
-        Guard.runnable("glance line of pane ${pane.id}") {
-          val url = webView.url ?: return@runnable
-          if (pane.destination(url) == Pane.Destination.PAGE) launcherHost.glanceLine(pane, text.take(GlanceLines.TEXT_LIMIT * 4))
-        }
-      )
-    }
-
-    /** [color]: the CSS colour of `<meta name="theme-color">`, or ''. */
-    @JavascriptInterface
-    fun themeColor(color: String) {
-      // A launcher pane or a widget stays transparent; the bars follow the wallpaper.
-      if (pane.onWallpaper) return
-      val parsed = parseCssColor(color) ?: Color.WHITE
-      post {
-        if (parsed != themeColor) {
-          themeColor = parsed
-          setBackgroundColor(parsed)
-          onThemeColor(this@PaneView, parsed)
-        }
+  private fun onReport(report: PageReport) {
+    when (report) {
+      is PageReport.Sound -> sound.report(report.frame, report.playing, SystemClock.elapsedRealtime())
+      is PageReport.Scroll -> {
+        val scale = if (report.width > 0) webView.width / report.width else 0.0
+        scrollAreas = report.areas.map { it.copy(left = it.left * scale, top = it.top * scale, right = it.right * scale, bottom = it.bottom * scale) }
+      }
+      is PageReport.Picked -> {
+        if (!picking) return
+        pickedSelector = report.selector
+        pickerLabel.text = context.getString(R.string.picker_selected, report.label, report.size)
+      }
+      is PageReport.Glance -> {
+        val url = webView.url ?: return
+        if (pane.destination(url) == Pane.Destination.PAGE) launcherHost.glanceLine(pane, report.text.take(GlanceLines.TEXT_LIMIT * 4))
+      }
+      is PageReport.Theme -> {
+        // A launcher pane or a widget stays transparent; the bars follow the wallpaper.
+        val color = parseCssColor(report.color) ?: Color.WHITE
+        if (pane.onWallpaper || color == themeColor) return
+        themeColor = color
+        setBackgroundColor(color)
+        owner.onThemeColor(this)
       }
     }
   }
@@ -641,19 +621,20 @@ class PaneView(
       bridge?.forgetPage()
       errorView.visibility = GONE
       scrollAreas = emptyList()
+      sound.pageGone()
       showAddress(url)
     }
 
     override fun onPageCommitVisible(view: WebView, url: String) {
-      view.evaluateJavascript(SCROLL_REPORTER.replace(GLANCE_TOKEN, glanceToken), null)
+      runScript("report")
       applyHiding()
     }
 
     override fun onPageFinished(view: WebView, url: String) {
       refresh.isRefreshing = false
-      view.evaluateJavascript(SCROLL_REPORTER.replace(GLANCE_TOKEN, glanceToken), null)
+      runScript("report")
       applyHiding()
-      if (picking) view.evaluateJavascript(PICKER, null)
+      if (picking) runScript("picker")
     }
 
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -676,7 +657,7 @@ class PaneView(
      */
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
       Diagnostics.record(Diagnostics.Tag.PANE, "pane ${pane.id}: its renderer ${if (detail.didCrash()) "crashed" else "was stopped by Android"}; a new view loads it")
-      onRendererGone(this@PaneView)
+      owner.onRendererGone(this@PaneView, detail.didCrash())
       return true
     }
 
@@ -734,6 +715,8 @@ class PaneView(
       return true
     }
 
+    override fun onShowFileChooser(view: WebView, done: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean = owner.onChooseFiles(this@PaneView, params, done)
+
     override fun onCloseWindow(window: WebView) {
       popups.remove(window)
       window.destroy()
@@ -761,7 +744,7 @@ class PaneView(
     try {
       context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     } catch (_: ActivityNotFoundException) {
-      Toast.makeText(context, context.getString(R.string.pane_no_handler, uri.toString()), Toast.LENGTH_LONG).show()
+      context.toast(R.string.pane_no_handler, uri.toString())
     }
   }
 
@@ -776,6 +759,8 @@ class PaneView(
     parsed.addCategory(Intent.CATEGORY_BROWSABLE)
     parsed.component = null
     parsed.selector = null
+    // The page writes these too: no grant of a file of Florb, and no task tricks.
+    parsed.flags = 0
     if (parsed.resolveActivity(context.packageManager) != null) return parsed
     val fallback = parsed.getStringExtra("browser_fallback_url")
     return if (fallback != null && Pane.httpsHost(fallback) != null) {
@@ -785,11 +770,18 @@ class PaneView(
     }
   }
 
-  private fun dp(value: Int): Int =
-    TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
+  private fun label(sizeSp: Float, ink: Int, background: Int = Color.TRANSPARENT) =
+    TextView(context).apply {
+      setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+      setTextColor(ink)
+      setBackgroundColor(background)
+    }
 
   companion object {
-    private const val MAX_AREAS = 64
+    /** `Insets` of protocol.ts before the window gave any. */
+    val NO_INSETS: JSONObject = JSONObject().put("top", 0).put("bottom", 0).put("left", 0).put("right", 0).put("ime", 0).put("dots", 0)
+    private const val INK = 0xFF1F1E1C.toInt()
+    private const val BLUE = 0xFF3A63D6.toInt()
     private const val DESKTOP_USER_AGENT =
       "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
 
@@ -811,166 +803,6 @@ class PaneView(
       return null
     }
 
-    /**
-     * Picker mode in the page. A tap selects the element under the finger and outlines it; scrolling still works.
-     * `parent()` selects the enclosing element. The selector prefers a unique id, else a short path of tag names,
-     * up to two classes and `:nth-of-type`, as short as stays unique.
-     */
-    private const val PICKER = """(function () {
-  if (window.__florbPicker) { window.__florbPicker.start(); return; }
-  var box = null, shield = null, current = null, active = false;
-  function esc(s) { return window.CSS && CSS.escape ? CSS.escape(s) : s; }
-  function draw() {
-    if (!box) {
-      box = document.createElement('div');
-      box.style.cssText = 'position:fixed;z-index:2147483647;pointer-events:none;border:3px solid #3a63d6;background:rgba(58,99,214,0.2);border-radius:4px;display:none';
-      document.documentElement.appendChild(box);
-    }
-    if (!current || !active) { box.style.display = 'none'; return; }
-    var r = current.getBoundingClientRect();
-    box.style.display = 'block';
-    box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
-    box.style.width = r.width + 'px'; box.style.height = r.height + 'px';
-  }
-  function stable(c) { var digits = 0; for (var i = 0; i < c.length; i++) if (c[i] >= '0' && c[i] <= '9') digits++; return digits < 3; }
-  function selectorFor(el) {
-    if (el.id && document.querySelectorAll('#' + esc(el.id)).length === 1) return '#' + esc(el.id);
-    var parts = [], node = el;
-    while (node && node.nodeType === 1 && node !== document.documentElement && parts.length < 7) {
-      if (node.id && document.querySelectorAll('#' + esc(node.id)).length === 1) { parts.unshift('#' + esc(node.id)); break; }
-      var part = node.tagName.toLowerCase();
-      var classes = Array.prototype.filter.call(node.classList, stable).slice(0, 2);
-      if (classes.length) part += '.' + classes.map(esc).join('.');
-      var parent = node.parentElement;
-      if (parent) {
-        var same = Array.prototype.filter.call(parent.children, function (c) { return c.tagName === node.tagName; });
-        if (same.length > 1) part += ':nth-of-type(' + (same.indexOf(node) + 1) + ')';
-      }
-      parts.unshift(part);
-      var selector = parts.join(' > ');
-      if (document.querySelectorAll(selector).length === 1) return selector;
-      node = parent;
-    }
-    return parts.join(' > ');
-  }
-  function report() {
-    draw();
-    if (!current) return;
-    var r = current.getBoundingClientRect();
-    var name = current.tagName.toLowerCase() + (current.id ? '#' + current.id : '');
-    var text = (current.innerText || '').trim().split('\n')[0].slice(0, 40);
-    window.FlorbPage.picked(selectorFor(current), text ? name + ' “' + text + '”' : name, Math.round(r.width) + ' × ' + Math.round(r.height));
-  }
-  // A clear layer over the page takes the taps, so no link, button or form control reacts. The page still scrolls.
-  function onTap(e) {
-    e.preventDefault(); e.stopPropagation();
-    var under = document.elementsFromPoint(e.clientX, e.clientY);
-    for (var i = 0; i < under.length; i++) {
-      var el = under[i];
-      if (el === shield || el === box || el === document.documentElement || el === document.body) continue;
-      current = el; report(); return;
-    }
-  }
-  function showShield(on) {
-    if (!shield) {
-      shield = document.createElement('div');
-      shield.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:transparent;touch-action:pan-x pan-y';
-      shield.addEventListener('click', onTap, true);
-    }
-    if (on && !shield.isConnected) document.documentElement.appendChild(shield);
-    if (!on && shield.isConnected) shield.remove();
-  }
-  window.__florbPicker = {
-    start: function () { active = true; current = null; showShield(true); draw(); },
-    stop: function () { active = false; current = null; showShield(false); draw(); },
-    clear: function () { current = null; draw(); },
-    parent: function () {
-      if (current && current.parentElement && current.parentElement !== document.body && current.parentElement !== document.documentElement) {
-        current = current.parentElement; report();
-      }
-    }
-  };
-  addEventListener('scroll', draw, true);
-  window.__florbPicker.start();
-})();"""
-
-    /**
-     * Reports the areas of the page that scroll, or that handle their own drags (`touch-action: none`), with the
-     * swipe directions that they can still take, and the theme colour. An element with `data-florb-swipe` (finger
-     * directions: "up down left right") takes those swipes, for example an app icon with a swipe gesture. It scans for such elements on load and on
-     * DOM changes, and measures them again after every scroll and resize, at most once per frame.
-     */
-    /** The placeholder of the view's secret in [SCROLL_REPORTER]. */
-    private const val GLANCE_TOKEN = "__FLORB_GLANCE_TOKEN__"
-
-    private const val SCROLL_REPORTER = """(function () {
-  if (window.__florbPage || !window.FlorbPage) return;
-  window.__florbPage = true;
-  var candidates = [];
-  var lastGlance = null;
-  var frame = 0;
-  var scanTimer = 0;
-  function scrolls(value) { return value === 'auto' || value === 'scroll'; }
-  function scan() {
-    var all = document.getElementsByTagName('*');
-    candidates = [];
-    for (var i = 0; i < all.length; i++) {
-      var style = getComputedStyle(all[i]);
-      if (scrolls(style.overflowX) || scrolls(style.overflowY) || style.touchAction === 'none' || all[i].hasAttribute('data-florb-swipe')) candidates.push(all[i]);
-    }
-    var meta = document.querySelector('meta[name="theme-color"]');
-    window.FlorbPage.themeColor(meta ? meta.getAttribute('content') || '' : '');
-    var glance = document.querySelector('meta[name="florb-glance"]');
-    var line = glance ? glance.getAttribute('content') || '' : '';
-    if (line !== lastGlance) { lastGlance = line; window.FlorbPage.glanceLine('__FLORB_GLANCE_TOKEN__', line); }
-    report();
-  }
-  function report() {
-    frame = 0;
-    var areas = [];
-    for (var i = 0; i < candidates.length && areas.length < 64; i++) {
-      var el = candidates[i];
-      if (!el.isConnected || el === document.documentElement || el === document.body) continue;
-      var r = el.getBoundingClientRect();
-      if (r.width === 0 || r.height === 0 || r.bottom < 0 || r.top > innerHeight) continue;
-      var style = getComputedStyle(el);
-      var left = false, right = false, up = false, down = false;
-      var swipes = (el.getAttribute('data-florb-swipe') || '').split(' ');
-      if (el.hasAttribute('data-florb-swipe')) {
-        left = swipes.indexOf('left') !== -1; right = swipes.indexOf('right') !== -1;
-        up = swipes.indexOf('up') !== -1; down = swipes.indexOf('down') !== -1;
-      } else if (style.touchAction === 'none') {
-        left = right = up = down = true;
-      } else {
-        // An end counts as reached within 8 pixels, because scroll snapping can leave a few pixels there.
-        var maxX = el.scrollWidth - el.clientWidth;
-        if (scrolls(style.overflowX) && maxX > 8) {
-          var rtl = style.direction === 'rtl';
-          var low = rtl ? -maxX : 0, high = rtl ? 0 : maxX;
-          // A finger moving left shows more content on the right.
-          left = el.scrollLeft < high - 8;
-          right = el.scrollLeft > low + 8;
-        }
-        var maxY = el.scrollHeight - el.clientHeight;
-        if (scrolls(style.overflowY) && maxY > 8) {
-          up = el.scrollTop < maxY - 8;
-          down = el.scrollTop > 8;
-        }
-      }
-      if (left || right || up || down) {
-        areas.push([r.left, r.top, r.right, r.bottom, left ? 1 : 0, right ? 1 : 0, up ? 1 : 0, down ? 1 : 0]);
-      }
-    }
-    window.FlorbPage.scrollAreas(innerWidth, JSON.stringify(areas));
-  }
-  function soon() { if (!frame) frame = requestAnimationFrame(report); }
-  function rescan() { clearTimeout(scanTimer); scanTimer = setTimeout(scan, 150); }
-  addEventListener('scroll', soon, { capture: true, passive: true });
-  addEventListener('resize', rescan);
-  new MutationObserver(rescan).observe(document.documentElement, {
-    subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'open', 'hidden', 'content', 'data-florb-swipe']
-  });
-  scan();
-})();"""
+    private val scripts = mutableMapOf<String, String>()
   }
 }

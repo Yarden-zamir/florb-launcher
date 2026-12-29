@@ -54,6 +54,12 @@ data class LauncherConfig(
     return LauncherConfig(listOf(PaneEntry(0, 0, home ?: FALLBACK.panes.single().pane)), emptyList(), pageDots, appData, complete = false)
   }
 
+  /** Each website and web widget shows [problem] and a button in its place; the bundled pages and Android widgets stay (README R79). */
+  fun withoutWebsites(problem: String): LauncherConfig {
+    fun closed(pane: MapPane) = if (pane is Pane && !pane.bundled) ProblemPane(pane.id, pane.label, pane.kind, problem, retry = true) else pane
+    return copy(panes = panes.map { it.copy(pane = closed(it.pane)) }, offMap = offMap.map(::closed))
+  }
+
   companion object {
     const val VERSION = 2
     /** `DEFAULT_PAGE_DOTS` and `PAGE_DOTS_HOLD_MS` of src/config.ts. */

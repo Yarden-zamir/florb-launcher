@@ -91,6 +91,15 @@ class LauncherBridgeTest {
   }
 
   @Test
+  fun `a tap that looks something up runs off the UI thread`() {
+    for (text in listOf(
+      """{"id":1,"type":"openContact","key":"0r1"}""",
+      """{"id":1,"type":"openEvent","eventId":7,"begin":0,"end":0}""",
+      """{"id":1,"type":"startShortcut","packageName":"com.a.b","shortcutId":"s"}""",
+    )) assertTrue(text, BridgeMessages.readsOffMainThread(BridgeMessages.parse(text)))
+  }
+
+  @Test
   fun `reads contact details, events, quick actions and settings pages, and refuses what does not fit`() {
     assertEquals(
       Request.OpenContact(1, "0r1", ContactDetails.Target(ContactDetails.Ref(ContactDetails.Kind.PHONE, "Mobile", 1), ContactDetails.Action.MESSAGE)),

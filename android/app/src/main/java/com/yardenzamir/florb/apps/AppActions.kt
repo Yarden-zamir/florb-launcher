@@ -42,7 +42,6 @@ object AppActions {
 
   /** The shortcuts of the app, in its order; with [id], only that one. Empty unless Florb is the default Home app. */
   fun shortcuts(context: Context, key: String, id: String? = null): List<ShortcutInfo> {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return emptyList()
     val app = AppKey.parse(key)
     return try {
       val user = AppPlatform.get(context).userOf(app)
