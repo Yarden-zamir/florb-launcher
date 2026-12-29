@@ -1,5 +1,6 @@
 package com.yardenzamir.florb
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,6 +39,12 @@ class StartScriptsTest {
     assertTrue(rounds.changed())
     assertTrue(rounds.lands(first))
     assertTrue(rounds.needsBuild())
+  }
+
+  @Test
+  fun `the font size of Android reaches a page between 1 and 2`() {
+    fun value(scale: Float) = Regex("'--font-scale','([^']+)'").find(StartScripts.fontScale(scale))?.groupValues?.get(1)
+    assertEquals(listOf("1.0", "1.0", "1.3", "2.0"), listOf(0.85f, 1f, 1.3f, 3f).map(::value))
   }
 
   @Test

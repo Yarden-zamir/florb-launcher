@@ -276,7 +276,8 @@ class PaneView(
         setSupportZoom(false)
         builtInZoomControls = false
         displayZoomControls = false
-        textZoom = 100
+        // A web view takes Android's font size as its zoom. The bundled pages get `--font-scale` instead ([StartScripts]).
+        if (pane.bundled) textZoom = 100
       }
       // No text selection, no callout menu, no long-press haptic: the page handles long presses itself.
       webView.isLongClickable = false

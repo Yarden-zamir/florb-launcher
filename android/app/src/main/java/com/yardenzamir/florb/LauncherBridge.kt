@@ -13,10 +13,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import org.json.JSONArray
-import org.json.JSONException
 import org.json.JSONObject
-import org.json.JSONTokener
 import java.util.concurrent.Executors
 
 /**
@@ -57,6 +54,8 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
   /** Adds the listener and the first state. Call it before the first load. */
   @SuppressLint("RequiresFeature")
   fun attach() {
+    // Android makes the activity again for another font size, so a page never needs a second value.
+    if (pane.bundled) WebViewCompat.addDocumentStartJavaScript(webView, StartScripts.fontScale(webView.resources.configuration.fontScale), setOf(pane.origin))
     WebViewCompat.addWebMessageListener(webView, NAME, setOf(pane.origin)) { _, message, sourceOrigin, isMainFrame, replyProxy ->
       onMessage(message, sourceOrigin, isMainFrame, replyProxy)
     }
@@ -279,6 +278,15 @@ object StartScripts {
       "if(typeof window.__florbVisible===\"boolean\")window.__florbInit.visible=window.__florbVisible;"
 
   fun visible(visible: Boolean): String = "window.__florbVisible=$visible;if(window.__florbInit)window.__florbInit.visible=$visible;"
+
+  /**
+   * `--font-scale` on the root element of a bundled page, before its first paint: Android's font size from 1 to 2. The pages
+   * grow their text and their rows with it, so their web view keeps its own zoom at 100 ([PaneView]).
+   */
+  fun fontScale(scale: Float): String =
+    "(function(){function set(){document.documentElement.style.setProperty('--font-scale','${scale.coerceIn(1f, 2f)}')}" +
+      "if(document.documentElement)set();" +
+      "else new MutationObserver(function(_,o){if(document.documentElement){o.disconnect();set()}}).observe(document,{childList:true})})();"
 }
 
 /**
