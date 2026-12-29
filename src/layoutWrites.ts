@@ -16,7 +16,7 @@ export type ConfigState = (
 };
 
 /** Why a write replaces the whole layout, so the native side copies the old one first (README R89). '' for an edit. */
-export type Replaces = '' | 'server' | 'restore';
+export type Replaces = '' | 'server' | 'conflict' | 'restore';
 
 /** The calls of specs/NativeFlorb.ts that read and write the layout. */
 export type NativeLayout = {

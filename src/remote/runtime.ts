@@ -83,18 +83,20 @@ function parseSaved(raw: string | null): RemoteSettings {
     return DEFAULTS;
   }
   const saved = value as Partial<Record<keyof RemoteSettings, unknown>>;
+  /** A count or a time. Anything else counts as none: revision 0 asks which layout to use. */
+  const whole = (stored: unknown) => (typeof stored === 'number' && Number.isSafeInteger(stored) && stored >= 0 ? stored : 0);
   const server = typeof saved.server === 'string' ? checkServer(saved.server) : null;
   return {
     enabled: saved.enabled === true,
     server: server ?? DEFAULT_SERVER,
-    syncedRevision: typeof saved.syncedRevision === 'number' ? saved.syncedRevision : 0,
+    syncedRevision: whole(saved.syncedRevision),
     dirty: saved.dirty === true,
-    editedAt: typeof saved.editedAt === 'number' ? saved.editedAt : 0,
+    editedAt: whole(saved.editedAt),
     syncedKey: typeof saved.syncedKey === 'string' ? saved.syncedKey : '',
     appsKey: typeof saved.appsKey === 'string' ? saved.appsKey : '',
     widgetsKey: typeof saved.widgetsKey === 'string' ? saved.widgetsKey : '',
     diagnostics: saved.diagnostics !== false,
-    diagnosticsSeq: typeof saved.diagnosticsSeq === 'number' ? saved.diagnosticsSeq : 0,
+    diagnosticsSeq: whole(saved.diagnosticsSeq),
   };
 }
 
@@ -174,15 +176,21 @@ const NOTES: Record<Exclude<SyncResult['kind'], 'choose'>, string> = { pushed: '
  * The phone's layout for one sync. While `current` is false (Remote control off, or another server), a server layout
  * is never stored: it belongs to the old settings.
  */
-function localSide(current: () => boolean = () => true): LocalSide {
+function localSide(current: () => boolean): LocalSide {
   return {
     read: () => {
       const stored = readStoredConfig();
       return { config: stored.kind === 'ready' ? stored.config : null, generation: stored.generation };
     },
-    apply: (config, base) => (current() ? applyRemoteConfig(config, base) : Promise.resolve('changed')),
+    apply: (config, base, edited) => (current() ? applyRemoteConfig(config, base, edited) : Promise.resolve('changed')),
     state: () => settingsStore.get(),
   };
+}
+
+/** True until the person turns Remote control off or names another server than `server`. */
+function linkedTo(server: string): boolean {
+  const now = settingsStore.get();
+  return now.enabled && now.server === server;
 }
 
 async function runOnce(): Promise<void> {
@@ -193,10 +201,7 @@ async function runOnce(): Promise<void> {
   }
   // The person may turn Remote control off or name another server while this sync runs: its results belong to the old
   // settings, so they are dropped, and the sync that the change asked for runs next.
-  const current = () => {
-    const now = settingsStore.get();
-    return now.enabled && now.server === start.server;
-  };
+  const current = () => linkedTo(start.server);
   const remote = http(start.server);
   statusStore.set({ kind: 'working' });
   try {
@@ -416,17 +421,34 @@ export function setDiagnosticsEnabled(diagnostics: boolean): void {
   }
 }
 
+let choosing = false;
+
 /** First link: the user picked a layout. The server keeps the online one in its history, the phone keeps its own (README R89). */
 export async function chooseLayout(side: 'phone' | 'online'): Promise<void> {
   const status = statusStore.get();
+  if (choosing) {
+    // A second tap while the first one runs.
+    return;
+  }
   if (status.kind !== 'choose') {
     throw new Error('No layout choice is open');
   }
+  const { server } = settingsStore.get();
+  const current = () => linkedTo(server);
+  choosing = true;
   try {
-    update(side === 'phone' ? choosePhone(status.online, Date.now()) : await chooseOnline(localSide(), status.online));
+    const state = side === 'phone' ? choosePhone(status.online, Date.now()) : await chooseOnline(localSide(current), status.online);
+    if (!current()) {
+      return;
+    }
+    update(state);
   } catch (error) {
+    // The poll goes on after an error, and the next sync asks again.
+    resume();
     statusStore.set({ kind: 'error', message: error instanceof Error ? error.message : String(error), at: Date.now() });
     return;
+  } finally {
+    choosing = false;
   }
   resume();
   syncNow();

@@ -177,11 +177,12 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
     val generation = layout.generation
     val answer = answer(request)
     Diagnostics.noteWork("${request::class.simpleName} of pane ${pane.id}", SystemClock.uptimeMillis() - start)
-    if (layout.generation != generation) {
+    val written = layout.generation
+    if (written != generation) {
       // The page hears that its change is stored once the change is on the disk (README R88).
       layoutFlushes.execute(
         Guard.runnable("flush of ${request::class.simpleName} of pane ${pane.id}") {
-          val stored = BridgeMessages.answer(request, { layout.flush() }) { error -> Log.w(TAG, "The layout is not on the disk", error) }
+          val stored = BridgeMessages.answer(request, { layout.flush(written) }) { error -> Log.w(TAG, "The layout is not on the disk", error) }
           val reply = if (stored.getBoolean("ok")) answer else stored
           mainThread.post(Guard.runnable("reply to ${request::class.simpleName} of pane ${pane.id}") { replyProxy.postMessage(reply.toString()) })
         }

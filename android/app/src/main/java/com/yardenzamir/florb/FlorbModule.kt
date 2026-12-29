@@ -41,7 +41,7 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
   override fun setConfig(json: String, baseGeneration: Double, replaces: String, promise: Promise) {
     val reason = if (replaces.isEmpty()) null else LayoutCopies.Reason.of(replaces)
     // The owner refuses the write when a page wrote since JavaScript read the layout (README R88).
-    writeLayout(promise, reason) { owner ->
+    writeLayout(promise, { owner -> reason?.let { owner.prepareCopy(it, base = baseGeneration.toLong(), next = json) } }) { owner ->
       when (val outcome = owner.commit(LayoutOwner.How.Layout, base = baseGeneration.toLong(), notify = false, replaces = reason) { json }) {
         is LayoutOwner.Outcome.Stored -> JSONObject().put("outcome", "stored").put("generation", outcome.generation)
         is LayoutOwner.Outcome.Changed -> JSONObject().put("outcome", "changed").put("generation", outcome.generation)
@@ -53,28 +53,38 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
 
   /**
    * One write of the layout for JavaScript. [write] runs on the UI thread, like every write of the layout (README R88): the
-   * write and the views change in one step, and no page write comes between. The disk work waits on another thread: the
-   * copy for [replaces] before it, and the write itself before JavaScript hears of the success.
+   * write and the views change in one step, and no page write comes between. The disk work waits on another thread:
+   * [prepare], for the copy, before it, and the write itself before JavaScript hears of the success.
    */
-  private fun writeLayout(promise: Promise, replaces: LayoutCopies.Reason?, write: (LayoutOwner) -> String) =
+  private fun writeLayout(promise: Promise, prepare: (LayoutOwner) -> Unit, write: (LayoutOwner) -> String) =
     offThread(promise, layoutWrites) {
       val owner = LayoutStore.owner(reactApplicationContext)
-      replaces?.let(owner::prepareCopy)
-      val task = FutureTask { write(owner) }
+      prepare(owner)
+      val task =
+        FutureTask {
+          val before = owner.generation
+          write(owner) to owner.generation.takeIf { it != before }
+        }
       UiThreadUtil.runOnUiThread(task)
-      val answer =
+      val (answer, written) =
         try {
           task.get()
         } catch (error: ExecutionException) {
           throw error.cause as? Exception ?: error
         }
-      owner.flush()
+      written?.let(owner::flush)
       answer
     }
 
-  override fun listLayoutCopies(promise: Promise) = offThread(promise) { LayoutStore.copies(reactApplicationContext).toJson().toString() }
+  override fun listLayoutCopies(promise: Promise) = offThread(promise) { LayoutStore.owner(reactApplicationContext).copies.toJson().toString() }
 
-  override fun readLayoutCopy(id: String, promise: Promise) = offThread(promise) { LayoutStore.copies(reactApplicationContext).read(id) }
+  override fun readLayoutCopy(id: String, promise: Promise) = offThread(promise) { LayoutStore.owner(reactApplicationContext).copies.read(id) }
+
+  override fun shareLayout(id: String, promise: Promise) =
+    offThread(promise) {
+      val owner = LayoutStore.owner(reactApplicationContext)
+      LayoutShare.start(reactApplicationContext, if (id.isEmpty()) owner.snapshot().json else owner.copies.read(id))
+    }
 
   // The void methods run on React Native's module thread and answer nothing: a throw there ends the Home process, so
   // each one is guarded (README R79). JavaScript checks its values first (src/store.ts), so a failure is a Florb bug.
@@ -104,7 +114,7 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     }
 
   override fun changeLauncherData(json: String, promise: Promise) =
-    writeLayout(promise, LayoutCopies.Reason.GONE) { LayoutStore.changeLauncherData(reactApplicationContext, JSONObject(json)) }
+    writeLayout(promise, { owner -> owner.prepareCopy(LayoutCopies.Reason.GONE) }) { LayoutStore.changeLauncherData(reactApplicationContext, JSONObject(json)) }
 
   override fun showPage(x: Double, y: Double) = onUiThread("showPage") { launcher?.showPage(x.toInt(), y.toInt()) }
 
