@@ -27,7 +27,7 @@ import org.json.JSONObject
  * the writer changes the new layout again. Native writers read and write in one step on the UI thread, where the pages
  * write their keys, so they never start from an old layout.
  *
- * A write that replaces the layout, not an edit of it, first puts the exact old text into [copies] (README R91). Without
+ * A write that replaces the layout, not an edit of it, first puts the exact old text into [copies] (README R92). Without
  * that copy nothing is written. The first start of a new app version makes its copy here, before anything can write.
  *
  * The launcher shows a write at once. JavaScript and the writer hear of it after [flush]. When a write does not reach the
@@ -359,7 +359,7 @@ object LayoutStore {
   /**
    * Writes keys of the launcher data (README R86, `changeLauncherData` of specs/NativeFlorb.ts): `{before, after}`, each
    * by key. Writes only when each key of `before` still holds that value. Answers `stored`, `changed` (nothing written)
-   * or `none` (no layout yet). It keeps [undo]. The layout with those tiles is copied first (README R91).
+   * or `none` (no layout yet). It keeps [undo]. The layout with those tiles is copied first (README R92).
    */
   fun changeLauncherData(context: Context, change: JSONObject): String =
     when (

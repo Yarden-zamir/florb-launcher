@@ -443,7 +443,7 @@ export function setDiagnosticsEnabled(diagnostics: boolean): void {
 
 let choosing = false;
 
-/** First link: the user picked a layout. The server keeps the online one in its history, the phone keeps its own (README R91). */
+/** First link: the user picked a layout. The server keeps the online one in its history, the phone keeps its own (README R92). */
 export async function chooseLayout(side: 'phone' | 'online'): Promise<void> {
   const status = statusStore.get();
   if (choosing) {
