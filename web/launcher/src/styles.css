@@ -2169,8 +2169,9 @@ button {
   flex: none;
   font-variant-numeric: tabular-nums;
 }
+/* As large as "Allow calendar" under it, so it leaves room for the date. */
 .glance-weather.allow {
-  flex: 0 1000 auto;
+  font-size: 0.65em;
 }
 .glance-weather::before {
   content: '';

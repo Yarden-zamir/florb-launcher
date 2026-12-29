@@ -286,3 +286,16 @@ check('typing in search over 300 apps shows each answer within a frame or two', 
   assert(times[5] < 60, `the median key press takes ${times[5].toFixed(1)} ms`);
   await context.close();
 });
+
+check('a sheet stays over the keyboard, with its field in sight (R91)', async () => {
+  const { page, context, send } = await openPhone(HOME, phoneWith(TWO_APPS));
+  await page.locator('.item').first().waitFor();
+  await chooseEntry(page, page.locator('.tile[aria-label="Camera"]'), 'Tags…');
+  const field = page.getByLabel('New tag');
+  await field.click();
+  await send({ type: 'insets', insets: { top: 24, bottom: 16, left: 0, right: 0, ime: 320, dots: 0 } });
+  await page.waitForTimeout(100);
+  const box = await field.boundingBox();
+  assert(box !== null && box.y + box.height < 915 - 320, `the keyboard covers the field at ${box?.y}`);
+  await context.close();
+});
