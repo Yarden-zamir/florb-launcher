@@ -15,13 +15,16 @@ export type ConfigState = (
   readonly generation: number;
 };
 
+/** Why a write replaces the whole layout, so the native side copies the old one first (README R92). '' for an edit. */
+export type Replaces = '' | 'server' | 'conflict' | 'restore';
+
 /** The calls of specs/NativeFlorb.ts that read and write the layout. */
 export type NativeLayout = {
   readConfig(): { generation: number; json: string };
-  setConfig(json: string, baseGeneration: number): Promise<string>;
+  setConfig(json: string, baseGeneration: number, replaces: Replaces): Promise<string>;
 };
 
-/** The native side cannot read the layout, so it stored nothing. */
+/** The native side cannot read the new layout or copy the old one, so it stored nothing. */
 export class LayoutRefusedError extends Error {}
 
 /** How often a change starts again from a newer layout before it gives up. A page writes at most once per gesture. */
@@ -51,9 +54,9 @@ export type WriteOutcome =
  * first (nothing stored). `stored` has the checked layout. Throws `InvalidConfigError` before the call, and `LayoutRefusedError` when the native side
  * cannot read it.
  */
-export async function writeIfSame(native: NativeLayout, config: Config, base: number): Promise<WriteOutcome> {
+export async function writeIfSame(native: NativeLayout, config: Config, base: number, replaces: Replaces = ''): Promise<WriteOutcome> {
   const checked = validateConfig(config);
-  const answer = JSON.parse(await native.setConfig(JSON.stringify(checked), base)) as { outcome?: unknown; generation?: unknown; message?: unknown };
+  const answer = JSON.parse(await native.setConfig(JSON.stringify(checked), base, replaces)) as { outcome?: unknown; generation?: unknown; message?: unknown };
   if (typeof answer.generation === 'number') {
     if (answer.outcome === 'stored') {
       return { kind: 'stored', generation: answer.generation, config: checked };
@@ -75,14 +78,14 @@ export type StoredLayout = { readonly config: Config; readonly generation: numbe
  * layout and runs `change` again, at most `WRITE_TRIES` times. `change` answers null for nothing to store. Answers the
  * stored layout, or null.
  */
-export async function changeLayout(native: NativeLayout, change: (state: ConfigState) => Config | null): Promise<StoredLayout | null> {
+export async function changeLayout(native: NativeLayout, change: (state: ConfigState) => Config | null, replaces: Replaces = ''): Promise<StoredLayout | null> {
   for (let attempt = 0; attempt < WRITE_TRIES; attempt += 1) {
     const state = readState(native);
     const next = change(state);
     if (next === null) {
       return null;
     }
-    const outcome = await writeIfSame(native, next, state.generation);
+    const outcome = await writeIfSame(native, next, state.generation, replaces);
     if (outcome.kind === 'stored') {
       return { config: outcome.config, generation: outcome.generation };
     }

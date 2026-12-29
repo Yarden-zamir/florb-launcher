@@ -230,7 +230,7 @@ class LauncherRequests(private val launcher: MainActivity, private val phone: Ph
 
   /** Changes the stored layout through [LayoutStore]. Refused when there is none, or the result does not read. */
   private fun changeStored(id: Int, how: LayoutOwner.How = LayoutOwner.How.Layout, accept: (LauncherConfig) -> Unit = {}, change: (JSONObject) -> Unit) {
-    when (val outcome = LayoutStore.owner(launcher).edit(how, accept) { root -> change(root).let { true } }) {
+    when (val outcome = LayoutStore.owner(launcher).edit(how, accept = accept) { root -> change(root).let { true } }) {
       is LayoutOwner.Outcome.Stored -> Unit
       is LayoutOwner.Outcome.Refused -> throw Refused(id, outcome.message)
       else -> throw Refused(id, "The launcher has no layout yet")

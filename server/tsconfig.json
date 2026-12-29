@@ -20,6 +20,7 @@
     "../src/config.ts",
     "../src/remote/protocol.ts",
     "../src/iconPack.ts",
-    "../__tests__/server.test.ts"
+    "../__tests__/server.test.ts",
+    "../__tests__/layoutSafety.test.ts"
   ]
 }

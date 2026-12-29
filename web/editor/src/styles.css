@@ -244,11 +244,13 @@ p {
 
 /* --- Standard components ------------------------------------------------------------------------------------- */
 
+/* A popover, so it shows over an open dialog. Its place comes from the element (TooltipLayer). */
 .tooltip {
   position: fixed;
+  inset: auto;
+  margin: 0;
   max-width: 18rem;
   padding: 4px 8px;
-  z-index: 100;
   pointer-events: none;
   font: 600 0.8rem/1.35 var(--sans);
   color: var(--ink);
@@ -343,12 +345,15 @@ textarea.field.code {
   font-size: 0.8rem;
 }
 
+/* A popover at the button that opened it (PaneMap.tsx). */
 .menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
   min-width: 10rem;
   padding: 4px;
   display: grid;
   gap: 2px;
-  z-index: 40;
   background: var(--surface);
   border: var(--bw) solid var(--border);
   border-radius: var(--radius);
@@ -374,28 +379,25 @@ textarea.field.code {
   outline: none;
 }
 
-.scrim {
-  position: fixed;
-  inset: 0;
+.dialog::backdrop {
   background: #0006;
-  z-index: 60;
 }
 .dialog {
-  position: fixed;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 61;
   width: min(44rem, calc(100vw - 2rem));
   max-height: calc(100vh - 4rem);
   overflow: auto;
-  padding: 16px;
-  display: grid;
-  gap: 12px;
+  padding: 0;
+  color: var(--ink);
   background: var(--surface);
   border: var(--bw) solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
+}
+.dialog-body {
+  padding: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
 .dialog-head {
   display: flex;
@@ -446,7 +448,7 @@ textarea.field.code {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  flex: 1;
+  flex: 1 1 20rem;
 }
 .button-row {
   display: flex;
@@ -456,11 +458,16 @@ textarea.field.code {
 }
 .row-end {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: flex-end;
   margin-top: 8px;
 }
 
-/* Left: the page map over the app list. Middle: the selected pane. Right: the panels. */
+/*
+ * Left: the page map over the app list. Middle: the selected pane. Right: the panels. The left column gives way, so the
+ * phone always stays beside the map; a wide map scrolls in its own box.
+ */
 .workspace {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 21rem;
@@ -469,21 +476,24 @@ textarea.field.code {
 }
 .pane-view {
   display: flex;
-  flex-wrap: wrap;
   gap: 16px;
   align-items: flex-start;
   justify-content: center;
 }
 .side-column {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  width: min-content;
-  max-width: 100%;
+  flex: 1 1 17rem;
+  min-width: 17rem;
+  max-width: 44rem;
 }
-@media (max-width: 1000px) {
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
+.map-scroll {
+  position: relative;
+  overflow-x: auto;
+  /* Room for the shadows and the signs of the cells. */
+  padding: 8px 6px 6px 2px;
+  margin: -8px -6px 0 -2px;
 }
 
 .map-card,
@@ -492,19 +502,13 @@ textarea.field.code {
 .summary {
   padding: 12px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
-}
-/* The page map sets the width of the left column. On a narrow screen it scrolls sideways instead. */
-@media (max-width: 1000px) {
-  .map-card {
-    overflow-x: auto;
-  }
 }
 /* The panel column sets the width; a wide control wraps instead of pushing the panel past it. */
 .inspector {
   position: sticky;
   top: 12px;
-  grid-template-columns: minmax(0, 1fr);
 }
 .inspector-head {
   display: flex;
@@ -653,11 +657,6 @@ textarea.field.code {
   border: 0;
   cursor: pointer;
 }
-.map-menu {
-  position: absolute;
-  top: calc(100% - 6px);
-  left: 6px;
-}
 .map-cell.pane {
   display: flex;
   flex-direction: column;
@@ -791,6 +790,7 @@ textarea.field.code {
 }
 
 .phone-column {
+  flex: none;
   display: grid;
   gap: 10px;
   justify-items: center;
@@ -974,6 +974,36 @@ textarea.field.code {
   border: 0;
   overflow: visible;
 }
+/* The signs of a folder, as on the phone (web/launcher/src/styles.css): a cover, a dynamic folder, no rim. */
+.folder-box.no-rim {
+  border-color: transparent;
+}
+.cover-mark,
+.dynamic-mark {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: #202024;
+  color: #ffffff;
+  pointer-events: none;
+}
+.cover-mark {
+  right: -3px;
+  bottom: -3px;
+  border: 2px solid #ffffffd9;
+  border-radius: 5px;
+}
+.dynamic-mark {
+  padding: 2px;
+  border: 1px solid #ffffff99;
+  border-radius: 50%;
+}
+:is(.cover-mark, .dynamic-mark) .menu-icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  stroke-width: 3;
+}
 .folder-badge {
   position: absolute;
   pointer-events: none;
@@ -1103,28 +1133,6 @@ textarea.field.code {
   font-weight: 800;
   color: var(--pink);
 }
-.dots {
-  position: absolute;
-  left: 0;
-  right: 0;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-}
-.dot {
-  position: absolute;
-  width: 6px;
-  height: 6px;
-  border-radius: 1.5px;
-  background: rgba(255, 255, 255, 0.45);
-}
-.dot.launcher {
-  border-radius: 3px;
-}
-.dot.current {
-  background: #ffffff;
-  transform: scale(1.25);
-}
 .ghost-shape {
   position: absolute;
   transform: scale(1.08);
@@ -1146,8 +1154,9 @@ textarea.field.code {
 /* --- Other panes and history ------------------------------------------------------------------------------- */
 
 .summary {
+  flex: 1 1 24rem;
+  min-width: 0;
   max-width: 44rem;
-  margin: 0 auto;
 }
 .drawer-preview {
   display: grid;
@@ -1178,8 +1187,8 @@ textarea.field.code {
   gap: 8px;
 }
 .history li {
-  display: grid;
-  grid-template-columns: 3.5rem auto minmax(0, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 6px 8px;
@@ -1187,9 +1196,9 @@ textarea.field.code {
   border-radius: var(--radius);
 }
 .history-by {
+  flex: 1 1 14rem;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 /* The grid of an Android widget pane (README R59): the phone screen with its cells and one labelled box per place. */
@@ -1415,26 +1424,6 @@ textarea.field.code {
   padding: 8px 0;
   border-top: 1px dashed var(--border);
 }
-.search-app-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.search-app-chip {
-  font: inherit;
-  font-size: 0.85rem;
-  padding: 2px 8px;
-  color: var(--ink);
-  background: var(--surface);
-  border: var(--bw) solid var(--border);
-  border-radius: 999px;
-  box-shadow: 2px 2px 0 0 var(--shadow-ink);
-  cursor: pointer;
-}
-.search-app-chip:hover {
-  background: var(--select);
-  color: var(--select-fg);
-}
 .search-swipe {
   grid-template-columns: 1fr 1fr;
   column-gap: 12px;
@@ -1447,12 +1436,12 @@ textarea.field.code {
 }
 
 /* Focus modes (README R81). */
-.focus-chips {
+.chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.focus-chips .chip {
+.chip {
   font: inherit;
   font-weight: 600;
   padding: 4px 12px;
@@ -1462,7 +1451,7 @@ textarea.field.code {
   color: var(--ink);
   cursor: pointer;
 }
-.focus-chips .chip[aria-selected='true'] {
+.chip:is(:hover, [aria-selected='true']) {
   background: var(--select);
   color: var(--select-fg);
 }
@@ -1482,4 +1471,42 @@ textarea.field.code {
 }
 .focus-days button {
   min-width: 40px;
+}
+
+/* --- Smaller windows --------------------------------------------------------------------------------------------- */
+
+/* Two columns: the panels go under the phone, not under the long left column. */
+@media (max-width: 1100px) {
+  .workspace {
+    grid-template-columns: 17rem minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .pane-view {
+    display: contents;
+  }
+  .side-column {
+    grid-row: 1 / span 2;
+  }
+  .inspector {
+    position: static;
+    grid-column: 2;
+  }
+}
+/* One column: the map, the phone, the panels of the selection, then the long lists. */
+@media (max-width: 760px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+  .side-column {
+    display: contents;
+  }
+  .inspector {
+    grid-column: auto;
+    order: 1;
+  }
+  .app-list,
+  .focus-card {
+    order: 2;
+  }
 }

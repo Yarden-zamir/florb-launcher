@@ -183,8 +183,22 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
       return
     }
     val start = SystemClock.uptimeMillis()
+    val layout = LayoutStore.owner(webView.context)
+    val before = layout.committed
     val answer = answer(request)
     Diagnostics.noteWork("${request::class.simpleName} of pane ${pane.id}", SystemClock.uptimeMillis() - start)
+    val written = layout.committed
+    if (written != before) {
+      // The page hears that its change is stored once the change is on the disk (README R88).
+      layoutFlushes.execute(
+        Guard.runnable("flush of ${request::class.simpleName} of pane ${pane.id}") {
+          val stored = BridgeMessages.answer(request, { layout.flush(written) }) { error -> Log.w(TAG, "The layout is not on the disk", error) }
+          val reply = if (stored.getBoolean("ok")) answer else stored
+          mainThread.post(Guard.runnable("reply to ${request::class.simpleName} of pane ${pane.id}") { replyProxy.postMessage(reply.toString()) })
+        }
+      )
+      return
+    }
     replyProxy.postMessage(answer.toString())
     if (request is BridgeMessages.Request.Hello) {
       waiting?.let { replyProxy.postMessage(it.toString()) }
@@ -209,6 +223,8 @@ class LauncherBridge(private val webView: WebView, private val pane: Pane, priva
     /** One thread for the requests of [BridgeMessages.waitsForNetwork] (the weather). */
     private val networkReads = Executors.newSingleThreadExecutor()
     private val mainThread = Handler(Looper.getMainLooper())
+    /** Waits for the disk after a write of the layout. One thread: the answers keep their order. */
+    private val layoutFlushes = Executors.newSingleThreadExecutor()
     /** Writes the init state of all panes as text, off the UI thread. One thread keeps the builds in order. */
     private val initBuilds = Executors.newSingleThreadExecutor()
     /** Changes within this time (writes of a drag, a burst of notifications) build the init script once. */

@@ -3,7 +3,7 @@
  * the server, which checks it with `validateConfig` (RC2). The grid rules come from web/launcher/src, so the editor
  * moves tiles exactly like the phone.
  */
-import { isHomePane, launcherPaneKind, type Config, type PaneSpec } from '../../../src/config';
+import { isHomePane, launcherPaneKind, mapPanes, type Config, type MapCell, type PaneSpec } from '../../../src/config';
 import { gridSettingsEntries } from '../../launcher/src/reflow';
 import {
   InvalidDataError,
@@ -11,13 +11,33 @@ import {
   parseLauncherData,
   toJson,
   type DockEntry,
-  type GridPaneData,
+  type GridItem,
   type GridSettings,
   type LauncherData,
 } from '../../launcher/src/model';
 import { LAUNCHER_ORIGIN, type Json } from '../../launcher/src/protocol';
-import { parseSearchSettings, SEARCH_SETTINGS_KEY, toStored, type OrderedGroup, type SearchSettings } from '../../launcher/src/search/settings';
+import { parseSearchSettings, SEARCH_SETTINGS_KEY, toStored, type SearchSettings } from '../../launcher/src/search/settings';
 import { focusOf } from '../../launcher/src/focus';
+
+/** One undoable change of the draft: the new layout, or null for no change. */
+export type Edit = (change: (config: Config) => Config | null) => void;
+
+/** Host names from a comma separated text. */
+export function hostList(text: string): string[] {
+  return [...new Set(text.split(',').map(host => host.trim().toLowerCase()).filter(host => host !== ''))];
+}
+
+/** The cells of the map and the cells next to them, top left first: where a pane can go. */
+export function candidateCells(config: Config): MapCell[] {
+  const cells = new Map<string, MapCell>();
+  for (const { at } of mapPanes(config)) {
+    for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const cell = { x: at.x + dx, y: at.y + dy };
+      cells.set(`${cell.x},${cell.y}`, cell);
+    }
+  }
+  return [...cells.values()].sort((a, b) => b.y - a.y || a.x - b.x);
+}
 
 export type DataResult = { readonly kind: 'ok'; readonly data: LauncherData } | { readonly kind: 'broken'; readonly message: string };
 
@@ -51,8 +71,10 @@ export function setLauncherKeys(config: Config, entries: Readonly<Record<string,
   return { ...config, appData: { ...config.appData, [LAUNCHER_ORIGIN]: data } };
 }
 
-export function setGridPane(config: Config, paneId: string, pane: GridPaneData, dock?: ReadonlyArray<DockEntry>): Config {
-  return setLauncherKeys(config, { [KEYS.pane(paneId)]: toJson(pane), ...(dock === undefined ? {} : { [KEYS.dock]: toJson(dock) }) });
+/** New tiles of a grid pane, and of the dock. The other fields of the stored pane stay, also ones of a newer Florb. */
+export function setGridPane(config: Config, paneId: string, items: ReadonlyArray<GridItem>, dock?: ReadonlyArray<DockEntry>): Config {
+  const stored = config.appData[LAUNCHER_ORIGIN]?.[KEYS.pane(paneId)] as object | undefined;
+  return setLauncherKeys(config, { [KEYS.pane(paneId)]: toJson({ ...stored, items }), ...(dock === undefined ? {} : { [KEYS.dock]: toJson(dock) }) });
 }
 
 /** New grid settings, with the same rule as the phone (`gridSettingsEntries`). */
@@ -95,17 +117,4 @@ export function withSearchSettings(config: Config, settings: SearchSettings): Co
   const stored = toStored(settings);
   parseSearchSettings(stored);
   return setLauncherKeys(config, { [SEARCH_SETTINGS_KEY]: stored });
-}
-
-/** `order` with `group` one place up (`by` -1) or down (`by` 1). */
-export function moveGroup(order: ReadonlyArray<OrderedGroup>, group: OrderedGroup, by: -1 | 1): OrderedGroup[] {
-  const from = order.indexOf(group);
-  const to = from + by;
-  if (from === -1 || to < 0 || to >= order.length) {
-    return [...order];
-  }
-  const next = [...order];
-  next[from] = next[to];
-  next[to] = group;
-  return next;
 }

@@ -46,6 +46,16 @@ const HOME_PAGE = `<!doctype html><meta name="viewport" content="width=device-wi
 <ul><li><a href="/editor/">Layout editor</a></li><li><a href="/api/status">Status</a></li><li><a href="/api/config">Configuration</a></li>
 <li><a href="/api/apps">Installed apps</a></li><li><a href="/api/history">History</a></li></ul></body>`;
 
+/**
+ * True for a request that a page of another site sent with the person's cookie (docs/remote.md RC26). Browsers name the
+ * page in `Origin` on each WebSocket and each write; CORS does not stop a WebSocket. The phone names the server itself,
+ * and the CLI sends no `Origin`.
+ */
+export function fromOtherSite(request: { readonly url: string; readonly headers: { get(name: string): string | null } }): boolean {
+  const origin = request.headers.get('origin');
+  return origin !== null && origin !== new URL(request.url).origin;
+}
+
 function html(body: string): Response {
   return new Response(body, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 }
@@ -59,9 +69,12 @@ export default {
       identity = verified.name;
     } catch (error) {
       if (error instanceof AccessError) {
-        return new Response(JSON.stringify({ error: error.message }), { status: 401, headers: { 'content-type': 'application/json' } });
+        return problem(401, error.message);
       }
       throw error;
+    }
+    if (fromOtherSite(request)) {
+      return problem(403, 'A page of another site may not call the sync server');
     }
     const path = new URL(request.url).pathname;
     if (path === PHONE_PATH) {
@@ -75,7 +88,11 @@ export default {
       return Response.redirect(new URL(`${EDITOR_PATH}/`, request.url).href, 308);
     }
     if (path.startsWith(`${EDITOR_PATH}/`)) {
-      return env.ASSETS.fetch(request);
+      const file = await env.ASSETS.fetch(request);
+      const response = new Response(file.body, file);
+      // No other site may show the editor in a frame and trick a click out of the person.
+      response.headers.set('content-security-policy', "frame-ancestors 'none'");
+      return response;
     }
     const forwarded = new Request(request);
     forwarded.headers.set(IDENTITY_HEADER, identity);

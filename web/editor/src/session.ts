@@ -5,12 +5,14 @@
  * - Without local edits, a new server version replaces the draft at once.
  * - With local edits, a new server version waits in `incoming` until the person picks "Reload" or "Keep my edit".
  * - A save sends the revision that the draft started from and the time of the last edit (RC3).
+ * - The browser keeps the unsaved draft (draftStore.ts). When the sign-in ends, the draft stays on the page too (RC27).
  */
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { InvalidConfigError, type Config } from '../../../src/config';
-import { InvalidMessageError, liveAddress, type InstalledApp, type Status, type Stored, type WidgetsUpload } from '../../../src/remote/protocol';
+import { InvalidMessageError, liveAddress, sameConfig, type InstalledApp, type Status, type Stored, type WidgetsUpload } from '../../../src/remote/protocol';
 import { connectLive, type SocketLike } from '../../../src/remote/live';
-import { CLIENT, getApps, getConfig, getStatus, getWidgets, putConfig, SignedOutError } from './api';
+import { CLIENT, getApps, getConfig, getStatus, getWidgets, OfflineError, putConfig, SignedOutError } from './api';
+import { loadDraft, storeDraft } from './draftStore';
 
 const UNDO_LIMIT = 100;
 
@@ -40,7 +42,7 @@ export type Notice = { readonly id: number; readonly text: string; readonly tone
 
 function describeProblem(problem: unknown): string {
   if (problem instanceof InvalidMessageError || problem instanceof InvalidConfigError) {
-    return `The server layout does not pass the checks: ${problem.message}. A version 1 layout needs bin/florb-remote.mjs convert-v1 first.`;
+    return `The server layout does not pass the checks: ${problem.message}.`;
   }
   return problem instanceof Error ? problem.message : String(problem);
 }
@@ -58,6 +60,10 @@ export function useSession() {
   const [notices, setNotices] = useState<ReadonlyArray<Notice>>([]);
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [live, setLive] = useState(false);
+  /** The Access session ended. An open draft stays on the page. */
+  const [signedOut, setSignedOut] = useState(false);
+  const signedOutRef = useRef(signedOut);
+  signedOutRef.current = signedOut;
   const sessionRef = useRef(session);
   sessionRef.current = session;
   const savingRef = useRef(false);
@@ -75,7 +81,8 @@ export function useSession() {
 
   const fail = useCallback((problem: unknown) => {
     if (problem instanceof SignedOutError) {
-      setSession({ kind: 'signed-out' });
+      setSignedOut(true);
+      setSession(current => (current.kind === 'ready' ? current : { kind: 'signed-out' }));
       return;
     }
     notify(describeProblem(problem), 'error');
@@ -85,15 +92,29 @@ export function useSession() {
   const receive = useCallback((stored: Stored | null) => {
     const current = sessionRef.current;
     if (stored === null) {
-      setSession({ kind: 'empty' });
+      if (current.kind !== 'ready') {
+        setSession({ kind: 'empty' });
+      }
       return;
     }
     if (current.kind !== 'ready') {
-      setSession({ kind: 'ready', draft: fresh(stored) });
+      const saved = loadDraft();
+      if (saved === null || sameConfig(saved.config, stored.config)) {
+        setSession({ kind: 'ready', draft: fresh(stored) });
+        return;
+      }
+      const incoming = stored.revision === saved.base.revision ? null : stored;
+      setSession({ kind: 'ready', draft: { ...fresh(saved.base), config: saved.config, editedAt: saved.editedAt, undo: [saved.base.config], incoming } });
+      notify('Your unsaved edits are back.');
       return;
     }
     const { draft } = current;
     if (stored.revision === draft.base.revision || stored.revision === draft.incoming?.revision) {
+      return;
+    }
+    if (draft.editedAt !== null && sameConfig(draft.config, stored.config)) {
+      // The save of this draft whose answer never came, or the same edits from another tab.
+      setSession({ kind: 'ready', draft: { ...fresh(stored), undo: draft.undo } });
       return;
     }
     if (draft.editedAt === null) {
@@ -108,6 +129,7 @@ export function useSession() {
   const check = useCallback(async (pushed?: Status) => {
     try {
       const next = pushed ?? (await getStatus());
+      setSignedOut(false);
       if (savingRef.current) {
         heldStatus.current = next;
         return;
@@ -128,6 +150,10 @@ export function useSession() {
         setWidgets(await getWidgets());
       }
     } catch (problem) {
+      if (sessionRef.current.kind === 'ready' && problem instanceof OfflineError) {
+        // The top bar says "reconnecting", and each failed open of the socket asks again.
+        return;
+      }
       if (sessionRef.current.kind === 'loading' && !(problem instanceof SignedOutError)) {
         setSession({ kind: 'failed', message: describeProblem(problem) });
         return;
@@ -146,7 +172,7 @@ export function useSession() {
         },
         onDown: () => {
           setLive(false);
-          if (sessionRef.current.kind !== 'signed-out') {
+          if (!signedOutRef.current) {
             check();
           }
         },
@@ -155,8 +181,22 @@ export function useSession() {
       // The DOM handler types take an event argument; the client sets plain handlers, which a browser calls the same way.
       address => new WebSocket(address) as unknown as SocketLike,
     );
-    return () => connection.close();
+    // Back from a sign-in in another tab: the page goes on at once.
+    const onFocus = () => signedOutRef.current && check();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      connection.close();
+    };
   }, [check, notify]);
+
+  // In the same turn as the edit, not after the next paint: the tab can close in between.
+  useLayoutEffect(() => {
+    if (session.kind === 'ready') {
+      const { base, config, editedAt } = session.draft;
+      storeDraft(editedAt === null ? null : { base, config, editedAt });
+    }
+  }, [session]);
 
   const updateDraft = useCallback((change: (draft: Draft) => Draft | null) => {
     setSession(current => {
@@ -208,7 +248,7 @@ export function useSession() {
 
   const save = useCallback(async () => {
     const current = sessionRef.current;
-    if (current.kind !== 'ready' || saving) {
+    if (current.kind !== 'ready' || savingRef.current) {
       return;
     }
     const { draft } = current;
@@ -250,7 +290,7 @@ export function useSession() {
         window.setTimeout(() => check(held), 0);
       }
     }
-  }, [check, fail, notify, saving, updateDraft]);
+  }, [check, fail, notify, updateDraft]);
 
-  return { session, status, apps, widgets, saving, notices, checkedAt, live, notify, edit, undo, redo, reload, keep, save };
+  return { session, status, apps, widgets, saving, notices, checkedAt, live, signedOut, notify, edit, undo, redo, reload, keep, save };
 }

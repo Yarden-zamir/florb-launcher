@@ -18,6 +18,10 @@ import com.facebook.react.module.model.ReactModuleInfoProvider
 import com.yardenzamir.florb.apps.AppPlatform
 import com.yardenzamir.florb.apps.HomeRole
 import com.yardenzamir.florb.specs.NativeFlorbSpec
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -39,24 +43,53 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
 
   override fun getFocus(): String = Focus.state(reactApplicationContext).pageJson(System.currentTimeMillis()).toString()
 
-  override fun setConfig(json: String, baseGeneration: Double, promise: Promise) {
-    // The UI thread, like every write of the layout (README R88): the write and the views change in one step, and the
-    // owner refuses the write when a page wrote since JavaScript read the layout.
-    UiThreadUtil.runOnUiThread {
-      try {
-        val answer =
-          when (val outcome = LayoutStore.owner(reactApplicationContext).commit(LayoutOwner.How.Layout, base = baseGeneration.toLong(), notify = false) { json }) {
-            is LayoutOwner.Outcome.Stored -> JSONObject().put("outcome", "stored").put("generation", outcome.generation)
-            is LayoutOwner.Outcome.Changed -> JSONObject().put("outcome", "changed").put("generation", outcome.generation)
-            is LayoutOwner.Outcome.Refused -> JSONObject().put("outcome", "refused").put("message", outcome.message)
-            else -> throw IllegalStateException("Unexpected outcome $outcome")
-          }
-        promise.resolve(answer.toString())
-      } catch (error: Exception) {
-        promise.reject("florb", error.message ?: error.toString(), error)
-      }
+  override fun setConfig(json: String, baseGeneration: Double, replaces: String, promise: Promise) {
+    val reason = if (replaces.isEmpty()) null else LayoutCopies.Reason.of(replaces)
+    // The owner refuses the write when a page wrote since JavaScript read the layout (README R88).
+    writeLayout(promise, { owner -> reason?.let { owner.prepareCopy(it, base = baseGeneration.toLong(), next = json) } }) { owner ->
+      when (val outcome = owner.commit(LayoutOwner.How.Layout, base = baseGeneration.toLong(), notify = false, replaces = reason) { json }) {
+        is LayoutOwner.Outcome.Stored -> JSONObject().put("outcome", "stored").put("generation", outcome.generation)
+        is LayoutOwner.Outcome.Changed -> JSONObject().put("outcome", "changed").put("generation", outcome.generation)
+        is LayoutOwner.Outcome.Refused -> JSONObject().put("outcome", "refused").put("message", outcome.message)
+        else -> throw IllegalStateException("Unexpected outcome $outcome")
+      }.toString()
     }
   }
+
+  /**
+   * One write of the layout for JavaScript. [write] runs on the UI thread, like every write of the layout (README R88): the
+   * write and the views change in one step, and no page write comes between. The disk work waits on another thread:
+   * [prepare], for the copy, before it, and the write itself before JavaScript hears of the success.
+   */
+  private fun writeLayout(promise: Promise, prepare: (LayoutOwner) -> Unit, write: (LayoutOwner) -> String) =
+    offThread(promise, layoutWrites) {
+      val owner = LayoutStore.owner(reactApplicationContext)
+      prepare(owner)
+      val task =
+        FutureTask {
+          val before = owner.committed
+          write(owner) to owner.committed.takeIf { it != before }
+        }
+      UiThreadUtil.runOnUiThread(task)
+      val (answer, written) =
+        try {
+          task.get()
+        } catch (error: ExecutionException) {
+          throw error.cause as? Exception ?: error
+        }
+      written?.let(owner::flush)
+      answer
+    }
+
+  override fun listLayoutCopies(promise: Promise) = offThread(promise) { LayoutStore.owner(reactApplicationContext).copies.toJson().toString() }
+
+  override fun readLayoutCopy(id: String, promise: Promise) = offThread(promise) { LayoutStore.owner(reactApplicationContext).copies.read(id) }
+
+  override fun shareLayout(id: String, promise: Promise) =
+    offThread(promise) {
+      val owner = LayoutStore.owner(reactApplicationContext)
+      LayoutShare.start(reactApplicationContext, if (id.isEmpty()) owner.snapshot().json else owner.copies.read(id))
+    }
 
   // The void methods run on React Native's module thread and answer nothing: a throw there ends the Home process, so
   // each one is guarded (README R79). JavaScript checks its values first (src/store.ts), so a failure is a Florb bug.
@@ -125,16 +158,8 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
 
   override fun openHomeSettings() = Guard.run("openHomeSettings") { HomeRole.openSettings(reactApplicationContext) }
 
-  override fun changeLauncherData(json: String, promise: Promise) {
-    // The UI thread: the pages write their keys there, so no page write comes between the check and the write.
-    UiThreadUtil.runOnUiThread {
-      try {
-        promise.resolve(LayoutStore.changeLauncherData(reactApplicationContext, JSONObject(json)))
-      } catch (error: Exception) {
-        promise.reject("florb", error.message ?: error.toString(), error)
-      }
-    }
-  }
+  override fun changeLauncherData(json: String, promise: Promise) =
+    writeLayout(promise, { owner -> owner.prepareCopy(LayoutCopies.Reason.GONE) }) { LayoutStore.changeLauncherData(reactApplicationContext, JSONObject(json)) }
 
   override fun showPage(x: Double, y: Double) = onUiThread("showPage") { launcher?.showPage(x.toInt(), y.toInt()) }
 
@@ -159,10 +184,11 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
   }
 
   /** Runs work off the JavaScript thread: rendering a pack for every app, or checking a bundle, takes a moment. */
-  private fun offThread(promise: Promise, work: () -> Any?) {
-    executor.execute {
+  private fun offThread(promise: Promise, on: Executor = executor, work: () -> Any?) {
+    on.execute {
       try {
-        promise.resolve(work())
+        // React Native cannot send a Unit: it would refuse the answer of work that returns nothing.
+        promise.resolve(work().takeIf { it != Unit })
       } catch (error: Exception) {
         promise.reject("florb", error.message ?: error.toString(), error)
       }
@@ -173,10 +199,10 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
 
   override fun listIconPacks(promise: Promise) = offThread(promise) { IconPacks.list(reactApplicationContext).toString() }
 
-  override fun saveIconPack(json: String, promise: Promise) = offThread(promise) { IconPacks.save(reactApplicationContext, json); null }
+  override fun saveIconPack(json: String, promise: Promise) = offThread(promise) { IconPacks.save(reactApplicationContext, json) }
 
   override fun removeIconPack(packId: String, promise: Promise) =
-    offThread(promise) { IconPacks.remove(reactApplicationContext, packId); null }
+    offThread(promise) { IconPacks.remove(reactApplicationContext, packId) }
 
   override fun widgetReport(promise: Promise) {
     // The widget host belongs to the UI thread; the report itself reads Android's lists off it.
@@ -214,9 +240,11 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
 
   companion object {
     const val NAME = "Florb"
+    private val executor = Executors.newFixedThreadPool(3)
+    /** The writes of the layout, in order. They never wait for a pack that renders. */
+    private val layoutWrites = Executors.newSingleThreadExecutor()
     /** Clear of the request codes of the Android widgets (AppWidgets.kt). */
     private const val HOME_REQUEST = 7301
-    private val executor = java.util.concurrent.Executors.newFixedThreadPool(3)
   }
 }
 

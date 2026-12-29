@@ -1,6 +1,6 @@
 /** Shared controls in the tick3d neo-brutalism style (neo-brutalism skill). No native tooltips, checkboxes or selects. */
 import type { ComponentChildren } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 export function Button({
   children,
@@ -116,6 +116,82 @@ export function CodeField({ label, tip, value, limit, onCommit }: { label: strin
   );
 }
 
+export type Option = readonly [value: string, text: string];
+
+/**
+ * A list of choices. With `pick`, it is a menu that adds something: it shows that text, and goes back to it after each
+ * choice. `children` come after the options, for a group of them.
+ */
+export function Select({ label, tip, options, value = '', pick, onChange, children }: { label: string; tip?: string; options: ReadonlyArray<Option>; value?: string; pick?: string; onChange: (value: string) => void; children?: ComponentChildren }) {
+  return (
+    <label class="field-row" data-tip={tip}>
+      <span class="field-label">{label}</span>
+      <select
+        class="field"
+        value={value}
+        onChange={event => {
+          const next = event.currentTarget.value;
+          if (pick !== undefined) {
+            event.currentTarget.value = '';
+          }
+          if (pick === undefined || next !== '') {
+            onChange(next);
+          }
+        }}
+      >
+        {pick !== undefined && <option value="">{pick}</option>}
+        {options.map(([option, text]) => (
+          <option key={option} value={option}>
+            {text}
+          </option>
+        ))}
+        {children}
+      </select>
+    </label>
+  );
+}
+
+const ARROWS: Readonly<Record<string, readonly [dx: number, dy: number]>> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+/** The keyboard for something that the mouse clicks and drags: Enter or Space opens it, an arrow key moves it one step. */
+export function keys(label: string, open: () => void, move?: (dx: number, dy: number) => void) {
+  return {
+    role: 'button' as const,
+    tabIndex: 0,
+    'aria-label': label,
+    onKeyDown: (event: KeyboardEvent) => {
+      const step = ARROWS[event.key];
+      if (event.target !== event.currentTarget || event.metaKey || event.ctrlKey || event.altKey) {
+        return;
+      }
+      if (event.key === 'Enter' || event.key === ' ') {
+        open();
+      } else if (step !== undefined && move !== undefined) {
+        move(...step);
+      } else {
+        return;
+      }
+      event.preventDefault();
+    },
+  };
+}
+
+/** Follows the pointer from a press until it lifts (`end(true)`) or the browser takes it away (`end(false)`). */
+export function followPointer(event: PointerEvent, move: (event: PointerEvent) => void, end: (lifted: boolean) => void): void {
+  event.stopPropagation();
+  event.preventDefault();
+  // A text field with the focus commits its text first, so read the layout after this call, not before.
+  (document.activeElement as HTMLElement | null)?.blur();
+  const stop = new AbortController();
+  const done = (lifted: boolean) => () => {
+    stop.abort();
+    end(lifted);
+  };
+  window.addEventListener('pointermove', move, stop);
+  window.addEventListener('pointerup', done(true), stop);
+  window.addEventListener('pointercancel', done(false), stop);
+}
+
 export function Stepper({
   label,
   tip,
@@ -188,16 +264,13 @@ export function SectionLabel({ children }: { children: ComponentChildren }) {
   return <div class="section-label">{children}</div>;
 }
 
+/** The browser's modal dialog: it keeps the focus inside, closes on Escape and gives the focus back. */
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ComponentChildren }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current?.showModal(), []);
   return (
-    <>
-      <div class="scrim" onClick={onClose} />
-      <div class="dialog" role="dialog" aria-label={title}>
+    <dialog ref={dialog} class="dialog" aria-label={title} onClose={onClose} onPointerDown={event => event.target === dialog.current && onClose()}>
+      <div class="dialog-body">
         <div class="dialog-head">
           <h2>{title}</h2>
           <Button tip="Close this panel (Escape)." label="Close" onClick={onClose}>
@@ -206,7 +279,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
         </div>
         {children}
       </div>
-    </>
+    </dialog>
   );
 }
 
@@ -214,7 +287,7 @@ type Tip = { readonly text: string; readonly x: number; readonly y: number; read
 
 /**
  * One tooltip for the whole page. Any element with `data-tip` gets it: after 300 ms of hover, at once on keyboard
- * focus. It is positioned from the element's box, so no `overflow` clips it.
+ * focus. It is a popover, so no `overflow` clips it and it shows over an open dialog.
  */
 export function TooltipLayer() {
   const [tip, setTip] = useState<Tip | null>(null);
@@ -272,10 +345,17 @@ export function TooltipLayer() {
     return null;
   }
   return (
-    <div class="tooltip" role="tooltip" style={{ left: `${tip.x}px`, top: `${tip.y}px`, transform: `translate(-50%, ${tip.below ? '0' : '-100%'})` }}>
+    <div class="tooltip" role="tooltip" popover="manual" ref={showPopover} style={{ left: `${tip.x}px`, top: `${tip.y}px`, transform: `translate(-50%, ${tip.below ? '0' : '-100%'})` }}>
       {tip.text}
     </div>
   );
+}
+
+/** Opens a popover element once it is on the page. */
+export function showPopover(element: HTMLElement | null): void {
+  if (element !== null && !element.matches(':popover-open')) {
+    element.showPopover();
+  }
 }
 
 /** "12 s ago", "4 min ago", "3 h ago", or the date. */

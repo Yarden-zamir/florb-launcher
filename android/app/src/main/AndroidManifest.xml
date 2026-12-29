@@ -60,6 +60,14 @@
         <!-- Search, Add site and Florb settings on Florb's own icon (README R60). -->
         <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
       </activity>
+      <!-- A layout that the person shares as a file (LayoutShare.kt). -->
+      <provider
+        android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.share"
+        android:exported="false"
+        android:grantUriPermissions="true">
+        <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
+      </provider>
       <!-- Florb actions for other apps (README R60): florb:// addresses, and one alias per common action for apps that
            list only activities (FNG, Nova's Activities). No BROWSABLE category: web pages cannot start them. -->
       <activity

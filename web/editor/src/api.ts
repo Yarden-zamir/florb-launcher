@@ -14,20 +14,34 @@ export class SignedOutError extends Error {}
 
 export class ApiError extends Error {}
 
+/** No answer at all: the server or the network is down. */
+export class OfflineError extends ApiError {}
+
+/** A save that never ends would block every later one. */
+const CALL_LIMIT_MS = 60_000;
+
+async function request(path: string, init: RequestInit): Promise<Response> {
+  let response: Response;
+  try {
+    // Access answers an ended session with a redirect to its login page. Do not follow it.
+    response = await fetch(path, { ...init, credentials: 'same-origin', redirect: 'manual', signal: AbortSignal.timeout(CALL_LIMIT_MS) });
+  } catch {
+    throw new OfflineError('The sync server does not answer. Try again when the top bar says "live"; your edits stay in this browser.');
+  }
+  if (response.type === 'opaqueredirect' || response.status === 401) {
+    throw new SignedOutError('The sign-in ended');
+  }
+  return response;
+}
+
 type Answer = { readonly status: number; readonly body: Record<string, unknown> };
 
 async function call(method: 'GET' | 'PUT', path: string, body?: unknown): Promise<Answer> {
-  const response = await fetch(path, {
+  const response = await request(path, {
     method,
-    credentials: 'same-origin',
-    // Access answers an ended session with a redirect to its login page. Do not follow it.
-    redirect: 'manual',
     headers: { accept: 'application/json', 'x-florb-client': CLIENT, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (response.type === 'opaqueredirect' || response.status === 401) {
-    throw new SignedOutError('The Access session ended');
-  }
   const text = await response.text();
   let parsed: unknown;
   try {
@@ -91,7 +105,7 @@ export async function getHistory(): Promise<ReadonlyArray<KeptSummary>> {
   return body.history as KeptSummary[];
 }
 
-/** A kept version with its layout. Throws `InvalidConfigError` when the layout fails today's checks (a version 1 layout). */
+/** A kept version with its layout. Throws `InvalidConfigError` when the layout fails today's checks. */
 export async function getKept(id: string): Promise<Kept & { readonly config: Config }> {
   const body = ok(await call('GET', `/api/history/${encodeURIComponent(id)}`), 'Kept version');
   const kept = body.kept as Kept;
@@ -103,10 +117,7 @@ export async function getKept(id: string): Promise<Kept & { readonly config: Con
  * a browser page. The server checks the pack; the editor checks it again with the same rules.
  */
 export async function getIconPack(id: FlorbPackId): Promise<FlorbIconPack> {
-  const response = await fetch(`/api/icon-pack/${encodeURIComponent(id)}`, { credentials: 'same-origin', redirect: 'manual', headers: { 'x-florb-client': CLIENT } });
-  if (response.type === 'opaqueredirect' || response.status === 401) {
-    throw new SignedOutError('The Access session ended');
-  }
+  const response = await request(`/api/icon-pack/${encodeURIComponent(id)}`, { headers: { 'x-florb-client': CLIENT } });
   const text = await response.text();
   if (response.status !== 200) {
     let message = `HTTP ${response.status}`;
