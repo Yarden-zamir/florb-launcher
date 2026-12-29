@@ -139,13 +139,12 @@ async function writeConfig(storage: Storage, request: Request, context: Context)
   const write = parseWriteRequest(await readBody(request));
   const current = (await storage.get<Stored>(KEYS.current)) ?? null;
   const outcome = decideWrite(current, write, { now: context.now, identity: context.identity.name, keptId: context.newId() });
-  if (outcome.kind === 'accepted') {
-    await storage.put(KEYS.current, outcome.current);
-  }
+  // First the version that leaves, so a failed write never replaces a layout without a copy.
   if (outcome.kind !== 'unchanged' && outcome.kept !== null) {
     await keep(storage, outcome.kept);
   }
   if (outcome.kind === 'accepted') {
+    await storage.put(KEYS.current, outcome.current);
     await publishStatus(storage, context.live);
   }
   return json(
