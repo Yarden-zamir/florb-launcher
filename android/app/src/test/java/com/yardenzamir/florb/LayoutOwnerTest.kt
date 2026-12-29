@@ -2,6 +2,9 @@ package com.yardenzamir.florb
 
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,7 +27,7 @@ class LayoutOwnerTest {
   }
 
   private fun owner(storage: LayoutOwner.Storage, effects: LayoutOwner.Effects = Log(), copies: LayoutCopies = copies(), onOwnerThread: () -> Boolean = { true }) =
-    LayoutOwner(storage, effects, copies, disk = diskWork::addLast, ownerThread = uiWork::addLast, onOwnerThread)
+    LayoutOwner(storage, effects, copies, disk = diskWork::addLast, ownerThread = uiWork::addLast, onOwnerThread).also { run(diskWork) }
 
   private fun copies(dir: String = "layouts", version: Int = 37) = LayoutCopies(File(folder.root, dir), version)
 
@@ -65,7 +68,7 @@ class LayoutOwnerTest {
       events += "not saved"
     }
 
-    override fun copyFailed(error: IOException) {
+    override fun copyFailed(error: Exception) {
       events += "copy failed"
     }
   }
@@ -186,6 +189,47 @@ class LayoutOwnerTest {
     // The next start of the same version copies nothing.
     owner(storage)
     assertEquals(listOf(stored), kept())
+  }
+
+  @Test
+  fun `a write before the copy of the update is on the disk makes the copy first, and a read waits for nothing (R92)`() {
+    val order = mutableListOf<String>()
+    val copies = LayoutCopies(File(folder.root, "layouts"), 37, syncDir = { order += "copy" })
+    val memory = Memory(layout("from 4.4"))
+    val storage =
+      object : LayoutOwner.Storage by memory {
+        override fun write(json: String) {
+          order += "write"
+          memory.write(json)
+        }
+      }
+    val owner = LayoutOwner(storage, Log(), copies, disk = diskWork::addLast, ownerThread = uiWork::addLast)
+    assertEquals(layout("from 4.4"), owner.snapshot().json)
+    assertEquals("The disk thread did not begin", emptyList<String>(), order)
+    pageWrite(owner, "moved")
+    // The copy and its marker, each with its folder sync, then the write.
+    assertEquals(listOf("copy", "copy", "write"), order)
+    run(diskWork)
+    assertEquals(listOf(layout("from 4.4")), kept())
+  }
+
+  @Test
+  fun `while the copy of the update is on its way to the disk, reads go on and a write waits`() {
+    val slowDisk = CountDownLatch(1)
+    val begun = CountDownLatch(1)
+    val copies = LayoutCopies(File(folder.root, "layouts"), 37, syncDir = { begun.countDown(); slowDisk.await() })
+    val storage = Memory(layout("from 4.4"))
+    val owner = LayoutOwner(storage, Log(), copies, disk = { thread(block = it::run) }, ownerThread = uiWork::addLast)
+    assertTrue(begun.await(10, TimeUnit.SECONDS))
+    val writer = thread { pageWrite(owner, "moved") }
+    writer.join(200)
+    assertTrue("The write did not wait", writer.isAlive)
+    assertEquals(0, storage.writes)
+    assertEquals(layout("from 4.4"), owner.snapshot().json)
+    slowDisk.countDown()
+    writer.join(10_000)
+    assertEquals("moved", tileOf(storage.json))
+    assertEquals(listOf(layout("from 4.4")), kept())
   }
 
   @Test

@@ -21,7 +21,7 @@ class LayoutCopies(private val dir: File, private val version: Int, private val 
 
   /** What replaced the layout of the copy. */
   enum class Reason(val key: String) {
-    /** The first start of a new app version, before any other code can write. */
+    /** The first start of a new app version, before anything writes the layout. */
     UPDATE("update"),
     /** A layout from the sync server; the server had the old one. */
     SERVER("server"),

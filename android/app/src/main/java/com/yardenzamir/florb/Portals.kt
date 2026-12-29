@@ -221,10 +221,10 @@ class PortalLayer(
     postOnAnimation(Guard.runnable("portal cover") { whenDrawn(content) { removeCallbacks(remove); remove.run() } })
   }
 
-  /** The live portals that show a pane now, with their boxes: they take touches. */
   /** Boxes of tiles of the page over its portals, in pixels: touches there stay with the page (README R77). */
   var covers: List<Box> = emptyList()
 
+  /** The live portals that show a pane now, with their boxes: they take touches. */
   private fun shownBoxes(): Map<String, Box> = portals.filterValues { it.live && it.frame.childCount > 0 }.mapValues { it.value.box }
 
   /**

@@ -207,14 +207,6 @@ data class AppWidgetGrid(
     }
   }
 
-  data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
-    val width: Int
-      get() = right - left
-
-    val height: Int
-      get() = bottom - top
-  }
-
   /** The size rules of a provider, in dp. A max of 0 means no limit; target cells of 0 mean none. */
   data class Rules(
     val minWidthDp: Int,
@@ -359,13 +351,11 @@ data class AppWidgetGrid(
           padding = value.getBoolean("padding"),
           radiusDp = value.getInt("radius"),
           boxes =
-            (0 until items.length()).map { index ->
-              val item = items.getJSONObject(index)
-              val widgets = item.getJSONArray("widgets")
+            items.objects().map { item ->
               WidgetBox(
                 id = item.getString("id"),
                 span = Span(item.getInt("col"), item.getInt("row"), item.getInt("w"), item.getInt("h")),
-                widgets = (0 until widgets.length()).map { widgets.getString(it) },
+                widgets = item.getJSONArray("widgets").strings(),
                 padding = if (item.has("padding")) item.getBoolean("padding") else null,
                 radiusDp = if (item.has("radius")) item.getInt("radius") else null,
               )

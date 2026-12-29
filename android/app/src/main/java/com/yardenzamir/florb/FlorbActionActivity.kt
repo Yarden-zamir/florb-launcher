@@ -72,16 +72,7 @@ class FlorbActionActivity : Activity() {
         is FlorbAction.Focus,
         FlorbAction.FocusOff,
         FlorbAction.NextFocus -> focus(context, action)
-        FlorbAction.Home,
-        FlorbAction.NextPane,
-        FlorbAction.PreviousPane,
-        FlorbAction.Drawer,
-        FlorbAction.Search,
-        FlorbAction.Recents,
-        FlorbAction.GridMenu,
-        is FlorbAction.Pane,
-        is FlorbAction.MiniPane,
-        is FlorbAction.Folder ->
+        is FlorbAction.OnLauncher ->
           start(
             Intent(context, MainActivity::class.java)
               .putExtra(MainActivity.EXTRA_ACTION, action.uri)
@@ -144,7 +135,7 @@ class FlorbActionActivity : Activity() {
         app.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         return
       }
-      val launcherInFront = MainActivity.current?.isStartedNow() == true
+      val launcherInFront = MainActivity.current?.started == true
       val installed = LauncherAppList.packages.ifEmpty { null }
       background.execute(
         Guard.runnable("last app") {

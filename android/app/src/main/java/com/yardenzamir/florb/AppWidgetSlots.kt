@@ -64,11 +64,7 @@ object AppWidgetSlots {
   /** Throws [IllegalArgumentException] for text that [toJson] did not write. */
   fun fromJson(json: String): List<Local> =
     try {
-      val list = JSONArray(json)
-      (0 until list.length()).map { index ->
-        val item = list.getJSONObject(index)
-        Local(item.getInt("id"), item.getString("provider"), item.getString("box"))
-      }
+      JSONArray(json).objects().map { Local(it.getInt("id"), it.getString("provider"), it.getString("box")) }
     } catch (error: org.json.JSONException) {
       throw IllegalArgumentException("The stored Android widgets cannot be read: ${error.message}", error)
     }

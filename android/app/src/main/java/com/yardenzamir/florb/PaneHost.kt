@@ -28,7 +28,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 
-/** A rectangle in window pixels. Plain numbers, so JVM tests cover the geometry ([PaneHostGeometry]). */
+/** A rectangle in pixels of the window or of a pane. Plain numbers, so JVM tests cover the geometry. */
 data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
   val width: Int
     get() = right - left
