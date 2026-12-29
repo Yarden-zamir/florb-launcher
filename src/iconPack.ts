@@ -6,11 +6,13 @@
 import type { LauncherApp } from './apps';
 import { httpsHost, type FlorbPackId, type IconOverride, type IconPackId, type Settings } from './config';
 import type { LiveIcon } from '../web/launcher/src/protocol';
+import { isPaneColor } from './color';
 import { downloadText } from './download';
+import { isObject } from './util';
 
 // --- App list -----------------------------------------------------------------------------------------------------
 
-export type AppList = {
+type AppList = {
   readonly florbAppList: 1;
   readonly apps: ReadonlyArray<{ readonly label: string; readonly packageName: string }>;
 };
@@ -27,7 +29,7 @@ export function appList(apps: ReadonlyArray<LauncherApp>): AppList {
 
 // --- Pack format --------------------------------------------------------------------------------------------------
 
-export type IconFallback = {
+type IconFallback = {
   /** Drawn behind the app's own icon. */
   readonly background: string | null;
   /** The app's own icon shows only where this image is opaque. */
@@ -89,10 +91,6 @@ function fail(message: string): never {
   throw new InvalidIconPackError(message);
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function text(value: unknown, what: string, max = 200): string {
   if (typeof value !== 'string' || value.trim() === '' || value.length > max) {
     fail(`${what} is not text of 1 to ${max} characters`);
@@ -146,10 +144,6 @@ function optionalImage(value: unknown, what: string): string | null {
   return value === undefined || value === null ? null : image(value, what);
 }
 
-function isColour(value: unknown): value is string {
-  return typeof value === 'string' && value.length === 7 && value.startsWith('#') && [...value.slice(1)].every(char => '0123456789abcdefABCDEF'.includes(char));
-}
-
 /** Live icon templates: SVG text, by package name. */
 function parseLive(value: unknown): Record<string, string> {
   if (value === undefined) {
@@ -186,7 +180,7 @@ function parseFallback(value: unknown): IconFallback | null {
     fail(`fallback.scale must be a number between ${low} and ${high}`);
   }
   const monochrome = value.monochrome ?? null;
-  if (monochrome !== null && !isColour(monochrome)) {
+  if (monochrome !== null && (typeof monochrome !== 'string' || !isPaneColor(`${monochrome}ff`))) {
     fail('fallback.monochrome must be a colour like #1a1a1a');
   }
   const fallback = {
@@ -262,23 +256,20 @@ export function parseLiveIcons(value: unknown): Record<string, LiveIcon> {
   if (value === undefined) {
     return {};
   }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isObject(value)) {
     throw new Error('live is not an object');
   }
-  const isText = (item: unknown): item is string => typeof item === 'string';
-  const isHand = (hand: unknown): boolean =>
-    hand === null || (typeof hand === 'object' && isText((hand as Record<string, unknown>).image) && typeof (hand as Record<string, unknown>).from === 'number' && typeof (hand as Record<string, unknown>).to === 'number');
-  for (const [packageName, item] of Object.entries(value)) {
-    const live = item as Record<string, unknown> | null;
-    const ok =
-      typeof live === 'object' &&
-      live !== null &&
-      ((live.kind === 'svg' && isText(live.template)) ||
-        (live.kind === 'calendar' && Array.isArray(live.days) && live.days.length === 31 && live.days.every(isText)) ||
-        (live.kind === 'clock' && isText(live.face) && isHand(live.hour) && isHand(live.minute) && typeof live.defaultHour === 'number' && typeof live.defaultMinute === 'number'));
-    if (!ok) {
-      throw new Error(`The live icon of ${packageName} has a wrong shape`);
-    }
+  const isText = (item: unknown) => typeof item === 'string';
+  const isNumber = (item: unknown) => typeof item === 'number';
+  const isHand = (hand: unknown) => hand === null || (isObject(hand) && isText(hand.image) && isNumber(hand.from) && isNumber(hand.to));
+  const isLive = (live: unknown) =>
+    isObject(live) &&
+    ((live.kind === 'svg' && isText(live.template)) ||
+      (live.kind === 'calendar' && Array.isArray(live.days) && live.days.length === 31 && live.days.every(isText)) ||
+      (live.kind === 'clock' && isText(live.face) && isHand(live.hour) && isHand(live.minute) && isNumber(live.defaultHour) && isNumber(live.defaultMinute)));
+  const wrong = Object.keys(value).find(packageName => !isLive(value[packageName]));
+  if (wrong !== undefined) {
+    throw new Error(`The live icon of ${wrong} has a wrong shape`);
   }
   return value as Record<string, LiveIcon>;
 }
@@ -296,7 +287,7 @@ export type LoadedPack = {
   readonly live: Readonly<Record<string, LiveIcon>>;
 };
 
-export type IconSource = 'original' | 'override' | 'pack' | 'fallback';
+type IconSource = 'original' | 'override' | 'pack' | 'fallback';
 
 /**
  * The icon file for an app, first match wins:

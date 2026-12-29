@@ -7,7 +7,7 @@ import { InvalidDataError, KEYS, parseLauncherData, toJson } from '../web/launch
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 import { isHomePane, launcherPaneKind, type Config } from './config';
 
-export type PortalResult = { readonly kind: 'ok'; readonly config: Config } | { readonly kind: 'problem'; readonly message: string };
+type PortalResult = { readonly kind: 'ok'; readonly config: Config } | { readonly kind: 'problem'; readonly message: string };
 
 /** The layout with a new portal of `paneId` on Home, at the free place nearest to the top left, or why not. */
 export function withPortalOnHome(config: Config, paneId: string): PortalResult {

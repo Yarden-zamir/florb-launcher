@@ -3,6 +3,8 @@
  * (`LauncherBundles.status`). Plain TypeScript with no native module, so the tests use it too.
  */
 
+import { isObject } from './util';
+
 /** Characters of a bundle file. The same as `LauncherBundles.SIZE_LIMIT`. */
 export const BUNDLE_SIZE_LIMIT = 8_000_000;
 
@@ -18,10 +20,6 @@ export type BundleStatus = {
 };
 
 export type BundleState = { readonly status: BundleStatus | null; readonly downloadError: string | null; readonly working: boolean };
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 /** Throws on a status of another shape: the native side and this file disagree. */
 export function parseBundleStatus(json: string): BundleStatus {

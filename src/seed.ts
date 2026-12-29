@@ -1,5 +1,5 @@
 import type { LauncherApp } from './apps';
-import { COMMON_SIGN_IN_HOSTS, CONFIG_VERSION, DEFAULT_SETTINGS, launcherPane, type Config } from './config';
+import { CONFIG_VERSION, DEFAULT_SETTINGS, blankSitePane, launcherPane, type Config } from './config';
 import { DEFAULT_DRAWER, DEFAULT_GRID, KEYS, newId, toJson, type DockEntry, type GridItem, type Tile } from '../web/launcher/src/model';
 import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 
@@ -112,7 +112,7 @@ function appEntry(packageName: string): DockEntry {
   return { id: newId('seed'), tile: { kind: 'app', packageName } };
 }
 
-export function seedHome(apps: ReadonlyArray<LauncherApp>): { items: GridItem[]; dock: DockEntry[] } {
+function seedHome(apps: ReadonlyArray<LauncherApp>): { items: GridItem[]; dock: DockEntry[] } {
   const taken = new Set<string>();
   const take = (names: ReadonlyArray<string>) => {
     const app = findApp(apps, names, taken);
@@ -141,17 +141,7 @@ export function seedHome(apps: ReadonlyArray<LauncherApp>): { items: GridItem[];
 
 export function seedConfig(apps: ReadonlyArray<LauncherApp>): Config {
   const home = seedHome(apps);
-  const site = (id: string, x: number, label: string, host: string) => ({
-    id,
-    at: { x, y: 0 },
-    label,
-    url: `https://${host}/`,
-    appHosts: [host],
-    signInHosts: [...COMMON_SIGN_IN_HOSTS],
-    desktopMode: false,
-    hiddenElements: [],
-    launcher: false,
-  });
+  const site = (id: string, x: number, label: string, host: string) => ({ ...blankSitePane({ x, y: 0 }, id), label, url: `https://${host}/`, appHosts: [host] });
   return {
     version: CONFIG_VERSION,
     settings: DEFAULT_SETTINGS,
