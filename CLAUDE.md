@@ -14,6 +14,12 @@ Yarden is the only user. Read `README.md` for the requirements (R1…) and `docs
 - Before a pull request: `npm run typecheck && npm run lint && npx jest`, `npm run test:web` for page changes, and `./gradlew :app:testDebugUnitTest` in `android/` for Kotlin changes.
 - Android tools on bigMac: `JAVA_HOME=/opt/homebrew/opt/openjdk@21 ANDROID_HOME=$HOME/Library/Android/sdk`.
 
+## Emulators
+
+- Whoever starts an emulator stops it: at handback, and before a long build or wait. A brief for a device test says who does that. An idle headless emulator uses more than a full CPU core.
+- Start it with a limit, so that a forgotten one ends by itself: `timeout 3h $ANDROID_HOME/emulator/emulator -avd <name> -port <port> -no-window -no-audio`.
+- Stop only your own: `adb -s emulator-<port> emu kill`, then check that its process is gone. Never run `adb kill-server` or stop `netsimd`: the emulators of other agents use them too.
+
 ## Code
 
 - Prefer the shortest code that a reader understands at once. Delete dead code, one-time converters that already ran, and comments that repeat the code. Keep comments that give a reason or a platform limit.
