@@ -4,9 +4,9 @@
 # ///
 """A contact sheet of the icons that the phone draws by itself (IconAnalysis.kt, IconStyle.kt): each picture, then its icon.
 
-Run: uv run scripts/icon-sheet.py <folder of pictures> <sheet.png> [neo | sticker | neon-line] [background colour]
+Run: uv run scripts/icon-sheet.py <folder of pictures> <sheet.png> [neo | neo-pop | sticker | neon-line] [background colour]
 It needs JAVA_HOME and ANDROID_HOME (CLAUDE.md). A picture that the analysis refuses shows as on the phone: small on the tile of
-the pack Neo minimal, or in the frame of the style. Each icon shows in the circle that the grid can cut.
+the pack Neo minimal, or in the frame of the style. "sticker" and "neon-line" show in the circle that the grid can cut.
 """
 
 import os
@@ -65,7 +65,7 @@ def main(source: Path, target: Path, style: str = "neo", background: str = "#E4E
                 refused.append(name)
             file = drawn if drawn.exists() else framed
             after = from_argb(file.read_bytes(), 192) if file.exists() else kept(picture)
-            if style != "neo":
+            if style not in ("neo", "neo-pop"):
                 after.putalpha(ImageChops.multiply(after.getchannel("A"), circle))
             for image, left in ((picture, x), (after, x + CELL)):
                 sheet.alpha_composite(image.resize((CELL - 4, CELL - 4), Image.Resampling.LANCZOS), (left, y))

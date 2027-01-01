@@ -199,6 +199,64 @@ class IconAnalysisTest {
     assertEquals("line", solid(0xFFFF5277), (96 downTo 0).map { at(it, 96) }.maxBy { it and 0xFF0000 })
   }
 
+  private fun IntArray.at(x: Int, y: Int) = this[y * IconStyle.SIDE + x]
+  private val tile = 30 to 30
+
+  @Test
+  fun `neo pop shows a white figure with an ink outline, ink inside and a hard shadow`() {
+    val icon = NeoPopStyle.draw(analysis.flat(picture { x, y -> if (ring(x, y)) WHITE else solid(0xFF25D366) })!!)
+    assertEquals("tile", solid(0xFF7CFF8A), icon.at(tile.first, tile.second))
+    assertEquals("figure", WHITE, icon.at(89, 89 - 40))
+    assertEquals("inside", BLACK, icon.at(89, 89))
+    assertEquals("outline above", BLACK, icon.at(89, 89 - 56))
+    assertEquals("no shadow above", solid(0xFF7CFF8A), icon.at(89, 89 - 62))
+    assertEquals("shadow below", BLACK, icon.at(89 + 5, 89 + 62))
+  }
+
+  @Test
+  fun `neo pop keeps the colours of a colourful logo on a white tile, with an ink line between them`() {
+    val icon = NeoPopStyle.draw(analysis.flat(picture { x, y -> if (x !in 24 until 104 || y !in 24 until 104) WHITE else if (x < 64) solid(0xFF4285F4) else solid(0xFFEA4335) })!!)
+    assertEquals("tile", WHITE, icon.at(tile.first - 6, tile.second - 6))
+    assertEquals("left", solid(0xFF00B3FF), icon.at(70, 89))
+    assertEquals("right", solid(0xFFFF5277), icon.at(108, 89))
+    assertEquals("line", BLACK, icon.at(89, 89))
+  }
+
+  @Test
+  fun `neo pop gives a black icon a yellow tile, and two shades of one colour a white figure`() {
+    assertEquals(solid(0xFFFFE14D), NeoPopStyle.draw(analysis.flat(picture { x, y -> if (ring(x, y)) BLACK else WHITE })!!).at(tile.first, tile.second))
+    val shades = NeoPopStyle.draw(analysis.flat(picture { x, y -> if (x !in 24 until 104 || y !in 24 until 104) WHITE else if (x < 64) solid(0xFFE60023) else solid(0xFFFF7A1A) })!!)
+    assertEquals(WHITE, shades.at(70, 89))
+  }
+
+  @Test
+  fun `neo pop frames a picture on the tile of its colour, with an ink outline`() {
+    val icon = NeoPopStyle.frame(IntArray(IconStyle.SIDE * IconStyle.SIDE) { solid(0xFF2244CC) })
+    assertEquals("picture", solid(0xFF2244CC), icon.at(89, 89))
+    assertEquals("tile", solid(0xFF6C5CE7), icon.at(22, 89))
+    assertTrue("outline", (22..60).any { icon.at(it, 89) == BLACK })
+  }
+
+  @Test
+  fun `the colours of a monochrome layer come from the foreground layer`() {
+    val foreground = picture { x, y -> if (x !in 24 until 104 || y !in 24 until 104) 0 else if (x < 64) solid(0xFF4285F4) else solid(0xFFEA4335) }
+    val figure = analysis.best(picture { x, y -> if (ring(x, y)) BLACK else 0 }, foreground, picture { _, _ -> WHITE }, foreground)!!
+    assertRing(figure)
+    assertEquals(setOf(Hue.BLUE, Hue.RED), figure.parts!!.shares.keys)
+  }
+
+  @Test
+  fun `the other styles draw the same pixels as in 5_2`() {
+    val icons = listOf(
+      picture { x, y -> if (ring(x, y)) WHITE else BLACK or ((90 + y) shl 16) or (40 shl 8) or (255 - x / 2) },
+      picture { x, y -> if (x !in 24 until 104 || y !in 24 until 104) WHITE else if (x < 64) solid(0xFF4285F4) else solid(0xFFEA4335) },
+    ).map { analysis.flat(it)!! }
+    fun hash(style: IconStyle) = icons.map { style.draw(it).contentHashCode() }
+    assertEquals(listOf(-1416742143, 645725505), hash(NeoStyle(PALETTE)))
+    assertEquals(listOf(-1829663581, 864190007), hash(StickerStyle))
+    assertEquals(listOf(441957790, 1190770113), hash(NeonLineStyle))
+  }
+
   companion object {
     private const val SIDE = 128
     private const val BLACK = 0xFF shl 24
