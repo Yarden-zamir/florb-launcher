@@ -187,10 +187,14 @@ private class Placed(figure: Figure, private val centre: Float, box: Float, reac
     shape = FloatArray(IconStyle.SIDE * IconStyle.SIDE) { at -> ((sample(at) { from[it] } - .5f) * sharp + .5f).coerceIn(0f, 1f) }
   }
 
-  /** The colours of [picture], which the figure comes from, at each pixel of the icon. */
+  /** The colours of [picture], which the figure comes from, at each pixel of the icon. Transparent pixels have no colour to add. */
   fun colours(picture: IntArray): (Int) -> Int = { at ->
+    val solid = sample(at) { (picture[it] ushr 24).toFloat() }.coerceAtLeast(1f)
     var rgb = 0
-    for (shift in intArrayOf(16, 8, 0)) rgb = rgb or ((sample(at) { (picture[it] shr shift and 255).toFloat() } + .5f).toInt() shl shift)
+    for (shift in intArrayOf(16, 8, 0)) {
+      val sum = sample(at) { (picture[it] shr shift and 255) * (picture[it] ushr 24).toFloat() }
+      rgb = rgb or ((sum / solid + .5f).toInt().coerceAtMost(255) shl shift)
+    }
     rgb
   }
 

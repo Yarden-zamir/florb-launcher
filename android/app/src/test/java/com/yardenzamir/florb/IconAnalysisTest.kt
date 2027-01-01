@@ -184,6 +184,12 @@ class IconAnalysisTest {
   }
 
   @Test
+  fun `a framed picture keeps its colour up to its edge`() {
+    val white = StickerStyle.frame(IntArray(IconStyle.SIDE * IconStyle.SIDE) { WHITE })
+    for (pixel in white) if (pixel ushr 24 == 255) assertEquals(WHITE, pixel)
+  }
+
+  @Test
   fun `neon line draws the outline on a tile that fills the icon`() {
     val icon = NeonLineStyle.draw(analysis.flat(picture { x, y -> if (x in 30 until 98 && y in 30 until 98) solid(0xFFE60023) else WHITE })!!)
     fun at(x: Int, y: Int) = icon[y * IconStyle.SIDE + x]

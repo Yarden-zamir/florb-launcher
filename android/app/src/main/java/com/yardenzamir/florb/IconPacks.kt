@@ -47,7 +47,7 @@ object IconPacks {
   /** The part of the icon that a monochrome layer must cover, else the own icon shows ([drawsSomething]). */
   private const val MIN_COVERAGE = 0.005
   /** The drawing rule of fallback files. Change it when the rule changes, so old files are drawn again. */
-  private const val FALLBACK_RENDER = "r3"
+  private const val FALLBACK_RENDER = "r4"
   /** The side of the pictures that [IconAnalysis] reads. */
   private const val ANALYSIS_SIZE = 128
   /** An adaptive icon layer has 108 units, and the icon shows the middle 72. */
