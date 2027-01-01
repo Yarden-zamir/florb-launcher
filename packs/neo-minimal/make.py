@@ -6,7 +6,8 @@
 
 Run: uv run packs/neo-minimal/make.py
 Every app in apps.json (the phone's "Share app list") gets an icon: a drawing from ICONS, else a monogram of its
-label on a colour picked from its package name. To draw an app, add one line to ICONS. A glyph is a drawing from
+label on a colour picked from its package name. catalog.mjs draws every other app that Lawnicons knows; run this
+script again after a change there, because pack.json names the version of the catalogue. To draw an app, add one line to ICONS. A glyph is a drawing from
 GLYPHS, or a monogram ("text", "Ab"). Apps that are not in apps.json get the pack fallback: their own icon on a tile.
 """
 
@@ -517,8 +518,10 @@ def main() -> None:
     # On Android 13 and later, an app with a monochrome icon layer shows that layer in ink on the tile.
     fallback = {"background": "data:image/svg+xml;base64," + base64.b64encode(tile.encode()).decode(), "scale": 0.55, "monochrome": INK}
     # The phone downloads the pack again when the version changes (settings.iconPackSources), so it follows the icons.
-    digest = hashlib.sha256(json.dumps([icons, fallback, LIVE], sort_keys=True).encode()).hexdigest()[:8]
-    pack = {"florbIconPack": 1, "id": "neo-minimal", "name": "Neo minimal", "version": f"1-{digest}", "icons": icons, "fallback": fallback, "live": LIVE}
+    # The catalogue has its own folder for each version of its script, so no cache mixes two of them.
+    catalog = {"path": "neo-minimal-" + hashlib.sha256((HERE / "catalog.mjs").read_bytes()).hexdigest()[:8], "shards": 256}
+    digest = hashlib.sha256(json.dumps([icons, fallback, LIVE, catalog], sort_keys=True).encode()).hexdigest()[:8]
+    pack = {"florbIconPack": 1, "id": "neo-minimal", "name": "Neo minimal", "version": f"1-{digest}", "icons": icons, "fallback": fallback, "live": LIVE, "catalog": catalog}
     (HERE / "pack.json").write_text(json.dumps(pack, separators=(",", ":")))
     tiles = "".join(f'<figure>{svg}<figcaption title="{package}">{html.escape(labels.get(package, package))}</figcaption></figure>'
         for package, svg in svgs.items())

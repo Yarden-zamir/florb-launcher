@@ -181,6 +181,7 @@ A pack image at an https address follows the existing image rules (at most 2 MiB
 ### Packs in this repo
 
 - `packs/neo-minimal/`: "Neo minimal", flat tiles in the tick3d neo-brutalism style. Every app in `apps.json` (the output of Share app list) gets a drawing from `ICONS` or a monogram; other apps get the fallback tile. `uv run packs/neo-minimal/make.py` writes `pack.json` and `preview.html`. On main, the packs workflow publishes `pack.json` at https://florb-packs.yarden-zamir.com/florb-neo-minimal.json ([`docs/release.md`](docs/release.md)): paste that address in Settings > Icons.
+- **The catalogue of "Neo minimal"** has an icon for about 15,400 more apps: every app of [Lawnicons](https://github.com/LawnchairLauncher/lawnicons). `packs/neo-minimal/catalog.mjs` redraws the outlines of Lawnicons as Neo tiles, with bolder lines, hard corners and the palette colour that is nearest to the brand ([Simple Icons](https://github.com/simple-icons/simple-icons)). Both sources are pinned by commit, and the packs workflow builds the files. To draw an app better, add it to `ICONS` in `make.py`. For newer Lawnicons, change the commit, run `make.py`, and look at `node packs/neo-minimal/catalog.mjs /tmp/site --preview /tmp/all.html`. "Change icon" does not list the catalogue. Licences: `packs/neo-minimal/NOTICE.md`.
 
 ### Make a Florb icon pack
 
@@ -221,6 +222,7 @@ The pack:
 | `extras` | Optional. More icons by any name (up to 100 characters). "Change icon" offers them. A name cannot also be an `icons` key. |
 | `fallback` | Optional. How apps that are not in `icons` look: the app's own icon at `scale` (0.3 to 1), over `background`, under `overlay`. With `mask`, the app's icon shows only where the mask is opaque. At least one of the three images. With `monochrome` (`#rrggbb`), an app that has a monochrome icon layer (Android 13 and later) shows that layer in this colour instead of its full icon. |
 | `live` | Optional. Live icons by package name, at most 50 (R36): SVG text of at most 100 000 characters. Florb replaces `{day}` (1 to 31), `{weekday}` (Fri), `{month}` (Nov), `{hour}` (0 to 23), `{minute}` (00 to 59), `{hourAngle}` and `{minuteAngle}` (degrees from 12 o'clock, for `rotate(…)`). Other braces stay. Keep a static icon for the same app in `icons` for the layout editor. |
+| `catalog` | Optional, only for a pack from an address. Icons for more apps than a phone has: `{"path": "folder", "shards": 256}`. Next to the pack, `folder/<shard>.json` holds `{"<package>": "<icon image>"}`, and an app is in shard `catalogShard(package, shards)` (`src/iconPack.ts`). Florb loads only the shards of installed apps that `icons` does not name, when it downloads the pack and after an install. So the site never learns which app a phone has. An icon of `icons` always wins. |
 
 An icon image is one of:
 

@@ -21,7 +21,7 @@ import {
   type Stored,
 } from '../src/remote/protocol';
 import { isIconPackId, type FlorbPackId } from '../src/config';
-import { downloadPack } from '../src/iconPack';
+import { downloadPack, withCatalog } from '../src/iconPack';
 import { textHash } from '../web/launcher/src/widget';
 import type { Identity } from './access';
 
@@ -182,7 +182,7 @@ function packSource(current: Stored | undefined, id: FlorbPackId): string | null
  * `GET /api/icon-pack/<id>`: the Florb pack at the address that the stored layout names for it. The editor needs this
  * because a browser page cannot read a pack from a site without CORS headers. The server fetches only addresses from
  * the stored layout, with the checks of `downloadPack` (https only, no cookies, size and time limits, the pack format,
- * the pack id). It answers the checked pack JSON.
+ * the pack id). It answers the checked pack JSON, with the icons of its catalogue for the apps of the phone.
  */
 async function iconPack(storage: Storage, id: string, context: Context): Promise<Response> {
   if (!id.startsWith('florb:') || !isIconPackId(id)) {
@@ -193,7 +193,10 @@ async function iconPack(storage: Storage, id: string, context: Context): Promise
     return problem(404, 'The layout has no address for this pack in settings.iconPackSources');
   }
   try {
-    const download = await downloadPack(id as FlorbPackId, url, context.fetch);
+    const plain = await downloadPack(id as FlorbPackId, url, context.fetch);
+    const report = await storage.get<AppsReport>(KEYS.apps);
+    // Without its catalogue the pack still draws the apps that it knows itself.
+    const download = await withCatalog(plain, url, (report?.apps ?? []).map(app => app.packageName), context.fetch).catch(() => plain);
     return new Response(download.json, { headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
   } catch (error) {
     return problem(502, `The pack did not load: ${error instanceof Error ? error.message : String(error)}`);

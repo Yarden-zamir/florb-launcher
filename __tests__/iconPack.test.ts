@@ -18,7 +18,7 @@ const parse = (change: object) => parseIconPack(JSON.stringify({ ...pack, ...cha
 
 describe('Florb icon pack format', () => {
   it('accepts a full pack and fills optional parts', () => {
-    expect(parse({})).toEqual({ ...pack, fallback: { background: SVG, mask: null, overlay: null, scale: 0.7, monochrome: null }, live: {} });
+    expect(parse({})).toEqual({ ...pack, fallback: { background: SVG, mask: null, overlay: null, scale: 0.7, monochrome: null }, live: {}, catalog: null });
     const clock = '<svg viewBox="0 0 100 100"><style>.h{stroke:#000}</style><line class="h" transform="rotate({hourAngle} 50 50)"/></svg>';
     expect(parse({ live: { 'com.oneplus.deskclock': clock }, fallback: { background: SVG, monochrome: '#1a1a1a' } })).toMatchObject({
       live: { 'com.oneplus.deskclock': clock },

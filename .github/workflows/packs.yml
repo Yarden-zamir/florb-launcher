@@ -4,7 +4,7 @@ name: packs
 on:
   push:
     branches: [main]
-    paths: [packs/neo-minimal/pack.json, .github/workflows/packs.yml]
+    paths: [packs/neo-minimal/pack.json, packs/neo-minimal/catalog.mjs, .github/workflows/packs.yml]
   workflow_dispatch:
 permissions:
   contents: read

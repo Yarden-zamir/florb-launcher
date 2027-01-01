@@ -24,6 +24,8 @@ export default defineApps({
     build: [
       "rm -rf packs-site && mkdir packs-site",
       "cp packs/neo-minimal/pack.json packs-site/florb-neo-minimal.json",
+      // Icons for every other app that Lawnicons knows, in files next to the pack (README, Icon packs).
+      "node packs/neo-minimal/catalog.mjs packs-site",
       // A short cache: the address stays the same when the pack changes. Pages may read the pack across origins.
       "printf '/*.json\\n  Cache-Control: public, max-age=300\\n  Access-Control-Allow-Origin: *\\n' > packs-site/_headers",
     ].join(" && "),
