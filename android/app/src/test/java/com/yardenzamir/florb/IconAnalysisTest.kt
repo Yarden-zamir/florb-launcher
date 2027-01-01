@@ -128,6 +128,15 @@ class IconAnalysisTest {
   }
 
   @Test
+  fun `the white body of a foreground layer is no hole`() {
+    // A white camera with a blue lens.
+    val foreground = picture { x, y -> if (ring(x, y)) solid(0xFF4285F4) else if (x in 14 until 114 && y in 24 until 104) solid(0xFFF5F5F5) else 0 }
+    val figure = analysis.best(null, foreground, picture { _, _ -> solid(0xFF1A73E8) }, foreground)!!
+    assertEquals("body", 1f, figure.at(20, 30), 0f)
+    assertEquals("gap around the lens", 0f, figure.at(63, 27), .3f)
+  }
+
+  @Test
   fun `an empty foreground layer gives way to the flat picture`() {
     val background = picture { x, y -> if (ring(x, y)) WHITE else solid(0xFF0099FF) }
     assertRing(analysis.best(null, IntArray(SIDE * SIDE), background, background))

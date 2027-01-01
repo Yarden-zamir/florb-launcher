@@ -84,7 +84,20 @@ class IconAnalysis(private val side: Int) {
   fun layer(foreground: IntArray, background: IntArray?): Figure? {
     val drawn = solid(foreground)
     if (drawn.count { it }.toFloat() / size !in MIN_COVERAGE..MAX_LAYER) return null
-    return figure(foreground, drawn, drawn, Groups(foreground, drawn), if (background == null) WHITE else mean(background, solid(background)), White.HOLE)
+    return open(foreground, drawn, if (background == null) WHITE else mean(background, solid(background)))
+  }
+
+  /** A picture whose figure is all that it draws. */
+  private fun open(picture: IntArray, drawn: BooleanArray, background: Int): Figure? {
+    val groups = Groups(picture, drawn)
+    return clearest(listOf(White.HOLE, White.PART)) { figure(picture, drawn, drawn, groups, background, it) }
+  }
+
+  /** The first drawing when it is sure, else the best: a simple figure wins over one that shows a little more. */
+  private fun clearest(ways: List<White>, drawing: (White) -> Figure?): Figure? {
+    val first = drawing(ways[0])
+    if (first != null && first.confidence > .8f) return first
+    return (listOf(first) + ways.drop(1).map(drawing)).filterNotNull().maxByOrNull { it.confidence - it.detail }
   }
 
   /** One flat picture. A picture with an open shape is its own figure; on a full plate the border is the background. */
@@ -92,7 +105,7 @@ class IconAnalysis(private val side: Int) {
     val inside = BooleanArray(size) { picture[it] ushr 24 > 229 }
     val count = inside.count { it }
     if (count < size * MIN_COVERAGE) return null
-    if (count.toFloat() / boxArea(inside) < MAX_LAYER) return figure(picture, inside, inside, Groups(picture, inside), WHITE, White.HOLE)
+    if (count.toFloat() / boxArea(inside) < MAX_LAYER) return open(picture, inside, WHITE)
     // The edge of a plate has mixed colours.
     val depth = depths(inside)
     val core = BooleanArray(size) { inside[it] && (count > size * .97f || depth[it] > 2.5f * unit) }
@@ -116,10 +129,7 @@ class IconAnalysis(private val side: Int) {
       val isBehind = BooleanArray(size) { core[it] && groups.of[it] in behind }
       return figure(picture, core, BooleanArray(size) { core[it] && !isBehind[it] }, groups, mean(picture, isBehind), white)
     }
-    val first = drawing(if (whiteGlyph) White.ALL else White.HOLE)
-    if (first != null && first.confidence > .8f) return first
-    // A simple figure wins over one that shows a little more.
-    return listOfNotNull(first, if (whiteGlyph) drawing(White.HOLE) else null, drawing(White.PART)).maxByOrNull { it.confidence - it.detail }
+    return clearest(if (whiteGlyph) listOf(White.ALL, White.HOLE, White.PART) else listOf(White.HOLE, White.PART), ::drawing)
   }
 
   /** What the white parts of a picture are: the whole figure, holes in it, or parts of it like every other colour. */
@@ -172,6 +182,8 @@ class IconAnalysis(private val side: Int) {
     val ink = BooleanArray(size) { !open[it] }
     if (ink.count { it } < area(38)) return null
     val busy = edges.count { it } / size.toFloat()
+    // The outline of an open picture is an edge too: a figure without it lost a part.
+    if (found === core) for (at in 0 until size) if (core[at] && !surrounded(at, core)) edges[at] = true
     if (cut.any { it }) {
       val toCut = distances(side) { cut[it] }
       for (at in 0 until size) if (toCut[at] <= 3 * unit) edges[at] = false
