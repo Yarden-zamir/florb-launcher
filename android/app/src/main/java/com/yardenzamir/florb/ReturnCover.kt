@@ -53,17 +53,21 @@ class ReturnCover(private val window: Window, private val content: View) {
     val target = picture?.takeIf { it.width == decor.width && it.height == decor.height } ?: Bitmap.createBitmap(decor.width, decor.height, Bitmap.Config.ARGB_8888)
     picture = null
     val started = round
-    PixelCopy.request(
-      window,
-      target,
-      { result ->
-        if (result == PixelCopy.SUCCESS && started == round) {
-          picture = target
-          page = currentPage
-        }
-      },
-      main,
-    )
+    try {
+      PixelCopy.request(
+        window,
+        target,
+        { result ->
+          if (result == PixelCopy.SUCCESS && started == round) {
+            picture = target
+            page = currentPage
+          }
+        },
+        main,
+      )
+    } catch (_: IllegalArgumentException) {
+      // The window has no surface: the launcher leaves before its first frame, or after Android took the surface. No copy.
+    }
   }
 
   /**
