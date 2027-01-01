@@ -11,12 +11,15 @@ class IconSheetTest {
   fun `draws the sheet`() {
     val folder = System.getenv("FLORB_ICON_SHEET")?.let(::File)
     assumeTrue(folder != null)
-    val style = NeoStyle(IconAnalysisTest.PALETTE)
+    val drawn = DrawnPack.entries.find { it.id.endsWith(":" + System.getenv("FLORB_ICON_STYLE")) }?.style
+    val style = drawn ?: NeoStyle(IconAnalysisTest.PALETTE)
     for (file in folder!!.listFiles { file -> file.extension == "argb" }!!) {
-      val pixels = ByteBuffer.wrap(file.readBytes()).asIntBuffer()
-      val picture = IntArray(pixels.remaining()).also { pixels.get(it) }
-      val drawn = IconAnalysis(128).best(null, null, null, picture)?.let(style::draw) ?: continue
-      File(folder, "${file.nameWithoutExtension}.neo").writeBytes(ByteBuffer.allocate(drawn.size * 4).also { it.asIntBuffer().put(drawn) }.array())
+      val figure = IconAnalysis(128).best(null, null, null, pixels(file))
+      val icon = if (figure != null) style.draw(figure) else drawn?.frame(pixels(File(folder, "${file.nameWithoutExtension}.full"))) ?: continue
+      File(folder, "${file.nameWithoutExtension}.${if (figure != null) "drawn" else "framed"}")
+        .writeBytes(ByteBuffer.allocate(icon.size * 4).also { it.asIntBuffer().put(icon) }.array())
     }
   }
+
+  private fun pixels(file: File) = ByteBuffer.wrap(file.readBytes()).asIntBuffer().let { buffer -> IntArray(buffer.remaining()).also { buffer.get(it) } }
 }

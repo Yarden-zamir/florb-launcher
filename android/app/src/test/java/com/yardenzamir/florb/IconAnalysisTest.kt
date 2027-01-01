@@ -155,6 +155,44 @@ class IconAnalysisTest {
     assertEquals("above the figure", solid(0xFF6C5CE7), at(92, 37))
   }
 
+  @Test
+  fun `the light part of a gradient is no figure`() {
+    assertNull(analysis.best(null, null, null, picture { x, y ->
+      val light = (200 - 4 * hypot(x - 63.5f, y - 63.5f)).toInt().coerceIn(20, 200)
+      if (x in 54 until 74 && y in 60 until 68) WHITE else BLACK or (light shl 8) or light
+    }))
+  }
+
+  @Test
+  fun `a figure that its pattern cuts to shreds keeps its own picture`() {
+    assertNull(analysis.best(null, null, null, picture { x, y -> if (x in 30 until 98 && y in 24 until 104) solid(if ((x + y) / 12 % 2 == 0) 0xFF3366FF else 0xFFFF3355) else WHITE }))
+  }
+
+  @Test
+  fun `a sticker and its shadow stay inside a circle, with a white rim`() {
+    val full = IntArray(IconStyle.SIDE * IconStyle.SIDE) { BLACK }
+    val square = analysis.flat(picture { x, y -> if (x in 30 until 98 && y in 30 until 98) solid(0xFFE60023) else WHITE })!!
+    for (icon in listOf(StickerStyle.draw(square), StickerStyle.frame(full))) {
+      for (at in icon.indices) {
+        val far = hypot(at % IconStyle.SIDE - 95.5f, at / IconStyle.SIDE - 95.5f)
+        if (far > 96) assertEquals("$at", 0, icon[at] ushr 24)
+      }
+      // From the left, the middle row meets the rim before the picture.
+      val row = icon.slice(94 * IconStyle.SIDE until 95 * IconStyle.SIDE).filter { it ushr 24 == 255 }
+      assertEquals("rim", List(5) { WHITE }, row.take(5))
+    }
+  }
+
+  @Test
+  fun `neon line draws the outline on a tile that fills the icon`() {
+    val icon = NeonLineStyle.draw(analysis.flat(picture { x, y -> if (x in 30 until 98 && y in 30 until 98) solid(0xFFE60023) else WHITE })!!)
+    fun at(x: Int, y: Int) = icon[y * IconStyle.SIDE + x]
+    assertTrue(icon.all { it ushr 24 == 255 })
+    assertEquals("corner", solid(0xFF14161F), at(0, 0))
+    assertEquals("inside", solid(0xFF14161F), at(96, 96))
+    assertEquals("line", solid(0xFFFF5277), (96 downTo 0).map { at(it, 96) }.maxBy { it and 0xFF0000 })
+  }
+
   companion object {
     private const val SIDE = 128
     private const val BLACK = 0xFF shl 24

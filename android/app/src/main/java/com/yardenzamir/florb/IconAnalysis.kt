@@ -193,10 +193,15 @@ class IconAnalysis(private val side: Int) {
     // An outline or a shadow around the figure is no loss.
     val lost = edges.indices.count { edges[it] && away[it] > 5 * unit } / max(edges.count { it }, 1).toFloat()
     val length = outline.count { it }
+    // An outline where the picture has no edge is the border between two shades of a gradient, not of a figure.
+    val toEdge = distances(side) { edges[it] || gap[it] }
+    val invented = outline.indices.count { outline[it] && toEdge[it] > 2.5f * unit } / length.toFloat()
     val rough = length * length / (4 * Math.PI.toFloat() * ink.count { it })
     val count = regions(ink).second.size
+    // A pattern in the figure: the gaps between its colours cut it to shreds.
+    val shreds = gap.count { it } / total.toFloat()
     // Less sure for lost edges, for a picture full of edges (an illustration), for a ragged outline and for many parts.
-    val confidence = 1 - 3 * lost - max(0f, (busy - .165f) / .04f) - max(0f, (rough - 28) / 40) - max(0f, (count - 9) / 12f)
+    val confidence = 1 - 3 * lost - 12 * max(0f, invented - .06f) - 4 * max(0f, shreds - .2f) - max(0f, (busy - .165f) / .04f) - max(0f, (rough - 28) / 40) - max(0f, (count - 9) / 12f)
     return Figure(side, soft(ink, picture, gap), colourOf(background, picture, groups, whole), confidence, rough / 50 + count / 20f)
   }
 
@@ -397,7 +402,7 @@ class IconAnalysis(private val side: Int) {
     }
 
     /** The mean colour of the pixels in [mask], or white. */
-    private fun mean(picture: IntArray, mask: BooleanArray): Int {
+    fun mean(picture: IntArray, mask: BooleanArray): Int {
       val sum = IntArray(3)
       var n = 0
       for (at in picture.indices) if (mask[at]) {
@@ -432,8 +437,10 @@ class IconAnalysis(private val side: Int) {
 }
 
 /** The distance from each pixel of a square picture to the nearest [target] pixel, in pixels (at most 3 % off). */
-internal inline fun distances(side: Int, target: (Int) -> Boolean): FloatArray {
-  val out = FloatArray(side * side) { if (target(it)) 0f else 1e6f }
+internal inline fun distances(side: Int, target: (Int) -> Boolean): FloatArray = spread(side, FloatArray(side * side) { if (target(it)) 0f else 1e6f })
+
+/** [out] with each pixel lowered to the least value of another pixel plus the distance to it. */
+internal fun spread(side: Int, out: FloatArray): FloatArray {
   for (way in intArrayOf(-1, 1)) for (step in out.indices) {
     val at = if (way < 0) step else out.size - 1 - step
     val x = at % side

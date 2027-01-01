@@ -1,6 +1,9 @@
-import { DEFAULT_SETTINGS, parseConfig } from '../src/config';
-import { InvalidIconPackError, appList, downloadPack, parseIconPack, rankIconNames, resolveIcon, type LoadedPack } from '../src/iconPack';
+import { DEFAULT_SETTINGS, isIconPackId, parseConfig } from '../src/config';
+import { DRAWN_PACKS, InvalidIconPackError, appList, downloadPack, parseIconPack, rankIconNames, resolveIcon, type LoadedPack } from '../src/iconPack';
 import { seedConfig } from '../src/seed';
+
+const { readFileSync } = require('node:fs') as { readFileSync: (file: string, form: string) => string };
+declare const __dirname: string;
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
 const SVG = 'data:image/svg+xml;utf8,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/%3E';
@@ -15,6 +18,23 @@ const pack = {
   fallback: { background: SVG, scale: 0.7 },
 };
 const parse = (change: object) => parseIconPack(JSON.stringify({ ...pack, ...change }));
+
+describe('packs that the phone draws', () => {
+  it('are the packs of IconStyle.kt', () => {
+    const source = readFileSync(`${__dirname}/../android/app/src/main/java/com/yardenzamir/florb/IconStyle.kt`, 'utf8');
+    expect([...source.matchAll(/^ {2}[A-Z_]+\("(florb:drawn:[^"]+)", "([^"]+)"/gm)].map(([, id, name]) => ({ id, name }))).toEqual(DRAWN_PACKS);
+  });
+
+  it('have ids that every version accepts in a layout, and that no imported pack can have', () => {
+    for (const { id } of DRAWN_PACKS) {
+      const seed = seedConfig([]);
+      const config = { ...seed, settings: { ...seed.settings, iconPack: id, iconOverrides: { 'com.a': { kind: 'pack', pack: id, icon: 'com.a' } } } };
+      expect(parseConfig(JSON.stringify(config)).settings).toMatchObject({ iconPack: id, iconOverrides: config.settings.iconOverrides });
+      expect(isIconPackId(id)).toBe(true);
+      expect(() => parse({ id: id.replace('florb:', '') })).toThrow('lower-case letters');
+    }
+  });
+});
 
 describe('Florb icon pack format', () => {
   it('accepts a full pack and fills optional parts', () => {

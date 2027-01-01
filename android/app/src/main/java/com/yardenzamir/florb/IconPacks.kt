@@ -22,6 +22,7 @@ import android.net.Uri
 import android.util.Base64
 import android.util.Log
 import com.caverock.androidsvg.SVG
+import com.yardenzamir.florb.apps.AppKey
 import com.yardenzamir.florb.apps.AppPlatform
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -51,6 +52,8 @@ object IconPacks {
   private const val ANALYSIS_SIZE = 128
   /** An adaptive icon layer has 108 units, and the icon shows the middle 72. */
   private const val LAYER_BLEED = 1.5f
+  /** The same for [DrawnPack]s: a number, as the time of a revision. */
+  private const val DRAWN_RENDER = 1
   private const val MAX_DOWNLOAD = 2 * 1024 * 1024
 
   /** Intent actions that icon pack apps answer to. The same list as Lawnchair and other open launchers. */
@@ -79,6 +82,9 @@ object IconPacks {
     fun iconFor(activity: LauncherActivityInfo): String?
 
     fun render(name: String): Bitmap?
+
+    /** Part of the file name of [render]: changes when the icon changes within one revision. */
+    fun iconVersion(name: String): String = ""
 
     /** The app's own icon of [packageName] in the pack's style, or null when the pack has no fallback. */
     fun fallback(own: Drawable, packageName: String): Bitmap?
@@ -117,7 +123,7 @@ object IconPacks {
 
     override fun fallback(own: Drawable, packageName: String): Bitmap? {
       val spec = fallback ?: return null
-      style?.let { style -> figureOf(own)?.let { return Bitmap.createBitmap(style.draw(it), IconStyle.SIDE, IconStyle.SIDE, Bitmap.Config.ARGB_8888) } }
+      style?.let { style -> figureOf(own)?.let { return iconBitmap(style.draw(it)) } }
       val (background, mask, overlay) = fallbackLayers ?: return null
       val scale = spec.optDouble("scale", 1.0).toFloat()
       val tint = if (spec.isNull("monochrome")) null else spec.optString("monochrome").takeIf { it.isNotEmpty() }
@@ -139,6 +145,29 @@ object IconPacks {
     private fun JSONObject.image(key: String): Bitmap? =
       if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }?.let(::decodeImage)
   }
+
+  /** A pack that the phone draws for every app from the app's own icon ([DrawnPack]). The names of its icons are the keys of the apps. */
+  private class OwnPack(private val context: Context, private val pack: DrawnPack) : Pack {
+    override val revision = "florb-${safe(pack.id.removePrefix("florb:"))}-$DRAWN_RENDER"
+
+    private fun apps() = AppPlatform.get(context).ownScreens()
+
+    override fun names(): List<String> = apps().map { it.first }
+
+    /** Every app goes through [fallback]: its file follows the version of the app. */
+    override fun iconFor(activity: LauncherActivityInfo): String? = null
+
+    override fun render(name: String): Bitmap? = apps().find { it.first == name }?.let { fallback(it.second.getIcon(0), name) }
+
+    override fun iconVersion(name: String): String = "-" + context.packageManager.getPackageInfo(AppKey.parse(name).packageName, 0).lastUpdateTime
+
+    override fun fallback(own: Drawable, packageName: String): Bitmap =
+      iconBitmap(figureOf(own)?.let(pack.style::draw) ?: pack.style.frame(toBitmap(own).let { bitmap -> IntArray(SIZE * SIZE).also { bitmap.getPixels(it, 0, SIZE, 0, 0, SIZE, SIZE) } }))
+
+    override fun live(activity: LauncherActivityInfo, dir: File): JSONObject? = null
+  }
+
+  private fun iconBitmap(pixels: IntArray) = Bitmap.createBitmap(pixels, IconStyle.SIDE, IconStyle.SIDE, Bitmap.Config.ARGB_8888)
 
   private class AndroidPack(private val packageName: String, private val res: Resources, updated: Long) : Pack {
     override val revision = "android-${safe(packageName)}-$updated"
@@ -337,6 +366,7 @@ object IconPacks {
   private fun cacheRoot(context: Context) = File(context.filesDir, "icon-cache")
 
   private fun open(context: Context, packId: String): Pack {
+    DrawnPack.entries.find { it.id == packId }?.let { return OwnPack(context, it) }
     val kind = packId.substringBefore(':')
     val name = packId.substringAfter(':')
     val pack: Pack =
@@ -368,6 +398,7 @@ object IconPacks {
 
   fun list(context: Context): JSONArray {
     val result = JSONArray()
+    DrawnPack.entries.forEach { result.put(JSONObject().put("id", it.id).put("name", it.label).put("version", "")) }
     packsDir(context).listFiles { file -> file.name.endsWith(".meta.json") }?.sortedBy { it.name }?.forEach { file ->
       try {
         val meta = JSONObject(file.readText())
@@ -502,11 +533,11 @@ object IconPacks {
 
   /** The file address of a pack icon, rendered on first use. Null when it does not render. */
   private fun iconFile(dir: File, pack: Pack, name: String): String? {
-    val file = File(dir, "icon-${URLEncoder.encode(name, "UTF-8")}.png")
-    if (file.isFile) {
-      return Uri.fromFile(file).toString()
-    }
     return try {
+      val file = File(dir, "icon-${URLEncoder.encode(name, "UTF-8")}${pack.iconVersion(name)}.png")
+      if (file.isFile) {
+        return Uri.fromFile(file).toString()
+      }
       val bitmap = pack.render(name) ?: return null
       if (writePng(file, bitmap)) Uri.fromFile(file).toString() else null
     } catch (error: Exception) {

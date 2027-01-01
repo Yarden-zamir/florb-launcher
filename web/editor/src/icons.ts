@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { FlorbPackId, Settings } from '../../../src/config';
-import { resolveIcon, type FlorbIconPack, type LoadedPack } from '../../../src/iconPack';
+import { isDrawnPack, resolveIcon, type FlorbIconPack, type LoadedPack } from '../../../src/iconPack';
 import type { InstalledApp } from '../../../src/remote/protocol';
 import type { AppEntry } from '../../launcher/src/protocol';
 import { getIconPack } from './api';
@@ -15,6 +15,8 @@ export type PackState =
   | { readonly kind: 'none' }
   /** An installed Android icon pack app: its icons live on the phone only. */
   | { readonly kind: 'android' }
+  /** A pack that the phone draws from the apps' own icons, which live on the phone only. */
+  | { readonly kind: 'drawn' }
   /** A Florb pack without an address in `iconPackSources`. */
   | { readonly kind: 'no-address'; readonly id: FlorbPackId }
   | { readonly kind: 'loading'; readonly id: FlorbPackId }
@@ -33,6 +35,10 @@ export function usePack(settings: Settings): PackState {
     }
     if (!active.startsWith('florb:')) {
       setState({ kind: 'android' });
+      return;
+    }
+    if (isDrawnPack(active)) {
+      setState({ kind: 'drawn' });
       return;
     }
     const id = active as FlorbPackId;
@@ -60,6 +66,8 @@ export function packNote(state: PackState): string | null {
       return null;
     case 'android':
       return 'The active icon pack is an Android app on the phone, so the editor shows letter tiles.';
+    case 'drawn':
+      return 'The phone draws the active icon pack from its own app icons, so the editor shows letter tiles.';
     case 'no-address':
       return `The icon pack ${state.id} has no address in settings.iconPackSources, so the editor shows letter tiles.`;
     case 'loading':

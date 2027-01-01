@@ -23,7 +23,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R13. Starting layout copied from the previous launcher, with Groceries, the work digest and Riffle as website panes | `seed.ts` |
 | R14. Backup and restore of the whole layout, also while the phone cannot read the layout. Share backup makes a .json file (R92). A restore takes a file from Android's document picker, or pasted text. A backup that does not read is refused with the reason, also when only its grids are broken. Fields of a newer Florb stay in the layout. A known field with a value that this version cannot read refuses the whole layout | `settings/BackupSection.tsx`, `LayoutFile.kt`, `config.ts` (`parseConfig`) |
 | R15. Remote control: a sync server keeps the layout in step with the phone, and agents read and change it; the phone also sends its app list. While the launcher is in front, a live socket brings each change from the server at once (RC22 to RC25) | [`docs/remote.md`](docs/remote.md) |
-| R16. Icon packs: Florb packs (JSON) and installed Android icon pack apps; a bad icon falls back to the app's own icon | `iconPack.ts`, `icons.ts`, `IconPacks.kt`, `settings/IconSettings.tsx` |
+| R16. Icon packs: Florb packs (JSON), installed Android icon pack apps, and the packs "Sticker" and "Neon line" that the phone draws for every app; a bad icon falls back to the app's own icon | `iconPack.ts`, `icons.ts`, `IconPacks.kt`, `IconStyle.kt` (`DrawnPack`), `settings/IconSettings.tsx` |
 | R19. A Florb pack can have an https address in the layout (`settings.iconPackSources`). The phone downloads it when it is missing or has another version, so the sync server can install a pack | `iconPack.ts` (`downloadPack`), `icons.ts` |
 | R17. Change the icon of one app: an icon from the active pack, or the original | `ui/IconPicker.tsx` |
 | R18. Share the list of installed apps (name and package name) as the input for a custom icon pack | settings > Apps, `iconPack.ts` (`appList`) |
@@ -153,8 +153,9 @@ Known limits, from Android and the sites, not from Florb:
 
 ## Icon packs
 
-Florb uses two kinds of icon packs:
+Florb uses three kinds of icon packs:
 
+- **Packs that the phone draws.** "Sticker" and "Neon line" are always in Settings > Icons.
 - **Android icon pack apps.** Packs for Nova, Lawnchair and ADW (an `appfilter.xml` in the app). Install one from a store. It shows in Settings > Icons.
 - **Florb icon packs.** One JSON document. Paste it, or its https address, in Settings > Icons and tap Import icon pack.
 
@@ -168,6 +169,17 @@ An app gets its icon in this order (`resolveIcon` in `src/iconPack.ts`):
 
 An icon that does not draw (a bad image, a failed download) is left out, and the next step applies.
 
+### Packs that the phone draws
+
+The phone finds the figure and the colour of each app's own icon (`IconAnalysis.kt`, as for `fallback.generate`) and draws them in the style of the pack (`DrawnPack` in `IconStyle.kt`). These packs need no download and have an icon for every app: an icon without a clear figure, such as the picture of a game, shows whole in the same frame. "Change icon" offers both icons of an app, also when another pack or none is active.
+
+- `florb:drawn:sticker`: the figure in its colour with a white rim and a shadow. It stays inside a circle, so no icon shape cuts it.
+- `florb:drawn:neon-line`: the outline of the figure as a glowing line. Its dark tile fills the icon, and the icon shape cuts the tile.
+
+Each app's own icon is the only source, also when a stored pack has a cleaner drawing. A Florb version without these packs accepts their ids and shows the apps' own icons. The layout editor shows letter tiles.
+
+To add a style, write a `PackStyle`, and add it to `DrawnPack` and to `DRAWN_PACKS` in `src/iconPack.ts`. After a change of a drawing, raise `DRAWN_RENDER` in `IconPacks.kt`.
+
 ### Packs from an address
 
 A pack imported from an https address keeps that address in `settings.iconPackSources`. An agent can also write an address there through the sync server. The phone downloads each listed pack when the address list changes and when the launcher starts. It stores the pack when it is missing or its `version` differs. Change `version` with every change of a pack. To make phones download a new version at once, also change the address, for example with `?v=<version>`. The download (`downloadPack` in `src/iconPack.ts`):
@@ -180,7 +192,7 @@ A pack image at an https address follows the existing image rules (at most 2 MiB
 
 ### Packs in this repo
 
-- `packs/neo-minimal/`: "Neo minimal", flat tiles in the tick3d neo-brutalism style. Every app in `apps.json` (the output of Share app list) gets a drawing from `ICONS` or a monogram; other apps get a tile that the phone draws from their own icon (`fallback.generate`). `uv run scripts/icon-sheet.py <pictures> <sheet.png>` shows what it makes of a folder of icons. `uv run packs/neo-minimal/make.py` writes `pack.json` and `preview.html`. On main, the packs workflow publishes `pack.json` at https://florb-packs.yarden-zamir.com/florb-neo-minimal.json ([`docs/release.md`](docs/release.md)): paste that address in Settings > Icons.
+- `packs/neo-minimal/`: "Neo minimal", flat tiles in the tick3d neo-brutalism style. Every app in `apps.json` (the output of Share app list) gets a drawing from `ICONS` or a monogram; other apps get a tile that the phone draws from their own icon (`fallback.generate`). `uv run scripts/icon-sheet.py <pictures> <sheet.png> [style]` shows what it makes of a folder of icons. `uv run packs/neo-minimal/make.py` writes `pack.json` and `preview.html`. On main, the packs workflow publishes `pack.json` at https://florb-packs.yarden-zamir.com/florb-neo-minimal.json ([`docs/release.md`](docs/release.md)): paste that address in Settings > Icons.
 - **The catalogue of "Neo minimal"** has an icon for about 15,400 more apps: every app of [Lawnicons](https://github.com/LawnchairLauncher/lawnicons). `packs/neo-minimal/catalog.mjs` redraws the outlines of Lawnicons as Neo tiles, with bolder lines, hard corners and the palette colour that is nearest to the brand ([Simple Icons](https://github.com/simple-icons/simple-icons)). Both sources are pinned by commit, and the packs workflow builds the files. To draw an app better, add it to `ICONS` in `make.py`. For newer Lawnicons, change the commit, run `make.py`, and look at `node packs/neo-minimal/catalog.mjs /tmp/site --preview /tmp/all.html`. "Change icon" does not list the catalogue. Licences: `packs/neo-minimal/NOTICE.md`.
 
 ### Make a Florb icon pack
