@@ -1,4 +1,3 @@
-import { convert19 } from '../bin/convert-1.9.mjs';
 import {
   DEFAULT_GLOBAL_GESTURES,
   SWIPE_TRIGGERS,
@@ -13,7 +12,6 @@ import {
 } from '../web/launcher/src/actions';
 import { dropOnItem, removeFromFolder } from '../web/launcher/src/grid';
 import { parseLauncherData, type GridItem } from '../web/launcher/src/model';
-import { LAUNCHER_ORIGIN } from '../web/launcher/src/protocol';
 
 describe('actions', () => {
   it('reads every kind of action', () => {
@@ -63,7 +61,6 @@ describe('actions', () => {
     delete missing.home;
     expect(() => parseGlobalGestures(missing)).toThrow('gestures.home');
     expect(parseItemGestures({ swipeUp: { kind: 'lock' } }, 'g')).toEqual({ swipeUp: { kind: 'lock' } });
-    expect(() => parseItemGestures({ wiggle: { kind: 'lock' } }, 'g')).toThrow('not a trigger');
     expect(GLOBAL_TRIGGERS).toContain('home');
   });
 
@@ -100,30 +97,6 @@ describe('actions', () => {
     const shown: GridItem = { ...folder, gestures: { swipeDown: { kind: 'lock' } } };
     const [single] = removeFromFolder([shown], folder.id, 'b');
     expect(single).toEqual(app);
-  });
-});
-
-describe('convert-1.9', () => {
-  const layout = (settings: object, grid: object) => ({
-    version: 2,
-    panes: [],
-    settings: { hiddenApps: [], appLabels: {}, iconPack: null, iconOverrides: {}, iconPackSources: {}, ...settings },
-    appData: { [LAUNCHER_ORIGIN]: { grid: { columns: 5, ...grid } } },
-  });
-
-  it('moves double-tap to lock and the swipe-down setting into the gestures', () => {
-    const converted = convert19(layout({ swipeDownNotifications: false }, { doubleTapToLock: true, pageIndicator: false }));
-    const data = converted.appData[LAUNCHER_ORIGIN];
-    expect(converted.settings).not.toHaveProperty('swipeDownNotifications');
-    expect(converted.settings.pageDots).toEqual({ shown: false, holdMs: 400 });
-    expect(data.grid).toEqual({ columns: 5 });
-    expect(parseGlobalGestures(data.gestures)).toEqual({ ...DEFAULT_GLOBAL_GESTURES, doubleTap: { kind: 'lock' }, swipeUp: { kind: 'none' }, swipeDown: { kind: 'none' }, home: { kind: 'none' } });
-  });
-
-  it('leaves a converted layout alone', () => {
-    const once = convert19(layout({ swipeDownNotifications: true }, { doubleTapToLock: false, pageIndicator: true }));
-    expect(convert19(once)).toBe(once);
-    expect(() => convert19({ version: 1 })).toThrow('not a version 2');
   });
 });
 

@@ -4,47 +4,21 @@
  * it to turn it. The panel under the screen edits the selected tile: its box, its layer, a text label, and removes it.
  */
 import { useRef, useState } from 'preact/hooks';
-import type { Config } from '../../../src/config';
 import { added, canTurn, DEFAULT_TEXT, layered, moved, removed, replaced, resized, rotationOf, turned, type LayerMove } from '../../launcher/src/canvas';
 import { DEFAULT_GLANCE, dateText } from '../../launcher/src/glance';
 import { CANVAS_LIMITS, EMPTY_CANVAS, KEYS, TEXT_ALIGNS, isIconTile, toJson, type CanvasData, type CanvasItem, type LauncherData, type TextTile } from '../../launcher/src/model';
-import type { AppEntry } from '../../launcher/src/protocol';
 import { TileIcon } from '../../launcher/src/ui/TileIcon';
 import { WidgetFrame } from '../../launcher/src/ui/WidgetFrame';
 import { widgetFrameSrc } from '../../launcher/src/widget';
-import { setLauncherKeys } from './layout';
-import { Button, Field, SectionLabel, Segmented, Stepper, Switch } from './ui';
+import { setLauncherKeys, type Edit } from './layout';
+import { appOptions, tileName, type Apps } from './names';
+import { Button, Field, followPointer, keys, SectionLabel, Segmented, Select, Stepper, Switch } from './ui';
 
 /** The phone screen in CSS pixels of the editor; the canvas stores CSS pixels of a phone 412 wide. */
 const SCREEN = { width: 412 * 0.8, height: 915 * 0.8 } as const;
 const SCALE = 0.8;
 const ALIGN_TEXT = { start: 'Left', center: 'Centre', end: 'Right' } as const;
 const LAYER_TEXT: Readonly<Record<LayerMove, string>> = { front: 'To front', forward: 'Forward', backward: 'Backward', back: 'To back' };
-
-type Edit = (change: (config: Config) => Config | null) => void;
-
-function tileName(item: CanvasItem, apps: ReadonlyMap<string, AppEntry>, panes: ReadonlyArray<{ id: string; label: string }>): string {
-  const tile = item.tile;
-  switch (tile.kind) {
-    case 'app':
-      return apps.get(tile.packageName)?.label ?? tile.packageName;
-    case 'shortcut':
-    case 'contact':
-    case 'link':
-      return tile.label;
-    case 'folder':
-    case 'dynamic':
-      return tile.name;
-    case 'text':
-      return tile.text;
-    case 'glance':
-      return 'At a Glance';
-    case 'widget':
-      return 'Widget';
-    case 'portal':
-      return `Portal: ${panes.find(pane => pane.id === tile.paneId)?.label ?? tile.paneId}`;
-  }
-}
 
 export function CanvasEditor({
   paneId,
@@ -58,7 +32,7 @@ export function CanvasEditor({
   paneId: string;
   label: string;
   data: LauncherData;
-  apps: ReadonlyMap<string, AppEntry>;
+  apps: Apps;
   installed: ReadonlyArray<string>;
   panes: ReadonlyArray<{ id: string; label: string }>;
   edit: Edit;
@@ -68,13 +42,14 @@ export function CanvasEditor({
   const [live, setLive] = useState<CanvasItem | null>(null);
   const save = (next: CanvasData) => edit(config => setLauncherKeys(config, { [KEYS.canvas(paneId)]: toJson(next) }));
   const saveItems = (items: ReadonlyArray<CanvasItem>) => save({ ...canvas, items });
+  /** The items of the last render, for a drag that started before it: a field commits its text when a press starts. */
+  const latestItems = useRef(canvas.items);
+  latestItems.current = canvas.items;
   const item = canvas.items.find(candidate => candidate.id === selected) ?? null;
   const shown = (candidate: CanvasItem) => (live?.id === candidate.id ? live : candidate);
 
   /** Follows the mouse from `event` on; `boxAt` gives the item for a pointer at page pixels x, y. */
   const track = (event: PointerEvent, base: CanvasItem, boxAt: (x: number, y: number, startX: number, startY: number) => CanvasItem) => {
-    event.stopPropagation();
-    event.preventDefault();
     setSelected(base.id);
     const startX = event.clientX;
     const startY = event.clientY;
@@ -83,20 +58,13 @@ export function CanvasEditor({
       latest = boxAt(moveEvent.clientX, moveEvent.clientY, startX, startY);
       setLive(latest);
     };
-    const end = (commit: boolean) => () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', cancel);
+    followPointer(event, move, lifted => {
       setLive(null);
-      if (commit && latest !== null) {
-        saveItems(replaced(canvas.items, latest));
+      if (lifted && latest !== null) {
+        const tile = latestItems.current.find(candidate => candidate.id === base.id)?.tile ?? base.tile;
+        saveItems(replaced(latestItems.current, { ...latest, tile } as CanvasItem));
       }
-    };
-    const up = end(true);
-    const cancel = end(false);
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', cancel);
+    });
   };
 
   const pressItem = (base: CanvasItem) => (event: PointerEvent) =>
@@ -136,7 +104,7 @@ export function CanvasEditor({
       return (
         <div class="canvas-ed-icon">
           <TileIcon tile={tile} apps={apps} size={size} shape={data.grid.iconShape} privateImages={false} />
-          {data.grid.showLabels && <span>{tileName(candidate, apps, panes)}</span>}
+          {data.grid.showLabels && <span>{tileName(candidate.tile, apps, panes)}</span>}
         </div>
       );
     }
@@ -157,7 +125,7 @@ export function CanvasEditor({
           </div>
         );
       default:
-        return <div class="canvas-ed-box">{tileName(candidate, apps, panes)}</div>;
+        return <div class="canvas-ed-box">{tileName(candidate.tile, apps, panes)}</div>;
     }
   };
 
@@ -172,25 +140,7 @@ export function CanvasEditor({
         <Button tip="An At a Glance tile (R74): the date, the next event, the weather and status lines." onClick={() => addTile(DEFAULT_GLANCE)}>
           Add At a Glance
         </Button>
-        <select
-          class="field"
-          value=""
-          data-tip="Add an app of the phone to the canvas."
-          onChange={event => {
-            const packageName = event.currentTarget.value;
-            event.currentTarget.value = '';
-            if (packageName !== '') {
-              addTile({ kind: 'app', packageName });
-            }
-          }}
-        >
-          <option value="">Add app…</option>
-          {installed.map(packageName => (
-            <option key={packageName} value={packageName}>
-              {apps.get(packageName)?.label ?? packageName}
-            </option>
-          ))}
-        </select>
+        <Select label="App" tip="Add an app of the phone to the canvas." pick="Add app…" options={appOptions(apps, installed)} onChange={packageName => addTile({ kind: 'app', packageName })} />
         <Switch label="Snap to 8 px" tip="Moves and sizes snap to 8 pixels, turns to 15°. The phone uses the same setting." checked={canvas.snap} onChange={snap => save({ ...canvas, snap })} />
       </div>
       <div
@@ -205,9 +155,13 @@ export function CanvasEditor({
             <div
               key={candidate.id}
               class={`canvas-ed-item${candidate.id === selected ? ' selected' : ''}`}
-              data-tip={tileName(candidate, apps, panes)}
+              data-tip={tileName(candidate.tile, apps, panes)}
               style={{ transform: `translate(${box.x * SCALE}px, ${box.y * SCALE}px) rotate(${rotationOf(box)}deg)`, width: `${box.w * SCALE}px`, height: `${box.h * SCALE}px` }}
               onPointerDown={pressItem(candidate)}
+              {...keys(tileName(candidate.tile, apps, panes), () => setSelected(candidate.id), (dx, dy) => {
+                const step = canvas.snap ? 8 : 1;
+                saveItems(replaced(canvas.items, moved(candidate, candidate.x + dx * step, candidate.y + dy * step, canvas.snap)));
+              })}
             >
               {view(candidate)}
               {candidate.id === selected && (
@@ -223,7 +177,7 @@ export function CanvasEditor({
       {item === null ? (
         <p class="muted small">Click a tile to edit it. The phone adds folders, dynamic folders, widgets and portals: long-press an empty place of the canvas.</p>
       ) : (
-        <ItemFields item={item} name={tileName(item, apps, panes)} canvas={canvas} saveItems={saveItems} onRemoved={() => setSelected(null)} />
+        <ItemFields item={item} name={tileName(item.tile, apps, panes)} canvas={canvas} saveItems={saveItems} onRemoved={() => setSelected(null)} />
       )}
     </div>
   );

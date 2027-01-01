@@ -4,7 +4,7 @@ import { InvalidActionError } from './actions';
 import { addTile } from './grid';
 import { gridSettingsEntries } from './reflow';
 import { activeMode, changedKeys, focusOf, hiddenByMode, modeColors, withMode, withoutHidden, type FocusMode } from './focus';
-import { InvalidDataError, KEYS, contactRequest, parseLauncherData, toJson, type ColorSource, type DockEntry, type GridPaneData, type GridSettings, type IconTile, type LauncherData } from './model';
+import { InvalidDataError, KEYS, contactRequest, parseLauncherData, toJson, type ColorSource, type DockEntry, type GridItem, type GridSettings, type IconTile, type LauncherData, type Tile } from './model';
 import { parseShortcutStart, type AppEntry, type Json, type LauncherState } from './protocol';
 import { call, getState, notify, setData } from './store';
 
@@ -33,21 +33,22 @@ export function useData({ data, focus }: Pick<LauncherState, 'data' | 'focus'>):
 }
 
 /**
- * The state with the apps that the app list and search show: without the apps that the focus mode hides (README R81).
- * The same state when the mode hides none. Broken launcher data hides nothing; `useData` reports it.
+ * The state with the apps that the app list and search show: with the apps of the unlocked private space (README R90),
+ * and without the apps that the focus mode hides (README R81). The same state when there are none of both. Broken launcher data hides nothing; `useData` reports it.
  */
 export function useShownApps(state: LauncherState): LauncherState {
   return useMemo(() => {
+    const all = (state.privateApps ?? []).length === 0 ? state : { ...state, apps: [...state.apps, ...(state.privateApps ?? [])] };
     let hidden: ReadonlySet<string>;
     try {
       hidden = hiddenByMode(activeMode(focusOf(state.data), state.focus), state.focus, Date.now());
     } catch (problem) {
       if (problem instanceof InvalidDataError) {
-        return state;
+        return all;
       }
       throw problem;
     }
-    return hidden.size === 0 ? state : { ...state, apps: withoutHidden(state.apps, hidden) };
+    return hidden.size === 0 ? all : { ...all, apps: withoutHidden(all.apps, hidden) };
   }, [state]);
 }
 
@@ -55,8 +56,8 @@ export function useApps(apps: LauncherState['apps']): ReadonlyMap<string, AppEnt
   return useMemo(() => new Map(apps.map(app => [app.packageName, app])), [apps]);
 }
 
-export function savePane(paneId: string, pane: GridPaneData, dock?: ReadonlyArray<DockEntry>): void {
-  const entries: Record<string, Json> = { [KEYS.pane(paneId)]: toJson(pane) };
+export function savePane(data: LauncherData, paneId: string, items: ReadonlyArray<GridItem>, dock?: ReadonlyArray<DockEntry>): void {
+  const entries: Record<string, Json> = { [KEYS.pane(paneId)]: toJson({ ...data.panes[paneId], items }) };
   if (dock !== undefined) {
     entries[KEYS.dock] = toJson(dock);
   }
@@ -72,7 +73,10 @@ export function saveGridSettings(data: LauncherData, grid: GridSettings): void {
 export function markKnown(data: LauncherData, packageName: string): void {
   if (data.known !== null && !data.known.includes(packageName)) {
     const installed = new Set(getState().apps.map(app => app.packageName));
-    setData({ [KEYS.known]: toJson([...data.known.filter(name => installed.has(name)), packageName]) });
+    // An app of the private space is not in the list, and nothing about it is stored.
+    if (installed.has(packageName)) {
+      setData({ [KEYS.known]: toJson([...data.known.filter(name => installed.has(name)), packageName]) });
+    }
   }
 }
 
@@ -103,6 +107,9 @@ export function openIconTile(data: LauncherData, tile: IconTile, itemId: string,
       return;
     case 'link':
       call({ type: 'openLinkTile', itemId });
+      return;
+    case 'unknown':
+      notify('A newer Florb made this tile. Update Florb to use it.');
       return;
   }
 }
@@ -153,7 +160,7 @@ export function addToHome(state: LauncherState, data: LauncherData, tile: IconTi
     notify('Home is full. Make room, or add a pane in the launcher settings.');
     return;
   }
-  savePane(home, { items: next });
+  savePane(data, home, next);
   notify('Added to Home.');
 }
 
@@ -181,9 +188,10 @@ export function startShortcut(packageName: string, shortcutId: string): void {
 }
 
 /** Menu entries that every app has, after its own entries. */
-export function appEntries(packageName: string) {
+export function appEntries(packageName: string, isPrivate = false) {
   return [
-    { label: 'Change icon…', icon: 'changeIcon' as const, run: () => call({ type: 'changeIcon', packageName }) },
+    // The layout stores a picked icon, and nothing about an app of the private space.
+    ...(isPrivate ? [] : [{ label: 'Change icon…', icon: 'changeIcon' as const, run: () => call({ type: 'changeIcon', packageName }) }]),
     { label: 'App info', icon: 'info' as const, run: () => call({ type: 'appInfo', packageName }) },
     { label: 'Uninstall', icon: 'uninstall' as const, run: () => call({ type: 'uninstall', packageName }), danger: true },
   ];
@@ -199,4 +207,38 @@ export function lockScreen(): void {
       }, 7000);
     }
   });
+}
+
+// --- Names --------------------------------------------------------------------------------------------------------
+
+export function appName(apps: ReadonlyMap<string, AppEntry>, packageName: string): string {
+  return apps.get(packageName)?.label ?? packageName;
+}
+
+/** The name of a pane of the layout, on the map or off it; null when the layout does not have it. */
+export function paneName({ panes, offMap }: Pick<LauncherState, 'panes' | 'offMap'>, paneId: string): string | null {
+  return [...panes, ...offMap].find(pane => pane.id === paneId)?.label ?? null;
+}
+
+/** The name of a tile for people, also for TalkBack. */
+export function tileName(tile: Tile, state: Pick<LauncherState, 'panes' | 'offMap'>, apps: ReadonlyMap<string, AppEntry>): string {
+  switch (tile.kind) {
+    case 'app':
+      return appName(apps, tile.packageName);
+    case 'folder':
+      return `Folder ${tile.name}`;
+    case 'dynamic':
+      return tile.name;
+    case 'widget':
+      return 'Widget';
+    case 'glance':
+      return 'At a Glance';
+    case 'portal':
+      return paneName(state, tile.paneId) ?? 'Pane';
+    case 'shortcut':
+    case 'contact':
+    case 'link':
+    case 'unknown':
+      return tile.label;
+  }
 }

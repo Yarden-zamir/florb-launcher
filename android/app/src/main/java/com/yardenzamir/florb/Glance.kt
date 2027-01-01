@@ -42,37 +42,7 @@ object Glance {
     val builder = CalendarContract.Instances.CONTENT_URI.buildUpon()
     ContentUris.appendId(builder, now - BACK_MS)
     ContentUris.appendId(builder, now + AHEAD_MS)
-    val columns =
-      arrayOf(
-        CalendarContract.Instances.EVENT_ID,
-        CalendarContract.Instances.TITLE,
-        CalendarContract.Instances.BEGIN,
-        CalendarContract.Instances.END,
-        CalendarContract.Instances.ALL_DAY,
-        CalendarContract.Instances.EVENT_LOCATION,
-        CalendarContract.Instances.DISPLAY_COLOR,
-      )
-    val events = JSONArray()
-    context.contentResolver
-      .query(builder.build(), columns, "${CalendarContract.Instances.VISIBLE} = 1 AND ${CalendarContract.Instances.END} > ?", arrayOf(now.toString()), "${CalendarContract.Instances.BEGIN} ASC")
-      ?.use { cursor ->
-        while (events.length() < EVENTS_LIMIT && cursor.moveToNext()) {
-          val title = cursor.getString(1)?.trim()?.takeIf { it.isNotEmpty() } ?: continue
-          events.put(
-            JSONObject()
-              .put("id", cursor.getLong(0))
-              .put("title", title.take(ContactDetails.VALUE_LIMIT))
-              .put("begin", cursor.getLong(2))
-              .put("end", cursor.getLong(3))
-              .put("allDay", cursor.getInt(4) != 0)
-              .also { json ->
-                cursor.getString(5)?.trim()?.takeIf { it.isNotEmpty() }?.let { json.put("location", it.take(ContactDetails.VALUE_LIMIT)) }
-                if (!cursor.isNull(6)) json.put("color", String.format("#%06x", cursor.getInt(6) and 0xffffff))
-              }
-          )
-        }
-      }
-    return events
+    return JSONArray(CalendarSearch.read(context, builder.build(), EVENTS_LIMIT, endAfter = now).map(CalendarSearch::json))
   }
 
   /** The calendar app on the day of [now]: Android's calendar address, which every calendar app takes. */
@@ -166,7 +136,7 @@ object Glance {
       connection.instanceFollowRedirects = false
       connection.setRequestProperty("Accept", "application/json")
       if (connection.responseCode != 200) throw IllegalStateException("Open-Meteo answered ${connection.responseCode}")
-      val bytes = connection.inputStream.use { it.readNBytesCompat(BODY_LIMIT + 1) }
+      val bytes = connection.inputStream.use { it.readUpTo(BODY_LIMIT + 1) }
       if (bytes.size > BODY_LIMIT) throw IllegalStateException("The Open-Meteo answer is too large")
       return String(bytes, Charsets.UTF_8)
     } finally {
@@ -174,16 +144,6 @@ object Glance {
     }
   }
 
-  private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
-    val out = java.io.ByteArrayOutputStream()
-    val buffer = ByteArray(8192)
-    while (out.size() < limit) {
-      val read = read(buffer, 0, minOf(buffer.size, limit - out.size()))
-      if (read < 0) break
-      out.write(buffer, 0, read)
-    }
-    return out.toByteArray()
-  }
 }
 
 /**

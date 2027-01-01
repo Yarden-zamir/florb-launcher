@@ -94,6 +94,10 @@ object PagerGestures {
     return target.coerceIn(lowest, highest)
   }
 
+  /** Where the wallpaper stands, from 0 at the first of [pages] pages to 1 at the last: in the middle for one page. */
+  fun wallpaperOffset(scroll: Int, pages: Int, pageSize: Int): Float =
+    if (pages < 2 || pageSize <= 0) 0.5f else (scroll.toFloat() / ((pages - 1) * pageSize)).coerceIn(0f, 1f)
+
   /**
    * The map cells that show at least one pixel at this scroll position. A cell at map position x, y sits at
    * ((x - minX) * width, (maxY - y) * height) in the pager.

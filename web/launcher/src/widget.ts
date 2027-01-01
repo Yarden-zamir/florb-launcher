@@ -8,6 +8,8 @@
  *
  * Plain TypeScript without DOM types: React Native, the server and the tests use it too.
  */
+import { isObject } from '../../../src/util';
+import { keep } from './keep';
 import { LAUNCHER_ORIGIN } from './protocol';
 
 export type Widget = {
@@ -45,10 +47,10 @@ export function isWidgetHost(pattern: string): boolean {
 
 /** Checks a widget. `fail` throws with the first problem. */
 export function parseWidget(value: unknown, what: string, fail: (message: string) => never): Widget {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isObject(value)) {
     fail(`${what} is not an object`);
   }
-  const { html, hosts } = value as Record<string, unknown>;
+  const { html, hosts } = value;
   if (typeof html !== 'string' || html.length > WIDGET_LIMITS.html) {
     fail(`${what}.html is not text of at most ${WIDGET_LIMITS.html} characters`);
   }
@@ -60,7 +62,7 @@ export function parseWidget(value: unknown, what: string, fail: (message: string
       fail(`${what}.hosts[${index}] is not a lower-case host name or *.domain, or it is a host of Florb`);
     }
   });
-  return { html, hosts: hosts as string[] };
+  return keep(value, { html, hosts: hosts as string[] });
 }
 
 /** The Content Security Policy of a widget: inline code only, and https loads only from `hosts`. */

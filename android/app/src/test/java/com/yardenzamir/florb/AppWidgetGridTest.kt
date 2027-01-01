@@ -29,7 +29,7 @@ class AppWidgetGridTest {
   fun `cells take the viewport less margins and gaps, and boxes have whole edges`() {
     assertEquals(100f, metrics.cellWidth, 0.001f)
     assertEquals(120f, metrics.cellHeight, 0.001f)
-    assertEquals(AppWidgetGrid.Box(116, 8, 324, 256), metrics.box(Span(1, 0, 2, 2)))
+    assertEquals(Box(116, 8, 324, 256), metrics.box(Span(1, 0, 2, 2)))
     assertEquals(776f, metrics.contentHeight(6), 0.001f)
     // More rows than the screen: the content is taller, so the pane scrolls.
     assertEquals(776f + 2 * 128f, metrics.contentHeight(8), 0.001f)

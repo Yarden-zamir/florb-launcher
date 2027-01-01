@@ -12,6 +12,8 @@
  *
  * Plain TypeScript without DOM types: the tests use it.
  */
+import { isObject } from '../../../src/util';
+import { keep } from './keep';
 import { MINI_PANE_SIZE, isPackageName, type SwipeDirection } from './protocol';
 
 /** Actions without options, with their names. A new action without options is one entry here. */
@@ -41,7 +43,6 @@ export type Action =
   /** The pane `paneId`, on the map or off it, in a floating card of at most `width` × `height` dp (README R57). */
   | { readonly kind: 'miniPane'; readonly paneId: string; readonly width: number; readonly height: number };
 
-export type ActionKind = Action['kind'];
 
 export const ITEM_TRIGGERS = ['tap', 'longPress', 'swipeUp', 'swipeDown'] as const;
 export type ItemTrigger = (typeof ITEM_TRIGGERS)[number];
@@ -144,10 +145,6 @@ function fail(message: string): never {
   throw new InvalidActionError(message);
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function text(value: unknown, limit: number, what: string): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > limit) {
     fail(`${what} is not text of 1 to ${limit} characters`);
@@ -178,7 +175,10 @@ export function parseAction(value: unknown, what: string): Action {
   if (!isObject(value) || typeof value.kind !== 'string') {
     fail(`${what} is not an action`);
   }
-  const kind = value.kind;
+  return keep(value, parseKnownAction(value, value.kind, what));
+}
+
+function parseKnownAction(value: Readonly<Record<string, unknown>>, kind: string, what: string): Action {
   if (Object.hasOwn(SIMPLE_ACTIONS, kind)) {
     return { kind: kind as SimpleActionKind };
   }
@@ -212,14 +212,7 @@ export function parseItemGestures(value: unknown, what: string): ItemGestures {
   if (!isObject(value)) {
     fail(`${what} is not an object`);
   }
-  const result: Partial<Record<ItemTrigger, Action>> = {};
-  for (const [trigger, action] of Object.entries(value)) {
-    if (!(ITEM_TRIGGERS as ReadonlyArray<string>).includes(trigger)) {
-      fail(`${what}.${trigger.slice(0, 40)} is not a trigger`);
-    }
-    result[trigger as ItemTrigger] = parseAction(action, `${what}.${trigger}`);
-  }
-  return result;
+  return keep(value, Object.fromEntries(ITEM_TRIGGERS.filter(trigger => value[trigger] !== undefined).map(trigger => [trigger, parseAction(value[trigger], `${what}.${trigger}`)])));
 }
 
 /** Every trigger must be there: a missing one is a broken write, not a default. */
@@ -227,7 +220,7 @@ export function parseGlobalGestures(value: unknown, what = 'gestures'): GlobalGe
   if (!isObject(value)) {
     fail(`${what} is not an object`);
   }
-  return Object.fromEntries(GLOBAL_TRIGGERS.map(trigger => [trigger, parseAction(value[trigger], `${what}.${trigger}`)])) as GlobalGestures;
+  return keep(value, Object.fromEntries(GLOBAL_TRIGGERS.map(trigger => [trigger, parseAction(value[trigger], `${what}.${trigger}`)])) as GlobalGestures);
 }
 
 /** The gestures without `trigger`; undefined when none are left, so the item stores nothing. */

@@ -3,6 +3,7 @@
  * and the agent CLI (bin/florb-remote.mjs) exchange, and the conflict rule. The rule lives here only, so the server
  * and the tests use the same code.
  */
+import { isObject } from '../util';
 import { InvalidConfigError, validateConfig, type Config } from '../config';
 import { isProviderName, type ResizeMode, type WidgetRules } from '../appWidgetGrid';
 
@@ -96,7 +97,7 @@ export function addToHistory<T extends { readonly reason: KeptReason }>(history:
 
 /**
  * Compares two configurations by content. `validateConfig` output has a fixed key order, so JSON text compares.
- * `stored` can come from older rules (a version 1 layout before `convert-v1`): then it is never the same as `incoming`.
+ * `stored` can come from older rules: then it is never the same as `incoming`.
  */
 export function sameConfig(stored: Config, incoming: Config): boolean {
   let checked: Config;
@@ -154,10 +155,6 @@ const DP_LIMIT = 10_000;
 // --- Parsing ----------------------------------------------------------------------------------------------------
 
 export class InvalidMessageError extends Error {}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function wholeNumber(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {

@@ -165,7 +165,8 @@ export function entryOfItem(item: GridItem): DockEntry {
   if (!isIconTile(item.tile)) {
     throw new TypeError(`A ${item.tile.kind} cannot go into a folder or the dock`);
   }
-  return { id: item.id, tile: item.tile, ...(item.gestures === undefined ? {} : { gestures: item.gestures }), ...(item.iconScale === undefined ? {} : { iconScale: item.iconScale }) };
+  const placeFields = ['col', 'row', 'w', 'h'];
+  return { ...(Object.fromEntries(Object.entries(item).filter(([field]) => !placeFields.includes(field))) as DockEntry), tile: item.tile };
 }
 
 /** An entry of a folder or the dock as a grid item of one cell at a cell. */
@@ -252,20 +253,7 @@ export function updateDynamic(items: ReadonlyArray<GridItem>, folderId: string, 
  * shortcut is not its app: an app with a shortcut on the grid is not on the grid.
  */
 export function tileApps(tile: Tile): ReadonlyArray<string> {
-  switch (tile.kind) {
-    case 'app':
-      return [tile.packageName];
-    case 'folder':
-      return tile.tiles.flatMap(entry => tileApps(entry.tile));
-    case 'shortcut':
-    case 'contact':
-    case 'link':
-    case 'dynamic':
-    case 'widget':
-    case 'portal':
-    case 'glance':
-      return [];
-  }
+  return tile.kind === 'app' ? [tile.packageName] : tile.kind === 'folder' ? tile.tiles.flatMap(entry => tileApps(entry.tile)) : [];
 }
 
 /** The size of a new portal (README R68): 4 × 2 cells, or less on a smaller grid. */

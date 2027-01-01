@@ -2,7 +2,9 @@
  * The icon self-check (README R62, R69). A load or error event of an icon image can get lost, and an image can wait
  * for its file for ever, so the page checks the icon images that it shows: when it comes on screen, `RECHECK_MS` after
  * that, and every `INTERVAL_MS` while it shows. An image that did not draw takes the next file, then the letter
- * (`fail` dispatches the error event that ui/Icon.tsx handles). Each repair goes to Florb's diagnostic log.
+ * (`fail` dispatches the error event that ui/Icon.tsx handles), and goes to Florb's diagnostic log. An image that drew
+ * without a load event (a cached file can be complete before the listener is there) is no repair: it only loses the
+ * tile of a slow load.
  */
 import { iconRepair, repairLine, STUCK_MS } from '../iconSource';
 import { call } from '../store';
@@ -13,9 +15,12 @@ const INTERVAL_MS = 60_000;
 /** When the check first saw each image that had not loaded yet. */
 const firstSeen = new WeakMap<HTMLImageElement, number>();
 
-/** The file name of an icon address, without the query: it holds the package name, never private data. */
+/** The file name of an icon address, without the query: it holds the package name. A private image has no name here. */
 function fileName(source: string): string {
   const path = source.split('?')[0] ?? '';
+  if (path.includes('/private/')) {
+    return 'private';
+  }
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
@@ -32,7 +37,6 @@ export function checkIcons(now = Date.now()): number {
       repaired.push(`${fileName(image.src)} (${image.complete ? 'empty' : 'no load'})`);
       image.dispatchEvent(new Event('error'));
     } else if (repair === 'unmark') {
-      repaired.push(`${fileName(image.src)} (no load event)`);
       image.classList.remove('pending');
     }
   }

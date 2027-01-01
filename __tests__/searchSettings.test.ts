@@ -8,8 +8,10 @@ import {
   withBlocked,
   withDefault,
   type SearchSettings,
-} from '../web/launcher/src/searchSettings';
-import { chipsOf, localResults, phoneRows, swipeRun, swipeTypeOf, type ChipContext, type SearchResult } from '../web/launcher/src/searchSources';
+} from '../web/launcher/src/search/settings';
+import { chipsOf, type ChipContext } from '../web/launcher/src/search/chips';
+import { localResults, phoneRows, type SearchResult } from '../web/launcher/src/search/results';
+import { swipeRun, swipeTypeOf } from '../web/launcher/src/search/swipes';
 
 const app = (label: string, packageName: string): AppEntry => ({ label, packageName, icon: '', ownIcon: '', hidden: false });
 const apps = [app('Gmail', 'com.google.android.gm'), app('Maps', 'com.maps'), app('Mapeak', 'com.mapeak'), app('Roadmap', 'com.road'), app('WhatsApp', 'com.whatsapp')];
@@ -35,20 +37,45 @@ describe('search settings in the layout (R64)', () => {
     expect(parseSearchSettings({ off: ['maps'] }).off).toEqual(new Set(['maps']));
     expect(toStored(DEFAULT_SEARCH_SETTINGS)).toEqual({ off: [] });
     const changed: SearchSettings = { ...DEFAULT_SEARCH_SETTINGS, match: 'start', engine: { kind: 'custom', template: 'https://s.example/?q=%s' }, max: { ...DEFAULT_SEARCH_SETTINGS.max, apps: 3 } };
-    expect(parseSearchSettings(toStored(changed))).toEqual(changed);
+    expect(toStored(changed)).toEqual({ off: [], match: 'start', engine: changed.engine, max: { apps: 3 } });
+    expect(parseSearchSettings(toStored(changed))).toEqual({ ...changed, stored: toStored(changed) });
   });
 
   it('refuses settings of another shape', () => {
     for (const bad of [
-      { off: [], order: ['apps'] },
+      { off: 'maps' },
+      { off: [], order: ['apps', 'apps'] },
       { off: [], max: { contacts: 9 } },
       { off: [], engine: { kind: 'custom', template: 'http://x/?q=%s' } },
       { off: [], handlers: { defaults: { email: 'com.google.android.gm' }, blocked: { email: ['com.google.android.gm'] } } },
-      { off: [], swipes: { app: { right: 'call' } } },
-      { off: [], colour: 'red' },
+      { off: [], swipes: { app: 'call' } },
+      { off: [], swipes: { app: { right: 123 } } },
     ]) {
       expect(() => with_(bad)).toThrow(TypeError);
     }
+  });
+
+  it('a kind that this version does not know falls back alone, and stays through changes of the rest', () => {
+    const stored = {
+      off: ['web', 'podcasts'],
+      order: ['news', 'apps', 'web'],
+      max: { apps: 3, news: 2 },
+      engine: { kind: 'bing', safe: true },
+      match: 'fuzzy',
+      handlers: { defaults: { fax: 'com.fax' }, blocked: { fax: ['com.other'], call: ['com.dialer'] }, hidden: [] },
+      swipes: { contact: { right: 'dance', left: 'email' }, podcast: { right: 'play' } },
+    };
+    const settings = with_(stored);
+    expect(settings).toMatchObject({ order: ['apps', 'web', 'typed', 'math', 'settings', 'shortcuts'], engine: { kind: 'google' }, match: 'anywhere', swipes: { contact: { right: 'call', left: 'email' } } });
+    expect(settings.max.apps).toBe(3);
+    const changed = withBlocked({ ...settings, off: new Set(['maps']), swipes: { ...settings.swipes, contact: { right: 'call', left: 'open' } } }, 'call', 'com.second');
+    expect(toStored(changed)).toEqual({
+      ...stored,
+      off: ['maps', 'podcasts'],
+      handlers: { ...stored.handlers, blocked: { fax: ['com.other'], call: ['com.dialer', 'com.second'] } },
+      swipes: { contact: { right: 'dance', left: 'open' }, podcast: { right: 'play' } },
+    });
+    expect(toStored({ ...settings, engine: { kind: 'kagi' } })).toMatchObject({ engine: { kind: 'kagi', safe: true } });
   });
 
   it('puts the groups in the chosen order and keeps the limits', () => {

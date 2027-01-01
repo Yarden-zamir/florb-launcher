@@ -23,8 +23,11 @@
  * has its own id, so a move, a remove, Undo, gestures and the icon size act on one copy.
  * Plain TypeScript without DOM types: React Native (src/seed.ts) and the tests use it too.
  */
+import { isObject } from '../../../src/util';
 import { DEFAULT_GLOBAL_GESTURES, parseGlobalGestures, parseItemGestures, type GlobalGestures, type ItemGestures } from './actions';
 import { ADDRESS_LIMIT, DETAIL_ACTIONS, GLANCE_CITY_LIMIT, isHttpsAddress, isPackageName, parseDetailRef, type ContactAction, type DetailRef, type Json, type Request } from './protocol';
+import type { FocusData } from './focus';
+import { keep } from './keep';
 import { parseAppRule, type AppRule } from './rules/rule';
 import { parseTags, type Tags } from './rules/tags';
 import { parseWidget, type Widget } from './widget';
@@ -109,11 +112,18 @@ export type ContactTile = {
 /** `icon`: an https image (the site's icon, README R61); missing: a link sign. */
 export type LinkTile = { readonly kind: 'link'; readonly url: string; readonly label: string; readonly icon?: string };
 /** A tile of one cell with an icon and a name. */
-export type IconTile = AppTile | ShortcutTile | ContactTile | LinkTile;
+/**
+ * A tile of a kind that this version does not know: a newer Florb or the layout editor wrote it. `stored` is the tile as
+ * it came, and `toJson` writes that again, so the tile stays in the layout. It shows as an empty icon; it can move and
+ * go, also when it is larger than one cell, but it never goes into a folder or the dock.
+ */
+export type UnknownTile = { readonly kind: 'unknown'; readonly label: string; readonly stored: { readonly [key: string]: Json } };
+/** The tiles of one cell. */
+export type IconTile = AppTile | ShortcutTile | ContactTile | LinkTile | UnknownTile;
 export type Tile = IconTile | FolderTile | DynamicFolderTile | WidgetTile | PortalTile | GlanceTile;
 export type TileKind = Tile['kind'];
 
-const ICON_TILE_KINDS: ReadonlyArray<TileKind> = ['app', 'shortcut', 'contact', 'link'];
+const ICON_TILE_KINDS: ReadonlyArray<TileKind> = ['app', 'shortcut', 'contact', 'link', 'unknown'];
 
 /** True for a tile of one cell: it never resizes, and it goes into folders and the dock. */
 export function isIconTile(tile: Tile | TextTile): tile is IconTile {
@@ -125,7 +135,7 @@ export function isIconTile(tile: Tile | TextTile): tile is IconTile {
  * an app (README R70).
  */
 export function takesTiles(tile: Tile): boolean {
-  return isIconTile(tile) || tile.kind === 'folder' || tile.kind === 'dynamic';
+  return (isIconTile(tile) && tile.kind !== 'unknown') || tile.kind === 'folder' || tile.kind === 'dynamic';
 }
 
 /** A folder or a dynamic folder: both show the folder box, the folder slots and a name. */
@@ -343,12 +353,14 @@ export const CANVAS_KEY_PREFIX = 'canvas:';
 
 export class InvalidDataError extends Error {}
 
-function fail(message: string): never {
+export function fail(message: string): never {
   throw new InvalidDataError(message);
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+export function needObject(value: unknown, what: string): asserts value is Record<string, unknown> {
+  if (!isObject(value)) {
+    fail(`${what} is not an object`);
+  }
 }
 
 function int(value: unknown, what: string): number {
@@ -425,7 +437,7 @@ function oneOf<T extends string>(value: unknown, options: ReadonlyArray<T>, what
 
 /** The gestures and the icon scale of a grid item or an entry. An icon scale only on an app. */
 function parseExtras(value: Record<string, unknown>, tile: Tile, what: string): Pick<GridItem, 'gestures' | 'iconScale'> {
-  if (tile.kind !== 'app' && value.iconScale !== undefined) {
+  if (tile.kind !== 'app' && tile.kind !== 'unknown' && value.iconScale !== undefined) {
     fail(`${what} has an icon scale but is not an app`);
   }
   return {
@@ -435,14 +447,12 @@ function parseExtras(value: Record<string, unknown>, tile: Tile, what: string): 
 }
 
 function parseEntry(value: unknown, what: string): DockEntry {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   const tile = parseTile(value.tile, `${what}.tile`);
   if (!isIconTile(tile)) {
     fail(`${what}.tile is a ${tile.kind}: only a tile of one cell goes into a folder or the dock`);
   }
-  return { id: str(value.id, `${what}.id`), tile, ...parseExtras(value, tile, what) };
+  return keep(value, { id: str(value.id, `${what}.id`), tile, ...parseExtras(value, tile, what) });
 }
 
 /** A tile of one cell (`IconTile`): what a focus mode shows in place of another (focus.ts). */
@@ -476,7 +486,7 @@ function parseTileDetail(value: unknown, what: string): DetailRef & { readonly a
   if (typeof action !== 'string' || !allowed.includes(action)) {
     fail(`${what}.action is not one of ${allowed.join(', ')}`);
   }
-  return { ...ref, action: action as ContactAction };
+  return keep(value as Record<string, unknown>, { ...ref, action: action as ContactAction });
 }
 
 /** The request of a tap on a contact tile: the card, or the tile's action on its detail. */
@@ -496,24 +506,16 @@ function color(value: unknown, what: string): PaneColor {
   return text;
 }
 
-const FOLDER_STYLE_KEYS: ReadonlyArray<keyof FolderStyle> = ['box', 'corner', 'border', 'hideName', 'preview', 'panel', 'blur', 'columns'];
-
-/** A folder style (README R85). An unknown key fails, so a typo of an agent never does nothing. */
+/** A folder style (README R85). */
 export function parseFolderStyle(value: unknown, what: string): FolderStyle {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
-  const unknown = Object.keys(value).find(key => !(FOLDER_STYLE_KEYS as ReadonlyArray<string>).includes(key));
-  if (unknown !== undefined) {
-    fail(`${what}.${unknown} is not a folder style field (${FOLDER_STYLE_KEYS.join(', ')})`);
-  }
+  needObject(value, what);
   const number = <T extends number>(field: unknown, options: ReadonlyArray<T>, where: string): T => {
     if (!(options as ReadonlyArray<unknown>).includes(field)) {
       fail(`${where} is not one of ${options.join(', ')}`);
     }
     return field as T;
   };
-  return {
+  return keep(value, {
     ...(value.box === undefined ? {} : { box: color(value.box, `${what}.box`) }),
     ...(value.corner === undefined ? {} : { corner: oneOf(value.corner, ICON_SHAPES, `${what}.corner`) }),
     ...(value.border === undefined ? {} : { border: bool(value.border, `${what}.border`) }),
@@ -522,7 +524,7 @@ export function parseFolderStyle(value: unknown, what: string): FolderStyle {
     ...(value.panel === undefined ? {} : { panel: color(value.panel, `${what}.panel`) }),
     ...(value.blur === undefined ? {} : { blur: inRange(value.blur, FOLDER_BLUR, `${what}.blur`) }),
     ...(value.columns === undefined ? {} : { columns: number(value.columns, FOLDER_COLUMNS, `${what}.columns`) }),
-  };
+  });
 }
 
 /** The settings that a folder and a dynamic folder share, without the name, whose rules differ (`FolderLook`). */
@@ -538,9 +540,15 @@ function parseFolderLook(value: Record<string, unknown>, what: string): Omit<Fol
 }
 
 function parseTile(value: unknown, what: string): Tile {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
+  if (!isObject(value) || typeof value.kind !== 'string') {
+    fail(`${what} is no tile: it is not an object with a kind`);
   }
+  const tile = parseKnownTile(value, what);
+  return tile === null ? { kind: 'unknown', label: 'Needs a newer Florb', stored: value as UnknownTile['stored'] } : keep(value, tile);
+}
+
+/** The tile, or null for a kind that this version does not know. */
+function parseKnownTile(value: Readonly<Record<string, unknown>>, what: string): Tile | null {
   if (value.kind === 'app') {
     return { kind: 'app', packageName: str(value.packageName, `${what}.packageName`) };
   }
@@ -568,14 +576,10 @@ function parseTile(value: unknown, what: string): Tile {
     if (!isHttpsAddress(value.url)) {
       fail(`${what}.url is not an https address of at most ${TILE_LIMITS.url} characters`);
     }
-    const tile = { kind: 'link', url: value.url, label: boundedText(value.label, TILE_LIMITS.label, `${what}.label`) } as const;
-    if (value.icon === undefined) {
-      return tile;
-    }
-    if (!isHttpsAddress(value.icon)) {
+    if (value.icon !== undefined && !isHttpsAddress(value.icon)) {
       fail(`${what}.icon is not an https address of at most ${TILE_LIMITS.url} characters`);
     }
-    return { ...tile, icon: value.icon };
+    return { kind: 'link', url: value.url, label: boundedText(value.label, TILE_LIMITS.label, `${what}.label`), ...(value.icon === undefined ? {} : { icon: value.icon }) };
   }
   if (value.kind === 'dynamic') {
     return {
@@ -598,7 +602,7 @@ function parseTile(value: unknown, what: string): Tile {
   if (value.kind === 'glance') {
     return parseGlance(value, what);
   }
-  fail(`${what}.kind is unknown`);
+  return null;
 }
 
 function parseGlance(value: Record<string, unknown>, what: string): GlanceTile {
@@ -611,11 +615,9 @@ function parseGlance(value: Record<string, unknown>, what: string): GlanceTile {
 }
 
 export function parseItem(value: unknown, what: string): GridItem {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   const tile = parseTile(value.tile, `${what}.tile`);
-  const item: GridItem = {
+  const item: GridItem = keep(value, {
     id: str(value.id, `${what}.id`),
     col: int(value.col, `${what}.col`),
     row: int(value.row, `${what}.row`),
@@ -623,11 +625,11 @@ export function parseItem(value: unknown, what: string): GridItem {
     h: int(value.h, `${what}.h`),
     tile,
     ...parseExtras(value, tile, what),
-  };
+  });
   if (item.w < 1 || item.h < 1 || item.col < 0 || item.row < 0) {
     fail(`${what} has a negative position or an empty size`);
   }
-  if (isIconTile(tile) && (item.w !== 1 || item.h !== 1)) {
+  if (isIconTile(tile) && tile.kind !== 'unknown' && (item.w !== 1 || item.h !== 1)) {
     fail(`${what} is a tile of one cell (${tile.kind}) but larger`);
   }
   return item;
@@ -651,24 +653,22 @@ function parseItems(value: unknown, what: string): GridItem[] {
 }
 
 function parseCanvasItem(value: unknown, what: string): CanvasItem {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   const tile: CanvasTile =
     isObject(value.tile) && value.tile.kind === 'text'
-      ? {
+      ? keep(value.tile, {
           kind: 'text',
           text: boundedText(value.tile.text, CANVAS_LIMITS.text, `${what}.tile.text`),
           size: inRange(value.tile.size, CANVAS_LIMITS.textSize, `${what}.tile.size`),
           bold: bool(value.tile.bold, `${what}.tile.bold`),
           align: oneOf(value.tile.align, TEXT_ALIGNS, `${what}.tile.align`),
-        }
+        } satisfies TextTile)
       : parseTile(value.tile, `${what}.tile`);
   const rotation = value.rotation === undefined ? 0 : inRange(value.rotation, CANVAS_LIMITS.rotation, `${what}.rotation`);
   if (rotation !== 0 && tile.kind === 'portal') {
     fail(`${what} is a portal that turns: a portal cannot turn`);
   }
-  return {
+  return keep(value, {
     id: str(value.id, `${what}.id`),
     x: inRange(value.x, CANVAS_LIMITS.position, `${what}.x`),
     y: inRange(value.y, CANVAS_LIMITS.position, `${what}.y`),
@@ -676,7 +676,7 @@ function parseCanvasItem(value: unknown, what: string): CanvasItem {
     h: inRange(value.h, CANVAS_LIMITS.size, `${what}.h`),
     ...(rotation === 0 ? {} : { rotation }),
     tile,
-  };
+  });
 }
 
 export function parseCanvas(value: unknown, what = 'canvas'): CanvasData {
@@ -691,7 +691,7 @@ export function parseCanvas(value: unknown, what = 'canvas'): CanvasData {
   if (new Set(ids).size !== ids.length) {
     fail(`${what} has two items or folder tiles with the same id`);
   }
-  return { snap: bool(value.snap, `${what}.snap`), items };
+  return keep(value, { snap: bool(value.snap, `${what}.snap`), items });
 }
 
 export function parseDock(value: unknown, what = 'dock'): DockEntry[] {
@@ -703,29 +703,25 @@ export function parseDock(value: unknown, what = 'dock'): DockEntry[] {
 }
 
 export function parseGridPane(value: unknown, what = 'pane'): GridPaneData {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
-  return { items: parseItems(value.items, `${what}.items`) };
+  needObject(value, what);
+  return keep(value, { items: parseItems(value.items, `${what}.items`) });
 }
 
 export function parseReflowBase(value: unknown, what = 'reflow'): ReflowBase {
   if (!isObject(value) || !isObject(value.panes)) {
     fail(`${what}.panes is not an object`);
   }
-  return {
+  return keep(value, {
     columns: inRange(value.columns, GRID_LIMITS.columns, `${what}.columns`),
     rows: inRange(value.rows, GRID_LIMITS.rows, `${what}.rows`),
     panes: Object.fromEntries(Object.entries(value.panes).map(([paneId, items]) => [paneId, parseItems(items, `${what}.panes.${paneId}`)])),
     dock: parseDock(value.dock, `${what}.dock`),
-  };
+  });
 }
 
 export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
-  return {
+  needObject(value, what);
+  return keep(value, {
     columns: inRange(value.columns, GRID_LIMITS.columns, `${what}.columns`),
     rows: inRange(value.rows, GRID_LIMITS.rows, `${what}.rows`),
     iconSize: inRange(value.iconSize, GRID_LIMITS.iconSize, `${what}.iconSize`),
@@ -740,14 +736,12 @@ export function parseGridSettings(value: unknown, what = 'grid'): GridSettings {
     allowOverlap: value.allowOverlap === undefined ? DEFAULT_GRID.allowOverlap : bool(value.allowOverlap, `${what}.allowOverlap`),
     folderStyle: value.folderStyle === undefined ? DEFAULT_GRID.folderStyle : parseFolderStyle(value.folderStyle, `${what}.folderStyle`),
     dynamicStyle: value.dynamicStyle === undefined ? DEFAULT_GRID.dynamicStyle : parseFolderStyle(value.dynamicStyle, `${what}.dynamicStyle`),
-  };
+  });
 }
 
 export function parseDrawerSettings(value: unknown, what = 'drawer'): DrawerSettings {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
-  return { columns: inRange(value.columns, GRID_LIMITS.drawerColumns, `${what}.columns`) };
+  needObject(value, what);
+  return keep(value, { columns: inRange(value.columns, GRID_LIMITS.drawerColumns, `${what}.columns`) });
 }
 
 export function parsePackageList(value: unknown, what: string): string[] {
@@ -794,9 +788,20 @@ export function parseLauncherData(data: Readonly<Record<string, Json>>): Launche
   };
 }
 
-/** Plain JSON for storage. The types are JSON already; this only tells TypeScript. */
-export function toJson(value: GridSettings | DrawerSettings | GridPaneData | CanvasData | ReflowBase | ReadonlyArray<string> | ReadonlyArray<DockEntry> | GlobalGestures | Tags): Json {
-  return value as unknown as Json;
+/** `value` with each `UnknownTile` as the tile that it came from. */
+function withStoredTiles(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(withStoredTiles);
+  }
+  if (!isObject(value)) {
+    return value;
+  }
+  return value.kind === 'unknown' && isObject(value.stored) ? value.stored : Object.fromEntries(Object.entries(value).map(([key, part]) => [key, withStoredTiles(part)]));
+}
+
+/** Plain JSON for storage. */
+export function toJson(value: GridSettings | DrawerSettings | GridPaneData | CanvasData | ReflowBase | ReadonlyArray<string> | ReadonlyArray<DockEntry> | GlobalGestures | Tags | FocusData): Json {
+  return withStoredTiles(value) as Json;
 }
 
 export function newId(prefix: string): string {

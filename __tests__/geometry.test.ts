@@ -42,6 +42,14 @@ describe('grid page geometry', () => {
     expect(four.left + four.gridW).toBeLessThanOrEqual(411);
   });
 
+  it('shows only the rows of the open folder that fit a low screen, so no tile is out of reach', () => {
+    for (const [width, height] of [[320, 568], [915, 412]]) {
+      const low = overlayGeometry(width, height, insets(24), 54, 3);
+      expect(low.gridTop + low.slotH * low.rows).toBeLessThan(height);
+      expect(low.perPage).toBe(low.rows * 3);
+    }
+  });
+
   it('turns the open folder page only at the side edges of its rows', () => {
     const g = overlayGeometry(411, 914, insets(52), 54, 3);
     const middle = g.gridTop + g.slotH * 2;

@@ -1,8 +1,8 @@
 /** The apps of dynamic folders on the phone (README R70): the facts from the launcher state, and the slots. */
 import { packagesOn, tileApps } from '../grid';
-import type { LauncherData } from '../model';
+import type { AnyFolderTile, LauncherData } from '../model';
 import type { AppEntry, LauncherState } from '../protocol';
-import type { RuleFacts, RuleNeeds } from '../rules/match';
+import { missingAccess, type RuleFacts } from '../rules/match';
 import type { Slot } from './FolderTile';
 
 /** The explanation without usage access. One text, so the tile, the open folder and the rule editor say the same. */
@@ -27,7 +27,11 @@ export function slotsOf(apps: ReadonlyArray<AppEntry>): Slot[] {
   return apps.map(app => ({ id: app.packageName, tile: { kind: 'app', packageName: app.packageName } }));
 }
 
-/** The short note of a tile that misses an Android access, or undefined. */
-export function shortNote(missing: RuleNeeds): string | undefined {
-  return missing.usage || missing.notifications ? 'Allow' : undefined;
+/** Under the name of an open dynamic folder: why its apps have no manual order (README R85). */
+export const DYNAMIC_ORDER_HINT = 'Its rule sorts these apps. Long-press one to pin it.';
+
+/** The short note of a folder tile whose rule misses an Android access. */
+export function accessNote(tile: AnyFolderTile, facts: RuleFacts): string | undefined {
+  const missing = tile.kind === 'dynamic' ? missingAccess(tile.rule, facts) : null;
+  return missing?.usage === true || missing?.notifications === true ? 'Allow' : undefined;
 }

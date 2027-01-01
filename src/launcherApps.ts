@@ -1,7 +1,7 @@
 /**
  * Sends the installed apps to the launcher panes: each app with its name from the settings, its final icon (through
  * the active icon pack, src/iconPack.ts `resolveIcon`) and whether it is hidden. The native side turns the icon files
- * into addresses that the panes can load (LauncherBridge.kt) and sends the list to every launcher pane.
+ * into addresses that the panes can load (LauncherAssets.kt) and sends the list to every launcher pane.
  */
 import Florb from '../specs/NativeFlorb';
 import type { Config } from './config';
@@ -18,6 +18,8 @@ export type NativeApp = {
   readonly ownIcon: string;
   readonly hidden: boolean;
   readonly live?: LiveIcon;
+  /** Not for the pages: it sends the list again after an update, so the phone reads the times again. */
+  readonly updated?: number;
 };
 
 export function launcherApps(apps: AppsState, config: Config, icons: IconsState): NativeApp[] {
@@ -34,6 +36,7 @@ export function launcherApps(apps: AppsState, config: Config, icons: IconsState)
       ownIcon: app.icon,
       hidden: hidden.has(app.packageName),
       ...(icon.live === undefined ? {} : { live: icon.live }),
+      ...(app.updated === undefined ? {} : { updated: app.updated }),
     };
   });
 }

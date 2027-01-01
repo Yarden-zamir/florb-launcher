@@ -1,4 +1,4 @@
-/** README R14, R67, R91 on the settings screen: every way out of a layout works, also of one that the phone cannot read. */
+/** README R14, R67, R92 on the settings screen: every way out of a layout works, also of one that the phone cannot read. */
 import React from 'react';
 import { Alert, DeviceEventEmitter } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -9,7 +9,6 @@ const mockApps = [{ label: 'Chrome', packageName: 'pkg.chrome', icon: '' }];
 /** The native side in memory. It refuses a replacement when `copyFails`, like LayoutOwner. */
 const mockPhone = { json: '', generation: 1, copies: [] as { id: string; at: number; reason: string; version: number; json: string }[], copyFails: false, signIns: 0, shared: [] as string[], shareFails: false };
 
-jest.mock('@react-native-async-storage/async-storage', () => ({ __esModule: true, default: { getItem: async () => null, setItem: async () => undefined } }));
 jest.mock('react-native-safe-area-context', () => jest.requireActual('react-native-safe-area-context/jest/mock').default);
 jest.mock('../src/remote/runtime', () => ({
   startRemote: () => {},
@@ -47,7 +46,7 @@ jest.mock('../specs/NativeFlorb', () => ({
     },
     getFocus: () => JSON.stringify({ mode: null, allowAppsUntil: null, byHand: false, missing: [] }),
     setLauncherApps: () => {},
-    missingPackages: async () => '[]',
+    uninstalledApps: async () => '[]',
     listIconPacks: async () => '[]',
     clearLauncherBundle: async () => mockBundle,
     launcherBundleStatus: async () => mockBundle,
@@ -144,7 +143,7 @@ it('says why nothing changed when the phone cannot keep the copy; an edit makes 
   expect(mockPhone.copies).toEqual([]);
 });
 
-it('sends a native change to the sync, not the way back after a write that the disk did not take (R91)', () => {
+it('sends a native change to the sync, not the way back after a write that the disk did not take (R92)', () => {
   const changed = jest.fn();
   const stop = onLocalConfigChange(changed);
   DeviceEventEmitter.emit('florbConfigChanged', { local: false });

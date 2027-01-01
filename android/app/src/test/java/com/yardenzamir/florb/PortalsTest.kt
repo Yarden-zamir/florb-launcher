@@ -79,7 +79,7 @@ class PortalsTest {
   fun `reads portal reports and refuses bad boxes`() {
     val report = BridgeMessages.parse("""{"id":1,"type":"portals","seq":3,"items":[{"itemId":"p1","paneId":"widgets","x":4,"y":52.5,"width":200,"height":180,"radius":12,"live":true}]}""")
     assertEquals(Request.Portals(1, 3, listOf(PortalBox("p1", "widgets", 4.0, 52.5, 200.0, 180.0, 12.0, true))), report)
-    assertTrue(BridgeMessages.bundledOnly(report))
+    assertTrue(report is Request.Bundled)
     val item = """{"itemId":"p1","paneId":"widgets","x":0,"y":0,"width":10,"height":10,"radius":0,"live":true}"""
     assertTrue(refusal("""{"id":2,"type":"portals","seq":0,"items":[]}""").message!!.contains("seq"))
     assertTrue(refusal("""{"id":2,"type":"portals","seq":1,"items":[$item,$item]}""").message!!.contains("twice"))
@@ -93,7 +93,7 @@ class PortalsTest {
   @Test
   fun `a page adds off-map panes only, never a launcher pane`() {
     val added = BridgeMessages.parse("""{"id":1,"type":"addPane","pane":{"id":"widgets-1","at":null,"label":"Android widgets","appWidgets":{}}}""")
-    assertTrue(added is Request.AddPane && BridgeMessages.bundledOnly(added))
+    assertTrue(added is Request.AddPane)
     assertTrue(refusal("""{"id":2,"type":"addPane","pane":{"id":"w","at":{"x":1,"y":0},"label":"W"}}""").message!!.contains("off-map"))
     assertTrue(refusal("""{"id":2,"type":"addPane","pane":{"id":"w","label":"W"}}""").message!!.contains("off-map"))
     assertTrue(refusal("""{"id":2,"type":"addPane","pane":{"id":"s","at":null,"label":"S","url":"https://example.com","launcher":true}}""").message!!.contains("launcher"))

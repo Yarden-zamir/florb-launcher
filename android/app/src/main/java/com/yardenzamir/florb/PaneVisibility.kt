@@ -8,9 +8,11 @@ object PaneVisibility {
   /**
    * True when the person sees the pane [paneId]: it is in the mini pane ([mini]), or in a portal ([portalHosts]: the
    * grid of each pane that a portal shows) of a pane that the person sees, or else the pane of the current page
-   * ([current]). A pane that a portal shows has left its map cell (README R68).
+   * ([current]). A pane that a portal shows has left its map cell (README R68). Never while another app or the lock screen
+   * covers the launcher (not [inFront]): the page then stops its clocks and reads.
    */
-  fun shown(paneId: String, current: String?, mini: String?, portalHosts: Map<String, String>): Boolean {
+  fun shown(paneId: String, current: String?, mini: String?, portalHosts: Map<String, String>, inFront: Boolean): Boolean {
+    if (!inFront) return false
     var at = paneId
     repeat(PORTAL_DEPTH) {
       if (at == mini) return true

@@ -72,6 +72,7 @@ writeFileSync(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Florb Launcher ${html(versionName)}</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='7' y='7' width='55' height='55' rx='9' fill='%2319191b'/%3E%3Crect x='2.5' y='2.5' width='55' height='55' rx='9' fill='%23FFE14D' stroke='%2319191b' stroke-width='3'/%3E%3Crect x='13' y='13' width='9.5' height='9.5' rx='2' fill='%23C4B5FD' stroke='%2319191b' stroke-width='2.6'/%3E%3Crect x='25.5' y='13' width='9.5' height='9.5' rx='2' fill='%23FF9FB2' stroke='%2319191b' stroke-width='2.6'/%3E%3Crect x='38' y='13' width='9.5' height='9.5' rx='2' fill='%235CC8FF' stroke='%2319191b' stroke-width='2.6'/%3E%3Crect x='13' y='25.5' width='9.5' height='9.5' rx='2' fill='%23C4B5FD' stroke='%2319191b' stroke-width='2.6'/%3E%3Crect x='25.5' y='25.5' width='9.5' height='9.5' rx='2' fill='%236EE7A0' stroke='%2319191b' stroke-width='2.6'/%3E%3Crect x='13' y='38' width='9.5' height='9.5' rx='2' fill='%23C4B5FD' stroke='%2319191b' stroke-width='2.6'/%3E%3C/svg%3E">
 <style>
   :root { color-scheme: light dark; --ink: #000; --paper: #fffdf5; --accent: #ffe14d; }
   @media (prefers-color-scheme: dark) { :root { --ink: #f5f5f5; --paper: #161616; --accent: #6c5ce7; } }

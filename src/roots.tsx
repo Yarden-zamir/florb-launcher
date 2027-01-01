@@ -1,14 +1,14 @@
-import React, { useCallback, useEffect, type ReactNode } from 'react';
+import React, { useEffect } from 'react';
 import { BackHandler, StyleSheet, Text } from 'react-native';
 import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
-import type { Config } from './config';
 import { startGoneApps } from './goneAppsRuntime';
 import { startLauncherApps } from './launcherApps';
 import { watchLauncherBundle } from './launcherBundle';
 import { seedConfig } from './seed';
 import { startRemote } from './remote/runtime';
-import { BrokenLayoutSettings, SettingsScreen } from './settings/SettingsScreen';
-import { appsByPackage, useApps, useConfigState, writeConfig } from './store';
+import { palette } from './settings/controls';
+import { SettingsScreen } from './settings/SettingsScreen';
+import { appsByPackage, useApps, useConfigState, writeConfig, type ConfigState } from './store';
 import { IconPicker } from './ui/IconPicker';
 
 /**
@@ -29,8 +29,8 @@ startGoneApps();
 // A signed bundle of the launcher pages, when the layout names one (README R39).
 watchLauncherBundle();
 
-/** Returns the configuration, and writes the starting layout on the first start, once the apps are known. */
-function useConfig(): { config: Config } | { message: string } | null {
+/** The stored layout. On the first start it writes the starting layout, once the apps are known. */
+function useSeededConfig(): ConfigState {
   const state = useConfigState();
   const apps = useApps();
   useEffect(() => {
@@ -43,53 +43,35 @@ function useConfig(): { config: Config } | { message: string } | null {
       });
     }
   }, [state.kind, apps]);
-  if (state.kind === 'ready') {
-    return { config: state.config };
-  }
-  if (state.kind === 'broken') {
-    return { message: state.message };
-  }
-  return null;
-}
-
-function Frame({ children }: { children: ReactNode }) {
-  return <SafeAreaProvider initialMetrics={initialWindowMetrics}>{children}</SafeAreaProvider>;
+  return state;
 }
 
 export function FlorbRoot() {
-  useConfig();
+  useSeededConfig();
   return null;
 }
 
-/** `iconFor`: a launcher pane asked to change the icon of this app (LauncherBridge.kt `changeIcon`). */
-export function FlorbSettings({ iconFor }: { iconFor?: string }) {
-  const result = useConfig();
+/** `iconFor`: a launcher pane asked to change the icon of this app (LauncherRequests.kt `ChangeIcon`). */
+export function FlorbSettings({ iconFor = '' }: { iconFor?: string }) {
+  const state = useSeededConfig();
   const apps = useApps();
-  const closePicker = useCallback(() => BackHandler.exitApp(), []);
-  if (iconFor !== undefined && iconFor !== '' && result !== null && 'config' in result) {
-    const app = appsByPackage(apps).get(iconFor);
-    if (app === undefined) {
-      return <Text style={styles.loading}>{apps.kind === 'ready' ? `${iconFor} is not installed.` : 'Loading…'}</Text>;
-    }
-    return (
-      <Frame>
-        <IconPicker app={app} pack={result.config.settings.iconPack} onClose={closePicker} />
-      </Frame>
-    );
-  }
-  return (
-    <Frame>
-      {result === null ? (
-        <Text style={styles.loading}>Loading…</Text>
-      ) : 'message' in result ? (
-        <BrokenLayoutSettings message={result.message} />
+  const app = appsByPackage(apps).get(iconFor);
+  let content = <SettingsScreen state={state} />;
+  // Without a layout or an app list the settings show, because they say what is wrong.
+  if (iconFor !== '' && state.kind === 'ready' && apps.kind !== 'error') {
+    content =
+      app === undefined ? (
+        <Text style={styles.message}>{apps.kind === 'ready' ? `${iconFor} is not installed.` : 'Loading the apps…'}</Text>
       ) : (
-        <SettingsScreen config={result.config} />
-      )}
-    </Frame>
-  );
+        <IconPicker app={app} pack={state.config.settings.iconPack} onClose={closeSettings} />
+      );
+  }
+  return <SafeAreaProvider initialMetrics={initialWindowMetrics}>{content}</SafeAreaProvider>;
 }
 
+const closeSettings = () => BackHandler.exitApp();
+
 const styles = StyleSheet.create({
-  loading: { padding: 32, fontSize: 16 },
+  // Below the status bar: this short text has no insets of its own.
+  message: { paddingTop: 72, paddingHorizontal: 32, fontSize: 16, color: palette.text },
 });

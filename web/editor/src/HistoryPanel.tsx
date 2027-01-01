@@ -3,7 +3,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { InvalidConfigError, type Config } from '../../../src/config';
 import type { KeptReason } from '../../../src/remote/protocol';
 import type { KeptSummary } from '../../../server/api';
-import { getHistory, getKept, SignedOutError } from './api';
+import { getHistory, getKept } from './api';
 import { ago, Button, Dialog, Sticker, type StickerTone } from './ui';
 
 const REASON: Record<KeptReason, { text: string; tone: StickerTone; tip: string }> = {
@@ -17,18 +17,8 @@ type HistoryState =
   | { readonly kind: 'ready'; readonly history: ReadonlyArray<KeptSummary> }
   | { readonly kind: 'failed'; readonly message: string };
 
-export function HistoryPanel({
-  revision,
-  onRestore,
-  onClose,
-  onSignedOut,
-}: {
-  /** The revision of the draft's server version; reloads the list when it changes. */
-  revision: number;
-  onRestore: (kept: KeptSummary, config: Config) => void;
-  onClose: () => void;
-  onSignedOut: () => void;
-}) {
+/** `revision`: the server version of the draft; the list loads again when it changes. */
+export function HistoryPanel({ revision, onRestore, onClose }: { revision: number; onRestore: (kept: KeptSummary, config: Config) => void; onClose: () => void }) {
   const [state, setState] = useState<HistoryState>({ kind: 'loading' });
   const [problem, setProblem] = useState<string | null>(null);
   const now = Date.now();
@@ -37,17 +27,11 @@ export function HistoryPanel({
     let live = true;
     getHistory()
       .then(history => live && setState({ kind: 'ready', history }))
-      .catch((error: unknown) => {
-        if (error instanceof SignedOutError) {
-          onSignedOut();
-        } else if (live) {
-          setState({ kind: 'failed', message: error instanceof Error ? error.message : String(error) });
-        }
-      });
+      .catch((error: unknown) => live && setState({ kind: 'failed', message: error instanceof Error ? error.message : String(error) }));
     return () => {
       live = false;
     };
-  }, [revision, onSignedOut]);
+  }, [revision]);
 
   const restore = async (kept: KeptSummary) => {
     setProblem(null);
@@ -55,9 +39,7 @@ export function HistoryPanel({
       const full = await getKept(kept.id);
       onRestore(kept, full.config);
     } catch (error) {
-      if (error instanceof SignedOutError) {
-        onSignedOut();
-      } else if (error instanceof InvalidConfigError) {
+      if (error instanceof InvalidConfigError) {
         setProblem(`Revision ${kept.revision} does not pass today's checks (${error.message}), so it cannot open in the editor.`);
       } else {
         setProblem(error instanceof Error ? error.message : String(error));

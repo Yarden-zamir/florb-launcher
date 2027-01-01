@@ -1,19 +1,20 @@
 /**
  * Search (README R34): the search pane, and the same panel over a grid or the app list (the `search` action).
  *
- * The sources that the page knows at once (searchSources.ts: typed numbers, emails and links, the calculator, units,
+ * The sources that the page knows at once (search/results.ts: typed numbers, emails and links, the calculator, units,
  * apps, settings pages, shortcuts, web search, maps) show in the same frame as the key press. Contacts with their
  * details and calendar events (README R53, R54) come from the phone as one answer, after all local rows; the search
  * providers of launcher panes go last and show only after that answer, so a late answer never moves a row that shows.
  *
- * With an empty query, the panel shows the recent results (README R45, searchRecents.ts) in rows of the same shape, so
+ * With an empty query, the panel shows the recent results (README R45, search/recents.ts) in rows of the same shape, so
  * the first typed letter moves no row. Every row has an icon box of the same size from the first paint (README R46).
  * A long press opens a menu: Add to Home (README R47), the app's own entries, and for recent results Remove and Clear.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { addToHome, appEntries, launch, startShortcut, useApps, useShownApps } from '../data';
 import type { LauncherData } from '../model';
-import { press } from '../press';
+import { rectOf } from '../dom';
+import { onTap, press } from '../press';
 import {
   parseAppShortcuts,
   parseContacts,
@@ -27,8 +28,8 @@ import {
   type ProviderItem,
   type SearchPermission,
 } from '../protocol';
-import { formatContactDate, formatEventTime } from '../searchFormat';
-import { forget, keepRecent, parseRecentResults, recentKey, recentOf, remember, resultOf, RECENT_RESULTS_KEY, type RecentResult } from '../searchRecents';
+import { formatContactDate, formatEventTime } from '../search/format';
+import { forget, keepRecent, parseRecentResults, recentKey, recentOf, remember, resultOf, RECENT_RESULTS_KEY, type RecentResult } from '../search/recents';
 import {
   DEFAULT_SEARCH_SETTINGS,
   HANDLER_KINDS,
@@ -39,32 +40,18 @@ import {
   withBlocked,
   type SearchSettings,
   type SwipeAction,
-} from '../searchSettings';
-import {
-  ACTION_GLYPHS,
-  appOfRow,
-  chipsOf,
-  contactText,
-  detailGlyph,
-  detailLabel,
-  localResults,
-  personShortcuts,
-  phoneRows,
-  SEARCH_LIMITS,
-  shortcutsByPerson,
-  stillMatching,
-  swipeRun,
-  swipeTypeOf,
-  tileOf,
-  type Chip,
-  type ChipContext,
-  type SearchResult,
-  type SwipeRun,
-} from '../searchSources';
+} from '../search/settings';
+import { ACTION_GLYPHS, chipsOf, detailGlyph, type Chip, type ChipContext } from '../search/chips';
+import { SEARCH_LIMITS, appOfRow, contactText, localResults, phoneRows, stillMatching, type SearchResult } from '../search/results';
+import { personShortcuts, shortcutsByPerson } from '../search/shortcuts';
+import { swipeRun, swipeTypeOf, type SwipeRun } from '../search/swipes';
+import { detailLabel, tileOf } from '../search/tile';
 import { call, notify, onProviderResults } from '../store';
 import { Icon } from './Icon';
 import { Menu, type MenuEntry, type MenuRequest } from './Menu';
+import { useLayer } from './layers';
 import { startRowSwipe, type SwipeSide } from './rowSwipe';
+import { SearchField } from './SearchField';
 import { saveSearchSettings, SearchSettingsSheet } from './SearchSettingsSheet';
 import { ContactIcon, GlyphIcon, RemoteIcon, ShortcutIcon } from './TileIcon';
 
@@ -108,11 +95,6 @@ function useRecents(): readonly [ReadonlyArray<RecentResult>, (change: (list: Re
     setList(next);
   };
   return [list, update] as const;
-}
-
-function rectOf(element: Element): MenuRequest['anchor'] {
-  const rect = element.getBoundingClientRect();
-  return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
 }
 
 /**
@@ -245,6 +227,13 @@ function useSearchSettings(state: LauncherState): SearchSettings {
   }, [stored]);
 }
 
+function copy(text: string): void {
+  navigator.clipboard.writeText(text).then(
+    () => notify(`Copied ${text}`),
+    () => notify('The clipboard refused the copy'),
+  );
+}
+
 const PERMISSION_NAMES: { readonly [P in Exclude<SearchPermission, 'location'>]: { readonly button: string; readonly text: string } } = {
   contacts: {
     button: 'Allow contacts',
@@ -258,7 +247,6 @@ export function SearchPanel({
   data,
   overlay,
   onDone,
-  onQuery,
   settingsAtStart = false,
 }: {
   state: LauncherState;
@@ -267,8 +255,6 @@ export function SearchPanel({
   overlay: boolean;
   /** The person opened a result or closed the overlay. */
   onDone: () => void;
-  /** Called with true while the panel has something that Back closes (a query or a menu), and false again. */
-  onQuery?: (open: boolean) => void;
   /** Opens with Search settings (the launcher settings' link). */
   settingsAtStart?: boolean;
 }) {
@@ -287,12 +273,8 @@ export function SearchPanel({
   const [recents, updateRecents] = useRecents();
   const apps = useApps(state.apps);
   const installed = useMemo(() => new Set(state.apps.map(app => app.packageName)), [state.apps]);
-  const typed = query !== '';
-  const layered = typed || menu !== null || settingsOpen;
-  // The newest callback, without a new call on every render of the parent.
-  const onQueryNow = useRef(onQuery);
-  onQueryNow.current = onQuery;
-  useEffect(() => onQueryNow.current?.(layered), [layered]);
+  // Back closes the panel over a page; in a pane of the map it empties the field.
+  useLayer(() => (overlay ? finish() : setQuery('')), { open: overlay || query !== '', holds: overlay });
 
   // An overlay takes the keyboard at once; a search pane when it comes on screen. With "Keyboard at once" off, a tap on
   // the field opens it.
@@ -312,6 +294,9 @@ export function SearchPanel({
     const visible = new Map([...apps].filter(([packageName]) => !settings.handlers.hidden.includes(packageName)));
     return shortcutsByPerson(shortcuts, personShortcuts(shortcuts), visible);
   }, [shortcuts, settings, apps]);
+
+  // The private space locked: a menu of one of its apps goes too (README R90).
+  useEffect(() => setMenu(null), [state.privateApps]);
 
   const recentKeys = useMemo(() => recents.map(recentKey), [recents]);
 
@@ -375,10 +360,7 @@ export function SearchPanel({
     switch (result.kind) {
       case 'calc':
       case 'convert':
-        navigator.clipboard.writeText(result.value).then(
-          () => notify(`Copied ${result.value}`),
-          () => notify('The clipboard refused the copy'),
-        );
+        copy(result.value);
         return;
       case 'app':
         launch(data, result.app.packageName, element);
@@ -453,10 +435,7 @@ export function SearchPanel({
         finish();
         return;
       case 'copy':
-        navigator.clipboard.writeText(run.text).then(
-          () => notify(`Copied ${run.text}`),
-          () => notify('The clipboard refused the copy'),
-        );
+        copy(run.text);
         return;
     }
   };
@@ -496,8 +475,8 @@ export function SearchPanel({
       ...(tile === null ? [] : [{ label: 'Add to Home', icon: 'home' as const, run: () => addToHome(state, data, tile) }]),
       // A typed link: the add sheet with its live preview (README R61).
       ...(result.kind === 'quick' && result.action === 'browse' ? [{ label: 'Add site to Florb…', icon: 'grid' as const, run: () => call({ type: 'openAddSite', url: result.value }) }] : []),
-      ...(result.kind === 'app' ? appEntries(result.app.packageName) : []),
-      ...(app === null ? [] : [{ label: `Never show ${app.label} in search`, icon: 'remove' as const, run: () => neverShow(app.packageName, null) }]),
+      ...(result.kind === 'app' ? appEntries(result.app.packageName, result.app.private) : []),
+      ...(app === null || app.private === true ? [] : [{ label: `Never show ${app.label} in search`, icon: 'remove' as const, run: () => neverShow(app.packageName, null) }]),
       ...(recent
         ? [
             { label: 'Remove from recent', icon: 'remove' as const, run: () => updateRecents(list => forget(list, result.key)) },
@@ -569,13 +548,17 @@ export function SearchPanel({
           </div>
         ))}
         <div class="search-row-body">
-          <div class="search-line">
+          <div class="search-line" role="button" tabIndex={0} aria-label={`${titleOf(result, apps, recent)}, ${subtitleOf(result, apps, recent)}`}>
             <span class="search-icon">
               <ResultIcon result={result} data={data} />
             </span>
             <div class="search-words">
-              <div class="search-title">{titleOf(result, apps, recent)}</div>
-              <div class="search-subtitle">{subtitleOf(result, apps, recent)}</div>
+              <div class="search-title" dir="auto">
+                {titleOf(result, apps, recent)}
+              </div>
+              <div class="search-subtitle" dir="auto">
+                {subtitleOf(result, apps, recent)}
+              </div>
             </div>
           </div>
           {chips.length > 0 && (
@@ -586,7 +569,6 @@ export function SearchPanel({
                   class="search-chip"
                   aria-label={chip.label}
                   onPointerDown={event => {
-                    event.stopPropagation();
                     const element = event.currentTarget as HTMLElement;
                     press(event, {
                       onTap: () => open(chip.result, null),
@@ -615,28 +597,18 @@ export function SearchPanel({
   const missing = (['contacts', 'calendar'] as const).filter(permission => !state.access[permission] && isOn(settings, permission));
 
   return (
-    <div class={`search-panel${overlay ? ' floating' : ''}`} onPointerDown={event => press(event, { onTap: () => input.current?.blur() })}>
+    <div class={`search-panel${overlay ? ' floating' : ''}`} onPointerDown={onTap(() => input.current?.blur())}>
       <div class="search-head" style={{ paddingTop: `${state.insets.top + 8}px` }} onPointerDown={event => event.stopPropagation()}>
-        <input
-          ref={input}
-          class="search"
-          type="search"
-          value={query}
+        <SearchField
+          inputRef={input}
+          label="Search"
           placeholder="Search apps, contacts, the web"
-          autocomplete="off"
-          autocorrect="off"
-          autocapitalize="off"
-          spellcheck={false}
-          enterKeyHint="go"
-          onInput={event => setQuery(event.currentTarget.value)}
-          onKeyDown={event => {
-            if (event.key === 'Enter' && settings.enterOpensFirst && results[0] !== undefined) {
-              open(results[0], null);
-            }
-          }}
+          value={query}
+          onInput={setQuery}
+          onGo={() => settings.enterOpensFirst && results[0] !== undefined && open(results[0], null)}
         />
         {overlay && (
-          <button class="gear" aria-label="Close search" onPointerDown={event => press(event, { onTap: finish })}>
+          <button class="gear" aria-label="Close search" onPointerDown={onTap(finish)}>
             ✕
           </button>
         )}
@@ -656,22 +628,17 @@ export function SearchPanel({
               {missing.map(permission => (
                 <div key={permission}>
                   <p>{PERMISSION_NAMES[permission].text}</p>
-                  <button class="search-allow" onPointerDown={event => press(event, { onTap: () => call({ type: 'requestPermission', permission }) })}>
+                  <button class="search-allow" onPointerDown={onTap(() => call({ type: 'requestPermission', permission }))}>
                     {PERMISSION_NAMES[permission].button}
                   </button>
                 </div>
               ))}
               <button
                 class="search-settings-link"
-                onPointerDown={event => {
-                  event.stopPropagation();
-                  press(event, {
-                    onTap: () => {
-                      input.current?.blur();
-                      setSettingsOpen(true);
-                    },
-                  });
-                }}
+                onPointerDown={onTap(() => {
+                  input.current?.blur();
+                  setSettingsOpen(true);
+                })}
               >
                 Search settings
               </button>
@@ -685,8 +652,7 @@ export function SearchPanel({
       {settingsOpen && (
         <SearchSettingsSheet
           settings={settings}
-          apps={state.apps}
-          bottom={state.insets.bottom + state.insets.dots}
+          apps={launcher.apps}
           permissions={missing.map(permission => ({ label: PERMISSION_NAMES[permission].button, run: () => call({ type: 'requestPermission', permission }) }))}
           onClose={() => setSettingsOpen(false)}
         />

@@ -17,13 +17,16 @@ sealed interface FlorbAction {
   /** The `florb://` address of this action. [FlorbActions.parse] gives the same action back. */
   val uri: String
 
-  data object Home : FlorbAction { override val uri = action("home") }
-  data object NextPane : FlorbAction { override val uri = action("next") }
-  data object PreviousPane : FlorbAction { override val uri = action("previous") }
-  data object Drawer : FlorbAction { override val uri = action("drawer") }
-  data object Search : FlorbAction { override val uri = action("search") }
-  data object Recents : FlorbAction { override val uri = action("recents") }
-  data object GridMenu : FlorbAction { override val uri = action("gridMenu") }
+  /** Needs the launcher on screen: [LauncherActions] runs it. [FlorbActionActivity] runs the others. */
+  sealed interface OnLauncher : FlorbAction
+
+  data object Home : OnLauncher { override val uri = action("home") }
+  data object NextPane : OnLauncher { override val uri = action("next") }
+  data object PreviousPane : OnLauncher { override val uri = action("previous") }
+  data object Drawer : OnLauncher { override val uri = action("drawer") }
+  data object Search : OnLauncher { override val uri = action("search") }
+  data object Recents : OnLauncher { override val uri = action("recents") }
+  data object GridMenu : OnLauncher { override val uri = action("gridMenu") }
   data object Notifications : FlorbAction { override val uri = action("notifications") }
   data object Lock : FlorbAction { override val uri = action("lock") }
   data object Settings : FlorbAction { override val uri = action("settings") }
@@ -44,16 +47,16 @@ sealed interface FlorbAction {
   }
 
   /** The pane [paneId] on the map, wherever it is now: the action follows a moved pane (README R84). */
-  data class Pane(val paneId: String) : FlorbAction {
+  data class Pane(val paneId: String) : OnLauncher {
     override val uri = action("pane", "pane" to paneId)
   }
 
-  data class MiniPane(val paneId: String, val size: MiniSize) : FlorbAction {
+  data class MiniPane(val paneId: String, val size: MiniSize) : OnLauncher {
     override val uri = action("miniPane", "pane" to paneId, "size" to size.json)
   }
 
   /** The folder [itemId] on the grid pane [paneId]. */
-  data class Folder(val paneId: String, val itemId: String) : FlorbAction {
+  data class Folder(val paneId: String, val itemId: String) : OnLauncher {
     override val uri = action("folder", "pane" to paneId, "item" to itemId)
   }
 
@@ -80,7 +83,8 @@ enum class MiniSize(val json: String, val width: Int, val height: Int) {
   }
 }
 
-private fun encode(value: String): String = URLEncoder.encode(value, Charsets.UTF_8).replace("+", "%20")
+/** The encoder and the decoder take the charset by name: the overloads with a Charset need Android 13. */
+private fun encode(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
 private fun action(kind: String, vararg query: Pair<String, String>): String =
   "florb://action/$kind" + if (query.isEmpty()) "" else query.joinToString("&", "?") { (key, value) -> "$key=${encode(value)}" }
@@ -198,7 +202,7 @@ object FlorbActions {
       val name = part.substring(0, equals)
       val value =
         try {
-          URLDecoder.decode(part.substring(equals + 1).replace("+", "%2B"), Charsets.UTF_8)
+          URLDecoder.decode(part.substring(equals + 1).replace("+", "%2B"), "UTF-8")
         } catch (_: IllegalArgumentException) {
           throw Refused("$name is not encoded right")
         }

@@ -12,12 +12,15 @@
  *
  * Plain TypeScript without DOM types: React Native, the layout editor and the tests use it too.
  */
+import { isObject } from '../../../src/util';
 import { PAGE_DOTS_HOLD_MS, isIconPackId, type IconPackId, type MapCell, type PageDots } from '../../../src/config';
+import { keep } from './keep';
 import { MAP_LIMIT, PANE_ID_LIMIT } from './actions';
-import { COLOR_SOURCES, InvalidDataError, KEYS, PANE_KEY_PREFIX, parseDock, parseIconTile, type ColorSource, type DockEntry, type GridItem, type IconTile, type LauncherData } from './model';
+import { COLOR_SOURCES, KEYS, fail, needObject, PANE_KEY_PREFIX, parseDock, parseIconTile, toJson, type ColorSource, type DockEntry, type GridItem, type IconTile, type LauncherData } from './model';
 import { isPackageName, type AppEntry, type FocusAccess, type FocusState, type Json } from './protocol';
 import { FLORB_ACTIONS, type FlorbActionKind } from './florbActions';
 import { parseContextRule, type ContextRule } from './rules/context';
+import { ruleText } from './rules/rule';
 
 export const FOCUS_LIMITS = {
   modes: 12,
@@ -146,24 +149,11 @@ export function hasRules(focus: FocusData): boolean {
 
 // --- Parsing --------------------------------------------------------------------------------------------------------
 
-function fail(message: string): never {
-  throw new InvalidDataError(message);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 export function isModeId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= FOCUS_LIMITS.id && [...value].every(char => ID_CHARS.includes(char));
 }
 
-function text(value: unknown, limit: number, what: string): string {
-  if (typeof value !== 'string' || value.trim().length === 0 || value.length > limit) {
-    fail(`${what} is not text of 1 to ${limit} characters`);
-  }
-  return value;
-}
+const text = (value: unknown, limit: number, what: string) => ruleText(value, limit, what, fail);
 
 function ids(value: unknown, limit: number, what: string, check: (id: string) => boolean = () => true): string[] {
   if (!Array.isArray(value) || value.length > limit) {
@@ -189,9 +179,7 @@ function coordinate(value: unknown, what: string): number {
 }
 
 function parsePanes(value: unknown, what: string): Record<string, MapCell | null> {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   const panes: Record<string, MapCell | null> = {};
   const cells = new Set<string>();
   for (const [paneId, at] of Object.entries(value)) {
@@ -206,7 +194,7 @@ function parsePanes(value: unknown, what: string): Record<string, MapCell | null
     if (!isObject(at)) {
       fail(`${where} is not a map cell {x, y} or null`);
     }
-    const cell = { x: coordinate(at.x, `${where}.x`), y: coordinate(at.y, `${where}.y`) };
+    const cell = keep(at, { x: coordinate(at.x, `${where}.x`), y: coordinate(at.y, `${where}.y`) });
     const key = `${cell.x},${cell.y}`;
     if (cells.has(key)) {
       fail(`${what} puts two panes at ${key}`);
@@ -230,7 +218,7 @@ function parseGrid(value: unknown, what: string): GridChanges {
   if (hide.some(itemId => Object.hasOwn(swap, itemId))) {
     fail(`${what} hides and swaps the same tile`);
   }
-  return { hide, swap };
+  return keep(value, { hide, swap });
 }
 
 function parsePageDots(value: unknown, what: string): PageDots {
@@ -241,25 +229,15 @@ function parsePageDots(value: unknown, what: string): PageDots {
   if (typeof holdMs !== 'number' || !Number.isInteger(holdMs) || holdMs < PAGE_DOTS_HOLD_MS[0] || holdMs > PAGE_DOTS_HOLD_MS[1]) {
     fail(`${what}.holdMs is not a whole number from ${PAGE_DOTS_HOLD_MS[0]} to ${PAGE_DOTS_HOLD_MS[1]}`);
   }
-  return { shown: value.shown, holdMs };
+  return keep(value, { shown: value.shown, holdMs });
 }
 
-const MODE_KEYS = ['id', 'name', 'panes', 'grids', 'dock', 'iconPack', 'colors', 'pageDots', 'hideApps', 'when'];
-
 function parseMode(value: unknown, what: string): FocusMode {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
-  const extra = Object.keys(value).find(key => !MODE_KEYS.includes(key));
-  if (extra !== undefined) {
-    fail(`${what} has the unknown key ${extra.slice(0, 40)}`);
-  }
+  needObject(value, what);
   if (!isModeId(value.id)) {
     fail(`${what}.id is not 1 to ${FOCUS_LIMITS.id} characters of a to z, 0 to 9 and -`);
   }
-  if (!isObject(value.grids)) {
-    fail(`${what}.grids is not an object`);
-  }
+  needObject(value.grids, `${what}.grids`);
   const iconPack = value.iconPack;
   if (iconPack !== undefined && iconPack !== null && (typeof iconPack !== 'string' || !isIconPackId(iconPack))) {
     fail(`${what}.iconPack is not an icon pack id or null`);
@@ -267,7 +245,7 @@ function parseMode(value: unknown, what: string): FocusMode {
   if (value.colors !== undefined && !(COLOR_SOURCES as ReadonlyArray<unknown>).includes(value.colors)) {
     fail(`${what}.colors is not one of ${COLOR_SOURCES.join(', ')}`);
   }
-  return {
+  return keep(value, {
     id: value.id,
     name: text(value.name, FOCUS_LIMITS.name, `${what}.name`),
     panes: parsePanes(value.panes, `${what}.panes`),
@@ -278,13 +256,11 @@ function parseMode(value: unknown, what: string): FocusMode {
     ...(value.pageDots === undefined ? {} : { pageDots: parsePageDots(value.pageDots, `${what}.pageDots`) }),
     hideApps: ids(value.hideApps, FOCUS_LIMITS.apps, `${what}.hideApps`, isPackageName),
     ...(value.when === undefined ? {} : { when: parseContextRule(value.when, `${what}.when`, fail) }),
-  };
+  });
 }
 
 function parseAutomation(value: unknown, what: string): Automation {
-  if (!isObject(value)) {
-    fail(`${what} is not an object`);
-  }
+  needObject(value, what);
   if (!isModeId(value.id)) {
     fail(`${what}.id is not 1 to ${FOCUS_LIMITS.id} characters of a to z, 0 to 9 and -`);
   }
@@ -293,7 +269,7 @@ function parseAutomation(value: unknown, what: string): Automation {
   if (typeof then !== 'string' || kind === null || !AUTOMATION_ACTIONS.some(action => action.kind === kind)) {
     fail(`${what}.then is not a florb://action/ address of ${AUTOMATION_ACTIONS.map(action => action.kind).join(', ')}`);
   }
-  return { id: value.id, name: text(value.name, FOCUS_LIMITS.name, `${what}.name`), when: parseContextRule(value.when, `${what}.when`, fail), then };
+  return keep(value, { id: value.id, name: text(value.name, FOCUS_LIMITS.name, `${what}.name`), when: parseContextRule(value.when, `${what}.when`, fail), then });
 }
 
 export function parseFocus(value: unknown, what: string = KEYS.focus): FocusData {
@@ -312,7 +288,7 @@ export function parseFocus(value: unknown, what: string = KEYS.focus): FocusData
   if (new Set(automations.map(automation => automation.id)).size !== automations.length) {
     fail(`${what} has two automations with the same id`);
   }
-  return { modes, automations };
+  return keep(value, { modes, automations });
 }
 
 /** The modes of the stored launcher data. Missing key: no modes. A broken key throws `InvalidDataError`. */
@@ -322,7 +298,7 @@ export function focusOf(data: Readonly<Record<string, Json>>): FocusData {
 }
 
 export function toFocusJson(focus: FocusData): Json {
-  return focus as unknown as Json;
+  return toJson(focus);
 }
 
 // --- Applying a mode ------------------------------------------------------------------------------------------------
@@ -355,7 +331,7 @@ export function withMode(data: LauncherData, mode: FocusMode | null): LauncherDa
   if (mode === null) {
     return data;
   }
-  const panes = Object.fromEntries(Object.entries(data.panes).map(([paneId, pane]) => [paneId, { items: shownItems(pane.items, mode.grids[paneId]) }]));
+  const panes = Object.fromEntries(Object.entries(data.panes).map(([paneId, pane]) => [paneId, { ...pane, items: shownItems(pane.items, mode.grids[paneId]) }]));
   return { ...data, panes, dock: mode.dock ?? data.dock };
 }
 

@@ -333,6 +333,12 @@ describe('server address', () => {
   it('accepts https and a local test server only', () => {
     expect(checkServer(' https://florb-sync.example.com/ ')).toBe('https://florb-sync.example.com');
     expect(checkServer('http://localhost:8787')).toBe('http://localhost:8787');
+    // The live socket sends this text as its Origin, and the server compares it with its own.
+    for (const typed of ['HTTPS://Florb-Sync.Example.com', 'https://florb-sync.example.com:443/', 'https://florb-sync.example.com/editor/#x']) {
+      expect(checkServer(typed)).toBe(new URL(typed).origin);
+    }
+    expect(checkServer('http://LOCALHOST:8787/editor/')).toBe('http://localhost:8787');
+    expect(checkServer('https://example.com:8443')).toBe('https://example.com:8443');
     expect(checkServer('http://example.com')).toBeNull();
     expect(checkServer('https://')).toBeNull();
   });

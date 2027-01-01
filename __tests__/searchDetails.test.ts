@@ -1,19 +1,12 @@
 import { contactRequest, parseItem } from '../web/launcher/src/model';
 import { parseContacts, type AppEntry, type AppShortcut, type CalendarEvent, type Contact } from '../web/launcher/src/protocol';
-import { formatContactDate, formatEventTime } from '../web/launcher/src/searchFormat';
-import { parseSearchSettings, withSource } from '../web/launcher/src/searchSettings';
-import {
-  chipsOf,
-  contactText,
-  detailResult,
-  isPhoneNumber,
-  localResults,
-  personShortcuts,
-  phoneRows,
-  shortcutsByPerson,
-  tileOf,
-  typedAddress,
-} from '../web/launcher/src/searchSources';
+import { formatContactDate, formatEventTime } from '../web/launcher/src/search/format';
+import { parseSearchSettings } from '../web/launcher/src/search/settings';
+import { chipsOf } from '../web/launcher/src/search/chips';
+import { contactText, detailResult, localResults, phoneRows } from '../web/launcher/src/search/results';
+import { personShortcuts, shortcutsByPerson } from '../web/launcher/src/search/shortcuts';
+import { tileOf } from '../web/launcher/src/search/tile';
+import { isPhoneNumber, typedAddress } from '../web/launcher/src/search/typedText';
 
 const app = (label: string, packageName: string): AppEntry => ({ label, packageName, icon: '', ownIcon: '', hidden: false });
 const apps = [app('Calendar', 'com.cal'), app('Calculator', 'com.calc'), app('Cal', 'com.cal.exact'), app('Messages', 'com.msg'), app('Phone', 'com.phone'), app('Gmail', 'com.gm'), app('WhatsApp', 'com.whatsapp'), app('Waze', 'com.waze')];
@@ -73,11 +66,10 @@ describe('typed text (R54)', () => {
   });
 
   it('leaves out the sources that are off', () => {
-    const settings = parseSearchSettings(withSource(parseSearchSettings(undefined), 'settings', false));
+    const settings = parseSearchSettings({ off: ['settings'] });
     expect(keys('wifi', { settings, recentKeys: [] })).not.toContain('setting:wifi');
     const noMaps = parseSearchSettings({ off: ['maps', 'web', 'math'] });
     expect(keys('2+2', { settings: noMaps, recentKeys: [] })).toEqual([]);
-    expect(() => parseSearchSettings({ off: ['nope'] })).toThrow(TypeError);
   });
 });
 

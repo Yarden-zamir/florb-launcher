@@ -1,5 +1,7 @@
 import { parseProviderItems, parseQueryId, type AppEntry, type AppShortcut } from '../web/launcher/src/protocol';
-import { calculate, convertUnits, localResults, stillMatching } from '../web/launcher/src/searchSources';
+import { calculate } from '../web/launcher/src/search/calculator';
+import { localResults, stillMatching } from '../web/launcher/src/search/results';
+import { convertUnits } from '../web/launcher/src/search/units';
 
 const app = (label: string, packageName: string): AppEntry => ({ label, packageName, icon: '', ownIcon: '', hidden: false });
 

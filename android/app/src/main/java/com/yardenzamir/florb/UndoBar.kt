@@ -61,6 +61,4 @@ class UndoBar(context: Context) : LinearLayout(context) {
     removeCallbacks(hide)
     animate().alpha(0f).setDuration(150).withEndAction { visibility = GONE }.start()
   }
-
-  private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

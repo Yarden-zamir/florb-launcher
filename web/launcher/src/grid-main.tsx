@@ -1,11 +1,4 @@
-import { render } from 'preact';
-import './styles.css';
-import { startIconCheck } from './ui/iconCheck';
 import { GridApp } from './grid/GridApp';
+import { mount } from './ui/Page';
 
-const root = document.getElementById('app');
-if (root === null) {
-  throw new Error('The page has no #app element');
-}
-render(<GridApp />, root);
-startIconCheck();
+mount(GridApp);

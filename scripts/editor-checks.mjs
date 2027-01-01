@@ -43,11 +43,11 @@ const storage = {
   delete: async key => data.delete(key),
 };
 const live = nodeLive({ ping: LIVE_PING, pong: LIVE_PONG, onClose: socket => closeLive(live.state, storage, socket, Date.now()) });
-const context = () => ({ identity: { name: 'checks' }, now: Date.now(), newId: () => crypto.randomUUID(), fetch, live: liveOf(live.state, Date.now()) });
+const apiContext = () => ({ identity: { name: 'checks' }, now: Date.now(), newId: () => crypto.randomUUID(), fetch, live: liveOf(live.state, Date.now()) });
 /** A call of the phone: a write here reaches the open editor through its live socket. */
 const call = async (method, path, body) => {
   const request = new Request(`http://editor.test${path}`, { method, headers: { 'content-type': 'application/json', 'x-florb-client': 'phone' }, body: body === undefined ? undefined : JSON.stringify(body) });
-  const response = await handleApi(storage, request, context());
+  const response = await handleApi(storage, request, apiContext());
   return { status: response.status, body: await response.json() };
 };
 
@@ -67,15 +67,23 @@ const report = {
   panes: { aw: { width: 440, height: 776 } },
 };
 assert.equal((await call('PUT', '/api/widgets', report)).status, 200);
+assert.equal((await call('PUT', '/api/apps', { apps: [{ label: 'Kiwi', packageName: 'com.example.kiwi' }] })).status, 200);
 
+/** The Access session of the browser ended. */
+let signedOut = false;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   const url = new URL(req.url ?? '/', 'http://editor.test');
+  if (signedOut && url.pathname.startsWith('/api/')) {
+    // Access answers an ended session with a redirect to its login.
+    res.writeHead(302, { location: 'http://login.test/' }).end();
+    return;
+  }
   if (url.pathname.startsWith('/api/')) {
     const request = new Request(url, { method: req.method, headers: { 'content-type': 'application/json', 'x-florb-client': String(req.headers['x-florb-client'] ?? '') }, body: chunks.length > 0 ? Buffer.concat(chunks) : undefined });
-    const response = await handleApi(storage, request, context());
+    const response = await handleApi(storage, request, apiContext());
     res.writeHead(response.status, { 'content-type': 'application/json' }).end(await response.text());
     return;
   }
@@ -88,6 +96,10 @@ const server = createServer(async (req, res) => {
   res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
 });
 server.on('upgrade', (req, socket, head) => {
+  if (signedOut) {
+    socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+    return;
+  }
   const client = new URL(req.url ?? '/', 'http://editor.test').searchParams.get('client') ?? '';
   live.upgrade(req, socket, head, ws => acceptLive(live.state, storage, ws, { identity: 'checks', client }, Date.now()));
 });
@@ -114,10 +126,34 @@ async function check(name, run) {
   }
 }
 
-const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
+const context = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
+context.setDefaultTimeout(5_000);
 // The fonts come from Google; the checks run without the network.
-await page.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
-await page.goto(`http://127.0.0.1:${address.port}/editor/`);
+await context.route(/fonts\.(googleapis|gstatic)\.com/, route => route.abort());
+const pageErrors = [];
+async function openEditor() {
+  const opened = await context.newPage();
+  opened.on('pageerror', problem => pageErrors.push(problem.message));
+  await opened.goto(`http://127.0.0.1:${address.port}/editor/`);
+  await opened.locator('.topbar').waitFor();
+  return opened;
+}
+let page = await openEditor();
+
+const stored = async () => (await call('GET', '/api/config')).body.current;
+/** Clicks Save (or runs `press`) and answers the next version on the server. */
+async function save(press = () => page.getByRole('button', { name: 'Save' }).click()) {
+  const { revision } = await stored();
+  await press();
+  for (let tries = 0; tries < 50; tries++) {
+    const current = await stored();
+    if (current.revision !== revision) {
+      return current;
+    }
+    await page.waitForTimeout(50);
+  }
+  throw new Error('The save never reached the server');
+}
 await page.locator('[data-tip^="Widgets, off the map"]').click();
 const phone = page.locator('.widget-grid-phone');
 await phone.waitFor();
@@ -163,12 +199,7 @@ await check('the pane background: none, the card colour, a colour with its opaci
 });
 
 await check('Save writes the new box, the new size and the background to the server', async () => {
-  await page.getByRole('button', { name: 'Save' }).click();
-  let current = (await call('GET', '/api/config')).body.current;
-  for (let tries = 0; current.revision < 2 && tries < 50; tries++) {
-    await page.waitForTimeout(100);
-    current = (await call('GET', '/api/config')).body.current;
-  }
+  const current = await save();
   assert.equal(current.revision, 2);
   const stored = current.config.panes.find(candidate => candidate.id === 'aw').appWidgets;
   assert.equal(stored.background, '#00000080');
@@ -186,17 +217,11 @@ await check('focus modes: add a mode, put an off-map pane on a cell, hide the pa
   await card.getByPlaceholder('Work').fill('Deep Work');
   await card.getByPlaceholder('Work').press('Enter');
   await card.getByRole('button', { name: 'Add mode' }).click();
-  await card.locator('.focus-chips .chip', { hasText: 'Deep Work' }).waitFor();
+  await card.locator('.chips .chip', { hasText: 'Deep Work' }).waitFor();
   await card.locator('.field-row', { hasText: 'Widgets' }).locator('select').selectOption('1,0');
   await card.locator('.seg[aria-label="Page dots"]').getByRole('button', { name: 'Hide' }).click();
   await page.screenshot({ path: join(SHOTS, 'editor-focus.png'), fullPage: true });
-  const before = (await call('GET', '/api/config')).body.current.revision;
-  await page.getByRole('button', { name: 'Save' }).click();
-  let current = (await call('GET', '/api/config')).body.current;
-  for (let tries = 0; current.revision === before && tries < 50; tries++) {
-    await page.waitForTimeout(100);
-    current = (await call('GET', '/api/config')).body.current;
-  }
+  const current = await save();
   const focus = current.config.appData['https://appassets.androidplatform.net'].focus;
   assert.deepEqual(focus, { modes: [{ id: 'deep-work', name: 'Deep Work', panes: { aw: { x: 1, y: 0 } }, grids: {}, hideApps: [], pageDots: { shown: false, holdMs: 400 } }], automations: [] });
 });
@@ -220,13 +245,7 @@ await check('focus rules: "Turn on when" makes a rule of a time window and a Wi-
   await ssid.press('Enter');
   await shows('On Wi-Fi Home net');
   await page.screenshot({ path: join(SHOTS, 'editor-focus-rules.png'), fullPage: true });
-  const before = (await call('GET', '/api/config')).body.current.revision;
-  await page.getByRole('button', { name: 'Save' }).click();
-  let current = (await call('GET', '/api/config')).body.current;
-  for (let tries = 0; current.revision === before && tries < 50; tries++) {
-    await page.waitForTimeout(100);
-    current = (await call('GET', '/api/config')).body.current;
-  }
+  const current = await save();
   const mode = current.config.appData['https://appassets.androidplatform.net'].focus.modes[0];
   assert.deepEqual(mode.when, {
     match: 'any',
@@ -246,20 +265,14 @@ await check('automations: when headphones connect, turn on a focus mode; Save st
   await automation.waitFor();
   const field = name => automation.locator('.field-row').filter({ has: page.locator('.field-label').getByText(name, { exact: true }) }).locator('select');
   // "Go to a pane" names the pane, not its cell, so it follows a moved pane (README R84).
-  await automation.locator('select[data-then]').selectOption('pane');
+  await field('Action').selectOption('pane');
   await field('Pane').selectOption('drawer');
   await automation.locator('[data-then-address]').getByText('florb://action/pane?pane=drawer').waitFor();
-  await automation.locator('select[data-then]').selectOption('focus');
+  await field('Action').selectOption('focus');
   await field('Mode').selectOption('deep-work');
   await automation.locator('[data-then-address]').getByText('florb://action/focus?mode=deep-work').waitFor();
   await page.screenshot({ path: join(SHOTS, 'editor-automation.png'), fullPage: true });
-  const before = (await call('GET', '/api/config')).body.current.revision;
-  await page.getByRole('button', { name: 'Save' }).click();
-  let current = (await call('GET', '/api/config')).body.current;
-  for (let tries = 0; current.revision === before && tries < 50; tries++) {
-    await page.waitForTimeout(100);
-    current = (await call('GET', '/api/config')).body.current;
-  }
+  const current = await save();
   assert.deepEqual(current.config.appData['https://appassets.androidplatform.net'].focus.automations, [
     { id: 'music', name: 'Music', when: { match: 'all', conditions: [{ kind: 'headphones' }] }, then: 'florb://action/focus?mode=deep-work' },
   ]);
@@ -294,19 +307,204 @@ await check('folder styles: the global style in the Grid tab, and a dynamic fold
   await page.locator('.folder-style[data-level="one"] .seg[aria-label="Name"]').getByRole('button', { name: 'Hidden' }).click();
   await page.getByText('The rule sorts the apps, so this folder has no order of its own.', { exact: false }).waitFor();
   await page.screenshot({ path: join(SHOTS, 'editor-folder-style.png'), fullPage: true });
-  const before = (await call('GET', '/api/config')).body.current.revision;
-  await page.getByRole('button', { name: 'Save' }).click();
-  let current = (await call('GET', '/api/config')).body.current;
-  for (let tries = 0; current.revision === before && tries < 50; tries++) {
-    await page.waitForTimeout(100);
-    current = (await call('GET', '/api/config')).body.current;
-  }
+  const current = await save();
   const data = current.config.appData['https://appassets.androidplatform.net'];
   assert.deepEqual(data.grid.folderStyle, { columns: 4 });
   const saved = data['pane:home'].items.find(item => item.tile.kind === 'dynamic');
   assert.equal(saved?.tile.cover, true);
   assert.deepEqual(saved?.tile.style, { hideName: true });
 });
+
+const homeItems = config => config.appData['https://appassets.androidplatform.net']['pane:home'].items;
+const HOME = '[data-tip^="Home at 0, 0"]';
+const nameField = () => page.locator('.inspector label.field-row', { hasText: 'Name' }).locator('input').first();
+
+await check('the draft survives the end of the sign-in, a reload and a closed tab (RC27)', async () => {
+  await page.locator('[data-tip^="Riffle at"]').click();
+  await nameField().fill('My Riffle');
+  await nameField().press('Enter');
+  signedOut = true;
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Your edits stay in this browser').waitFor();
+  assert.equal(await nameField().inputValue(), 'My Riffle');
+  assert.equal(await page.getByRole('button', { name: 'Save' }).isDisabled(), true);
+  await page.screenshot({ path: join(SHOTS, 'editor-signed-out.png') });
+  // The person signs in: Access sends the browser back to a new page.
+  signedOut = false;
+  await page.getByRole('button', { name: 'Sign in again' }).click();
+  await page.getByText('Your unsaved edits are back.').waitFor();
+  await page.close({ runBeforeUnload: false });
+  page = await openEditor();
+  await page.locator('[data-tip^="My Riffle at"]').click();
+  const current = await save();
+  assert(current.config.panes.some(candidate => candidate.label === 'My Riffle'));
+  await page.getByText('Saved', { exact: true }).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem('florb.editor.draft')), null);
+});
+
+await check('a sign-in in another tab ends "signed out" without a reload, and the page asks before it closes only when the draft is not stored', async () => {
+  signedOut = true;
+  await page.locator('[data-tip^="My Riffle at"]').click();
+  await nameField().fill('Riffle');
+  await nameField().press('Enter');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Your edits stay in this browser').waitFor();
+  const asks = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  assert.equal(await asks(), false);
+  await page.evaluate(() => localStorage.clear());
+  assert.equal(await asks(), true);
+  signedOut = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.getByText('Your edits stay in this browser').waitFor({ state: 'detached' });
+  await save();
+});
+
+await check('a conflict while the tab was closed: both choices show, and Keep my edit saves the draft (RC14, RC27)', async () => {
+  await page.locator('[data-tip^="Riffle at"]').click();
+  await nameField().fill('Draft');
+  await nameField().press('Enter');
+  await page.close();
+  const current = await stored();
+  const theirs = { ...current.config, settings: { ...current.config.settings, hiddenApps: ['com.example.theirs'] } };
+  assert.equal((await call('PUT', '/api/config', { baseRevision: current.revision, editedAt: Date.now(), client: 'phone', config: theirs })).status, 200);
+  page = await openEditor();
+  await page.getByText('The layout changed on the server while you edited').waitFor();
+  await page.getByRole('button', { name: 'Keep my edit' }).click();
+  const saved = await save();
+  assert(saved.config.panes.some(candidate => candidate.label === 'Draft'));
+  const history = (await call('GET', '/api/history')).body.history;
+  assert.equal(history[0].revision, current.revision + 1);
+});
+
+await check('⌘S or Ctrl+S saves the text of the field that still has the focus', async () => {
+  await page.locator('[data-tip^="Draft at"]').click();
+  await nameField().fill('Riffle');
+  const current = await save(() => nameField().press('Control+s'));
+  assert(current.config.panes.some(candidate => candidate.label === 'Riffle'));
+});
+
+await check('the keyboard alone adds, moves, selects and removes a tile, and moves a pane', async () => {
+  await page.locator(HOME).focus();
+  await page.keyboard.press('Enter');
+  await page.getByPlaceholder('Search apps').fill('kiwi');
+  await page.getByRole('button', { name: 'Add Kiwi' }).focus();
+  await page.keyboard.press('Enter');
+  const tile = page.locator('.item[aria-label^="Kiwi, column"]');
+  const label = async () => (await tile.getAttribute('aria-label')) ?? '';
+  const [, col, row] = (await label()).match(/column (\d+), row (\d+)/).map(Number);
+  await tile.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await label(), `Kiwi, column ${col + 1}, row ${row}`);
+  await page.keyboard.press('Enter');
+  await page.locator('.item.selected[aria-label^="Kiwi"]').waitFor();
+  await page.keyboard.press('Delete');
+  await tile.waitFor({ state: 'detached' });
+  const riffle = page.locator('[data-tip^="Riffle at"]');
+  const before = await riffle.getAttribute('data-tip');
+  await riffle.focus();
+  await page.keyboard.press('ArrowUp');
+  assert.notEqual(await riffle.getAttribute('data-tip'), before);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent?.startsWith('Riffle')), true);
+});
+
+await check('a dialog keeps the focus and gives it back; Delete in it removes no tile', async () => {
+  await page.locator(HOME).click();
+  const tiles = page.locator('.screen .item');
+  await tiles.first().focus();
+  await page.keyboard.press('Enter');
+  const count = await tiles.count();
+  await page.getByRole('button', { name: 'History' }).click();
+  await page.locator('dialog[open]').getByText('Restore', { exact: true }).first().waitFor();
+  await page.keyboard.press('Delete');
+  for (let press = 0; press < 5; press++) {
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement === document.body || document.activeElement.closest('dialog') !== null), true);
+  }
+  await page.screenshot({ path: join(SHOTS, 'editor-history.png') });
+  await page.keyboard.press('Escape');
+  await page.locator('dialog').waitFor({ state: 'detached' });
+  assert.equal(await tiles.count(), count);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'History');
+});
+
+await check('a drag keeps the text that a field did not commit yet', async () => {
+  const folder = page.locator('.folder-wrap[data-folder-kind="dynamic"]').first();
+  await folder.click();
+  await nameField().fill('Typed name');
+  const box = await folder.boundingBox();
+  assert(box !== null);
+  await page.mouse.move(box.x + 8, box.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 8, box.y + 200, { steps: 6 });
+  await page.mouse.up();
+  const current = await save();
+  assert(homeItems(current.config).some(item => item.tile.name === 'Typed name'), JSON.stringify(homeItems(current.config).map(item => item.tile.name)));
+});
+
+await check('a wide map never pushes the phone out of view, at any width; nothing scrolls the page sideways', async () => {
+  const current = await stored();
+  const wide = { ...current.config, panes: [...current.config.panes, ...[4, 5, 6, 7, 8].map(x => ({ ...current.config.panes.find(candidate => candidate.id === 'second'), id: `wide${x}`, at: { x, y: 0 } }))] };
+  assert.equal((await call('PUT', '/api/config', { baseRevision: current.revision, editedAt: Date.now(), client: 'phone', config: wide })).status, 200);
+  await page.locator('[data-tip^="Apps at 8, 0"]').waitFor();
+  await page.locator(HOME).click();
+  for (const [width, height] of [[1440, 900], [1280, 800], [1101, 800], [1000, 1000], [800, 1100], [600, 900], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(50);
+    const found = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth - window.innerWidth, phone: document.querySelector('.phone').getBoundingClientRect().toJSON(), home: document.querySelector('.map-cell.home').getBoundingClientRect().toJSON() }));
+    assert(found.overflow <= 0, `${width}: the page is ${found.overflow} px too wide`);
+    assert(found.phone.left >= 0 && found.phone.right <= width, `${width}: the phone goes from ${found.phone.left} to ${found.phone.right}`);
+    assert(width <= 760 || found.phone.top < 260, `${width}: the phone starts at ${found.phone.top}`);
+    await page.screenshot({ path: join(SHOTS, `editor-${width}.png`) });
+  }
+  await page.setViewportSize({ width: 1400, height: 1000 });
+});
+
+await check('edits keep fields that this version does not know: the pane, a widget tile, a focus mode and the app list', async () => {
+  const ORIGIN = 'https://appassets.androidplatform.net';
+  const current = await stored();
+  const data = current.config.appData[ORIGIN];
+  const items = [...data['pane:home'].items.filter(item => item.tile.kind !== 'widget'), { id: 'newer-widget', col: 0, row: 0, w: 1, h: 1, tile: { kind: 'widget', newer: 1, widget: { html: 'x', hosts: [] } } }];
+  const [mode] = data.focus.modes;
+  const newer = {
+    ...data,
+    'pane:home': { ...data['pane:home'], newer: 2, items },
+    drawer: { ...data.drawer, newer: 3 },
+    focus: { ...data.focus, modes: [{ ...mode, grids: { home: { hide: [], swap: {}, newer: 4 } } }] },
+  };
+  assert.equal((await call('PUT', '/api/config', { baseRevision: current.revision, editedAt: Date.now(), client: 'phone', config: { ...current.config, appData: { ...current.config.appData, [ORIGIN]: newer } } })).status, 200);
+  await page.getByText(`r${current.revision + 1}`, { exact: true }).waitFor();
+  await page.locator(HOME).click();
+  await page.locator('.item[aria-label^="Widget"]').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('textarea').first().fill('y');
+  await page.locator('textarea').first().blur();
+  const chip = page.locator('.focus-card .chips .chip', { hasText: mode.name });
+  if ((await chip.getAttribute('aria-selected')) !== 'true') {
+    await chip.click();
+  }
+  await page.locator('.focus-mode label.field-row', { hasText: 'Widget' }).last().locator('select').selectOption('hide');
+  await page.locator('[data-tip^="App list at"]').click();
+  await page.getByRole('button', { name: 'More App list columns' }).click();
+  const saved = (await save()).config.appData[ORIGIN];
+  assert.equal(saved['pane:home'].newer, 2);
+  assert.deepEqual(saved['pane:home'].items.find(item => item.id === 'newer-widget').tile, { kind: 'widget', newer: 1, widget: { html: 'y', hosts: [] } });
+  assert.deepEqual(saved.focus.modes[0].grids.home, { hide: ['newer-widget'], swap: {}, newer: 4 });
+  assert.equal(saved.drawer.newer, 3);
+});
+
+await check('a save without a network says so once, and the draft stays', async () => {
+  await context.setOffline(true);
+  await page.locator('[data-tip^="Riffle at"]').click();
+  await nameField().fill('Offline');
+  await nameField().press('Enter');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('The sync server does not answer.').waitFor();
+  assert.equal(await page.locator('.notice.error').count(), 1);
+  await context.setOffline(false);
+  assert((await save()).config.panes.some(candidate => candidate.label === 'Offline'));
+});
+
+await check('no page error in all of this', async () => assert.deepEqual(pageErrors, []));
 
 await browser.close();
 server.close();

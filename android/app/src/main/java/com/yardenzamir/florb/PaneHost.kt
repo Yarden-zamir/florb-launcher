@@ -13,7 +13,6 @@ import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.PixelCopy
@@ -23,13 +22,13 @@ import android.view.ViewOutlineProvider
 import android.view.Window
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
-import android.widget.ImageView
+import androidx.appcompat.widget.AppCompatImageView
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 
-/** A rectangle in window pixels. Plain numbers, so JVM tests cover the geometry ([PaneHostGeometry]). */
+/** A rectangle in pixels of the window or of a pane. Plain numbers, so JVM tests cover the geometry. */
 data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
   val width: Int
     get() = right - left
@@ -436,9 +435,9 @@ class MiniPane(context: Context, private val window: Window, private val host: P
     return Box(box.left + origin[0], box.top + origin[1], box.right + origin[0], box.bottom + origin[1])
   }
 
-  /** A copy of [box] of the window as it shows now, or null before Android 8 or when the copy fails. */
+  /** A copy of [box] of the window as it shows now, or null when the copy fails. */
   private fun picture(box: Box, done: (Bitmap?) -> Unit) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || box.width <= 0 || box.height <= 0) {
+    if (box.width <= 0 || box.height <= 0) {
       done(null)
       return
     }
@@ -565,7 +564,7 @@ class MiniPane(context: Context, private val window: Window, private val host: P
   }
 
   /** A round button with the "open in full" arrows, in the colours of the card. */
-  private class ExpandButton(context: Context) : ImageView(context) {
+  private class ExpandButton(context: Context) : AppCompatImageView(context) {
     var light: Boolean = false
       set(value) {
         field = value

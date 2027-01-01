@@ -3,14 +3,19 @@ package com.yardenzamir.florb
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
+import android.os.Build
+import android.os.Bundle
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction
 import android.view.animation.DecelerateInterpolator
 import android.widget.OverScroller
 import android.widget.StackView
+import androidx.annotation.RequiresApi
 import com.facebook.react.uimanager.RootView
 import com.yardenzamir.florb.PagerGestures.Axis
 import com.yardenzamir.florb.PagerGestures.Claim
@@ -56,6 +61,9 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
   private val cells = LinkedHashMap<View, Cell>()
   private var minX = 0
   private var maxY = 0
+  private var columns = 1
+  private var rows = 1
+  private val wallpaper = WallpaperOffsets(this)
 
   private val config = ViewConfiguration.get(context)
   private val touchSlop = config.scaledTouchSlop
@@ -109,6 +117,9 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
     }
     minX = cells.values.minOf { it.x }
     maxY = cells.values.maxOf { it.y }
+    columns = cells.values.maxOf { it.x } - minX + 1
+    rows = maxY - cells.values.minOf { it.y } + 1
+    wallpaper.setPages(columns, rows)
     requestLayout()
     if (hasPage(currentX, currentY)) moveTo(currentX, currentY, animate = false, notify = false)
     else moveTo(0, 0, animate = false)
@@ -129,6 +140,7 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
   /** Tells the listener when the cells on screen change: at most once per scroll step, and only on a change. */
   private fun reportOnScreen() {
     if (width == 0 || height == 0) return
+    wallpaper.moveTo(PagerGestures.wallpaperOffset(scrollX, columns, width), PagerGestures.wallpaperOffset(scrollY, rows, height))
     val next = PagerGestures.onScreen(cells.values.map { it.x to it.y }, scrollX, scrollY, width, height, minX, maxY)
     if (next != onScreen) {
       onScreen = next
@@ -147,6 +159,13 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
       getChildAt(index).measure(childWidth, childHeight)
     }
     setMeasuredDimension(width, height)
+  }
+
+  /** A rotation, a fold or a new split: a slide or a drag of the old size ends, and [onLayout] shows the current page whole. */
+  override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    super.onSizeChanged(w, h, oldw, oldh)
+    scroller.forceFinished(true)
+    endDrag()
   }
 
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -388,6 +407,38 @@ class LauncherPager(context: Context, private val listener: Listener) : ViewGrou
     if (page is SwipeContent) return page.takesSwipe(pageX, pageY, direction)
     return scrollsAt(page, pageX, pageY, direction)
   }
+
+  // TalkBack offers the pages next to this one as actions: a swipe of one finger moves its focus, not the pager.
+
+  override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+    super.onInitializeAccessibilityNodeInfo(info)
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+    for ((action, finger) in pageActions()) {
+      val (x, y) = PagerGestures.target(finger, currentX, currentY)
+      if (hasPage(x, y)) info.addAction(action)
+    }
+  }
+
+  override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val finger = pageActions().entries.firstOrNull { it.key.id == action }?.value
+      if (finger != null) {
+        val (x, y) = PagerGestures.target(finger, currentX, currentY)
+        showPage(x, y, animate = true)
+        return hasPage(x, y)
+      }
+    }
+    return super.performAccessibilityAction(action, arguments)
+  }
+
+  @RequiresApi(Build.VERSION_CODES.Q)
+  private fun pageActions(): Map<AccessibilityAction, PagerGestures.Finger> =
+    mapOf(
+      AccessibilityAction.ACTION_PAGE_LEFT to PagerGestures.Finger.RIGHT,
+      AccessibilityAction.ACTION_PAGE_RIGHT to PagerGestures.Finger.LEFT,
+      AccessibilityAction.ACTION_PAGE_UP to PagerGestures.Finger.DOWN,
+      AccessibilityAction.ACTION_PAGE_DOWN to PagerGestures.Finger.UP,
+    )
 
   companion object {
     /** True when a view under the point scrolls in the direction that the finger moves content. */

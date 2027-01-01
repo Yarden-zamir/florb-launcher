@@ -103,6 +103,8 @@ bridge.on(event => {
       throw new BridgeError('A reply reached the page listeners');
     case 'apps':
       return set({ ...state, apps: event.apps });
+    case 'profiles':
+      return set({ ...state, profiles: event.profiles, privateApps: event.privateApps });
     case 'panes':
       return set({ ...state, panes: event.panes, offMap: event.offMap });
     case 'data': {
@@ -174,7 +176,10 @@ bridge
   .request({ type: 'hello' })
   .then(value => {
     if (bridge.native) {
-      set(value as unknown as LauncherState);
+      // Parts that did not change stay the same objects, so nothing draws again for them.
+      const answer = value as unknown as LauncherState;
+      const same = Object.entries(state).filter(([key, part]) => JSON.stringify(part) === JSON.stringify(answer[key as keyof LauncherState]));
+      set({ ...answer, ...Object.fromEntries(same) });
     }
   })
   .catch(reportProblem);
@@ -288,5 +293,3 @@ export function setData(entries: Readonly<Record<string, Json>>): void {
     });
   }
 }
-
-export const isNative = bridge.native;

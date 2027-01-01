@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The folders of FileProvider: LayoutShare.kt and FileChooser.kt. -->
+<paths>
+  <cache-path name="share" path="share/" />
+  <cache-path name="captures" path="captures/" />
+</paths>

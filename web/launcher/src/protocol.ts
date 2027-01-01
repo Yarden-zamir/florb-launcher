@@ -1,5 +1,5 @@
 /**
- * The launcher bridge: the messages between Florb (LauncherBridge.kt) and a pane that acts as a launcher.
+ * The launcher bridge: the messages between Florb (BridgeMessages.kt) and a pane that acts as a launcher.
  * A pane is a web page in one cell of the page map. The bundled grid and app list panes use the bridge, and so does any
  * pane with `launcher: true`. The Kotlin side checks
  * every message again; `__tests__/protocol.test.ts` and `LauncherBridgeTest.kt` check the same examples.
@@ -8,6 +8,7 @@
  * main frame. The page sends JSON text with `florb.postMessage`; Florb answers and sends events to `florb.onmessage`.
  * The first state comes before any page script runs, in `window.__florbInit` (a document-start script).
  */
+import { isObject } from '../../../src/util';
 
 /** Any JSON value. Stored data of a launcher pane is JSON. */
 export type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json };
@@ -65,7 +66,15 @@ export type AppEntry = {
   /** Milliseconds since 1970 of the first install and of the last update. Missing in the layout editor. */
   readonly installed?: number;
   readonly updated?: number;
+  /** An app of the unlocked private space (README R90): only in `LauncherState.privateApps`. */
+  readonly private?: true;
 };
+
+/**
+ * Another profile of the person (README R90). `id` is the number in the keys of its apps (`com.app.<id>`). `other`: before
+ * Android 15, which does not tell work and cloned apps apart. A paused private space is locked.
+ */
+export type Profile = { readonly id: number; readonly kind: 'work' | 'clone' | 'private' | 'other'; readonly paused: boolean };
 
 /** Android's app categories (`ApplicationInfo.CATEGORY_*`). The same names as `LauncherAppList.CATEGORIES`. */
 export const APP_CATEGORIES = ['game', 'audio', 'video', 'image', 'social', 'news', 'maps', 'productivity', 'accessibility'] as const;
@@ -359,7 +368,7 @@ export function contactPhotoAddress(lookupKey: string): string {
   return `${LAUNCHER_ORIGIN}/private/contact/${encodeURIComponent(lookupKey)}`;
 }
 
-/** The limits of search messages. The same values as `BridgeMessages` in LauncherBridge.kt. */
+/** The limits of search messages. The same values as `BridgeMessages.kt`. */
 export const SEARCH_MESSAGE_LIMITS = {
   query: 500,
   providerName: 40,
@@ -396,6 +405,13 @@ export type LauncherState = {
    */
   readonly glance: Readonly<Record<string, string>>;
   readonly focus: FocusState;
+  /** Bundled pages only; missing in the layout editor. */
+  readonly profiles?: ReadonlyArray<Profile>;
+  /**
+   * The apps of the private space, empty while it is locked. Only the app list and search show them (`useShownApps` of
+   * data.ts). Nothing may store them: no tile, no list of apps, no recent result, no diagnostic line.
+   */
+  readonly privateApps?: ReadonlyArray<AppEntry>;
 };
 
 /** The longest status line of a pane. The same as `GlanceLines.TEXT_LIMIT`. */
@@ -467,6 +483,11 @@ export type Request =
    * grid of this origin, the page is Home, or the finger is up already.
    */
   | { readonly type: 'carryToHome'; readonly packageName: string }
+  /**
+   * Pauses the profile `profile` (`Profile.id`), or turns it on again. Answers false when Android first asks the person
+   * for the screen lock. The new state comes as a `profiles` event. Fails unless Florb is the default Home app.
+   */
+  | { readonly type: 'pauseProfile'; readonly profile: number; readonly paused: boolean }
   /**
    * A press starts on an app of this page. When the page shows in a portal (README R68), the grid of the portal leaves
    * the long press of this touch to this page, so the app can go on to Home (README R87).
@@ -590,8 +611,6 @@ export type SitePreview = {
   readonly existing: ReadonlyArray<{ readonly id: string; readonly label: string; readonly onMap: boolean }>;
 };
 
-export type RequestType = Request['type'];
-export type Envelope = Request & { readonly id?: number };
 
 export type Shortcut = { readonly id: string; readonly label: string };
 
@@ -600,6 +619,8 @@ export type LauncherEvent =
   | { readonly type: 'reply'; readonly id: number; readonly ok: true; readonly value: Json }
   | { readonly type: 'reply'; readonly id: number; readonly ok: false; readonly error: string }
   | { readonly type: 'apps'; readonly apps: ReadonlyArray<AppEntry> }
+  /** A profile paused or came back, or the private apps changed. */
+  | { readonly type: 'profiles'; readonly profiles: ReadonlyArray<Profile>; readonly privateApps: ReadonlyArray<AppEntry> }
   | { readonly type: 'panes'; readonly panes: ReadonlyArray<MapPane>; readonly offMap: ReadonlyArray<PaneRef> }
   /** Another pane or the sync server changed a key. `value` null: the key is gone. */
   | { readonly type: 'data'; readonly key: string; readonly value: Json }
@@ -718,10 +739,6 @@ export function isPackageName(value: unknown): value is string {
 
 export function isDataKey(value: unknown): value is string {
   return typeof value === 'string' && value.length >= 1 && value.length <= DATA_LIMITS.key;
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** The kinds of search actions that apps handle. The same list as `SearchPolicy.Kind` in SearchPolicy.kt. */

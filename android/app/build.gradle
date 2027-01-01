@@ -85,8 +85,8 @@ android {
         applicationId "com.yardenzamir.florb"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 37
-        versionName "4.5"
+        versionCode 38
+        versionName "5.0"
         // Test builds only: -PflorbWebDebug=true lets chrome://inspect read the panes. Release APKs keep it false.
         buildConfigField "boolean", "WEB_DEBUG", (project.findProperty("florbWebDebug") ?: "false").toString()
     }
@@ -130,6 +130,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a stub in JVM tests; LauncherBridgeTest.kt needs the real one.
     testImplementation("org.json:json:20260814")
+    // Android's real SQLite and preferences, for the move of the sync settings (SyncSettingsTest.kt). Goes with that move.
+    testImplementation("org.robolectric:robolectric:4.18.1")
 
     if (hermesEnabled.toBoolean()) {
         implementation("com.facebook.react:hermes-android")
@@ -161,3 +163,16 @@ android.sourceSets.main.assets.srcDir(webAssets)
 tasks.named("preBuild") { dependsOn copyLauncherWeb }
 // The React Native bundle task reads the whole project folder, web/launcher/dist too.
 tasks.matching { it.name.startsWith("createBundle") && it.name.endsWith("JsAndAssets") }.configureEach { dependsOn buildLauncherWeb }
+
+// MergedManifestTest.kt reads the manifest of the whole app, with the parts of the libraries.
+androidComponents {
+    onVariants(selector().withBuildType("debug")) { variant ->
+        def manifest = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST.INSTANCE)
+        tasks.withType(Test).configureEach {
+            if (name == "testDebugUnitTest") {
+                inputs.file(manifest)
+                doFirst { systemProperty "florb.mergedManifest", manifest.get().asFile.path }
+            }
+        }
+    }
+}

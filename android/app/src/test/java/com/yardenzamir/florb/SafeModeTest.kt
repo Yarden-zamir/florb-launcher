@@ -7,23 +7,23 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** README R79 (one bad event costs one event) and R80 (two crashes at start within 30 s start safe mode). */
+/** README R79 (one bad event costs one event) and R80 (two crashes within 30 s of their start, with no good start between them, start safe mode). */
 class SafeModeTest {
   private val now = 1_800_000_000_000L
 
   @Test
-  fun `two crashes at start within 30 s start safe mode, also when the next start comes much later`() {
+  fun `two crashes at start with no good start between them start safe mode, however far apart`() {
     assertTrue(CrashLoop.tripped(listOf(now - 9_000, now - 2_000)))
     assertTrue(CrashLoop.tripped(listOf(now - 600_000, now - 31_000, now - 1_000)))
+    assertTrue(CrashLoop.tripped(listOf(now - 40_000, now - 1_000)))
     // Stock Android starts Home again only after the person closes the "keeps stopping" dialog.
     assertTrue(CrashLoop.tripped(listOf(now - 300_000, now - 296_000)))
   }
 
   @Test
-  fun `one crash, or crashes far apart, start normally`() {
+  fun `no crash or one crash starts normally`() {
     assertFalse(CrashLoop.tripped(emptyList()))
     assertFalse(CrashLoop.tripped(listOf(now - 1_000)))
-    assertFalse(CrashLoop.tripped(listOf(now - 40_000, now - 1_000)))
   }
 
   @Test

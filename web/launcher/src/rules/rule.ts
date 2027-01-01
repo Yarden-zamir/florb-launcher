@@ -3,6 +3,8 @@
  * types, so the tests, the layout editor and React Native use it too. A dynamic folder (README R70) holds one
  * `AppRule`; the phone computes its apps (match.ts), the layout holds only the rule.
  */
+import { isObject } from '../../../../src/util';
+import { keep } from '../keep';
 import { APP_CATEGORIES, USAGE_WINDOWS, type AppCategory, type UsageWindow } from '../protocol';
 
 /** How a list of conditions combines. An empty list matches everything in both modes. */
@@ -83,10 +85,6 @@ export const RULE_LIMITS = {
 /** The error of `parseAppRule`; model.ts passes its own, so a broken rule is broken layout data. */
 type Fail = (message: string) => never;
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function oneOf<T extends string | number>(value: unknown, options: ReadonlyArray<T>, what: string, fail: Fail): T {
   if (!(options as ReadonlyArray<unknown>).includes(value)) {
     fail(`${what} is not one of ${options.join(', ')}`);
@@ -127,22 +125,22 @@ function parseCondition(value: unknown, what: string, fail: Fail): AppCondition 
   const kind = oneOf(value.kind, APP_CONDITION_KINDS, `${what}.kind`, fail);
   switch (kind) {
     case 'used':
-      return { kind, days: oneOf(value.days, USED_DAYS, `${what}.days`, fail) };
+      return keep(value, { kind, days: oneOf(value.days, USED_DAYS, `${what}.days`, fail) });
     case 'installed':
       if (typeof value.updates !== 'boolean') {
         fail(`${what}.updates is not true or false`);
       }
-      return { kind, days: wholeIn(value.days, RULE_LIMITS.installedDays, `${what}.days`, fail), updates: value.updates };
+      return keep(value, { kind, days: wholeIn(value.days, RULE_LIMITS.installedDays, `${what}.days`, fail), updates: value.updates });
     case 'category':
-      return { kind, category: oneOf(value.category, APP_CATEGORIES, `${what}.category`, fail) };
+      return keep(value, { kind, category: oneOf(value.category, APP_CATEGORIES, `${what}.category`, fail) });
     case 'tag':
-      return { kind, tag: ruleText(value.tag, RULE_LIMITS.tag, `${what}.tag`, fail) };
+      return keep(value, { kind, tag: ruleText(value.tag, RULE_LIMITS.tag, `${what}.tag`, fail) });
     case 'label':
     case 'package':
-      return { kind, text: ruleText(value.text, RULE_LIMITS.text, `${what}.text`, fail) };
+      return keep(value, { kind, text: ruleText(value.text, RULE_LIMITS.text, `${what}.text`, fail) });
     case 'notOnHome':
     case 'notifications':
-      return { kind };
+      return keep(value, { kind });
   }
 }
 
@@ -151,7 +149,7 @@ function parseSort(value: unknown, what: string, fail: Fail): AppSort {
     fail(`${what} is not an object`);
   }
   const by = oneOf(value.by, APP_SORTS, `${what}.by`, fail);
-  return by === 'usage' ? { by, window: oneOf(value.window, USAGE_WINDOWS, `${what}.window`, fail) } : { by };
+  return keep(value, by === 'usage' ? { by, window: oneOf(value.window, USAGE_WINDOWS, `${what}.window`, fail) } : { by });
 }
 
 export function parseAppRule(value: unknown, what: string, fail: Fail): AppRule {
@@ -169,7 +167,7 @@ export function parseAppRule(value: unknown, what: string, fail: Fail): AppRule 
   if (value.hidden !== undefined && typeof value.hidden !== 'boolean') {
     fail(`${what}.hidden is not true or false`);
   }
-  return {
+  return keep(value, {
     match: oneOf(value.match, MATCHES, `${what}.match`, fail),
     conditions: value.conditions.map((condition, index) => parseCondition(condition, `${what}.conditions[${index}]`, fail)),
     exclude,
@@ -177,7 +175,7 @@ export function parseAppRule(value: unknown, what: string, fail: Fail): AppRule 
     hidden: value.hidden === true,
     sort: parseSort(value.sort, `${what}.sort`, fail),
     limit: wholeIn(value.limit, RULE_LIMITS.limit, `${what}.limit`, fail),
-  };
+  });
 }
 
 /**

@@ -16,10 +16,8 @@
     "editor-dev": "npm run build:editor && node scripts/sync-dev-server.mjs"
   },
   "dependencies": {
-    "@react-native-async-storage/async-storage": "3.1.1",
     "react": "19.3.0",
     "react-native": "0.88.0",
-    "react-native-launcher-kit": "3.0.0",
     "react-native-safe-area-context": "^5.5.2"
   },
   "devDependencies": {

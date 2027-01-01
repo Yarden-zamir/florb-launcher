@@ -9,25 +9,37 @@ import Florb from '../specs/NativeFlorb';
 import { BUNDLE_SIZE_LIMIT, parseBundleStatus, type BundleState } from './bundleStatus';
 import { downloadText } from './download';
 import { createStore, subscribeConfig } from './store';
+import { messageOf } from './util';
 
 const bundleStore = createStore<BundleState>({ status: null, downloadError: null, working: false });
 
+/** Counts the syncs. Only the newest one installs, clears or reports: an older download can end after it. */
+let newest = 0;
+
 /** Downloads the bundle at `address` and installs it, or goes back to the APK's pages when `address` is undefined. */
 async function sync(address: string | undefined): Promise<void> {
+  newest += 1;
+  const request = newest;
   bundleStore.set({ ...bundleStore.get(), working: true });
+  let downloadError: string | null = null;
   try {
-    const status =
-      address === undefined
-        ? await Florb.clearLauncherBundle()
-        : await Florb.installLauncherBundle(address, await downloadText(address, BUNDLE_SIZE_LIMIT, 'application/json'));
-    bundleStore.set({ status: parseBundleStatus(status), downloadError: null, working: false });
+    const text = address === undefined ? null : await downloadText(address, BUNDLE_SIZE_LIMIT, 'application/json');
+    if (request !== newest) {
+      return;
+    }
+    await (address === undefined || text === null ? Florb.clearLauncherBundle() : Florb.installLauncherBundle(address, text));
   } catch (problem) {
-    const downloadError = problem instanceof Error ? problem.message : String(problem);
-    bundleStore.set({ status: parseBundleStatus(await Florb.launcherBundleStatus()), downloadError, working: false });
+    downloadError = messageOf(problem);
   }
+  if (request !== newest) {
+    return;
+  }
+  bundleStore.set({ ...bundleStore.get(), downloadError, working: false });
+  await refreshStatus();
 }
 
 let watching = false;
+/** The address of the last sync; null before the first one. */
 let requested: string | undefined | null = null;
 
 /**
@@ -48,21 +60,28 @@ export function watchLauncherBundle(): void {
       return;
     }
     requested = address;
-    sync(address).catch(() => undefined);
+    sync(address);
   });
 }
 
 /** Downloads the bundle of the layout again, for Settings. */
 export function checkLauncherBundleAgain(): void {
-  sync(requested ?? undefined).catch(() => undefined);
+  if (requested !== null) {
+    sync(requested);
+  }
 }
 
 /**
  * Reads the native status again, without a download. A bundle takes over when the launcher leaves the screen, so the
  * status of the last download can be out of date.
  */
-function refreshStatus(): void {
-  Florb.launcherBundleStatus().then(json => bundleStore.set({ ...bundleStore.get(), status: parseBundleStatus(json) }));
+async function refreshStatus(): Promise<void> {
+  try {
+    const status = parseBundleStatus(await Florb.launcherBundleStatus());
+    bundleStore.set({ ...bundleStore.get(), status });
+  } catch (problem) {
+    bundleStore.set({ ...bundleStore.get(), downloadError: messageOf(problem) });
+  }
 }
 
 /** The bundle state for Settings. It reads the native status when Settings opens and when it comes to the front. */

@@ -1,10 +1,13 @@
 package com.yardenzamir.florb
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import com.facebook.react.BaseReactPackage
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -12,6 +15,8 @@ import com.facebook.react.bridge.UiThreadUtil
 import com.facebook.react.bridge.WritableMap
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
+import com.yardenzamir.florb.apps.AppPlatform
+import com.yardenzamir.florb.apps.HomeRole
 import com.yardenzamir.florb.specs.NativeFlorbSpec
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
@@ -59,6 +64,8 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
   private fun writeLayout(promise: Promise, prepare: (LayoutOwner) -> Unit, write: (LayoutOwner) -> String) =
     offThread(promise, layoutWrites) {
       val owner = LayoutStore.owner(reactApplicationContext)
+      // Here, so the UI thread finds it done.
+      owner.awaitUpdateCopy()
       prepare(owner)
       val task =
         FutureTask {
@@ -76,7 +83,7 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
       answer
     }
 
-  override fun listLayoutCopies(promise: Promise) = offThread(promise) { LayoutStore.owner(reactApplicationContext).copies.toJson().toString() }
+  override fun listLayoutCopies(promise: Promise) = offThread(promise) { LayoutStore.owner(reactApplicationContext).earlierLayouts().toString() }
 
   override fun readLayoutCopy(id: String, promise: Promise) = offThread(promise) { LayoutStore.owner(reactApplicationContext).copies.read(id) }
 
@@ -85,6 +92,14 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
       val owner = LayoutStore.owner(reactApplicationContext)
       LayoutShare.start(reactApplicationContext, if (id.isEmpty()) owner.snapshot().json else owner.copies.read(id))
     }
+
+  override fun pickLayoutFile(promise: Promise) {
+    val activity = reactApplicationContext.currentActivity ?: return promise.reject("florb", "The settings are not open")
+    askActivity(activity, LayoutFile.picker(), FILE_REQUEST, promise) { _, data ->
+      val uri = data?.data
+      if (uri == null) promise.resolve("") else offThread(promise) { LayoutFile.read(reactApplicationContext, uri) }
+    }
+  }
 
   // The void methods run on React Native's module thread and answer nothing: a throw there ends the Home process, so
   // each one is guarded (README R79). JavaScript checks its values first (src/store.ts), so a failure is a Florb bug.
@@ -107,11 +122,63 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
       onUiThread("appsChanged") { launcher?.appsChanged() }
     }
 
-  override fun missingPackages(names: String, promise: Promise) =
-    offThread(promise) {
-      val list = JSONArray(names)
-      JSONArray(GoneApps.missing(reactApplicationContext.packageManager, (0 until list.length()).map { list.getString(it) })).toString()
+  // --- Apps (the package apps) -------------------------------------------------------------------------------------
+
+  private val apps: AppPlatform by lazy {
+    AppPlatform.get(context).also { it.listen { reactApplicationContext.emitDeviceEvent("florbAppsChanged") } }
+  }
+
+  override fun installedApps(promise: Promise) =
+    apps.read { result ->
+      promise.settle(
+        result.map { list ->
+          ProfileApps.forJavaScript(list) { app -> apps.iconFile(app)?.let { Uri.fromFile(it).toString() }.orEmpty() }.toString()
+        }
+      )
     }
+
+  override fun uninstalledApps(names: String, promise: Promise) {
+    val list = JSONArray(names)
+    apps.uninstalled(list.strings()) { gone -> promise.settle(gone.map { JSONArray(it).toString() }) }
+  }
+
+  private fun Promise.settle(result: Result<Any?>) = result.fold(::resolve) { reject("florb", it.message ?: it.toString(), it) }
+
+  override fun isDefaultHome(promise: Promise) = offThread(promise) { HomeRole.held(reactApplicationContext) }
+
+  override fun requestDefaultHome(promise: Promise) {
+    val activity = reactApplicationContext.currentActivity
+    val dialog = HomeRole.request(reactApplicationContext)
+    if (activity == null || dialog == null) {
+      openHomeSettings()
+      promise.resolve(false)
+      return
+    }
+    askActivity(activity, dialog, HOME_REQUEST, promise) { _, _ -> promise.resolve(HomeRole.held(reactApplicationContext)) }
+  }
+
+  /** Starts [intent] for a result, and gives its result code and data to [answer]. Rejects when no app takes it. */
+  private fun askActivity(activity: Activity, intent: Intent, request: Int, promise: Promise, answer: (Int, Intent?) -> Unit) {
+    val listener =
+      object : BaseActivityEventListener() {
+        override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
+          if (requestCode != request) return
+          reactApplicationContext.removeActivityEventListener(this)
+          answer(resultCode, data)
+        }
+      }
+    reactApplicationContext.addActivityEventListener(listener)
+    UiThreadUtil.runOnUiThread {
+      try {
+        activity.startActivityForResult(intent, request)
+      } catch (error: Exception) {
+        reactApplicationContext.removeActivityEventListener(listener)
+        promise.reject("florb", error.message ?: error.toString(), error)
+      }
+    }
+  }
+
+  override fun openHomeSettings() = Guard.run("openHomeSettings") { HomeRole.openSettings(reactApplicationContext) }
 
   override fun changeLauncherData(json: String, promise: Promise) =
     writeLayout(promise, { owner -> owner.prepareCopy(LayoutCopies.Reason.GONE) }) { LayoutStore.changeLauncherData(reactApplicationContext, JSONObject(json)) }
@@ -133,6 +200,10 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     }
 
   override fun openSignIn(server: String) = onUiThread("openSignIn") { SignInActivity.open(reactApplicationContext, server) }
+
+  override fun readSyncSettings(promise: Promise) = offThread(promise) { SyncSettings.read(reactApplicationContext) }
+
+  override fun writeSyncSettings(json: String, promise: Promise) = offThread(promise, syncWrites) { SyncSettings.write(reactApplicationContext, json) }
 
   private fun onUiThread(label: String, block: () -> Unit) {
     UiThreadUtil.runOnUiThread(Guard.runnable(label, block))
@@ -182,12 +253,12 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
   // --- Signed bundles of the launcher pages (LauncherBundles.kt, README R39) ---------------------------------------
 
   override fun installLauncherBundle(address: String, text: String, promise: Promise) =
-    offThread(promise) {
+    offThread(promise, bundleChanges) {
       LauncherBundles.install(reactApplicationContext, address, text).toString().also { swapWhenHidden() }
     }
 
   override fun clearLauncherBundle(promise: Promise) =
-    offThread(promise) { LauncherBundles.clear(reactApplicationContext).toString().also { swapWhenHidden() } }
+    offThread(promise, bundleChanges) { LauncherBundles.clear(reactApplicationContext).toString().also { swapWhenHidden() } }
 
   override fun launcherBundleStatus(promise: Promise) = offThread(promise) { LauncherBundles.status(reactApplicationContext).toString() }
 
@@ -198,6 +269,13 @@ class FlorbModule(context: ReactApplicationContext) : NativeFlorbSpec(context) {
     private val executor = Executors.newFixedThreadPool(3)
     /** The writes of the layout, in order. They never wait for a pack that renders. */
     private val layoutWrites = Executors.newSingleThreadExecutor()
+    /** In order, so an older text never replaces a newer one. */
+    private val syncWrites = Executors.newSingleThreadExecutor()
+    /** Installs and clears of the launcher pages, in the order of the calls. */
+    private val bundleChanges = Executors.newSingleThreadExecutor()
+    /** Clear of the request codes of the Android widgets (AppWidgets.kt). */
+    private const val HOME_REQUEST = 7301
+    private const val FILE_REQUEST = 7302
   }
 }
 

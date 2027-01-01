@@ -1,6 +1,5 @@
 package com.yardenzamir.florb
 
-import android.Manifest
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
@@ -8,7 +7,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.content.pm.PackageManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -22,6 +20,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.yardenzamir.florb.BridgeMessages.Permission
 import java.util.Calendar
 
 /**
@@ -81,7 +80,7 @@ object FocusContext {
       Automations.Decision.TOO_SOON -> Diagnostics.record(Diagnostics.Tag.FOCUS, "Automation ${automation.id} did not run $kind: it ran less than 10 minutes ago")
       Automations.Decision.HOUR_FULL -> Diagnostics.record(Diagnostics.Tag.FOCUS, "Automation ${automation.id} did not run $kind: ${Automations.PER_HOUR} automations ran in the last hour")
       Automations.Decision.RUN -> {
-        val now = MainActivity.current?.isStartedNow() == true || Automations.runsAtOnce(automation.action)
+        val now = MainActivity.current?.started == true || Automations.runsAtOnce(automation.action)
         Diagnostics.record(Diagnostics.Tag.FOCUS, "Automation ${automation.id} ${if (now) "ran" else "waits for the launcher to run"} $kind")
         if (now) FlorbActionActivity.run(context, automation.action) else pending = automation.action to System.currentTimeMillis()
       }
@@ -97,14 +96,9 @@ object FocusContext {
   /** `wifi` and `bluetooth` when a rule needs them and Android does not allow them (`FocusState.missing`). */
   fun missing(context: Context): List<String> =
     listOfNotNull(
-      "wifi".takeIf { rules.any { it.needsLocation } && !locationAllowed(context) },
-      "bluetooth".takeIf { rules.any { it.needsBluetooth } && !bluetoothAllowed(context) },
+      "wifi".takeIf { rules.any { it.needsLocation } && !context.granted(Permission.WIFI) },
+      "bluetooth".takeIf { rules.any { it.needsBluetooth } && !context.granted(Permission.BLUETOOTH) },
     )
-
-  fun locationAllowed(context: Context) = context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
-
-  fun bluetoothAllowed(context: Context) =
-    Build.VERSION.SDK_INT < Build.VERSION_CODES.S || context.checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
 
   // A broken event of Android costs that event, never the Home process (README R79).
   private fun evaluate() = Guard.run("focus rules") { test() }
@@ -135,8 +129,8 @@ object FocusContext {
     val conditions = rules.flatMap { it.conditions }
     listenBattery(context, any && conditions.any { it is FocusRules.Condition.Charging })
     listenAudio(context, any && conditions.any { it is FocusRules.Condition.Headphones })
-    listenWifi(context, rules.any { it.needsLocation } && locationAllowed(context))
-    listenBluetooth(context, rules.any { it.needsBluetooth } && bluetoothAllowed(context))
+    listenWifi(context, rules.any { it.needsLocation } && context.granted(Permission.WIFI))
+    listenBluetooth(context, rules.any { it.needsBluetooth } && context.granted(Permission.BLUETOOTH))
   }
 
   private fun register(context: Context, receiver: BroadcastReceiver, filter: IntentFilter): Intent? =
@@ -242,7 +236,7 @@ object FocusContext {
     connectivity.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), callback)
   }
 
-  @Suppress("MissingPermission") // listenBluetooth runs only with bluetoothAllowed.
+  @Suppress("MissingPermission") // listenBluetooth runs only with that permission.
   private fun nameOf(device: BluetoothDevice): String? = device.name
 
   @Suppress("MissingPermission")

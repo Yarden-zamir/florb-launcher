@@ -5,12 +5,16 @@ import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import android.view.Choreographer
 import androidx.annotation.RequiresApi
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.time.Instant
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
 
 /**
  * Florb's diagnostic log (README R69, docs/remote.md RC18 to RC20): short lines in a ring buffer, kept in a file so a
@@ -52,34 +56,57 @@ object Diagnostics {
   const val SLOW_FRAME_MS = 200L
   /** UI-thread work of at least this long counts as slow work ([noteWork]). */
   const val SLOW_WORK_MS = 16L
+  /** How long [watchFrames] watches: the slide of a page takes at most 380 ms. */
+  private const val WATCH_MS = 1000L
   private const val TAG = "Florb"
   private const val FILE = "diagnostics.jsonl"
   private const val WORK_KEPT = 20
 
   private val lines = ArrayDeque<Line>()
   private var nextSeq = 1L
-  private var file: File? = null
+  @Volatile private var file: File? = null
   private var saveQueued = false
   private val writer = Executors.newSingleThreadExecutor()
   /** Recent slow UI-thread work, `time to label`, for [Tag.SLOW] lines. */
   private val work = ArrayDeque<Pair<Long, String>>()
 
-  /** Reads the kept lines and catches crashes. Call once per process, before the first [record]. */
-  @Synchronized
+  /** Reads the kept lines; the lines of this process come after them. */
+  private val load = FutureTask {
+    val kept = file?.let(::kept).orEmpty()
+    synchronized(this) {
+      val before = kept.lastOrNull()?.seq ?: 0L
+      val own = lines.map { it.copy(seq = it.seq + before) }
+      lines.clear()
+      lines.addAll((kept + own).takeLast(LINES))
+      nextSeq += before
+    }
+  }
+
+  /** The lines of [log]. A log that cannot be read counts as empty: it must not stop the new lines or the sync. */
+  fun kept(log: File): List<Line> =
+    try {
+      if (log.isFile) log.readLines().takeLast(LINES).mapNotNull(::parse) else emptyList()
+    } catch (_: IOException) {
+      emptyList()
+    }
+
+  /** Catches crashes, and reads the kept lines on another thread. Call once per process, before the first [record]. */
   fun start(context: Context) {
     if (file != null) return
-    val target = File(context.filesDir, FILE)
-    file = target
-    if (target.isFile) {
-      target.readLines().takeLast(LINES).forEach { text -> parse(text)?.let { lines.addLast(it) } }
-      nextSeq = (lines.lastOrNull()?.seq ?: 0L) + 1
-    }
+    file = File(context.filesDir, FILE)
+    writer.execute(load)
     val previous = Thread.getDefaultUncaughtExceptionHandler()
     val filesDir = context.filesDir
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
       // The class and the top frame only: the message can hold private data.
       record(Tag.CRASH, "${Guard.describe(error)} on thread ${thread.name}")
-      saveNow()
+      try {
+        // Never the new lines alone over the kept ones. The process ends: no long wait.
+        load.get(1, TimeUnit.SECONDS)
+        saveNow()
+      } catch (_: Exception) {
+        // The read is slow: the log stays as it is.
+      }
       SafeMode.noteCrash(filesDir)
       previous?.uncaughtException(thread, error)
     }
@@ -100,12 +127,14 @@ object Diagnostics {
 
   /**
    * The lines after [seq], oldest first, as `[{seq, t, tag, text}]`. A [seq] past the newest line means that the log
-   * started again (the app data was cleared): then all lines.
+   * started again (the app data was cleared): then all lines. Never on the UI thread: it waits for the kept lines.
    */
-  @Synchronized
   fun after(seq: Long): JSONArray {
-    val from = if (seq >= nextSeq) 0L else seq
-    return JSONArray(lines.filter { it.seq > from }.map { it.toJson() })
+    load.get()
+    return synchronized(this) {
+      val from = if (seq >= nextSeq) 0L else seq
+      JSONArray(lines.filter { it.seq > from }.map { it.toJson() })
+    }
   }
 
   /** Notes UI-thread work that took [millis], for the next [Tag.SLOW] line. Quick work is not kept. */
@@ -119,6 +148,32 @@ object Diagnostics {
   /** The work of [noteWork] since [since] (ms since 1970). */
   @Synchronized
   fun workSince(since: Long): List<String> = work.filter { it.first >= since }.map { it.second }
+
+  /**
+   * Watches the frames of [what] for [WATCH_MS] and records the longest one when it is longer than [SLOW_FRAME_MS], with
+   * the slow UI-thread work of that time. Call it on the UI thread.
+   */
+  fun watchFrames(what: String) {
+    val started = System.currentTimeMillis()
+    val choreographer = Choreographer.getInstance()
+    var last = 0L
+    var longest = 0L
+    choreographer.postFrameCallback(
+      object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+          val now = frameTimeNanos / 1_000_000
+          if (last != 0L) longest = maxOf(longest, now - last)
+          last = now
+          if (System.currentTimeMillis() - started < WATCH_MS) {
+            choreographer.postFrameCallback(this)
+          } else if (longest > SLOW_FRAME_MS) {
+            val work = workSince(started - WATCH_MS).joinToString(", ").ifEmpty { "none noted" }
+            record(Tag.SLOW, "$what: a frame of $longest ms; slow UI-thread work: $work")
+          }
+        }
+      }
+    )
+  }
 
   /**
    * Records how earlier processes of Florb ended, once each (Android 11 and later): a crash, an ANR, low memory, a kill
@@ -196,7 +251,7 @@ object Diagnostics {
     try {
       temp.writeText(text)
       if (!temp.renameTo(target)) temp.delete()
-    } catch (error: java.io.IOException) {
+    } catch (error: IOException) {
       Log.w(TAG, "The diagnostic log was not saved", error)
     }
   }

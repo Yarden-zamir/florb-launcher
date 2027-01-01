@@ -186,7 +186,7 @@ class SiteProbe(context: Context, private val onChange: (JSONObject) -> Unit) {
       connection.setRequestProperty("Accept", "application/manifest+json, application/json")
       try {
         if (connection.responseCode != HttpURLConnection.HTTP_OK || connection.url.protocol != "https") return null
-        val text = connection.inputStream.use { stream -> String(stream.readNBytes(MANIFEST_LIMIT), Charsets.UTF_8) }
+        val text = connection.inputStream.use { stream -> String(stream.readUpTo(MANIFEST_LIMIT), Charsets.UTF_8) }
         SiteMeta.manifest(text, URI(connection.url.toString()))
       } finally {
         connection.disconnect()
@@ -213,7 +213,7 @@ class SiteProbe(context: Context, private val onChange: (JSONObject) -> Unit) {
   }
 }
 
-/** The checks and choices of [SiteProbe]. No Android types, so JVM tests cover it (SiteMetaTest.kt). */
+/** The checks and choices of [SiteProbe]. No Android types, so JVM tests cover it (SheetMessagesTest.kt). */
 object SiteMeta {
   data class Icon(val url: String, val size: Int, val source: Source)
 

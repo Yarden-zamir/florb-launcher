@@ -15,6 +15,7 @@ import {
   InvalidDataError,
   KEYS,
   PANE_KEY_PREFIX,
+  isIconTile,
   parseCanvas,
   parseDock,
   parseGridPane,
@@ -29,39 +30,19 @@ import {
   type Tile,
 } from './model';
 import type { Json } from './protocol';
-import { sameJson } from './reflow';
+import { sameJson } from './keep';
 
 /** True for a tile of one cell that stays. */
 type Keep = (tile: IconTile) => boolean;
 
 /** The app that a tile of one cell belongs to: an app tile and a shortcut tile belong to their package. */
 export function appOfTile(tile: IconTile): string | null {
-  switch (tile.kind) {
-    case 'app':
-    case 'shortcut':
-      return tile.packageName;
-    case 'contact':
-    case 'link':
-      return null;
-  }
+  return tile.kind === 'app' || tile.kind === 'shortcut' ? tile.packageName : null;
 }
 
 /** True for a tile that stays on a grid or a canvas. Only tiles of one cell can go; a folder changes on its own. */
 function keepsTile(tile: Tile | TextTile, keep: Keep): boolean {
-  switch (tile.kind) {
-    case 'app':
-    case 'shortcut':
-    case 'contact':
-    case 'link':
-      return keep(tile);
-    case 'folder':
-    case 'dynamic':
-    case 'widget':
-    case 'portal':
-    case 'glance':
-    case 'text':
-      return true;
-  }
+  return !isIconTile(tile) || keep(tile);
 }
 
 function stripEntries(entries: ReadonlyArray<DockEntry>, keep: Keep): DockEntry[] {
@@ -129,7 +110,10 @@ const STRIP: { readonly [K in KeyName]: ((value: Json, keep: Keep) => Json) | nu
   gestures: null,
   tags: null,
   dock: (value, keep) => toJson(stripEntries(parseDock(value), keep)),
-  pane: (value, keep) => toJson({ items: stripItems(parseGridPane(value).items, keep) }),
+  pane: (value, keep) => {
+    const pane = parseGridPane(value);
+    return toJson({ ...pane, items: stripItems(pane.items, keep) });
+  },
   canvas: (value, keep) => toJson(stripCanvas(parseCanvas(value), keep)),
   reflow: (value, keep) => toJson(stripReflow(parseReflowBase(value), keep)),
   focus: (value, keep) => toFocusJson(stripFocus(parseFocus(value), keep)),
