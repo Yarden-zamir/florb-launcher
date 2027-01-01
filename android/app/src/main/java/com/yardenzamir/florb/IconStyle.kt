@@ -110,10 +110,12 @@ object NeoPopStyle : PackStyle {
     val hues = placed.largest(parts.hues)
     val width = lineWidth(placed.shape)
     val side = IconStyle.SIDE
-    val toLine = distances(side) { at -> hues[at] != null && ((hues.getOrNull(at + 1) ?: hues[at]) != hues[at] || (hues.getOrNull(at + side) ?: hues[at]) != hues[at]) }
+    fun differs(at: Int, next: Int) = next < hues.size && hues[next] >= 0 && hues[next] != hues[at]
+    val toLine = distances(side) { at -> hues[at] >= 0 && (differs(at, at + 1) || differs(at, at + side)) }
+    val palette = IntArray(Hue.entries.size) { COLOURS.getValue(Hue.entries[it]) }
     // Lines through small letters would hide them.
     val half = if (width < SMALL) -1f else outline(width) / 2
-    return raised(tile, placed.shape, width) { at -> blend(hues[at]?.let(COLOURS::getValue) ?: INK, INK, (half + .5f - toLine[at]).coerceIn(0f, 1f)) }
+    return raised(tile, placed.shape, width) { at -> blend(if (hues[at] < 0) INK else palette[hues[at]], INK, (half + .5f - toLine[at]).coerceIn(0f, 1f)) }
   }
 
   /** Thin lines and small letters get a thinner outline, so that the ink does not swallow them. */
@@ -123,11 +125,16 @@ object NeoPopStyle : PackStyle {
   private fun raised(tile: Int, shape: FloatArray, lineWidth: Float, colours: (Int) -> Int): IntArray {
     val width = outline(lineWidth)
     val away = outside(shape)
-    fun outlined(at: Int) = if (at < 0) 0f else (width + .5f - away[at]).coerceIn(0f, 1f)
     val shadow = (width + 1).toInt()
     return NeoStyle.tile(tile) { at, under ->
-      val ink = (0..shadow).maxOf { outlined(at - it * (IconStyle.SIDE + 1)) }
-      blend(blend(under, INK, ink), colours(at), shape[at])
+      // The shadow is the outline, moved by each pixel of the way.
+      var near = away[at]
+      for (step in 1..shadow) {
+        val from = at - step * (IconStyle.SIDE + 1)
+        if (from >= 0) near = min(near, away[from])
+      }
+      val inked = blend(under, INK, (width + .5f - near).coerceIn(0f, 1f))
+      if (shape[at] == 0f) inked else blend(inked, colours(at), shape[at])
     }
   }
 }
@@ -270,23 +277,23 @@ private class Placed(figure: Figure, private val centre: Float, box: Float, reac
     rgb
   }
 
-  /** The value of [parts] that most of each pixel of the icon has, null where most of it has none. */
-  fun <T> largest(parts: Array<T?>): List<T?> {
-    val kinds = parts.filterNotNull().distinct()
-    // A little wider than a pixel, so that the border of two parts is smooth.
-    val shares = kinds.map { kind -> blurred(side, FloatArray(parts.size) { if (parts[it] == kind) 1f else 0f }) }
-    return List(shape.size) { at ->
-      var best: T? = null
-      var most = .01f
-      for (i in kinds.indices) {
-        val share = sample(at) { shares[i][it] }
-        if (share > most) {
-          most = share
-          best = kinds[i]
+  /** The ordinal of the hue that most of each pixel of the icon has, -1 outside the figure. */
+  fun largest(hues: Array<Hue?>): IntArray {
+    val out = IntArray(shape.size) { -1 }
+    val most = FloatArray(shape.size) { .01f }
+    for (hue in Hue.entries) {
+      if (hue !in hues) continue
+      // A little wider than a pixel, so that the border of two parts is smooth.
+      val part = blurred(side, FloatArray(hues.size) { if (hues[it] == hue) 1f else 0f })
+      for (at in out.indices) if (shape[at] > 0) {
+        val share = sample(at) { part[it] }
+        if (share > most[at]) {
+          most[at] = share
+          out[at] = hue.ordinal
         }
       }
-      best
     }
+    return out
   }
 
   /** The [value] of the source under the pixel [at] of the icon, between its four nearest pixels; 0 outside. */
@@ -324,23 +331,36 @@ private fun cutOut(picture: IntArray): Figure {
 private fun filled(shape: FloatArray): FloatArray {
   val side = IconStyle.SIDE
   val outside = BooleanArray(shape.size)
-  val queue = ArrayDeque(listOf(0))
+  val queue = IntArray(shape.size)
   outside[0] = true
-  while (queue.isNotEmpty()) {
-    val at = queue.removeFirst()
+  var head = 0
+  var tail = 1
+  while (head < tail) {
+    val at = queue[head++]
     // The figure never reaches the edge of the icon, so a step over the edge stays outside of it.
-    for (next in intArrayOf(at - 1, at + 1, at - side, at + side)) if (next in shape.indices && !outside[next] && shape[next] <= .5f) {
-      outside[next] = true
-      queue.add(next)
+    for (way in 0..3) {
+      val next = if (way == 0) at - 1 else if (way == 1) at + 1 else if (way == 2) at - side else at + side
+      if (next in shape.indices && !outside[next] && shape[next] <= .5f) {
+        outside[next] = true
+        queue[tail++] = next
+      }
     }
   }
   // The pixels at the outer outline lie next to the outside.
-  return FloatArray(shape.size) { at -> if (outside[at] || shape[at] > .5f && intArrayOf(at - 1, at + 1, at - side, at + side).any { outside[it] }) shape[at] else 1f }
+  return FloatArray(shape.size) { at -> if (outside[at] || shape[at] > .5f && (outside[at - 1] || outside[at + 1] || outside[at - side] || outside[at + side])) shape[at] else 1f }
 }
 
 /** [values] of a square picture, each mixed with its neighbours within 2 pixels. */
 private fun blurred(side: Int, values: FloatArray): FloatArray {
-  fun pass(from: FloatArray, step: Int) = FloatArray(from.size) { at -> (-2..2).sumOf { ((3 - abs(it)) * (from.getOrElse(at + it * step) { 0f })).toDouble() }.toFloat() / 9 }
+  fun pass(from: FloatArray, step: Int) =
+    FloatArray(from.size) { at ->
+      var sum = 0f
+      for (way in -2..2) {
+        val next = at + way * step
+        if (next in from.indices) sum += (3 - abs(way)) * from[next]
+      }
+      sum / 9
+    }
   return pass(pass(values, 1), side)
 }
 

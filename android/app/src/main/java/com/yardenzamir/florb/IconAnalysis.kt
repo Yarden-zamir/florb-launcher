@@ -222,17 +222,23 @@ class IconAnalysis(private val side: Int) {
       val part = withoutSpecks(BooleanArray(size) { whole[it] && groups.step[it] < 18 && byGroup[groups.of[it]] == hue }, area(12))
       for (at in 0 until size) if (part[at]) hues[at] = hue
     }
-    fun fill() {
-      var front = hues.indices.filter { hues[it] != null }
-      while (front.isNotEmpty()) {
-        front = front.flatMap { at ->
-          listOf(at - 1, at + 1, at - side, at + side).filter { next ->
-            (next in 0 until size && whole[next] && hues[next] == null && abs(next % side - at % side) <= 1).also { if (it) hues[next] = hues[at] }
-          }
+    val queue = IntArray(size)
+    var tail = 0
+    for (at in 0 until size) if (hues[at] != null) queue[tail++] = at
+    var head = 0
+    while (head < tail) {
+      val at = queue[head++]
+      fun visit(next: Int) {
+        if (whole[next] && hues[next] == null) {
+          hues[next] = hues[at]
+          queue[tail++] = next
         }
       }
+      if (at % side > 0) visit(at - 1)
+      if (at % side < side - 1) visit(at + 1)
+      if (at >= side) visit(at - side)
+      if (at < size - side) visit(at + side)
     }
-    fill()
     // A part that is all edge, like a thin line.
     for (at in 0 until size) if (whole[at] && hues[at] == null) hues[at] = byGroup[groups.of[at]]
     return ColourParts(side, soft(whole, picture, BooleanArray(size)), hues)
