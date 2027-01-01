@@ -63,6 +63,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       # The versions come from android/build.gradle.
       - name: Android SDK packages
         run: |
