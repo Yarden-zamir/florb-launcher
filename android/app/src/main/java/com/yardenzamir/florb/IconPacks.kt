@@ -46,7 +46,11 @@ object IconPacks {
   /** The part of the icon that a monochrome layer must cover, else the own icon shows ([drawsSomething]). */
   private const val MIN_COVERAGE = 0.005
   /** The drawing rule of fallback files. Change it when the rule changes, so old files are drawn again. */
-  private const val FALLBACK_RENDER = "r2"
+  private const val FALLBACK_RENDER = "r3"
+  /** The side of the pictures that [IconAnalysis] reads. */
+  private const val ANALYSIS_SIZE = 128
+  /** An adaptive icon layer has 108 units, and the icon shows the middle 72. */
+  private const val LAYER_BLEED = 1.5f
   private const val MAX_DOWNLOAD = 2 * 1024 * 1024
 
   /** Intent actions that icon pack apps answer to. The same list as Lawnchair and other open launchers. */
@@ -97,6 +101,8 @@ object IconPacks {
       }
     }
 
+    private val style by lazy { generatedStyle(fallback?.optJSONObject("generate")) }
+
     override fun names(): List<String> = icons.keys().asSequence().toList() + extras.keys().asSequence().toList()
 
     override fun iconFor(activity: LauncherActivityInfo): String? =
@@ -111,6 +117,7 @@ object IconPacks {
 
     override fun fallback(own: Drawable, packageName: String): Bitmap? {
       val spec = fallback ?: return null
+      style?.let { style -> figureOf(own)?.let { return Bitmap.createBitmap(style.draw(it), IconStyle.SIDE, IconStyle.SIDE, Bitmap.Config.ARGB_8888) } }
       val (background, mask, overlay) = fallbackLayers ?: return null
       val scale = spec.optDouble("scale", 1.0).toFloat()
       val tint = if (spec.isNull("monochrome")) null else spec.optString("monochrome").takeIf { it.isNotEmpty() }
@@ -413,6 +420,8 @@ object IconPacks {
     cacheRoot(context).listFiles { file -> packOf(file.name) == "florb-$id" }?.forEach { it.deleteRecursively() }
   }
 
+  /** One call at a time: at the start JavaScript asks a few times at once, and the later calls find the files of the first. */
+  @Synchronized
   fun load(context: Context, packId: String): JSONObject {
     val pack = open(context, packId)
     val dir = cacheDir(context, pack)
@@ -613,6 +622,45 @@ object IconPacks {
     bitmap.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
     bitmap.recycle()
     return pixels.count { (it ushr 24) > 0x40 } >= SIZE * SIZE * MIN_COVERAGE
+  }
+
+  /** The style of `fallback.generate`, or null when the pack has none or one that only a newer Florb knows. */
+  private fun generatedStyle(spec: JSONObject?): IconStyle? {
+    if (spec?.optString("style") != "neo") return null
+    val palette = spec.getJSONObject("palette")
+    fun rgb(text: String) = android.graphics.Color.parseColor(text) and 0xffffff
+    return NeoStyle(Hue.entries.associateWith { hue -> palette.getJSONArray(hue.name.lowercase()).let { TileColours(rgb(it.getString(0)), rgb(it.getString(1))) } })
+  }
+
+  /** The figure of an app's own icon, or null when it is not clear enough to draw again. */
+  internal fun figureOf(own: Drawable): Figure? {
+    val adaptive = own as? AdaptiveIconDrawable
+    val monochrome = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) adaptive?.monochrome?.mutate()?.apply { setTint(android.graphics.Color.BLACK) } else null
+    val layers = listOfNotNull(adaptive?.background, adaptive?.foreground)
+    return IconAnalysis(ANALYSIS_SIZE).best(
+      monochrome?.let { pixels(listOf(it), LAYER_BLEED) },
+      adaptive?.foreground?.let { pixels(listOf(it), LAYER_BLEED) },
+      adaptive?.background?.let { pixels(listOf(it), LAYER_BLEED) },
+      // The layers without the icon shape of the phone, whose edge is no part of the picture.
+      if (layers.isEmpty()) pixels(listOf(own), 1f) else pixels(layers, LAYER_BLEED),
+    )
+  }
+
+  /** [layers] over each other, [bleed] times larger than the picture, as the input of [IconAnalysis]. */
+  private fun pixels(layers: List<Drawable>, bleed: Float): IntArray {
+    val bitmap = Bitmap.createBitmap(ANALYSIS_SIZE, ANALYSIS_SIZE, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val margin = ((bleed - 1) / 2 * ANALYSIS_SIZE).toInt()
+    for (layer in layers) {
+      val bounds = layer.copyBounds()
+      layer.setBounds(-margin, -margin, ANALYSIS_SIZE + margin, ANALYSIS_SIZE + margin)
+      layer.draw(canvas)
+      layer.bounds = bounds
+    }
+    return IntArray(ANALYSIS_SIZE * ANALYSIS_SIZE).also {
+      bitmap.getPixels(it, 0, ANALYSIS_SIZE, 0, 0, ANALYSIS_SIZE, ANALYSIS_SIZE)
+      bitmap.recycle()
+    }
   }
 
   /** The monochrome layer of an adaptive icon (Android 13 and later) in [colour], or null when the app has none. */

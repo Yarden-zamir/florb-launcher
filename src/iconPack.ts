@@ -44,6 +44,17 @@ type IconFallback = {
    * colour instead of its full icon. Null: always the full icon.
    */
   readonly monochrome: string | null;
+  /** Draws an app's icon again in the style of the pack (IconStyle.kt). Null: no, or a style that only a newer Florb knows. */
+  readonly generate: GeneratedStyle | null;
+};
+
+/** The colour words of IconAnalysis.kt (`Hue`). */
+const HUES = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'white', 'black'] as const;
+
+type GeneratedStyle = {
+  readonly style: 'neo';
+  /** The colours (`#rrggbb`) of the tile and of the drawing on it, for each colour word. */
+  readonly palette: Readonly<Record<(typeof HUES)[number], readonly [tile: string, drawing: string]>>;
 };
 
 export type FlorbIconPack = {
@@ -172,6 +183,31 @@ function parseLive(value: unknown): Record<string, string> {
   return value as Record<string, string>;
 }
 
+function isColor(value: unknown): value is string {
+  return typeof value === 'string' && isPaneColor(`${value}ff`);
+}
+
+function parseGenerate(value: unknown): GeneratedStyle | null {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (!isObject(value) || typeof value.style !== 'string') {
+    fail('fallback.generate needs a style');
+  }
+  if (value.style !== 'neo') {
+    return null;
+  }
+  const { palette } = value;
+  const wrong = HUES.find(hue => {
+    const pair = isObject(palette) ? palette[hue] : undefined;
+    return !Array.isArray(pair) || pair.length !== 2 || !pair.every(isColor);
+  });
+  if (wrong !== undefined) {
+    fail(`fallback.generate.palette.${wrong} must be two colours like ["#ffffff", "#1a1a1a"]`);
+  }
+  return { style: 'neo', palette: palette as GeneratedStyle['palette'] };
+}
+
 function parseFallback(value: unknown): IconFallback | null {
   if (value === undefined || value === null) {
     return null;
@@ -185,7 +221,7 @@ function parseFallback(value: unknown): IconFallback | null {
     fail(`fallback.scale must be a number between ${low} and ${high}`);
   }
   const monochrome = value.monochrome ?? null;
-  if (monochrome !== null && (typeof monochrome !== 'string' || !isPaneColor(`${monochrome}ff`))) {
+  if (monochrome !== null && !isColor(monochrome)) {
     fail('fallback.monochrome must be a colour like #1a1a1a');
   }
   const fallback = {
@@ -194,6 +230,7 @@ function parseFallback(value: unknown): IconFallback | null {
     overlay: optionalImage(value.overlay, 'fallback.overlay'),
     scale,
     monochrome,
+    generate: parseGenerate(value.generate),
   };
   if (fallback.background === null && fallback.mask === null && fallback.overlay === null) {
     fail('fallback needs a background, a mask or an overlay');

@@ -8,7 +8,7 @@ Run: uv run packs/neo-minimal/make.py
 Every app in apps.json (the phone's "Share app list") gets an icon: a drawing from ICONS, else a monogram of its
 label on a colour picked from its package name. catalog.mjs draws every other app that Lawnicons knows; run this
 script again after a change there, because pack.json names the version of the catalogue. To draw an app, add one line to ICONS. A glyph is a drawing from
-GLYPHS, or a monogram ("text", "Ab"). Apps that are not in apps.json get the pack fallback: their own icon on a tile.
+GLYPHS, or a monogram ("text", "Ab"). Apps that are not in apps.json get the pack fallback: their own icon, drawn again as a tile.
 """
 
 import base64
@@ -37,6 +37,8 @@ COLORS = {
 }
 # A glyph on these tiles is white; on every other tile it is ink.
 DARK = {"accent", "black"}
+# The colour words of Florb (`fallback.generate`, README) that COLORS has under another name.
+WORDS = {"blue": "info", "purple": "accent"}
 
 # Drawings in a 100 × 100 box. `{s}` is the line colour, `{f}` the tile colour (for cut-outs).
 GLYPHS = {
@@ -518,8 +520,12 @@ def main() -> None:
         f'<rect x="22" y="22" width="156" height="156" rx="16" fill="{INK}"/>'
         f'<rect x="14" y="14" width="156" height="156" rx="16" fill="#FFFFFF" stroke="{INK}" stroke-width="8"/></svg>'
     )
-    # On Android 13 and later, an app with a monochrome icon layer shows that layer in ink on the tile.
-    fallback = {"background": "data:image/svg+xml;base64," + base64.b64encode(tile.encode()).decode(), "scale": 0.55, "monochrome": INK}
+    # The phone draws an app's own icon again as a Neo tile (NeoStyle in IconStyle.kt). When the icon is not clear
+    # enough for that, or Florb is 5.1 or older, a monochrome icon layer shows in ink on the tile, else the own icon.
+    words = ("red", "orange", "yellow", "green", "blue", "purple", "pink", "white", "black")
+    names = {word: WORDS.get(word, word) for word in words}
+    generate = {"style": "neo", "palette": {word: [COLORS[name], "#FFFFFF" if name in DARK else INK] for word, name in names.items()}}
+    fallback = {"background": "data:image/svg+xml;base64," + base64.b64encode(tile.encode()).decode(), "scale": 0.55, "monochrome": INK, "generate": generate}
     # The phone downloads the pack again when the version changes (settings.iconPackSources), so it follows the icons.
     # The catalogue has its own folder for each version of its script, so no cache mixes two of them.
     catalog = {"path": "neo-minimal-" + hashlib.sha256((HERE / "catalog.mjs").read_bytes()).hexdigest()[:8], "shards": 256}

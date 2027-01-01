@@ -18,13 +18,24 @@ const parse = (change: object) => parseIconPack(JSON.stringify({ ...pack, ...cha
 
 describe('Florb icon pack format', () => {
   it('accepts a full pack and fills optional parts', () => {
-    expect(parse({})).toEqual({ ...pack, fallback: { background: SVG, mask: null, overlay: null, scale: 0.7, monochrome: null }, live: {}, catalog: null });
+    expect(parse({})).toEqual({ ...pack, fallback: { background: SVG, mask: null, overlay: null, scale: 0.7, monochrome: null, generate: null }, live: {}, catalog: null });
     const clock = '<svg viewBox="0 0 100 100"><style>.h{stroke:#000}</style><line class="h" transform="rotate({hourAngle} 50 50)"/></svg>';
     expect(parse({ live: { 'com.oneplus.deskclock': clock }, fallback: { background: SVG, monochrome: '#1a1a1a' } })).toMatchObject({
       live: { 'com.oneplus.deskclock': clock },
       fallback: { monochrome: '#1a1a1a' },
     });
     expect(parse({ extras: undefined, fallback: undefined })).toMatchObject({ extras: {}, fallback: null });
+  });
+
+  it('reads the style for generated icons, and skips a style that only a newer Florb knows', () => {
+    const { generate } = require('../packs/neo-minimal/pack.json').fallback;
+    const read = (value: unknown) => parse({ fallback: { background: SVG, generate: value } }).fallback?.generate;
+    expect(read(generate)).toEqual(generate);
+    expect(generate.palette.purple).toEqual(['#6C5CE7', '#FFFFFF']);
+    expect(read({ style: 'hologram', depth: 3 })).toBeNull();
+    expect(() => read('neo')).toThrow('needs a style');
+    expect(() => read({ style: 'neo' })).toThrow('palette.red');
+    expect(() => read({ ...generate, palette: { ...generate.palette, pink: ['#FF9EB0', 'black'] } })).toThrow('palette.pink');
   });
 
   it('rejects packs that would break or confuse the launcher, with a reason', () => {
