@@ -35,6 +35,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
       # The versions come from android/build.gradle. Gradle 9.4.1 comes from the wrapper.
       - name: Android SDK packages
         run: |
