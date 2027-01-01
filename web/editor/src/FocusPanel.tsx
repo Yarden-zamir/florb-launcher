@@ -4,6 +4,7 @@
  */
 import { useState } from 'preact/hooks';
 import { isIconPackId, launcherPaneKind, type Config, type IconPackId, type MapCell } from '../../../src/config';
+import { DRAWN_PACKS } from '../../../src/iconPack';
 import { FOCUS_LIMITS, focusOf, newMode, parseFocus, toFocusJson, type FocusData, type FocusMode, type GridChanges } from '../../launcher/src/focus';
 import { moveInList } from '../../launcher/src/grid';
 import { InvalidDataError, KEYS, type DockEntry, type IconTile, type LauncherData } from '../../launcher/src/model';
@@ -121,7 +122,7 @@ function ModeForm({ mode, config, data, apps, installed, onChange }: { mode: Foc
     return [cellKey(cell), `${cellKey(cell) === '0,0' ? 'Home: ' : ''}${cell.x}, ${cell.y}${pane === undefined ? '' : ` (now ${paneLabel(pane)})`}`] as const;
   });
   const { iconPack, iconPackSources } = config.settings;
-  const packs = new Set<IconPackId>([...(iconPack === null ? [] : [iconPack]), ...Object.keys(iconPackSources).filter(isIconPackId)]);
+  const packs = new Set<IconPackId>([...(iconPack === null ? [] : [iconPack]), ...Object.keys(iconPackSources).filter(isIconPackId), ...DRAWN_PACKS.map(pack => pack.id)]);
   const options = appOptions(apps, installed);
   /** Sets `key`, or takes it out with undefined: the mode then follows the layout there. */
   const set = <K extends 'dock' | 'iconPack' | 'colors' | 'pageDots' | 'when'>(key: K, value: FocusMode[K] | undefined) => onChange(value === undefined ? without(mode, key) : { ...mode, [key]: value });
@@ -263,7 +264,7 @@ function ModeForm({ mode, config, data, apps, installed, onChange }: { mode: Foc
         label="Icon pack"
         tip="The icon pack in this mode."
         value={mode.iconPack === undefined ? 'layout' : mode.iconPack ?? 'own'}
-        options={[['layout', 'As in the layout'], ['own', "The apps' own icons"], ...[...packs].map(pack => [pack, pack] as const)]}
+        options={[['layout', 'As in the layout'], ['own', "The apps' own icons"], ...[...packs].map(pack => [pack, DRAWN_PACKS.find(drawn => drawn.id === pack)?.name ?? pack] as const)]}
         onChange={value => set('iconPack', value === 'layout' ? undefined : [...packs].find(pack => pack === value) ?? null)}
       />
       <Segmented

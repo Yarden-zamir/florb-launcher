@@ -284,6 +284,21 @@ export function parseIconPack(json: string): FlorbIconPack {
   };
 }
 
+// --- Packs that the phone draws -----------------------------------------------------------------------------------
+
+/**
+ * The packs that the phone draws for every app, without a download (`DrawnPack` in IconStyle.kt). A stored pack cannot
+ * have a colon in its id, so these never meet one. An older phone does not have them: its apps keep their own icons.
+ */
+export const DRAWN_PACKS: ReadonlyArray<{ readonly id: FlorbPackId; readonly name: string }> = [
+  { id: 'florb:drawn:sticker', name: 'Sticker' },
+  { id: 'florb:drawn:neon-line', name: 'Neon line' },
+];
+
+export function isDrawnPack(id: string): boolean {
+  return DRAWN_PACKS.some(pack => pack.id === id);
+}
+
 // --- Download from an address ---------------------------------------------------------------------------------
 
 /**

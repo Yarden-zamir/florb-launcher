@@ -4,8 +4,9 @@
 # ///
 """A contact sheet of the icons that the phone draws by itself (IconAnalysis.kt, IconStyle.kt): each picture, then its icon.
 
-Run: uv run scripts/icon-sheet.py <folder of pictures> <sheet.png>
-It needs JAVA_HOME and ANDROID_HOME (CLAUDE.md). A picture that the analysis refuses shows small on a white tile, like on the phone.
+Run: uv run scripts/icon-sheet.py <folder of pictures> <sheet.png> [neo | sticker | neon-line] [background colour]
+It needs JAVA_HOME and ANDROID_HOME (CLAUDE.md). A picture that the analysis refuses shows as on the phone: small on the tile of
+the pack Neo minimal, or in the frame of the style. Each icon shows in the circle that the grid can cut.
 """
 
 import os
@@ -14,7 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 ROOT = Path(__file__).parent.parent
 COLUMNS, CELL = 8, 96
@@ -40,29 +41,37 @@ def kept(picture: Image.Image) -> Image.Image:
     return tile
 
 
-def main(source: Path, target: Path) -> None:
+def main(source: Path, target: Path, style: str = "neo", background: str = "#E4E7FF") -> None:
     files = sorted((f for f in source.iterdir() if f.suffix in {".img", ".png", ".webp", ".jpg"}), key=lambda f: f.name.lower())
     with tempfile.TemporaryDirectory() as folder:
         pictures = {f.stem: Image.open(f).convert("RGBA") for f in files}
         for name, picture in pictures.items():
             Path(folder, f"{name}.argb").write_bytes(argb(picture.resize((128, 128), Image.Resampling.LANCZOS)))
+            Path(folder, f"{name}.full").write_bytes(argb(picture.resize((192, 192), Image.Resampling.LANCZOS)))
         subprocess.run(
             ["./gradlew", ":app:testDebugUnitTest", "--tests", "*IconSheetTest*", "--rerun", "-q"],
-            cwd=ROOT / "android", env=os.environ | {"FLORB_ICON_SHEET": folder}, check=True, stdout=subprocess.DEVNULL,
+            cwd=ROOT / "android", env=os.environ | {"FLORB_ICON_SHEET": folder, "FLORB_ICON_STYLE": style}, check=True, stdout=subprocess.DEVNULL,
         )
         rows = -(-len(pictures) // COLUMNS)
-        sheet = Image.new("RGBA", (COLUMNS * (2 * CELL + 16), rows * (CELL + 12)), "#E4E7FF")
-        drawn = 0
+        sheet = Image.new("RGBA", (COLUMNS * (2 * CELL + 16), rows * (CELL + 12)), background)
+        refused = []
+        circle = Image.new("L", (768, 768))
+        ImageDraw.Draw(circle).ellipse((0, 0, 767, 767), 255)
+        circle = circle.resize((192, 192), Image.Resampling.LANCZOS)
         for index, (name, picture) in enumerate(pictures.items()):
             x, y = index % COLUMNS * (2 * CELL + 16) + 6, index // COLUMNS * (CELL + 12) + 6
-            icon = Path(folder, f"{name}.neo")
-            drawn += icon.exists()
-            after = from_argb(icon.read_bytes(), 192) if icon.exists() else kept(picture)
+            drawn, framed = Path(folder, f"{name}.drawn"), Path(folder, f"{name}.framed")
+            if not drawn.exists():
+                refused.append(name)
+            file = drawn if drawn.exists() else framed
+            after = from_argb(file.read_bytes(), 192) if file.exists() else kept(picture)
+            if style != "neo":
+                after.putalpha(ImageChops.multiply(after.getchannel("A"), circle))
             for image, left in ((picture, x), (after, x + CELL)):
                 sheet.alpha_composite(image.resize((CELL - 4, CELL - 4), Image.Resampling.LANCZOS), (left, y))
         sheet.convert("RGB").save(target)
-        print(f"{drawn} of {len(pictures)} drawn, the others keep their picture: {target}")
+        print(f"{len(pictures) - len(refused)} of {len(pictures)} drawn: {target}\nKeep their picture: {', '.join(refused)}")
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]))
+    main(Path(sys.argv[1]), Path(sys.argv[2]), *sys.argv[3:])

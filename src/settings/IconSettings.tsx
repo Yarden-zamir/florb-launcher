@@ -3,13 +3,14 @@ import { Alert } from 'react-native';
 import Florb from '../../specs/NativeFlorb';
 import { httpsHost, type FlorbPackId, type IconPackId, type Settings } from '../config';
 import { downloadText } from '../download';
-import { InvalidIconPackError, PACK_LIMITS, parseIconPack } from '../iconPack';
+import { InvalidIconPackError, PACK_LIMITS, isDrawnPack, parseIconPack } from '../iconPack';
 import { listIconPacks, reloadIcons, useIcons, type IconsState, type PackInfo } from '../icons';
 import { updateSettings } from '../store';
 import { messageOf } from '../util';
 import { Button, Input, Row, RowAction, Section, type Notify } from './controls';
 
-const isFlorbPack = (id: IconPackId): id is FlorbPackId => id.startsWith('florb:');
+/** A pack that Florb stores, so the person can remove it. */
+const isStoredPack = (id: IconPackId): id is FlorbPackId => id.startsWith('florb:') && !isDrawnPack(id);
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
 /** `record` without the entries that `drop` picks. */
@@ -48,6 +49,9 @@ function describeIcons(wanted: IconPackId | null, icons: IconsState, appCount: n
   }
   if (icons.pack === null || icons.pack.id !== wanted) {
     return 'Not in use now, for example because a focus mode has its own icon pack.';
+  }
+  if (isDrawnPack(wanted)) {
+    return `Florb drew ${plural(Object.keys(icons.pack.fallback).length, 'icon')} from the apps' own icons.`;
   }
   const fallbacks = Object.keys(icons.pack.fallback).length;
   return `${Object.keys(icons.pack.icons).length} of ${plural(appCount, 'app')} have an icon in this pack${fallbacks > 0 ? `, ${fallbacks} use its fallback` : ''}.`;
@@ -119,7 +123,7 @@ export function IconSettings({ settings, appCount, notify }: { settings: Setting
       {typeof packs === 'string' && <Row label="Icon packs not listed" detail={packs} />}
       {list.map(pack => {
         const { id } = pack;
-        const kind = isFlorbPack(id) ? 'Florb pack' : 'Icon pack app';
+        const kind = isDrawnPack(id) ? 'Drawn by Florb for every app' : isStoredPack(id) ? 'Florb pack' : 'Icon pack app';
         return (
           <Row
             key={id}
@@ -129,7 +133,7 @@ export function IconSettings({ settings, appCount, notify }: { settings: Setting
             checked={iconPack === id}
             onPress={() => updateSettings(() => ({ iconPack: id }))}
           >
-            {isFlorbPack(id) && <RowAction label="Remove" name={`Remove ${pack.name}`} danger onPress={() => askToRemove({ ...pack, id })} />}
+            {isStoredPack(id) && <RowAction label="Remove" name={`Remove ${pack.name}`} danger onPress={() => askToRemove({ ...pack, id })} />}
           </Row>
         );
       })}
