@@ -24,6 +24,7 @@ interface PackStyle : IconStyle {
 
 /** The packs that Florb draws itself. [id] is `florb:drawn:<name>`: no stored pack can have a colon in its name. */
 enum class DrawnPack(val id: String, val label: String, val style: PackStyle) {
+  NEO_POP("florb:drawn:neo-pop", "Neo pop", NeoPopStyle),
   STICKER("florb:drawn:sticker", "Sticker", StickerStyle),
   NEON_LINE("florb:drawn:neon-line", "Neon line", NeonLineStyle),
 }
@@ -36,20 +37,23 @@ class NeoStyle(private val palette: Map<Hue, TileColours>) : IconStyle {
   override fun draw(figure: Figure): IntArray {
     val colours = palette.getValue(Hue.of(figure.colour))
     val glyph = bolder(Placed(figure, CENTRE, GLYPH).shape, LINE)
-    return IntArray(glyph.size) { at ->
-      val x = at % IconStyle.SIDE + .5f
-      val y = at / IconStyle.SIDE + .5f
-      val black = max(box(x, y, 22f, 178f, 16f), box(x, y, 10f, 174f, 20f))
-      val rgb = blend(blend(0, colours.tile, box(x, y, 18f, 166f, 12f)), colours.ink, glyph[at])
-      ((black * 255 + .5f).toInt() shl 24) or rgb
-    }
+    return tile(colours.tile) { at, tile -> blend(tile, colours.ink, glyph[at]) }
   }
 
-  private companion object {
+  companion object {
     /** The centre of the tile, the box of the figure, and the thinnest line in it. */
     const val CENTRE = 92f
-    const val GLYPH = 104f
-    const val LINE = 8f
+    private const val GLYPH = 104f
+    private const val LINE = 8f
+
+    /** The tile in [colour], with [over] as the drawing: it gets a pixel and the colour of the tile there. */
+    fun tile(colour: Int, over: (at: Int, tile: Int) -> Int) =
+      IntArray(IconStyle.SIDE * IconStyle.SIDE) { at ->
+        val x = at % IconStyle.SIDE + .5f
+        val y = at / IconStyle.SIDE + .5f
+        val black = max(box(x, y, 22f, 178f, 16f), box(x, y, 10f, 174f, 20f))
+        ((black * 255 + .5f).toInt() shl 24) or over(at, blend(0, colour, box(x, y, 18f, 166f, 12f)))
+      }
   }
 }
 
@@ -59,6 +63,74 @@ private val COLOURS =
     Hue.RED to 0xFF5277, Hue.ORANGE to 0xFFB347, Hue.YELLOW to 0xFFE14D, Hue.GREEN to 0x7CFF8A, Hue.BLUE to 0x00B3FF,
     Hue.PURPLE to 0x6C5CE7, Hue.PINK to 0xFF9EB0, Hue.WHITE to 0xFFFFFF, Hue.BLACK to 0x000000,
   )
+
+/**
+ * "Neo pop": the tile of [NeoStyle] with a white figure on it, whose inner parts are ink, with a thick outline and a hard
+ * shadow of its own. A logo of two or more colours keeps them, on a white tile, with ink lines where they meet.
+ */
+object NeoPopStyle : PackStyle {
+  /** Up and left of the middle of the tile, for the shadow. */
+  private const val CENTRE = NeoStyle.CENTRE - 3
+  private const val BOX = 108f
+  private const val REACH = 68f
+  private const val OUTLINE = 5f
+  /** Lines and letters thinner than this get no ink lines inside. */
+  private const val SMALL = 12f
+  /** The part of a logo that a colour needs to count as one of its colours. */
+  private const val CLEAR = .1f
+  /** Hues that are often two shades of one colour: on their own, they do not make a logo colourful. */
+  private val SHADES = mapOf(Hue.ORANGE to Hue.RED, Hue.PURPLE to Hue.BLUE)
+  private const val WHITE = 0xFFFFFF
+  private const val INK = 0x000000
+
+  override fun draw(figure: Figure): IntArray {
+    val tile = tileColour(Hue.of(figure.colour))
+    val parts = figure.parts
+    if (parts != null) {
+      val shares = parts.shares
+      if (shares.filter { (hue, share) -> !hue.neutral && share > CLEAR }.keys.distinctBy { SHADES[it] ?: it }.size > 1) return coloured(parts, WHITE)
+      // A white figure with black lines is one already.
+      if ((shares[Hue.BLACK] ?: 0f) > CLEAR && (shares[Hue.WHITE] ?: 0f) > .5f) return coloured(parts, tile)
+    }
+    val placed = Placed(figure, CENTRE, BOX, REACH)
+    val shape = bolder(placed.shape, 2 * OUTLINE)
+    return raised(tile, filled(shape), lineWidth(shape)) { blend(INK, WHITE, shape[it]) }
+  }
+
+  override fun frame(picture: IntArray): IntArray {
+    val placed = Placed(cutOut(picture), CENTRE, BOX + 4, REACH + 4)
+    val colour = IconAnalysis.mean(picture, BooleanArray(picture.size) { picture[it] ushr 24 > 127 })
+    return raised(tileColour(Hue.of(colour)), placed.shape, BOX, placed.colours(picture))
+  }
+
+  private fun tileColour(hue: Hue) = COLOURS.getValue(if (hue.neutral) Hue.YELLOW else hue)
+
+  private fun coloured(parts: ColourParts, tile: Int): IntArray {
+    val placed = Placed(Figure(parts.side, parts.shape, 0, 1f), CENTRE, BOX, REACH)
+    val hues = placed.largest(parts.hues)
+    val width = lineWidth(placed.shape)
+    val side = IconStyle.SIDE
+    val toLine = distances(side) { at -> hues[at] != null && ((hues.getOrNull(at + 1) ?: hues[at]) != hues[at] || (hues.getOrNull(at + side) ?: hues[at]) != hues[at]) }
+    // Lines through small letters would hide them.
+    val half = if (width < SMALL) -1f else outline(width) / 2
+    return raised(tile, placed.shape, width) { at -> blend(hues[at]?.let(COLOURS::getValue) ?: INK, INK, (half + .5f - toLine[at]).coerceIn(0f, 1f)) }
+  }
+
+  /** Thin lines and small letters get a thinner outline, so that the ink does not swallow them. */
+  private fun outline(lineWidth: Float) = (lineWidth * .4f).coerceIn(2f, OUTLINE)
+
+  /** [shape] in its [colours] on a tile, with an ink outline and a hard shadow down and to the right. */
+  private fun raised(tile: Int, shape: FloatArray, lineWidth: Float, colours: (Int) -> Int): IntArray {
+    val width = outline(lineWidth)
+    val away = outside(shape)
+    fun outlined(at: Int) = if (at < 0) 0f else (width + .5f - away[at]).coerceIn(0f, 1f)
+    val shadow = (width + 1).toInt()
+    return NeoStyle.tile(tile) { at, under ->
+      val ink = (0..shadow).maxOf { outlined(at - it * (IconStyle.SIDE + 1)) }
+      blend(blend(under, INK, ink), colours(at), shape[at])
+    }
+  }
+}
 
 /** "Sticker": the figure in its colour, cut out with a white rim and a soft shadow. It stays inside a circle, so no icon shape cuts it. */
 object StickerStyle : PackStyle {
@@ -198,6 +270,25 @@ private class Placed(figure: Figure, private val centre: Float, box: Float, reac
     rgb
   }
 
+  /** The value of [parts] that most of each pixel of the icon has, null where most of it has none. */
+  fun <T> largest(parts: Array<T?>): List<T?> {
+    val kinds = parts.filterNotNull().distinct()
+    // A little wider than a pixel, so that the border of two parts is smooth.
+    val shares = kinds.map { kind -> blurred(side, FloatArray(parts.size) { if (parts[it] == kind) 1f else 0f }) }
+    return List(shape.size) { at ->
+      var best: T? = null
+      var most = .01f
+      for (i in kinds.indices) {
+        val share = sample(at) { shares[i][it] }
+        if (share > most) {
+          most = share
+          best = kinds[i]
+        }
+      }
+      best
+    }
+  }
+
   /** The [value] of the source under the pixel [at] of the icon, between its four nearest pixels; 0 outside. */
   private inline fun sample(at: Int, value: (Int) -> Float): Float {
     val x = (at % IconStyle.SIDE + .5f - centre) / scale + middleX - .5f
@@ -227,6 +318,30 @@ private fun cutOut(picture: IntArray): Figure {
       (picture[it] ushr 24) / 255f * (radius - sqrt(dx * dx + dy * dy) + .5f).coerceIn(0f, 1f)
     }
   return Figure(IconStyle.SIDE, coverage, 0, 0f)
+}
+
+/** [shape] with its holes filled. */
+private fun filled(shape: FloatArray): FloatArray {
+  val side = IconStyle.SIDE
+  val outside = BooleanArray(shape.size)
+  val queue = ArrayDeque(listOf(0))
+  outside[0] = true
+  while (queue.isNotEmpty()) {
+    val at = queue.removeFirst()
+    // The figure never reaches the edge of the icon, so a step over the edge stays outside of it.
+    for (next in intArrayOf(at - 1, at + 1, at - side, at + side)) if (next in shape.indices && !outside[next] && shape[next] <= .5f) {
+      outside[next] = true
+      queue.add(next)
+    }
+  }
+  // The pixels at the outer outline lie next to the outside.
+  return FloatArray(shape.size) { at -> if (outside[at] || shape[at] > .5f && intArrayOf(at - 1, at + 1, at - side, at + side).any { outside[it] }) shape[at] else 1f }
+}
+
+/** [values] of a square picture, each mixed with its neighbours within 2 pixels. */
+private fun blurred(side: Int, values: FloatArray): FloatArray {
+  fun pass(from: FloatArray, step: Int) = FloatArray(from.size) { at -> (-2..2).sumOf { ((3 - abs(it)) * (from.getOrElse(at + it * step) { 0f })).toDouble() }.toFloat() / 9 }
+  return pass(pass(values, 1), side)
 }
 
 /** The distance of each pixel to [shape], from its edge within the pixels that it covers in part. */

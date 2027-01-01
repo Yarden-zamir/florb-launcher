@@ -291,6 +291,7 @@ export function parseIconPack(json: string): FlorbIconPack {
  * have a colon in its id, so these never meet one. An older phone does not have them: its apps keep their own icons.
  */
 export const DRAWN_PACKS: ReadonlyArray<{ readonly id: FlorbPackId; readonly name: string }> = [
+  { id: 'florb:drawn:neo-pop', name: 'Neo pop' },
   { id: 'florb:drawn:sticker', name: 'Sticker' },
   { id: 'florb:drawn:neon-line', name: 'Neon line' },
 ];

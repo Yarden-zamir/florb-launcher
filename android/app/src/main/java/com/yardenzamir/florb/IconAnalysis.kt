@@ -44,7 +44,16 @@ enum class Hue {
  * What an icon shows: its shape, as coverage from 0 to 1 in a square of [side] pixels, and the colour that it is known by.
  * [detail] grows with the length of the outline and the number of parts.
  */
-class Figure(val side: Int, val coverage: FloatArray, val colour: Int, val confidence: Float, val detail: Float = 0f)
+class Figure(val side: Int, val coverage: FloatArray, val colour: Int, val confidence: Float, val detail: Float = 0f, parts: () -> ColourParts? = { null }) {
+  /** The figure in its own colours, or null when only its shape is known. Worked out on first use: most styles draw one colour. */
+  val parts by lazy(parts)
+}
+
+/** A figure with its white parts and without gaps: its [shape], as coverage, and the colour of each pixel in it (null outside). */
+class ColourParts(val side: Int, val shape: FloatArray, val hues: Array<Hue?>) {
+  /** How much of the figure has each colour. */
+  val shares: Map<Hue, Float> = hues.filterNotNull().let { all -> all.groupingBy { it }.eachCount().mapValues { it.value / all.size.toFloat() } }
+}
 
 /**
  * Finds the figure of an app icon, so that an [IconStyle] can draw it again. Pictures are squares of [side] × [side]
@@ -67,17 +76,17 @@ class IconAnalysis(private val side: Int) {
    */
   fun best(monochrome: IntArray?, foreground: IntArray?, background: IntArray?, flat: IntArray): Figure? =
     sequenceOf(
-      { monochrome?.let { given(it, foreground ?: flat, background ?: flat) } },
+      { monochrome?.let { given(it, foreground ?: flat, background ?: flat) { best(null, foreground, background, flat)?.parts } } },
       { foreground?.let { layer(it, background) } },
       { flat(flat) },
     ).mapNotNull { it() }.firstOrNull { it.confidence >= MIN_CONFIDENCE }
 
-  /** The shape is given; the other layers only give the colour. Null when the layer is empty or a full square. */
-  fun given(monochrome: IntArray, foreground: IntArray, background: IntArray): Figure? {
+  /** The shape is given; the other layers only give the colour, and the [parts]. Null when the layer is empty or a full square. */
+  fun given(monochrome: IntArray, foreground: IntArray, background: IntArray, parts: () -> ColourParts?): Figure? {
     val coverage = FloatArray(size) { (monochrome[it] ushr 24) / 255f }
     if (coverage.count { it > .5f }.toFloat() / size !in MIN_COVERAGE..MAX_LAYER) return null
     val drawn = solid(foreground)
-    return Figure(side, coverage, colourOf(mean(background, solid(background)), foreground, Groups(foreground, drawn), drawn), 1f)
+    return Figure(side, coverage, colourOf(mean(background, solid(background)), foreground, Groups(foreground, drawn), drawn), 1f, parts = parts)
   }
 
   /** The foreground layer of an adaptive icon: what it leaves open is the background. Null when it is empty or leaves too little open. */
@@ -202,7 +211,31 @@ class IconAnalysis(private val side: Int) {
     val shreds = gap.count { it } / total.toFloat()
     // Less sure for lost edges, for a picture full of edges (an illustration), for a ragged outline and for many parts.
     val confidence = 1 - 3 * lost - 12 * max(0f, invented - .06f) - 4 * max(0f, shreds - .2f) - max(0f, (busy - .165f) / .04f) - max(0f, (rough - 28) / 40) - max(0f, (count - 9) / 12f)
-    return Figure(side, soft(ink, picture, gap), colourOf(background, picture, groups, whole), confidence, rough / 50 + count / 20f)
+    return Figure(side, soft(ink, picture, gap), colourOf(background, picture, groups, whole), confidence, rough / 50 + count / 20f) { colourParts(picture, whole, groups) }
+  }
+
+  /** The palette colour of each pixel in [whole]. The mixed pixels at an edge take the colour beside them. */
+  private fun colourParts(picture: IntArray, whole: BooleanArray, groups: Groups): ColourParts {
+    val byGroup = groups.ids.associateWith { group -> Hue.of(mean(picture, BooleanArray(size) { whole[it] && groups.of[it] == group })) }
+    val hues = arrayOfNulls<Hue>(size)
+    for (hue in byGroup.values.toSet()) {
+      val part = withoutSpecks(BooleanArray(size) { whole[it] && groups.step[it] < 18 && byGroup[groups.of[it]] == hue }, area(12))
+      for (at in 0 until size) if (part[at]) hues[at] = hue
+    }
+    fun fill() {
+      var front = hues.indices.filter { hues[it] != null }
+      while (front.isNotEmpty()) {
+        front = front.flatMap { at ->
+          listOf(at - 1, at + 1, at - side, at + side).filter { next ->
+            (next in 0 until size && whole[next] && hues[next] == null && abs(next % side - at % side) <= 1).also { if (it) hues[next] = hues[at] }
+          }
+        }
+      }
+    }
+    fill()
+    // A part that is all edge, like a thin line.
+    for (at in 0 until size) if (whole[at] && hues[at] == null) hues[at] = byGroup[groups.of[at]]
+    return ColourParts(side, soft(whole, picture, BooleanArray(size)), hues)
   }
 
   /** The parts that the edge of the picture cuts, next to parts that are whole: decoration, like the tape on a parcel. */

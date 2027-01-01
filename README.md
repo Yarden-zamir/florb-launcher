@@ -23,7 +23,7 @@ It is a normal Home app: no kiosk mode, no lock task, no device admin.
 | R13. Starting layout copied from the previous launcher, with Groceries, the work digest and Riffle as website panes | `seed.ts` |
 | R14. Backup and restore of the whole layout, also while the phone cannot read the layout. Share backup makes a .json file (R92). A restore takes a file from Android's document picker, or pasted text. A backup that does not read is refused with the reason, also when only its grids are broken. Fields of a newer Florb stay in the layout. A known field with a value that this version cannot read refuses the whole layout | `settings/BackupSection.tsx`, `LayoutFile.kt`, `config.ts` (`parseConfig`) |
 | R15. Remote control: a sync server keeps the layout in step with the phone, and agents read and change it; the phone also sends its app list. While the launcher is in front, a live socket brings each change from the server at once (RC22 to RC25) | [`docs/remote.md`](docs/remote.md) |
-| R16. Icon packs: Florb packs (JSON), installed Android icon pack apps, and the packs "Sticker" and "Neon line" that the phone draws for every app; a bad icon falls back to the app's own icon | `iconPack.ts`, `icons.ts`, `IconPacks.kt`, `IconStyle.kt` (`DrawnPack`), `settings/IconSettings.tsx` |
+| R16. Icon packs: Florb packs (JSON), installed Android icon pack apps, and the packs "Neo pop", "Sticker" and "Neon line" that the phone draws for every app; a bad icon falls back to the app's own icon | `iconPack.ts`, `icons.ts`, `IconPacks.kt`, `IconStyle.kt` (`DrawnPack`), `settings/IconSettings.tsx` |
 | R19. A Florb pack can have an https address in the layout (`settings.iconPackSources`). The phone downloads it when it is missing or has another version, so the sync server can install a pack | `iconPack.ts` (`downloadPack`), `icons.ts` |
 | R17. Change the icon of one app: an icon from the active pack, or the original | `ui/IconPicker.tsx` |
 | R18. Share the list of installed apps (name and package name) as the input for a custom icon pack | settings > Apps, `iconPack.ts` (`appList`) |
@@ -155,7 +155,7 @@ Known limits, from Android and the sites, not from Florb:
 
 Florb uses three kinds of icon packs:
 
-- **Packs that the phone draws.** "Sticker" and "Neon line" are always in Settings > Icons.
+- **Packs that the phone draws.** "Neo pop", "Sticker" and "Neon line" are always in Settings > Icons.
 - **Android icon pack apps.** Packs for Nova, Lawnchair and ADW (an `appfilter.xml` in the app). Install one from a store. It shows in Settings > Icons.
 - **Florb icon packs.** One JSON document. Paste it, or its https address, in Settings > Icons and tap Import icon pack.
 
@@ -171,8 +171,9 @@ An icon that does not draw (a bad image, a failed download) is left out, and the
 
 ### Packs that the phone draws
 
-The phone finds the figure and the colour of each app's own icon (`IconAnalysis.kt`, as for `fallback.generate`) and draws them in the style of the pack (`DrawnPack` in `IconStyle.kt`). These packs need no download and have an icon for every app: an icon without a clear figure, such as the picture of a game, shows whole in the same frame. "Change icon" offers both icons of an app, also when another pack or none is active.
+The phone finds the figure and the colour of each app's own icon (`IconAnalysis.kt`, as for `fallback.generate`) and draws them in the style of the pack (`DrawnPack` in `IconStyle.kt`). These packs need no download and have an icon for every app: an icon without a clear figure, such as the picture of a game, shows whole in the same frame. "Change icon" offers the icons of an app in all of them, also when another pack or none is active.
 
+- `florb:drawn:neo-pop`: the tile of "Neo minimal" in the colour of the app (yellow for black and white), with a white figure that has its own thick outline and hard shadow. A logo of two or more clear colours keeps them (`Figure.parts`) on a white tile. Thin lines and small letters get a thinner outline. The round icon shape cuts the corners of the tile, as with "Neo minimal"; the square shape shows all of it.
 - `florb:drawn:sticker`: the figure in its colour with a white rim and a shadow. It stays inside a circle, so no icon shape cuts it.
 - `florb:drawn:neon-line`: the outline of the figure as a glowing line. Its dark tile fills the icon, and the icon shape cuts the tile.
 
