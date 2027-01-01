@@ -420,6 +420,8 @@ object IconPacks {
     cacheRoot(context).listFiles { file -> packOf(file.name) == "florb-$id" }?.forEach { it.deleteRecursively() }
   }
 
+  /** One call at a time: at the start JavaScript asks a few times at once, and the later calls find the files of the first. */
+  @Synchronized
   fun load(context: Context, packId: String): JSONObject {
     val pack = open(context, packId)
     val dir = cacheDir(context, pack)
