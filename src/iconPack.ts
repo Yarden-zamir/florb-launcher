@@ -9,6 +9,7 @@ import type { LiveIcon } from '../web/launcher/src/protocol';
 import { isPaneColor } from './color';
 import { downloadText } from './download';
 import { isObject } from './util';
+import { textHash } from '../web/launcher/src/widget';
 
 // --- App list -----------------------------------------------------------------------------------------------------
 
@@ -62,12 +63,16 @@ export type FlorbIconPack = {
    * `{hourAngle}` and `{minuteAngle}`. On the phone a live icon shows instead of the app's entry in `icons`.
    */
   readonly live: Readonly<Record<string, string>>;
+  /** Icons for more apps than a phone has, next to the pack at its address (`withCatalog`). Null without one. */
+  readonly catalog: { readonly path: string; readonly shards: number } | null;
 };
 
 export const PACK_LIMITS = {
   /** Characters of pack JSON. Large packs belong at an https address with https icon images. */
   json: 10_000_000,
   icons: 3000,
+  /** Files of a catalogue. */
+  shards: 1000,
   /** Characters of one icon image address. */
   image: 1_000_000,
   scale: [0.3, 1],
@@ -101,10 +106,10 @@ function text(value: unknown, what: string, max = 200): string {
 const ID_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789-';
 const PACKAGE_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.';
 
-function packId(value: unknown): string {
-  const id = text(value, 'id', 40);
+function packId(value: unknown, what = 'id'): string {
+  const id = text(value, what, 40);
   if (![...id].every(char => ID_CHARS.includes(char)) || id.startsWith('-')) {
-    fail('id must use only lower-case letters, digits and dashes');
+    fail(`${what} must use only lower-case letters, digits and dashes`);
   }
   return id;
 }
@@ -196,6 +201,16 @@ function parseFallback(value: unknown): IconFallback | null {
   return fallback;
 }
 
+function parseCatalog(value: unknown): FlorbIconPack['catalog'] {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (!isObject(value) || typeof value.shards !== 'number' || !Number.isInteger(value.shards) || value.shards < 1 || value.shards > PACK_LIMITS.shards) {
+    fail(`catalog.shards is not a whole number from 1 to ${PACK_LIMITS.shards}`);
+  }
+  return { path: packId(value.path, 'catalog.path'), shards: value.shards };
+}
+
 /** Parses and checks a Florb icon pack. Throws `InvalidIconPackError` with the first problem. */
 export function parseIconPack(json: string): FlorbIconPack {
   if (json.length > PACK_LIMITS.json) {
@@ -228,6 +243,7 @@ export function parseIconPack(json: string): FlorbIconPack {
     extras,
     fallback: parseFallback(value.fallback),
     live: parseLive(value.live),
+    catalog: parseCatalog(value.catalog),
   };
 }
 
@@ -249,6 +265,54 @@ export async function downloadPack(
     fail(`The address holds the pack "florb:${pack.id}", not "${id}"`);
   }
   return { json, pack };
+}
+
+/** The file of a catalogue that holds an app. packs/neo-minimal/catalog.mjs has the same hash. */
+export function catalogShard(packageName: string, shards: number): number {
+  let hash = 0;
+  for (const char of packageName) {
+    hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 65_536;
+  }
+  return hash % shards;
+}
+
+/**
+ * The downloaded pack with the icons of its catalogue for the apps in `packageNames` that the pack itself does not draw.
+ * It asks the address of the pack for whole shards, so the site never learns which app a phone has. The version names the
+ * added apps too, so the phone stores the pack again after an install. Throws when a shard does not load: the stored pack
+ * then stays as it is.
+ */
+export async function withCatalog(
+  download: Awaited<ReturnType<typeof downloadPack>>,
+  url: string,
+  packageNames: Iterable<string>,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Awaited<ReturnType<typeof downloadPack>>> {
+  const { catalog, icons, extras } = download.pack;
+  if (catalog === null) {
+    return download;
+  }
+  const wanted = [...new Set(packageNames)].filter(name => isPackageName(name) && !(name in icons)).sort();
+  const files = [...new Set(wanted.map(name => catalogShard(name, catalog.shards)))];
+  const base = url.split(/[?#]/)[0]?.split('/').slice(0, -1).join('/') ?? '';
+  const shards = await Promise.all(
+    files.map(async file => {
+      const json = await downloadText(`${base}/${catalog.path}/${file}.json`, PACK_LIMITS.json, 'application/json', fetchImpl);
+      return images(JSON.parse(json), `catalog ${file}`, isPackageName);
+    }),
+  );
+  const found: Record<string, string> = Object.assign({}, ...shards);
+  const room = PACK_LIMITS.icons - Object.keys(icons).length - Object.keys(extras).length;
+  const added = wanted.filter(name => found[name] !== undefined).slice(0, room);
+  if (added.length === 0) {
+    return download;
+  }
+  const json = JSON.stringify({
+    ...(JSON.parse(download.json) as object),
+    version: `${download.pack.version}+${textHash(added.join(' '))}`.slice(0, 30),
+    icons: { ...icons, ...Object.fromEntries(added.map(name => [name, found[name]])) },
+  });
+  return { json, pack: parseIconPack(json) };
 }
 
 /** The live icons of `IconPacks.load` (README R36). Throws on a shape that the launcher pages cannot draw. */

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import Florb from '../specs/NativeFlorb';
 import type { LauncherApp } from './apps';
 import { isIconPackId, type FlorbPackId, type IconPackId, type Settings } from './config';
-import { downloadPack, parseLiveIcons, resolveIcon, type LoadedPack } from './iconPack';
+import { downloadPack, parseLiveIcons, resolveIcon, withCatalog, type LoadedPack } from './iconPack';
 import type { LiveIcon } from '../web/launcher/src/protocol';
 import { subscribeShownConfig } from './focus';
 import { createStore, subscribeApps, type AppsState } from './store';
@@ -104,16 +104,20 @@ function requestIcons(settings: IconSettings, apps: AppsState): void {
 let requestedSources = '';
 
 /**
- * Downloads each pack of `settings.iconPackSources` that is missing or has another version than the stored one.
- * Runs once per JavaScript runtime and again when the addresses change, never on every sync.
+ * Downloads each pack of `settings.iconPackSources` that is missing or has another version than the stored one, with the
+ * icons of its catalogue for the installed apps. Runs once per JavaScript runtime and again when the addresses or the
+ * installed apps change, never on every sync.
  */
-async function syncSources(sources: Readonly<Record<FlorbPackId, string>>, key: string): Promise<void> {
+async function syncSources(sources: Readonly<Record<FlorbPackId, string>>, packageNames: ReadonlyArray<string>, key: string): Promise<void> {
   const stored = new Map((await listIconPacks()).map(pack => [pack.id, pack.version]));
   const problems: string[] = [];
   let changed = false;
   for (const [id, url] of Object.entries(sources) as Array<[FlorbPackId, string]>) {
     try {
-      const { json, pack } = await downloadPack(id, url);
+      const { json, pack } = await withCatalog(await downloadPack(id, url), url, packageNames);
+      if (key !== requestedSources) {
+        return;
+      }
       if (stored.get(id) !== pack.version) {
         await Florb.saveIconPack(json);
         changed = true;
@@ -131,13 +135,17 @@ async function syncSources(sources: Readonly<Record<FlorbPackId, string>>, key: 
   }
 }
 
-function requestSources(sources: Readonly<Record<FlorbPackId, string>>): void {
-  const key = JSON.stringify(sources);
+function requestSources(sources: Readonly<Record<FlorbPackId, string>>, apps: AppsState): void {
+  if (apps.kind === 'loading') {
+    return;
+  }
+  const packageNames = apps.kind === 'ready' ? apps.apps.map(app => app.packageName).sort() : [];
+  const key = JSON.stringify([sources, packageNames]);
   if (key === requestedSources) {
     return;
   }
   requestedSources = key;
-  syncSources(sources, key).catch(problem => iconsStore.set({ ...iconsStore.get(), sourceError: String(problem) }));
+  syncSources(sources, packageNames, key).catch(problem => iconsStore.set({ ...iconsStore.get(), sourceError: String(problem) }));
 }
 
 export function useIcons(): IconsState {
@@ -174,7 +182,7 @@ export function watchIcons(): void {
   refreshIcons = () => {
     if (settings !== null) {
       requestIcons(settings, apps);
-      requestSources(settings.iconPackSources);
+      requestSources(settings.iconPackSources, apps);
     }
   };
   // The icon pack of the focus mode that is on (README R81), so a mode change renders its icons first.

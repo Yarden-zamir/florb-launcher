@@ -220,6 +220,15 @@ describe('icon pack download for the editor', () => {
     expect(calls).toEqual([[PACK_URL, expect.objectContaining({ credentials: 'omit' })]]);
   });
 
+  it('adds the catalogue icons of the phone, and answers the plain pack when the catalogue fails', async () => {
+    const storage = await stored();
+    await api(storage, 'PUT', '/api/apps', { apps: [{ label: 'More', packageName: 'com.more' }, { label: 'Chat', packageName: 'com.chat' }] });
+    const site = (shard: () => Response): typeof fetch => async input => (String(input) === PACK_URL ? Response.json({ ...pack, catalog: { path: 'more', shards: 1 } }) : shard());
+    const ask = (fake: typeof fetch) => api(storage, 'GET', '/api/icon-pack/florb%3Apaper', undefined, 2_000, fake);
+    expect(Object.keys((await ask(site(() => Response.json({ 'com.more': pack.icons['com.chat'], 'com.other': pack.icons['com.chat'] })))).body.icons).sort()).toEqual(['com.chat', 'com.more']);
+    expect(Object.keys((await ask(site(() => new Response('', { status: 404 })))).body.icons)).toEqual(['com.chat']);
+  });
+
   it('fetches nothing for a pack that the layout does not name, or that is not a Florb pack', async () => {
     const storage = await stored();
     expect((await api(storage, 'GET', '/api/icon-pack/florb%3Aother')).status).toBe(404);

@@ -6,7 +6,8 @@
 
 Run: uv run packs/neo-minimal/make.py
 Every app in apps.json (the phone's "Share app list") gets an icon: a drawing from ICONS, else a monogram of its
-label on a colour picked from its package name. To draw an app, add one line to ICONS. A glyph is a drawing from
+label on a colour picked from its package name. catalog.mjs draws every other app that Lawnicons knows; run this
+script again after a change there, because pack.json names the version of the catalogue. To draw an app, add one line to ICONS. A glyph is a drawing from
 GLYPHS, or a monogram ("text", "Ab"). Apps that are not in apps.json get the pack fallback: their own icon on a tile.
 """
 
@@ -53,6 +54,7 @@ GLYPHS = {
     "doc": '<path d="M22 10 H62 L80 28 V90 H22 Z" fill="none" stroke="{s}" stroke-width="9" stroke-linejoin="miter"/><path d="M34 44 H68 M34 58 H68 M34 72 H56" stroke="{s}" stroke-width="8"/>',
     "burst": '<path d="M50 10 V90 M10 50 H90 M22 22 L78 78 M22 78 L78 22" stroke="{s}" stroke-width="10" fill="none"/>',
     "hexagon": '<path d="M50 12 L83 31 V69 L50 88 L17 69 V31 Z" fill="none" stroke="{s}" stroke-width="10" stroke-linejoin="miter"/><circle cx="50" cy="50" r="9" fill="{s}"/>',
+    "burst-duo": '<path d="M34 6 V62 M6 34 H62 M14 14 L54 54 M14 54 L54 14" stroke="{s}" stroke-width="8" fill="none"/><path d="M74 54 V94 M54 74 H94 M60 60 L88 88 M60 88 L88 60" stroke="{s}" stroke-width="7" fill="none"/>',
     "spark": '<path d="M50 8 Q54 46 92 50 Q54 54 50 92 Q46 54 8 50 Q46 46 50 8 Z" fill="{s}"/>',
     "board": '<rect x="14" y="14" width="72" height="72" fill="none" stroke="{s}" stroke-width="9"/><rect x="26" y="26" width="18" height="44" fill="{s}"/><rect x="56" y="26" width="18" height="28" fill="{s}"/>',
     "grid": '<path d="M16 16 H84 V84 H16 Z M16 39 H84 M16 61 H84 M43 16 V84" fill="none" stroke="{s}" stroke-width="8"/>',
@@ -215,6 +217,7 @@ ICONS = {
     "com.google.android.apps.credentialmanager": ("yellow", "key"),  # Passwords
     "com.google.android.apps.docs.editors.docs": ("info", "doc"),  # Docs
     "com.anthropic.claude": ("orange", "burst"),  # Claude
+    "com.anthropic.aibo": ("orange", "burst-duo"),  # Claude Duet
     "com.openai.chatgpt": ("white", "hexagon"),  # ChatGPT
     "com.google.android.apps.bard": ("lilac", "spark"),  # Gemini
     "com.trello": ("info", "board"),  # Trello
@@ -257,6 +260,7 @@ ICONS = {
     "com.linkedin.android": ("info", ("text", "in")),  # LinkedIn
     "tv.twitch.android.app": ("accent", "bubble-lines"),  # Twitch
     "com.yardenzamir.t3code": ("black", ("text", "T3")),  # T3 Code Preview
+    "com.yardenzamir.t3code.nitro": ("black", "bolt"),  # T3 Nitro
     "com.google.android.apps.photos": ("yellow", "petals"),  # Photos
     "com.oplus.camera": ("white", "camera"),  # Camera
     "com.android.chrome": ("yellow", "ring"),  # Chrome
@@ -517,8 +521,10 @@ def main() -> None:
     # On Android 13 and later, an app with a monochrome icon layer shows that layer in ink on the tile.
     fallback = {"background": "data:image/svg+xml;base64," + base64.b64encode(tile.encode()).decode(), "scale": 0.55, "monochrome": INK}
     # The phone downloads the pack again when the version changes (settings.iconPackSources), so it follows the icons.
-    digest = hashlib.sha256(json.dumps([icons, fallback, LIVE], sort_keys=True).encode()).hexdigest()[:8]
-    pack = {"florbIconPack": 1, "id": "neo-minimal", "name": "Neo minimal", "version": f"1-{digest}", "icons": icons, "fallback": fallback, "live": LIVE}
+    # The catalogue has its own folder for each version of its script, so no cache mixes two of them.
+    catalog = {"path": "neo-minimal-" + hashlib.sha256((HERE / "catalog.mjs").read_bytes()).hexdigest()[:8], "shards": 256}
+    digest = hashlib.sha256(json.dumps([icons, fallback, LIVE, catalog], sort_keys=True).encode()).hexdigest()[:8]
+    pack = {"florbIconPack": 1, "id": "neo-minimal", "name": "Neo minimal", "version": f"1-{digest}", "icons": icons, "fallback": fallback, "live": LIVE, "catalog": catalog}
     (HERE / "pack.json").write_text(json.dumps(pack, separators=(",", ":")))
     tiles = "".join(f'<figure>{svg}<figcaption title="{package}">{html.escape(labels.get(package, package))}</figcaption></figure>'
         for package, svg in svgs.items())
